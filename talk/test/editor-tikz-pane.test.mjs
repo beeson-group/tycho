@@ -30,7 +30,7 @@ const pane = (page) => page.evaluate(`(() => {
   const p = document.querySelector('${PANEL}');
   const field = p.querySelector('fieldset');
   return {
-    tabs: [...p.querySelectorAll('.ed-tabs button')].map((b) => b.textContent),
+    panes: [...p.querySelectorAll('[data-pane]')].map((el) => el.dataset.pane),
     headings: [...p.querySelectorAll('h5')].map((h) => h.textContent),
     text: p.textContent,
     off: field ? field.disabled : null,
@@ -78,7 +78,7 @@ test('the TikZ Figure pane shows the file and the state of a figure, and writes 
   await select('decay');
   await page.waitFor(`document.querySelectorAll('${PANEL} .ed-tikz .curve').length === 2`);
   let shown = await pane(page);
-  assert.deepEqual(shown.tabs, ['TikZ Figure', 'Arrange']);
+  assert.deepEqual(shown.panes, ['tikz', 'arrange']);
   assert.deepEqual(shown.headings, ['File', 'Data', 'Curves', 'X Axis', 'Y Axis', 'Labels']);
   assert.ok(shown.text.includes('decay.tex') && shown.text.includes('Edit Source…'), shown.text);
   assert.match(shown.text, /Compiled/);

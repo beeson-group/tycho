@@ -236,7 +236,6 @@ describe('the selection after an undo frames another element', () => {
   const js = (v) => JSON.stringify(v);
   const wait = (page, ms = 150) => page.evaluate(`new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true))), ${ms}))`);
   const undoLabel = (page) => state(page, 'edit.undo').then((s) => s.label);
-  const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   const count = (page, selector) => page.evaluate(`Reveal.getCurrentSlide().querySelectorAll(${js(selector)}).length`);
 
@@ -316,27 +315,6 @@ describe('the selection after an undo frames another element', () => {
       }
       assert.deepEqual(page.errors, []);
     });
-
-    if (platform === 'other') test(`Mod+D on a row of the Object List duplicates its object (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURES);
-      await exec(page, 'view.objects');
-      await wait(page, 300);
-      await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-objects .row')].filter((e) => e.getClientRects().length).find((e) => /zero-velocity/i.test(e.textContent))`));
-      await wait(page);
-      assert.equal(await page.evaluate(`!!document.activeElement.closest('.beeson-edit-objects')`), true, 'the row does not have the focus');
-      await press(page, 'Mod+D');
-      await wait(page, 300);
-      assert.equal(await count(page, 'figure'), 2, 'Mod+D on the row does not duplicate the figure');
-      assert.equal(await undoLabel(page), 'Undo Duplicate');
-      const copied = await render(page);
-      await page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
-      assert.equal(await render(page), page.source);
-      await page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-      assert.equal(await render(page), copied);
-      const { text } = await saveAndReopen(page, `r18-4-objects-${platform}.html`);
-      assert.equal(text, copied);
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   for (const platform of PLATFORMS) {
@@ -369,7 +347,7 @@ describe('the selection after an undo frames another element', () => {
     test(`an undo of Hide Slide with the caret in a paragraph keeps the text as the selection (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       await caret(page);
-      assert.equal((await state(page, 'zoom.selection')).enabled, true);
+      assert.equal((await state(page, 'edit.duplicate')).enabled, true);
       await press(page, platform === 'mac' ? 'Mod+Shift+H' : 'Ctrl+Shift+H');
       await wait(page);
       assert.equal(await undoLabel(page), 'Undo Hide Slide');
@@ -377,7 +355,7 @@ describe('the selection after an undo frames another element', () => {
       await wait(page, 300);
       assert.equal(await render(page), page.source);
       assert.equal((await focus(page)).caret, true, 'the undo takes the caret off');
-      assert.equal((await state(page, 'zoom.selection')).enabled, true, 'the undo empties the selection while the caret stays');
+      assert.equal((await state(page, 'edit.duplicate')).enabled, true, 'the undo empties the selection while the caret stays');
       await press(page, 'Mod+D');
       await wait(page, 300);
       assert.equal(await count(page, ':scope > p'), 2, 'Mod+D does not duplicate the paragraph of the caret');

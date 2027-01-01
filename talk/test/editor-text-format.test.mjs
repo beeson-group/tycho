@@ -452,7 +452,6 @@ for (const platform of ['other']) {
         })()`));
         await exec(page, 'figure.mode.both');
       }],
-      ['Edit Alt Text', () => exec(page, 'figure.alt', 'Zero-velocity curves')],
       ['Text Column Width', () => exec(page, 'slide.width.wide')],
       ['Transition', () => exec(page, 'slide.transition.none')],
       ['Change Layout', () => exec(page, 'slide.layout.split')],

@@ -1,11 +1,11 @@
 import { ROLE_FOLDERS } from '../../layout.mjs';
+import { toggle } from '../inspector/controls.ts';
 import { make, injectStyle } from '../ui/dom.ts';
 import { errorLine, failure, post, sourceOf } from './figures.ts';
 import { COLORS, csvOf, curveFor, fromHeader, headerOf, MARK, readFigure, texText, writeFigure, type DataFigure, type Kind, type Labels } from './from-data.ts';
 import type { TexHost } from './install.ts';
 
 const CSS = `
-.beeson-edit-inspector .ed-tikz.first > .ed-sec:first-child { border-top: 0; padding-top: 6px; }
 .beeson-edit-inspector .ed-tikz fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .beeson-edit-inspector .ed-tikz fieldset:disabled { opacity: 0.45; }
 .beeson-edit-inspector .ed-tikz .ed-row > :is(select, input, .ed-btn, .path, .name) { flex: 1; min-width: 0; }
@@ -13,7 +13,6 @@ const CSS = `
 .beeson-edit-inspector .ed-tikz :is(.path, .name) { padding-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px/1.3 ui-monospace, Menlo, Consolas, monospace; color: var(--ed-text); }
 .beeson-edit-inspector .ed-tikz .curve { display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--ed-line); }
 .beeson-edit-inspector .ed-tikz .curve h6 { margin: 0; font: 600 11px/1.3 var(--ed-font); color: var(--ed-muted); }
-.beeson-edit-inspector .ed-tikz .ed-row > .ed-check { flex: 1; }
 `;
 
 const KINDS: [Kind, string][] = [['line', 'Line'], ['points', 'Points'], ['both', 'Line and Points']];
@@ -157,13 +156,10 @@ export function figurePane(host: TexHost, el: HTMLElement, figure: HTMLElement):
     }, true));
     const axis = (key: 'x' | 'y') => {
       const a = f.axes[key];
-      const log = make('input');
-      log.type = 'checkbox';
+      const { el: check, input: log } = toggle('Logarithmic');
       log.checked = a.log;
       log.setAttribute('aria-label', `Logarithmic ${key} axis`);
       log.addEventListener('change', () => change((g) => (g.axes[key].log = log.checked)));
-      const check = make('label', 'ed-check');
-      check.append(log, 'Logarithmic');
       return sec(`${key.toUpperCase()} Axis`,
         row('Label', text(`Label of the ${key} axis`, a.label, (v) => change((g) => (g.axes[key].label = v)))),
         row('Min', text(`Min of the ${key} axis`, a.min, (v) => change((g) => (g.axes[key].min = v.trim())))),

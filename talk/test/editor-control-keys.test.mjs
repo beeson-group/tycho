@@ -113,9 +113,8 @@ describe('the keys after a click on a control', () => {
   const CONTROLS = [
     { name: 'the tab Format', find: "b.textContent.trim() === 'Format' && r.left > innerWidth * 0.7 && r.top > 80" },
     { name: 'the tab Steps', find: "b.textContent.trim() === 'Steps' && r.left > innerWidth * 0.7 && r.top > 80" },
-    { name: 'the pane tab Image', find: "b.textContent.trim() === 'Image' && r.left > innerWidth * 0.7", image: true },
-    { name: 'the pane tab Arrange', find: "b.textContent.trim() === 'Arrange' && r.left > innerWidth * 0.7", image: true },
-    { name: 'the check box Decorative', find: "b.type === 'checkbox' && b.labels?.[0]?.textContent.trim() === 'Decorative'", image: true },
+    { name: 'Arrange in the tab Format', find: "b.textContent.trim() === 'Arrange' && r.left > innerWidth * 0.7", image: true },
+    { name: 'the check box Caption', find: "b.type === 'checkbox' && b.labels?.[0]?.textContent.trim() === 'Caption'", image: true },
     { name: 'the mode button', find: "b.getAttribute('aria-label') === 'Flip the mode of the slide' && r.top > innerHeight - 60", undo: true },
     { name: 'the button Next slide', find: "b.getAttribute('aria-label') === 'Next slide' && r.top > innerHeight - 60", back: true },
   ];
@@ -246,7 +245,7 @@ describe('the keys after a click on a control', () => {
       await roundTrip(page);
     });
 
-    if (platform === 'other') test(`a width of an image is written on both images of the pair, and its alt and Invert are not (${platform})`, async (t) => {
+    if (platform === 'other') test(`a width of an image is written on both images of the pair, and its Invert is not (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, IMG);
       await frames(page);
@@ -258,12 +257,11 @@ describe('the keys after a click on a control', () => {
       await page.evaluate(`Reveal.slide(${FIGURE})`);
       await clickText(page, IMG);
       await frames(page);
-      await exec(page, 'figure.alt', 'Curves of the dark version');
       await exec(page, 'figure.invert');
       await frames(page);
       const text = await render(page);
-      assert.ok(text.includes(`<img class="for-light" src="figures/figure-light.png" alt="Zero-velocity curves of the Earth–Moon system, light version" ${style}>`), 'the alt or Invert of the dark image is written on the light image');
-      assert.ok(text.includes(`<img class="for-dark invert" src="figures/figure-dark.png" alt="Curves of the dark version" ${style}>`));
+      assert.ok(text.includes(`<img class="for-light" src="figures/figure-light.png" alt="Zero-velocity curves of the Earth–Moon system, light version" ${style}>`), 'the Invert of the dark image is written on the light image');
+      assert.ok(text.includes(`<img class="for-dark invert" src="figures/figure-dark.png" alt="Zero-velocity curves of the Earth–Moon system, dark version" ${style}>`));
       assert.deepEqual(page.errors, []);
     });
   }

@@ -464,23 +464,6 @@ describe('Magic Move glide, formula key, and list marks', () => {
     await settle(page);
   }
 
-  async function choose(page, bar, ...path) {
-    const i = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].findIndex((b) => b.textContent === ${js(bar)})`);
-    assert.ok(i >= 0, `the menu bar does not have ${bar}`);
-    await click(page, `.beeson-edit-menubar [role=menuitem]:nth-child(${i + 1})`);
-    await frames(page);
-    for (const label of path) {
-      const at = await page.evaluate(`(() => {
-      const items = [...document.querySelectorAll('.beeson-edit-menu .item')].filter((i) => i.querySelector('.label')?.textContent === ${js(label)} && i.getBoundingClientRect().width);
-      const r = items.at(-1)?.getBoundingClientRect();
-      return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
-    })()`);
-      assert.ok(at, `the ${bar} menu does not have ${label}`);
-      await clickText(page, at);
-      await frames(page);
-    }
-  }
-
   const emptySlide = (text) => text.match(/<section>\n  <h2>Empty<\/h2>[\s\S]*?<\/section>/)[0];
 
   for (const platform of PLATFORMS) {
@@ -509,7 +492,7 @@ describe('Magic Move glide, formula key, and list marks', () => {
       await newBox(page);
       await type(page, 'The swing ');
       await settle(page);
-      await choose(page, 'Format', 'Text', 'Small');
+      await exec(page, 'text.style.small');
       await press(page, 'End');
       await type(page, 'slows.');
       await page.waitFor(`window.BeesonEditor.render().includes('slows.')`);
@@ -519,32 +502,13 @@ describe('Magic Move glide, formula key, and list marks', () => {
     });
   }
 
-  async function pickItem(page, label) {
-    await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-    const item = await page.evaluate(`(() => {
-    const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
-    if (!item || item.getAttribute('aria-disabled') === 'true') return null;
-    const r = item.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-    assert.ok(item, `the menu does not have an enabled item ${label}`);
-    await clickText(page, item);
-    await frames(page);
-  }
-
   const ALPHA = '<p>Alpha stays with the slide.</p>';
-  const EFFECT = '.beeson-edit-side [aria-label="Effect of the step"]';
 
   for (const platform of ['other']) {
-    test(`G12: the Effect control of the Steps pane makes an element shown with the slide the last step with the effect (${platform})`, async (t) => {
+    test(`G12: an effect set on an element shown with the slide makes it the last step with the effect (${platform})`, async (t) => {
       const page = await load(t, platform, 3);
-      await exec(page, 'view.steps');
-      await frames(page);
       await selectTextElement(page, 'p');
-      const control = await page.evaluate(`(() => { const b = document.querySelector(${js(EFFECT)}); return b && { disabled: b.disabled, text: b.textContent }; })()`);
-      assert.deepEqual(control, { disabled: false, text: '—' }, 'the Effect control is not enabled for an element shown with the slide');
-      await clickText(page, EFFECT);
-      await pickItem(page, 'Dim');
+      await exec(page, 'steps.effect', { effect: 'dim' });
       await roundTrip(page, edited([[ALPHA, '<p class="fragment semi-fade-out" data-fragment-index="2">Alpha stays with the slide.</p>']]), 'Undo Set Effect of Step');
       assert.deepEqual(page.errors, []);
     });
@@ -867,23 +831,20 @@ describe('list levels and notes dash lists', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`Arrows and Paragraphs of Format > Text make a line of the notes an item and back (${platform})`, async (t) => {
+    if (platform === 'other') test(`Arrows and Paragraphs make a line of the notes an item and back (${platform})`, async (t) => {
       const page = await load(t, platform, TEXT);
       if (!(await state(page, 'view.notes')).checked) await exec(page, 'view.notes');
       await frames(page);
       const notes = '<aside class="notes">Notes of a content slide.</aside>';
       await caretIn(page, NOTES, 'Notes of');
-      await openPath(page, ['Format', 'Text']);
-      const items = await lastMenu(page);
-      assert.deepEqual(items.filter((i) => ['Paragraphs', 'Arrows', 'Numbers'].includes(i[0])).map((i) => [i[0], i[2]]), [['Paragraphs', false], ['Arrows', false], ['Numbers', true]]);
-      await choose(page, 'Arrows');
+      for (const [kind, enabled] of [['none', true], ['ul', true], ['ol', false]]) assert.equal((await state(page, `text.list.${kind}`)).enabled, enabled, kind);
+      await exec(page, 'text.list.ul');
       assert.equal(await undoLabel(page), 'Undo List Style');
       assert.equal((await state(page, 'text.list.ul')).checked, true);
       const listed = '<aside class="notes"><ul><li>Notes of a content slide.</li></ul></aside>';
       await roundTrip(page, page.source.replace(notes, listed));
       await caretIn(page, `${NOTES} li`, 'Notes');
-      await openPath(page, ['Format', 'Text']);
-      await choose(page, 'Paragraphs');
+      await exec(page, 'text.list.none');
       await roundTrip(page, page.source.replace(listed, notes));
       assert.deepEqual(page.errors, []);
     });
@@ -1005,7 +966,8 @@ describe('the keys and Bold in the speaker notes', () => {
     test(`the speaker notes take every key that types a character, also ) of Shift+0 (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURES);
       await notesCaret(page);
-      await exec(page, 'notes.zoomIn');
+      const size = await page.evaluate(`getComputedStyle(${NOTES}).fontSize`);
+      await press(page, 'Mod+=');
       await wait(page);
       const font = await page.evaluate(`getComputedStyle(${NOTES}).fontSize`);
       for (const key of Object.keys(REAL)) {
@@ -1015,6 +977,7 @@ describe('the keys and Bold in the speaker notes', () => {
         assert.equal(await page.evaluate(`${NOTES}.textContent`), before + key, `the key ${key} is not typed into the notes`);
       }
       assert.equal(await page.evaluate(`getComputedStyle(${NOTES}).fontSize`), font, 'a key resets the zoom of the notes');
+      assert.notEqual(font, size, 'the key does not zoom the notes');
       assert.match(await render(page), /typeface of the slides\.\)!@\?dg<\/aside>/);
       assert.deepEqual(page.errors, []);
     });

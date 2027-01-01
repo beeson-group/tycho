@@ -14,6 +14,7 @@ import { ExportQueue, STEPS_MAX, VIDEOS_MAX, localVideoFile, offline, pageSteps,
 import { stage, stageProxy } from '../server/stage.ts';
 import { hashToken } from '../server/store.ts';
 import { startAppServer } from '../server/http.ts';
+import { unzip } from '../../test/helpers/pptx.mjs';
 import { SMALL } from '../../test/helpers/small.mjs';
 
 const send = (url, init = {}) =>
@@ -157,6 +158,11 @@ test('server export queue builds single, zip, dark/light PDF, and PPTX with view
   assert.equal(zipBytes.subarray(0, 2).toString('utf8'), 'PK');
   assert.ok(zipBytes.includes(Buffer.from('theme/beeson.js')));
 
+  const index = `${srv.url}/api/projects/${project.id}/files/index.html`;
+  const { text: html } = await (await send(index, { headers: { Cookie: alice.cookie } })).json();
+  const noted = html.replace('</section>', '<aside class="notes">Before \\(x^2\\) after.</aside></section>');
+  assert.ok((await send(index, { method: 'PUT', headers: { Cookie: alice.cookie }, body: noted })).ok);
+
   const pdfDarkRes = await send(`${srv.url}/api/projects/${project.id}/exports`, {
     method: 'POST',
     headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
@@ -203,6 +209,7 @@ test('server export queue builds single, zip, dark/light PDF, and PPTX with view
   assert.equal(pdfLightBytes.subarray(0, 5).toString('utf8'), '%PDF-');
   assert.notEqual(pdfDarkBytes.compare(pdfLightBytes), 0);
   assert.equal(pptxBytes.subarray(0, 2).toString('utf8'), 'PK');
+  assert.match(unzip(pptxBytes).get('ppt/notesSlides/notesSlide1.xml').toString('utf8'), /Before \\\(x\^2\\\) after\./);
 });
 
 function posters(file) {

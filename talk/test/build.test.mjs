@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -96,6 +96,23 @@ test('the theme bundle carries none of the editor, which is all in theme/editor.
   const editor = readFileSync(resolve('theme/editor.js'), 'utf8');
   for (const mark of ['BeesonEditor', 'beeson-edit', 'showOpenFilePicker']) assert.ok(!theme.includes(mark), `${mark} is in theme/beeson.js`);
   assert.ok(editor.includes('BeesonEditor'));
+});
+
+test('the notes plugin of reveal.js is not vendored when its check of the sender is not found exactly once', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-vendor-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const plugin = readFileSync(resolve('node_modules/reveal.js/dist/plugin/notes.js'), 'utf8');
+  mkdirSync(join(root, 'node_modules'));
+  for (const name of ['esbuild', 'highlight.js']) symlinkSync(resolve('node_modules', name), join(root, 'node_modules', name), 'junction');
+  cpSync(resolve('scripts/vendor.mjs'), join(root, 'scripts/vendor.mjs'));
+  cpSync(resolve('node_modules/reveal.js'), join(root, 'node_modules/reveal.js'), { recursive: true });
+  for (const changed of [plugin.replaceAll('event.origin', 'event.source.origin'), plugin + plugin]) {
+    writeFileSync(join(root, 'node_modules/reveal.js/dist/plugin/notes.js'), changed);
+    const run = spawnSync(process.execPath, [join(root, 'scripts/vendor.mjs')], { encoding: 'utf8' });
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /the check of the sender is found (0|2) times in the notes plugin of reveal\.js/);
+    assert.ok(!existsSync(join(root, 'theme/vendor/reveal/notes.js')));
+  }
 });
 
 test('CodeMirror is in theme/vendor/codemirror/codemirror.js, which the editor loads on first use, and not in theme/editor.js', () => {

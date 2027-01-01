@@ -6,7 +6,7 @@ import { columnName, emptyRows, grow, isNumeric, layoutCells, numericColumns, pa
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, drag, editorPage, frames, press, render, saveAndReopen, selectFigure, state, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, editorPage, frames, panes, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys } from './helpers/editor.mjs';
 
 const LAYOUTS_DECK = 'test/pages/editor-layouts.html';
 const TABLES_DECK = 'test/pages/editor-tables.html';
@@ -319,30 +319,6 @@ for (const platform of ['mac', 'other']) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`Rule Below displays a thin rule under the selected cells, and again takes it off (${platform})`, async (t) => {
-    const page = await open(platform, LAYOUTS_DECK);
-    t.after(() => page.close?.());
-    await show(page, '.reveal .slides table');
-    await click(page, cellSelector(1, 0));
-    await click(page, cellSelector(1, 1), { modifiers: 'Shift' });
-    await settle(page);
-    assert.equal((await page.evaluate(`window.BeesonEditor.state('table.ruleBelow')`)).checked, false);
-    await page.evaluate(`window.BeesonEditor.exec('table.ruleBelow')`);
-    await settled(page);
-    await byteExact(page, [[layoutTable(LAYOUT_ROWS), layoutTable(LAYOUT_ROWS.map((r, i) => (i === 1 ? r.replaceAll('<td>', '<td class="rule-below">') : r)))]]);
-    assert.equal(await page.evaluate(`window.BeesonEditor.state('edit.undo').label`), 'Undo Rule Below');
-    assert.equal((await page.evaluate(`window.BeesonEditor.state('table.ruleBelow')`)).checked, true);
-    const rule = (r, c) => page.evaluate(`getComputedStyle(document.querySelector(${js(cellSelector(r, c))})).borderBottom`);
-    assert.equal(await rule(1, 1), await rule(0, 1), 'the rule is not drawn as the rule under the header row');
-    assert.notEqual(await rule(1, 1), await rule(2, 1));
-    await page.evaluate(`window.BeesonEditor.exec('table.ruleBelow')`);
-    await settle(page);
-    assert.equal(await render(page), page.source, 'a second Rule Below takes the rule off');
-    await press(page, 'Mod+Z');
-    await settle(page);
-    await roundTrip(page);
-  });
-
   if (platform === 'other') test(`an arrow key at the edge of a cell goes to the cell beside it (${platform})`, async (t) => {
     const page = await open(platform, LAYOUTS_DECK);
     t.after(() => page.close?.());
@@ -475,8 +451,8 @@ for (const platform of ['mac', 'other']) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`Header Row and Numbers at the Right are switches of the table (${platform})`, async (t) => {
-    let page = await open(platform, LAYOUTS_DECK);
+  if (platform === 'other') test(`Header Row is a switch of the table (${platform})`, async (t) => {
+    const page = await open(platform, LAYOUTS_DECK);
     t.after(() => page.close?.());
     const table = layoutTable(LAYOUT_ROWS);
     await show(page, '.reveal .slides table');
@@ -487,17 +463,6 @@ for (const platform of ['mac', 'other']) {
     await byteExact(page, [[table, layoutTable(['<tr><td>Family</td><td>Period</td></tr>', ...LAYOUT_ROWS.slice(1)])]]);
     assert.equal(await page.evaluate(`window.BeesonEditor.state('table.header').checked`), false);
     assert.deepEqual(await focusCell(page), [1, 1]);
-    await roundTrip(page);
-    await page.close();
-    page = await open(platform, LAYOUTS_DECK);
-    await show(page, '.reveal .slides table');
-    await clickText(page, cellSelector(1, 0));
-    assert.equal(await page.evaluate(`window.BeesonEditor.state('table.numbersRight').checked`), false);
-    await page.evaluate(`window.BeesonEditor.exec('table.numbersRight')`);
-    await settle(page);
-    const right = (s) => s.replace(/<(t[dh])>(Period|\\\(\d\.\d\d\\\))</g, '<$1 style="text-align: right">$2<');
-    await byteExact(page, [[table, layoutTable(LAYOUT_ROWS.map(right))]]);
-    assert.equal(await page.evaluate(`window.BeesonEditor.state('table.numbersRight').checked`), true);
     await roundTrip(page);
   });
 
@@ -541,8 +506,8 @@ for (const platform of ['mac', 'other']) {
     await show(page, '.reveal .slides table');
     await clickText(page, cellSelector(1, 0));
     await settle(page);
-    assert.equal(await page.evaluate(`document.querySelector('${panel} .ed-panes')?.dataset.pane`), 'table');
-    assert.equal(await page.evaluate(`document.querySelector('${panel} .ed-note')?.textContent`), '3 rows, 2 columns, cell A2');
+    assert.deepEqual(await panes(page), ['text', 'table', 'arrange']);
+    assert.equal(await page.evaluate(`document.querySelector('${panel} [data-pane="table"] .ed-note')?.textContent`), '3 rows, 2 columns, cell A2');
     const below = await page.evaluate(`(() => { const r = document.querySelector('${panel} button[title^="Add Row Below"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     await click(page, below);
     await settle(page);
@@ -726,7 +691,7 @@ for (const platform of ['mac', 'other']) {
     await page.evaluate(`window.BeesonEditor.exec('table.selectRow')`);
     await settle(page);
     assert.deepEqual(await marked(page), ['A', 'B', 'C', '2', '3']);
-    await clickText(page, cellSelector(2, 1), { button: 'right' });
+    await click(page, cellSelector(2, 1), { button: 'right' });
     await settle(page);
     assert.deepEqual(await marked(page), ['A', 'B', 'C', '2', '3']);
     const items = await page.evaluate(`[...document.querySelectorAll('[role=menu][aria-label="cell menu"] [role=menuitem]')].map((r) => r.textContent)`);
@@ -884,7 +849,7 @@ for (const platform of ['other']) {
     await roundTrip(page);
   });
 
-  test(`a drag of the last border widens the last column, and Resize Column to Fit Content sets it on one line (${platform})`, async (t) => {
+  test(`a drag of the last border sets the width of the last column alone, and its words are on one line again when it is as wide as before (${platform})`, async (t) => {
     const page = await open(platform, TABLES_DECK);
     t.after(() => page.close?.());
     await show(page, 1);
@@ -897,99 +862,17 @@ for (const platform of ['other']) {
     })()`);
     assert.equal(await lines(), 1);
     const before = await firstRow(page);
-    await drag(page, '.beeson-table-bars .grip[data-grip="2"]', { dx: -before.content[2] * before.scale * 0.6 });
+    const narrower = before.content[2] * before.scale * 0.6;
+    await drag(page, '.beeson-table-bars .grip[data-grip="2"]', { dx: -narrower });
     await settle(page);
     assert.ok(await lines() > 1, 'Earth and Moon is on one line in a narrow column');
-    await page.evaluate(`window.BeesonEditor.exec('table.fitColumn')`);
+    await drag(page, '.beeson-table-bars .grip[data-grip="2"]', { dx: narrower + 4 });
     await settle(page);
     assert.equal(await lines(), 1);
     const [a, b, c] = writtenWidths(await render(page));
     assert.deepEqual([a, b], [null, null]);
-    near(c, before.content[2], 'the fitted column');
-    assert.equal(await page.evaluate(`window.BeesonEditor.state('edit.undo').label`), 'Undo Resize Column to Fit Content');
+    assert.ok(c >= before.content[2], `the last column is ${c} px wide, and its words ${before.content[2]} px`);
     await roundTrip(page, 2);
-  });
-
-  test(`Distribute Columns Evenly makes the columns as wide as each other in the same width (${platform})`, async (t) => {
-    const page = await open(platform, TABLES_DECK);
-    t.after(() => page.close?.());
-    await show(page, 1);
-    await clickText(page, cellSelector(2, 0));
-    const before = await firstRow(page);
-    await page.evaluate(`window.BeesonEditor.exec('table.distributeColumns')`);
-    await settle(page);
-    const after = await firstRow(page);
-    const each = before.outer.reduce((x, y) => x + y) / 3;
-    for (const [i, w] of after.outer.entries()) near(w, each, `the column ${i}`);
-    near(after.table, before.table, 'the table');
-    assert.ok(writtenWidths(await render(page)).every((w) => w !== null));
-    await roundTrip(page);
-  });
-
-  test(`Distribute Columns Evenly in a range of two columns keeps the third (${platform})`, async (t) => {
-    const page = await open(platform, TABLES_DECK);
-    t.after(() => page.close?.());
-    await show(page, 1);
-    const before = await firstRow(page);
-    await dragCells(page, [2, 1], [3, 2]);
-    await page.evaluate(`window.BeesonEditor.exec('table.distributeColumns')`);
-    await settle(page);
-    const after = await firstRow(page);
-    near(after.outer[1], (before.outer[1] + before.outer[2]) / 2, 'the column B');
-    near(after.outer[2], (before.outer[1] + before.outer[2]) / 2, 'the column C');
-    near(after.outer[0], before.outer[0], 'the column A');
-    assert.equal(writtenWidths(await render(page))[0], null);
-    assert.ok(await asRange(page));
-    await roundTrip(page);
-  });
-}
-
-for (const platform of ['mac', 'other']) {
-  const autoAlign = (page) => (platform === 'mac' ? press(page, 'Alt+Mod+U') : page.evaluate(`window.BeesonEditor.exec('table.autoAlign')`));
-
-  if (platform === 'other') test(`Auto-Align sets a column of numbers at the right in the style of its cells (${platform})`, async (t) => {
-    const page = await open(platform, TABLES_DECK);
-    t.after(() => page.close?.());
-    await show(page, 1);
-    await clickText(page, cellSelector(2, 0));
-    await autoAlign(page);
-    await settle(page);
-    const right = (r) => r.replace(/<(t[dh])>((?:\\\(0\.01215\\\)|2\.53e-5|2\.37e-4|Mass ratio))</, '<$1 style="text-align: right">$2<');
-    await byteExact(page, [[tbodyTable(PLAIN_ROWS), tbodyTable(PLAIN_ROWS.map(right))]]);
-    assert.equal(await page.evaluate(`window.BeesonEditor.state('edit.undo').label`), 'Undo Auto-Align');
-    assert.equal((await page.evaluate(`window.BeesonEditor.state('table.autoAlign')`)).enabled, false);
-    await roundTrip(page);
-  });
-
-  if (platform === 'other') test(`Auto-Align in a range sets only the cells of the range (${platform})`, async (t) => {
-    const page = await open(platform, TABLES_DECK);
-    t.after(() => page.close?.());
-    await show(page, 1);
-    await dragCells(page, [2, 0], [3, 2]);
-    assert.deepEqual(await marked(page), ['A', 'B', 'C', '3', '4']);
-    await autoAlign(page);
-    await settle(page);
-    await byteExact(page, [[tbodyTable(PLAIN_ROWS), tbodyTable([
-      ...PLAIN_ROWS.slice(0, 2),
-      '<tr><td>Europa</td><td style="text-align: right">2.53e-5</td><td>Jupiter</td></tr>',
-      '<tr><td>Titan</td><td style="text-align: right">2.37e-4</td><td>Saturn</td></tr>',
-    ])]]);
-    assert.ok(await asRange(page));
-    await roundTrip(page);
-  });
-
-  test(`Auto-Align sets a word at the right at the left again, as the theme sets a text (${platform})`, async (t) => {
-    const page = await open(platform, TABLES_DECK);
-    t.after(() => page.close?.());
-    await show(page, 2);
-    await clickText(page, cellSelector(2, 0));
-    await autoAlign(page);
-    await settle(page);
-    await byteExact(page, [[
-      '<tr><th>Orbit</th><th>Period</th></tr>\n      <tr><td style="text-align: right">Halo</td><td>14.8</td></tr>\n      <tr><td>Lyapunov</td><td>2.69</td></tr>',
-      `<tr><th>Orbit</th><th style="text-align: right">Period</th></tr>\n      <tr><td>Halo</td>${R}14.8</td></tr>\n      <tr><td>Lyapunov</td>${R}2.69</td></tr>`,
-    ]]);
-    await roundTrip(page);
   });
 }
 
@@ -1115,11 +998,8 @@ describe('the Table pane, merged cells, and locked controls', () => {
       await exec(page, 'insert.table', { rows: 3, columns: 3 });
       await sleep(100);
       await settle(page);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'table');
+      assert.ok((await panes(page)).includes('table'));
       assert.deepEqual(await overflowing(page), []);
-      for (const id of ['table.distributeColumns', 'table.fitColumn']) {
-        assert.equal(await page.evaluate(`document.querySelectorAll('${PANEL} [data-command="${id}"]').length`), 1, id);
-      }
     });
   }
 
@@ -1154,18 +1034,18 @@ describe('the Table pane, merged cells, and locked controls', () => {
   }
 
   const controls = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} :is(button, input, textarea, select)')]
-  .filter((e) => e.getAttribute('role') !== 'tab' && e.getClientRects().length)
+  .filter((e) => e.getClientRects().length)
   .map((e) => ({ name: e.textContent.trim() || e.getAttribute('aria-label') || e.name || e.type, command: e.dataset.command ?? null, on: !e.disabled }))`);
 
   const menuItems = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu [role^=menuitem]')]
   .map((e) => ({ text: e.textContent.trim(), on: e.getAttribute('aria-disabled') !== 'true' }))`);
 
   const CHANGES = [
-    'media.replace', 'figure.alt', 'figure.decorative', 'figure.invert', 'figure.mode.dark', 'image.editMask', 'image.crop',
+    'media.replace', 'figure.invert', 'figure.mode.dark', 'image.editMask',
     'edit.cut', 'element.delete', 'selection.editText', 'arrange.align.left', 'arrange.order.back', 'arrange.nudge.left',
     'steps.add',
   ];
-  const KEPT = ['Copy', 'Paste', 'Duplicate', 'Save as Picture…', 'Unlock'];
+  const KEPT = ['Copy', 'Paste', 'Duplicate', 'Save as Picture…', 'Lock'];
 
   for (const platform of ['mac', 'other']) {
     test(`a locked figure cannot be changed from the inspector, the menus, or its context menu until it is unlocked (${platform})`, async (t) => {
@@ -1182,16 +1062,14 @@ describe('the Table pane, merged cells, and locked controls', () => {
       assert.equal((await state(page, 'arrange.unlock')).enabled, true);
       assert.equal((await state(page, 'edit.copy')).enabled, true);
       for (const id of CHANGES) assert.equal((await state(page, id)).enabled, false, `${id} is enabled on a locked figure`);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'image');
-      assert.deepEqual((await controls(page)).filter((c) => c.on), [], 'the Image pane has enabled controls');
-      await clickText(page, `${PANEL} [role=tab]:last-child`);
-      await settle(page);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'arrange');
-      assert.deepEqual((await controls(page)).filter((c) => c.on).map((c) => c.command), ['arrange.unlock'], 'the Arrange pane has enabled controls other than Unlock');
+      assert.deepEqual(await panes(page), ['image', 'arrange']);
+      assert.deepEqual((await controls(page)).filter((c) => c.on).map((c) => c.name), ['Arrange'], 'a locked figure has enabled controls');
+      await showPane(page, 'arrange');
+      assert.deepEqual((await controls(page)).filter((c) => c.on).map((c) => c.name), ['Arrange', 'Lock'], 'the Arrange pane of a locked figure has enabled controls other than Lock');
       await click(page, figure, { button: 'right' });
       await settle(page);
       const on = (await menuItems(page)).filter((i) => i.on).map((i) => i.text);
-      assert.ok(on.some((text) => text.startsWith('Unlock')), 'Unlock is not in the context menu');
+      assert.ok(on.some((text) => text.startsWith('Lock')), 'Lock is not in the context menu');
       assert.deepEqual(on.filter((text) => !KEPT.some((k) => text.startsWith(k))), [], 'the context menu has enabled items that change the figure');
       await press(page, 'Escape');
       const edited = await roundTrip(page);
@@ -1294,7 +1172,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
       const clip = `clip-${mode}`;
       await clickText(page, video);
       await settle(page);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'video');
+      assert.deepEqual(await panes(page), ['video', 'arrange']);
       const button = await page.evaluate(`[...document.querySelectorAll('${PANEL} [data-command="media.poster"]')].map((b) => [b.textContent.trim(), b.title])[0]`);
       const before = (await page.evaluate('window.BeesonEditor.status()')).message;
       await click(page, `${PANEL} [data-command="media.poster"]`);
@@ -1599,23 +1477,16 @@ describe('a table selected as an object', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a drag of the line between two rows or two columns inside a table sets the height of the row or the widths of the columns (${platform})`, async (t) => {
+    if (platform === 'other') test(`a drag of the line between two columns inside a table sets their widths, and a drag of the line between two rows selects their cells (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: 'test/pages/editor-tables.html', n: 1 });
       await clickText(page, cellOf(1, 0));
       await frames(page);
-      const rowBox = (r) => page.evaluate(`(() => { const b = document.querySelectorAll('.reveal section.present table tr')[${r}].getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; })()`);
       const cellBox = (r, c) => page.evaluate(`(() => { const b = document.querySelector(${js(cellOf(r, c))}).getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom }; })()`);
-      const [r1, r2] = [await rowBox(1), await rowBox(2)];
       const b = await cellBox(1, 1);
-      await drag(page, { x: (b.left + b.right) / 2, y: r1.bottom }, { dy: 40, steps: 10 });
+      await drag(page, { x: (b.left + b.right) / 2, y: b.bottom - 1 }, { dy: (b.bottom - b.top) / 2, steps: 10 });
       await frames(page);
-      const [n1, n2] = [await rowBox(1), await rowBox(2)];
-      assert.ok(Math.abs(n1.bottom - n1.top - (r1.bottom - r1.top) - 40) < 3, `the row above the line is ${n1.bottom - n1.top - (r1.bottom - r1.top)} px higher for a drag of 40 px`);
-      assert.ok(Math.abs(n2.bottom - n2.top - (r2.bottom - r2.top)) < 1, 'the row below the line changes its height');
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Resize Row');
-      assert.equal([...(await render(page)).matchAll(/<tr style="height: \d+px">/g)].length, 1, 'the height is not written into the one row');
-      await roundTrip(page);
-
+      assert.match(await page.evaluate(PANE_NOTE), /cells B2:B3$/, 'a drag of the line between two rows does not select their cells');
+      assert.equal(await render(page), page.source, 'a drag of the line between two rows edits the file');
       await clickText(page, cellOf(1, 0));
       await frames(page);
       const [a, c] = [await cellBox(2, 1), await cellBox(2, 2)];

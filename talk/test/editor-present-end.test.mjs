@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, frames, press, render, saveAndReopen, selectFigure } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, press, render, saveAndReopen, selectFigure, showPane } from './helpers/editor.mjs';
 
 const SHOWN_AT = `(() => { const heading = (s) => s?.querySelector('h1, h2')?.textContent; const shown = document.querySelector('dialog.beeson-edit-presenter .shot.current .pic')?.shadowRoot?.querySelector('.slides > section'); return [...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => heading(s) === heading(shown)) + 1; })()`;
 
@@ -115,8 +115,7 @@ describe('the end of Present past its last slide', () => {
     test(`the Caption switch of the Image pane shows an empty caption, which Caption takes off again (${platform})`, async (t) => {
       const page = await load(t, platform, 0, 'test/pages/editor-multi.html');
       await selectFigure(page, 'img.for-light');
-      await click(page, await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === 'Image'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
-      await frames(page);
+      await showPane(page, 'image');
       await clickText(page, await switchAt(page));
       await sleep(150);
       const shown = `!!document.querySelector('figure > figcaption')`;
@@ -166,6 +165,7 @@ describe('the end of Present past its last slide', () => {
       const page = await present(t, platform, 0);
       await press(page, 'Escape');
       await page.waitFor(`!document.querySelector('.beeson-edit-show')`);
+      await page.waitFor(`[...document.querySelectorAll('.beeson-edit-nav .row .pic')].every((pic) => pic.shadowRoot?.querySelector('.beeson-thumb') && !pic.hasAttribute('data-due'))`);
       await frames(page);
       await page.send('Tracing.start', { transferMode: 'ReturnAsStream', traceConfig: { includedCategories: ['devtools.timeline'] } });
       await page.evaluate(`document.querySelector('.beeson-edit-menubar [role="menuitem"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`);
@@ -180,7 +180,7 @@ describe('the end of Present past its last slide', () => {
         text += part.base64Encoded ? Buffer.from(part.data, 'base64').toString('utf8') : part.data;
         eof = part.eof;
       }
-      const styled = JSON.parse(text).traceEvents.filter((e) => e.name === 'UpdateLayoutTree').map((e) => e.args.elementCount);
+      const styled = JSON.parse(text).traceEvents.filter((e) => e.name === 'UpdateLayoutTree' && 'elementCount' in e.args).map((e) => e.args.elementCount);
       assert.ok(styled.length, 'the trace has no computation of a style');
       const whole = await page.evaluate(`document.querySelectorAll('body *').length`);
       assert.ok(Math.max(...styled) < whole / 4, `of ${whole} elements the style of ${Math.max(...styled)} elements is computed`);

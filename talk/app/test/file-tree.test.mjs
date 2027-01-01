@@ -616,6 +616,7 @@ test(
     await scheme(page);
     await dropFiles(['halo.png'], blank);
     await until(() => existsSync(join(running.pool.projectDir(id), 'figures', 'halo.png')), 'a file dropped on the tree to go to the folder of its type');
+    await page.waitFor(`!!${ROW('figures/halo.png')}`, 10_000);
     await dropFiles(['halo.png', 'run.py'], await centerOf(page, ROW('src')));
     await until(() => ['halo.png', 'run.py'].every((n) => existsSync(join(running.pool.projectDir(id), 'src', n))), 'two files dropped on src to go into src');
     await page.waitFor(`!!${ROW('src/run.py')}`, 5000);
@@ -1110,6 +1111,70 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
   await page.evaluate(`${ROW('figures')}.click()`);
   await page.waitFor(`!!${ROW('figures/box.svg')}`, 5000);
   assert.deepEqual(await menuOf('figures/box.svg'), ['Download']);
+});
+
+test('the Delete key opens the menu of a file with Cancel and Delete, and only the red button deletes, at 1440 and 390 px', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t, { deckPort: 0 });
+  const deck = new URL(running.deckOrigin).origin;
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1440, height: 900 });
+  await page.goto(`${running.url}/`);
+  await page.evaluate(
+    `fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: 'owner', name: 'owner', isOrgMember: true }) })`,
+  );
+  for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844, mobile: true }]) {
+    await page.send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 1, mobile: false, ...size });
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: !!size.mobile });
+    const { id, inDeck } = await openTalk(page, running, deck, `Delete at ${size.width}`);
+    const file = join(running.pool.projectDir(id), 'data', 'orbits.csv');
+    await page.evaluate(`window.confirm = () => (window.asked = true); fetch('/api/projects/${id}/files/data/orbits.csv', { method: 'PUT', headers: { 'x-slides-app': '1' }, body: 'x' }).then((r) => r.status)`);
+    await inDeck(`${SWITCH('Files')}.click()`);
+    await page.waitFor(`!!${ROW('data')}`, 10_000);
+    await page.evaluate(`${ROW('data')}.click()`);
+    await page.waitFor(`!!${ROW('data/orbits.csv')}`, 10_000);
+    const press = async (key, keyCode, text) => {
+      for (const type of [text ? 'keyDown' : 'rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: keyCode, ...(text && type === 'keyDown' ? { text } : {}) });
+    };
+    const tap = async (sel) => {
+      const at = await centerOf(page, sel);
+      if (!size.mobile) for (const type of ['mousePressed', 'mouseReleased']) await pointer(page, type, at);
+      else for (const [type, touchPoints] of [['touchStart', [at]], ['touchEnd', []]]) await page.send('Input.dispatchTouchEvent', { type, touchPoints });
+    };
+    const focused = (text) => page.waitFor(`document.activeElement.closest('.menu') && document.activeElement.textContent === '${text}'`, 5000);
+    const places = () => page.evaluate(`[...document.querySelectorAll('.menu, .menu > *, .beeson-file-tree, .beeson-file-tree .row')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(' '); })`);
+    const closed = `!document.querySelector('.menu')`;
+
+    await page.evaluate(`${ROW('data/orbits.csv')}.querySelector('.more').click()`);
+    await page.waitFor(`!${closed}`, 5000);
+    const before = await places();
+    await tap(`document.querySelector('.menu .danger')`);
+    await focused('Cancel');
+    assert.deepEqual(await places(), before);
+    await press('Escape', 27);
+    await focused('Delete');
+    await press('Escape', 27);
+    await page.waitFor(closed, 5000);
+
+    await page.evaluate(`${ROW('data/orbits.csv')}.focus()`);
+    await press('Delete', 46);
+    await focused('Cancel');
+    assert.deepEqual(await places(), before, 'the Delete key opens the menu at another place');
+    await press('Enter', 13, '\r');
+    await focused('Delete');
+    assert.deepEqual(await places(), before);
+    await press('Escape', 27);
+    await page.waitFor(`${closed} && document.activeElement === ${ROW('data/orbits.csv')}`, 5000);
+    await press('Delete', 46);
+    await focused('Cancel');
+    assert.ok(existsSync(file));
+    await new Promise((done) => setTimeout(done, 550));
+    await tap(`document.querySelector('.menu .danger')`);
+    await page.waitFor(`${closed} && !${ROW('data/orbits.csv')} && document.activeElement.matches('.beeson-file-tree .row')`, 10_000);
+    assert.equal(existsSync(file), false);
+    assert.equal(await page.evaluate('window.asked'), undefined, 'the browser asks');
+    assert.deepEqual(page.errors.filter((e) => !/status of 401/.test(e)), []);
+  }
 });
 
 test('a renamed file stays on its slide in each open editor and after a reload, and one Undo renames it back, also from the sheet on a phone, and an open script with unsaved edits is saved under the new name', { timeout: 120_000 }, async (t) => {

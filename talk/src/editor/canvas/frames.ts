@@ -1,6 +1,6 @@
 import type { App } from '../app.ts';
 import { HOST } from '../app.ts';
-import { injectStyle } from '../ui/dom.ts';
+import { injectStyle, make } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { lockEls } from '../commands/order.ts';
 import type { Box, Guide, Handle, Spacing } from './snap.ts';
@@ -53,7 +53,8 @@ const CSS = `
 .beeson-offset.frame { transform: translateX(-100%); }
 .beeson-marquee { position: fixed; box-sizing: border-box; border: 1px solid var(--ed-select, #7048e8); background: color-mix(in srgb, var(--ed-select, #7048e8) 12%, transparent); }
 html.beeson-editing .reveal .beeson-movable:focus-visible { outline: 2px solid var(--ed-select, #7048e8); outline-offset: 6px; }
-html.beeson-dragging, html.beeson-dragging * { cursor: move !important; user-select: none !important; }
+.beeson-cursor-shield { position: fixed; inset: 0; z-index: 99999; display: none; cursor: move; user-select: none; -webkit-user-select: none; }
+html.beeson-dragging:not(.beeson-drawing-line) .beeson-cursor-shield { display: block; }
 html.beeson-band, html.beeson-band .reveal * { cursor: move; }
 html.beeson-editing .reveal .slides section img, html.beeson-editing .reveal .slides section video, html.beeson-editing .reveal .slides section .figure-box, html.beeson-editing .reveal .slides section .plate, html.beeson-editing .reveal .slides section .qr, html.beeson-editing .reveal .slides section .shape { cursor: move; }
 html.beeson-editing .reveal .slides section .shape { pointer-events: auto; }
@@ -128,6 +129,7 @@ const ROW = 23;
 
 export class Frames {
   readonly layer: HTMLDivElement;
+  readonly shield = make('div', 'beeson-cursor-shield');
   readonly hoverFrame: HTMLDivElement;
   readonly handle: HTMLDivElement;
   readonly grips: Record<Handle, HTMLDivElement>;
@@ -398,11 +400,20 @@ export function overlay(): Frames {
 export function install(app: App): void {
   const frames = new Frames(app);
   installed = frames;
-  document.body.append(frames.layer);
+  document.body.append(frames.layer, frames.shield);
   app.selection.listen(() => {
     if (!view.moving) view.readout = null;
     frames.draw();
   });
-  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => frames.draw());
+  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout', 'live'], () => frames.draw());
   app.listen('resize', () => frames.draw());
+  let pressed: Element | null = null;
+  window.addEventListener('pointerdown', (ev) => void (pressed = ev.target instanceof Element ? ev.target : null), true);
+  window.addEventListener('dblclick', (ev) => {
+    if (ev.target !== frames.shield.parentElement) return;
+    const under = document.elementFromPoint(ev.clientX, ev.clientY);
+    let el = pressed;
+    while (el && !el.contains(under)) el = el.parentElement;
+    if (el !== ev.target) el?.dispatchEvent(new MouseEvent('dblclick', ev));
+  }, true);
 }

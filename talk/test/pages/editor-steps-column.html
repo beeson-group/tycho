@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steps column deck</title>
+<link rel="stylesheet" href="../../theme/vendor/reveal/reset.css">
+<link rel="stylesheet" href="../../theme/vendor/reveal/reveal.css">
+<link rel="stylesheet" href="../../theme/vendor/fonts/stix-two-text.css">
+<link rel="stylesheet" href="../../theme/beeson.css">
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<section>
+  <h2>Heading words</h2>
+  <p class="fragment" data-fragment-index="1">Alpha words</p>
+  <ul>
+    <li class="fragment" data-fragment-index="2">First item</li>
+    <li class="fragment" data-fragment-index="3">Second item</li>
+    <li class="fragment" data-fragment-index="4">Third item</li>
+  </ul>
+  <p class="fragment" data-fragment-index="5">Omega words</p>
+  <div class="shape rounded fragment" data-fragment-index="5" style="width: 300px; height: 150px; translate: 1300px 250px"></div>
+  <div class="foot">Foot words</div>
+</section>
+
+<section>
+  <h2>Shown at once</h2>
+  <p class="fragment" data-fragment-index="1">Before the list</p>
+  <ul>
+    <li class="fragment" data-fragment-index="2">One item</li>
+    <li class="fragment" data-fragment-index="2">Two item</li>
+    <li class="fragment" data-fragment-index="2">Three item</li>
+  </ul>
+  <p class="fragment" data-fragment-index="3">After the list</p>
+</section>
+
+<section>
+  <h2>Without steps</h2>
+  <ul>
+    <li>Plain one</li>
+    <li>Plain two</li>
+  </ul>
+  <table>
+    <tbody>
+      <tr><td>Row one</td><td>saddle</td></tr>
+      <tr><td>Row two</td><td>center</td></tr>
+    </tbody>
+  </table>
+  <figure><img src="clip-a.png" alt="A clip"></figure>
+</section>
+
+<section>
+  <h2>Kinds of steps</h2>
+  <table class="fragment fade-out" data-fragment-index="1">
+    <tbody>
+      <tr><td>Point</td><td>saddle</td></tr>
+      <tr><td>Other</td><td>center</td></tr>
+    </tbody>
+  </table>
+  <video class="fragment play" data-fragment-index="2" src="clip-a.mp4" poster="clip-a.png" muted></video>
+  <pre><code class="language-python" data-line-numbers="1|2">a = 1
+b = 2</code></pre>
+  <p class="fragment" data-final>Closing words</p>
+</section>
+
+</div>
+</div>
+<script src="../../theme/vendor/reveal/reveal.js"></script>
+<script src="../../theme/vendor/reveal/notes.js"></script>
+<script src="../../theme/vendor/reveal/highlight.js"></script>
+<script src="../../theme/beeson.js"></script>
+<script>Beeson.start({});</script>
+</body>
+</html>

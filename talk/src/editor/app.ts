@@ -23,8 +23,10 @@ export type Deck = {
   on(type: string, listener: () => void): void;
 };
 
-export type Flag = 'content' | 'selection' | 'slide' | 'structure' | 'layout';
+export type Flag = 'content' | 'selection' | 'slide' | 'structure' | 'layout' | 'live';
 export const ALL: Flag[] = ['content', 'selection', 'slide', 'structure', 'layout'];
+
+const PAUSE = 250;
 
 export type Region = 'canvas' | 'text' | 'field' | 'navigator' | 'notes' | 'inspector' | 'dialog';
 
@@ -175,6 +177,8 @@ export class App {
   private readonly refreshers: { flags: Flag[]; refresh(flags: ReadonlySet<Flag>): void }[] = [];
   private pending = new Set<Flag>();
   private scheduled = false;
+  private live = false;
+  private pause = 0;
   private noted: Note | null = null;
   private notedIn: object | null = null;
 
@@ -331,6 +335,11 @@ export class App {
     const flags = this.pending;
     if (!flags.size) return;
     this.pending = new Set();
+    clearTimeout(this.pause);
+    const live = flags.size === 1 && flags.has('live');
+    if (this.live && !live) flags.add('content');
+    this.live = live;
+    if (live) this.pause = window.setTimeout(() => this.invalidate('content'), PAUSE);
     for (const r of this.refreshers) if (r.flags.some((f) => flags.has(f))) r.refresh(flags);
   }
 
@@ -342,7 +351,7 @@ export class App {
     if (active.closest('aside.notes')) return 'notes';
     if (this.caretHost() || (this.hostOf(active) && !(this.selection.kind === 'elements' && this.selection.items.some((el) => el.contains(active))))) return 'text';
     if (active.closest('.beeson-edit-nav')) return 'navigator';
-    if (active.closest('.beeson-edit-inspector, .beeson-edit-side, .beeson-edit-objects, .beeson-file-tree')) return 'inspector';
+    if (active.closest('.beeson-edit-inspector, .beeson-edit-side, .beeson-file-tree')) return 'inspector';
     return 'canvas';
   }
 }

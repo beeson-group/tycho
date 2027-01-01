@@ -3,16 +3,17 @@ import type { Entry } from './history.ts';
 import type { Pairing } from './render.ts';
 import type { TagEdit, TagState } from './tags.ts';
 import { stepViewers } from '../viewers.ts';
-import { CHILD, OFF, childrenOf, fragmentIndex, fragmentsOf, type ShownSteps, itemsOf, planOf, remapKeep, showRange, shownAt, startOf, stepAt, type Item, type Plan, type Start } from './shown-steps.ts';
+import { CHILD, OFF, childrenOf, fragmentIndex, fragmentsOf, type ShownSteps, itemsOf, moveTo, planOf, remapKeep, setStep, showRange, shownAt, startOf, stepAt, type Item, type Plan, type Start } from './shown-steps.ts';
 import { setPreview } from './canvas/frames.ts';
 import { twinOf } from './canvas/hit.ts';
+import { mathIn } from './math.ts';
 import { media as store } from './media/store.ts';
 import { codeAt, dimLines, lineRect, linesOf, stepsOf } from './commands/code.ts';
+import { kindOf } from './commands/shape.ts';
 import { deckKinds } from './commands/text.ts';
-import { numberField } from './inspector/controls.ts';
 import { injectStyle, make } from './ui/dom.ts';
 import { icon } from './ui/icons.ts';
-import { chromeSelect, closeMenus, menuOpen, openMenu, type MenuItem } from './ui/menu.ts';
+import { closeMenus, menuOpen, openMenu, type MenuItem } from './ui/menu.ts';
 
 export type Ctx = {
   pairing(): Pairing | null;
@@ -22,7 +23,6 @@ export type Ctx = {
   layout(): void;
   show(el: Element): void;
   record(entry: Entry): void;
-  tex(el: Element): string | null;
   changed(): void;
 };
 
@@ -71,7 +71,9 @@ export const classesOf = (app: App, el: Element): string[] => (app.pairing?.elem
 
 export type LineStep = { code: Element; group: number; lines: string };
 
-export type Model = { slide: Element; els: Element[]; items: Item[]; locked: boolean[]; lines: (LineStep | null)[]; plan: Plan; twins?: Map<Element, Element> };
+export type Model = { slide: Element; els: Element[]; items: Item[]; locked: boolean[]; kept: boolean[]; lines: (LineStep | null)[]; plan: Plan; twins?: Map<Element, Element> };
+
+export const isKept = (el: Element): boolean => !!el.closest('[data-locked]');
 
 const intOf = (v: string | undefined): number | null => (v !== undefined && /^\s*-?\d+\s*$/.test(v) ? Number(v) : null);
 
@@ -108,7 +110,7 @@ export function modelOf(app: App, slide: Element | null = app.current(), extra: 
     lines.splice(at, 0, ...steps);
     items.splice(at, 0, ...steps.map((_, k): Item => ({ fragment: true, index: r === null ? null : r + k, final: false })));
   }
-  return { slide, els, items, locked, lines, plan: planOf(items), twins };
+  return { slide, els, items, locked, kept: els.map(isKept), lines, plan: planOf(items), twins };
 }
 
 export const indexIn = (m: Model, el: Element): number => {
@@ -130,12 +132,12 @@ function lineRuns(m: Model): Map<Element, number[]> {
   return out;
 }
 
-function codeIndex(app: App, m: Model, plan: Plan, after: Item[], code: Element, run: number[]): number | null {
+function codeIndex(app: App, m: Model, groups: number[][], after: Item[], code: Element, run: number[]): number | null {
+  if (run.every((i) => after[i].fragment && !after[i].final && after[i].index === null)) return null;
   const at = run.map((i) => after[i].index);
   if (at.some((x) => x === null)) throw new Error('The line steps of a code box are set in its Code pane, and each of them stays a step of the slide');
   if (at.some((x, k) => x !== (at[0] as number) + k)) throw new Error('The line steps of a code box are shown at steps one after another, and another step cannot be put between them');
-  const G = plan.groups.length;
-  const last = run.every((i, k) => plan.groups[G - run.length + k]?.length === 1 && plan.groups[G - run.length + k][0] === i);
+  const last = run.every((i, k) => groups[groups.length - run.length + k]?.length === 1 && groups[groups.length - run.length + k][0] === i);
   if (intOf(app.doc.tagState(code).attrs['data-fragment-index']) === null && last) return null;
   return at[0] as number;
 }
@@ -164,7 +166,12 @@ export function listOf(el: Element | null): Element | null {
 
 export function deliveryOf(app: App, list: Element): Delivery | null {
   if (classesOf(app, list).includes('fragment')) return 'all';
-  return listItems(list).some((li) => classesOf(app, li).includes('fragment')) ? 'item' : null;
+  const items = listItems(list);
+  const m = modelOf(app, list.closest('section'), [list, ...items]);
+  const at = m ? items.map((li) => stepAt(m.plan, m.els.indexOf(li))).filter((k, i) => k >= 0 || !isKept(items[i])) : [];
+  if (!at.length || at.some((k) => k < 0)) return null;
+  const steps = new Set(at).size;
+  return steps === 1 ? 'all' : steps === at.length ? 'item' : null;
 }
 
 export function deliverPlan(plan: Plan, list: number, items: number[], by: Delivery | null): Plan {
@@ -208,7 +215,7 @@ export const MIN_DELAY = 100;
 export const AFTER_DEFAULT = 500;
 
 function autoslideOf(app: App, m: Model, i: number): number | null {
-  if (m.lines[i]) return null;
+  if (m.lines[i] || m.kept[i]) return null;
   const raw = m.locked[i] ? m.els[i].getAttribute(AUTOSLIDE) : app.doc.tagState(m.els[i]).attrs[AUTOSLIDE];
   return raw != null && /^\s*\d+\s*$/.test(raw) ? Number(raw) : null;
 }
@@ -232,13 +239,15 @@ export function startAt(app: App, m: Model, i: number, delays: Map<number, numbe
 }
 
 export function writePlan(app: App, m: Model, plan: Plan, extra: Map<Element, TagEdit> = new Map(), delays: Map<number, number> = delaysOf(app, m)): boolean {
-  const after = itemsOf(m.items, plan);
+  const after = itemsOf(m.items, plan, m.kept);
+  const { groups } = planOf(after);
+  const closed = (i: number) => m.locked[i] || m.kept[i];
   const moved = m.els.find((_, i) => m.locked[i] && !m.lines[i] && (after[i].index !== m.items[i].index || after[i].fragment !== m.items[i].fragment || after[i].final !== m.items[i].final));
   if (moved) throw new Error(`The step of the ${describe(moved, () => null).kind.toLowerCase()} in a text element cannot be changed here, and it would be renumbered by this change`);
   const edits = new Map<Element, TagEdit>(extra);
   const add = (el: Element, e: TagEdit) => edits.set(el, { ...edits.get(el), ...e, attrs: { ...edits.get(el)?.attrs, ...e.attrs } });
   m.els.forEach((el, i) => {
-    if (m.locked[i]) return;
+    if (closed(i)) return;
     const b = m.items[i];
     const a = after[i];
     const e: TagEdit = {};
@@ -253,31 +262,32 @@ export function writePlan(app: App, m: Model, plan: Plan, extra: Map<Element, Ta
   });
   const pairing = app.pairing;
   for (const el of m.slide.querySelectorAll('[data-keep]')) {
-    if (!pairing?.elements.get(el)?.open) continue;
+    if (!pairing?.elements.get(el)?.open || isKept(el)) continue;
     const value = app.doc.tagState(el).attrs['data-keep'];
     if (!value || !/^\s*\d+\s*$/.test(value)) continue;
     const n = remapKeep(Number(value), m.items, after);
     if (n !== Number(value)) add(el, { attrs: { 'data-keep': String(n) } });
   }
   const want = new Map<number, number>();
-  const firstTagged = (g: number[]) => [...g].sort((a, b) => a - b).find((i) => !m.locked[i]);
-  plan.groups.forEach((g, k) => {
+  const firstTagged = (g: number[]) => [...g].sort((a, b) => a - b).find((i) => !closed(i));
+  groups.forEach((g, k) => {
     const d = k ? delays.get(Math.min(...g)) : undefined;
-    const at = d === undefined ? undefined : firstTagged(plan.groups[k - 1]);
+    const at = d === undefined ? undefined : firstTagged(groups[k - 1]);
     if (d !== undefined && at !== undefined) want.set(at, d);
   });
   const end = delays.get(-1);
-  const lastAt = plan.groups.length ? firstTagged(plan.groups[plan.groups.length - 1]) : undefined;
+  const lastAt = groups.length ? firstTagged(groups[groups.length - 1]) : undefined;
   if (end !== undefined && lastAt !== undefined) want.set(lastAt, end);
-  const touched = new Set([...m.plan.groups.flat(), ...plan.groups.flat()]);
+  const touched = new Set([...m.plan.groups.flat(), ...groups.flat()]);
   m.els.forEach((el, i) => {
-    if (m.locked[i] || !touched.has(i)) return;
+    if (closed(i) || !touched.has(i)) return;
     const now = app.doc.tagState(el).attrs[AUTOSLIDE] ?? null;
     const w = want.has(i) ? String(want.get(i)) : null;
     if (now !== w) add(el, { attrs: { [AUTOSLIDE]: w } });
   });
   for (const [code, run] of lineRuns(m)) {
-    const want = codeIndex(app, m, plan, after, code, run);
+    if (isKept(code)) continue;
+    const want = codeIndex(app, m, groups, after, code, run);
     if (want !== intOf(app.doc.tagState(code).attrs['data-fragment-index'])) add(code, { index: want });
   }
   for (const [el, e] of edits) if (e.attrs && !Object.keys(e.attrs).length) delete e.attrs;
@@ -303,7 +313,7 @@ export function effectEdit(state: TagState, effect: Effect): TagEdit {
 
 const KINDS: [string, string][] = [['.r-stack > *', 'Stack child'], ['h1, h2, h3', 'Heading'], ['.foot', 'Footnote'], ['li', 'Item'], ['ul, ol', 'List'], ['td, th', 'Table cell'], ['cite', 'Citation'], ['p', 'Paragraph'], ['div.math', 'Formula'], ['table', 'Table'], ['tr', 'Table row'], ['pre, code', 'Code'], ['blockquote', 'Quotation'], ['video', 'Video'], ['tycho-viewer', 'Scene'], ['.qr', 'QR code'], ['.caption', 'Caption'], ['.backdrop', 'Backdrop'], ['.surface', 'Surface'], ['.plot', 'Plot'], ['[data-plot-show], [data-plot-tab], [data-plot-hide]', 'Plot step'], ['[data-surface-state]', 'Surface step'], ['.tikz > [data-part]', 'Figure step'], ['.tikz', 'TikZ figure'], ['img, figure, .figure-box, .plate', 'Figure'], ['svg.line', 'Line'], ['.shape', 'Shape']];
 
-function textOf(el: Element, tex: Ctx['tex']): string {
+function textOf(el: Element, tex: (el: Element) => string | null): string {
   let out = '';
   for (const child of el.childNodes) {
     if (child.nodeType === Node.TEXT_NODE) out += child.nodeValue ?? '';
@@ -325,12 +335,12 @@ function sceneTitle(el: Element): string {
   return el.shadowRoot?.querySelector('h1')?.textContent || (el.getAttribute('src')?.split('/').pop() ?? 'tycho scene');
 }
 
-export function describe(el: Element, tex: Ctx['tex']): { kind: string; text: string } {
+export function describe(el: Element, tex: (el: Element) => string | null): { kind: string; text: string } {
   const theorem = el.matches('p.theorem') ? deckKinds()[el.getAttribute('data-kind') || 'theorem']?.title ?? 'Theorem' : null;
   const kind = theorem ?? KINDS.find(([selector]) => el.matches(selector))?.[1] ?? (el.localName === 'span' ? 'Text' : el.localName);
   const media = el.matches('img, video') ? el : el.querySelector('img, video');
   let text = textOf(el, tex).replace(/\s+/g, ' ').trim();
-  if (!text && media) text = media.getAttribute('alt') || (store.pathOf(media.getAttribute('src') ?? media.querySelector('source')?.getAttribute('src') ?? null) ?? '').split('/').pop() || '';
+  if (!text && media) text = (store.pathOf(media.getAttribute('src') ?? media.querySelector('source')?.getAttribute('src') ?? null) ?? '').split('/').pop() || '';
   if (!text && el.matches('tycho-viewer')) text = sceneTitle(el);
   if (!text && el.matches('cite')) text = el.getAttribute('data-n') || el.getAttribute('data-key') || '';
   if (!text) {
@@ -347,19 +357,6 @@ export function describeLines(l: LineStep): { kind: string; text: string } {
   return { kind, text: text.length > 90 ? `${text.slice(0, 90)}…` : text };
 }
 
-export const STARTS: [StartKind, string][] = [['click', 'On Click'], ['with', 'With Previous'], ['after', 'After Previous']];
-
-const seconds = (ms: number): string => String(Math.round(ms / 100) / 10);
-
-function fullText(text: string): HTMLElement {
-  const el = make('span', 'text', text);
-  if (text) el.title = text;
-  return el;
-}
-
-export const startLabel = (start: StartKind | null, delay: number | null): string =>
-  start === 'after' ? `After Previous, ${seconds(delay ?? 0)} s` : start === 'with' ? 'With Previous' : 'On Click';
-
 export function afterable(m: Model, i: number): boolean {
   const g = m.plan.groups.findIndex((g) => g.includes(i));
   if (g < 0) return false;
@@ -367,149 +364,53 @@ export function afterable(m: Model, i: number): boolean {
   return !!before?.some((x) => !m.locked[x]);
 }
 
-function startGlyph(start: 'with' | 'after'): SVGSVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 10 10');
-  svg.setAttribute('width', '9');
-  svg.setAttribute('height', '9');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.classList.add('start', start);
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', start === 'with' ? 'M5 1.5v7M1.5 5h7' : 'M5 .9a4.1 4.1 0 1 1 0 8.2 4.1 4.1 0 0 1 0-8.2zM5 2.8V5l1.6 1.1');
-  path.setAttribute('fill', 'none');
-  path.setAttribute('stroke', 'currentColor');
-  path.setAttribute('stroke-width', '1.3');
-  path.setAttribute('stroke-linecap', 'round');
-  svg.append(path);
-  return svg;
-}
-
-export const rowAnchor = (chip: Element, row: Element): DOMRect => {
-  const c = chip.getBoundingClientRect();
-  const r = row.getBoundingClientRect();
-  return new DOMRect(c.left, r.top, c.width, r.height);
-};
-
-export function popover(menu: HTMLElement, row: Element, beside = false): void {
-  const m = menu.getBoundingClientRect();
-  const r = row.getBoundingClientRect();
-  if (!beside && (m.bottom <= r.top || m.top >= r.bottom)) return;
-  const pad = 4;
-  const left = r.left - m.width - 6 >= pad ? r.left - m.width - 6 : Math.min(innerWidth - m.width - pad, r.right + 6);
-  const top = Math.max(pad, Math.min(r.top - 6, innerHeight - m.height - pad));
-  menu.style.left = `${Math.round(left)}px`;
-  menu.style.top = `${Math.round(top)}px`;
-}
-
-function follow(menu: HTMLElement, row: Element): void {
-  const top = row.getBoundingClientRect().top;
-  const shift = () => {
-    if (!menu.isConnected || !row.isConnected) return;
-    const dy = row.getBoundingClientRect().top - top;
-    if (dy) menu.style.top = `${Math.round(menu.getBoundingClientRect().top + dy)}px`;
-  };
-  window.addEventListener('pointerup', shift, { once: true, capture: true });
-}
-
-function grip(): SVGSVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 8 14');
-  svg.setAttribute('width', '8');
-  svg.setAttribute('height', '14');
-  svg.setAttribute('aria-hidden', 'true');
-  for (const [cx, cy] of [[2, 3], [6, 3], [2, 7], [6, 7], [2, 11], [6, 11]]) {
-    const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-    c.setAttribute('cx', String(cx));
-    c.setAttribute('cy', String(cy));
-    c.setAttribute('r', '1.1');
-    c.setAttribute('fill', 'currentColor');
-    svg.append(c);
-  }
-  return svg;
-}
-
-const P = 'html.beeson-editor .beeson-edit-inspector .beeson-edit-side';
+const P = 'html.beeson-editor .beeson-edit-side';
+const ANY = 'html.beeson-editor :is(.beeson-edit-side, .beeson-steps-ghost)';
 const CSS = `
 .beeson-edit-side { display: none; flex-direction: column; }
 html.beeson-steps .beeson-edit-side { display: flex; }
-${P} { font: 12px/1.35 var(--ed-font, system-ui, sans-serif); color: var(--ed-text); user-select: none; -webkit-user-select: none; }
-${P} .head { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 2px 12px 10px; border-bottom: 1px solid var(--ed-line); }
-${P} .head button.play { grid-column: 1 / -1; }
-${P} .row.line .grip { visibility: hidden; }
-${P} .head button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 24px; padding: 0 7px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: 500 12px/1 var(--ed-font); white-space: nowrap; cursor: default; }
-${P} .head button:hover { background: color-mix(in srgb, var(--ed-control) 85%, var(--ed-text)); }
-${P} .head button:disabled { color: var(--ed-faint); }
-${P} .head button.play[aria-pressed="true"] { background: var(--ed-highlight); border-color: var(--ed-highlight); color: var(--ed-text); }
-${P} .head button:focus-visible, ${P} .chip:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
-${P} .rows .row:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
-${P} .rows { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 10px 8px 12px; }
-${P} .step { position: relative; margin: 0 0 6px; border: 1px solid var(--ed-line); border-radius: 8px; background: var(--ed-control); }
-${P} .step.empty { padding: 12px; border-style: dashed; background: transparent; color: var(--ed-muted); text-align: center; }
-${P} .step.plain { background: transparent; }
-${P} .section { display: flex; align-items: baseline; justify-content: space-between; margin: 14px 2px 6px; color: var(--ed-muted); font: 600 11px/1.2 var(--ed-font); }
-${P} .rows .row { position: relative; display: grid; grid-template-columns: 8px 32px minmax(0, 1fr); align-items: center; column-gap: 5px; min-height: 38px; padding: 4px 8px 4px 4px; box-sizing: border-box; cursor: default; outline: none; }
-${P} .rows .step > .row:first-child { border-radius: 7px 7px 0 0; }
-${P} .rows .step > .row:last-child { border-radius: 0 0 7px 7px; }
-${P} .rows .step > .row:only-child { border-radius: 7px; }
-${P} .rows .step > .row + .row::before { content: ""; position: absolute; left: 49px; right: 10px; top: 0; border-top: 1px solid var(--ed-line); }
-${P} .rows .step > .row.with::before { border-top-style: dotted; border-top-color: var(--ed-faint); }
-${P} .rows .row:hover { background: var(--ed-hover); }
-${P} .rows .row.selected { background: var(--ed-highlight); color: var(--ed-text); }
-${P} .rows .row.selected::before, ${P} .rows .row.selected + .row::before { border-top-color: transparent !important; }
-${P} .rows .row.dragging { opacity: 0.35; }
-${P} .rows .row.locked .grip { visibility: hidden; }
-${P} .rows .row.locked .chip { opacity: 0.6; }
-${P} .grip { display: flex; justify-content: center; color: var(--ed-faint); cursor: grab; }
-${P} .rows .row.selected .grip { color: inherit; opacity: 0.7; }
-${P} .chip { display: inline-flex; align-items: center; justify-content: center; gap: 1px; box-sizing: border-box; width: 32px; height: 20px; padding: 0 1px 0 4px; border: 1px solid var(--ed-control-line); border-radius: 10px; background: var(--ed-panel); color: var(--ed-text); font: 600 11px/1 var(--ed-font); font-variant-numeric: tabular-nums; cursor: default; }
-${P} .chip svg { flex: none; opacity: 0.6; }
-${P} .chip svg.start { opacity: 1; margin-right: 2px; }
-${P} .chip[data-start="after"] svg.start { color: var(--ed-guide); }
-${P} .rows .row.selected .chip svg.start { color: inherit; }
-${P} .rows .list-head { position: relative; display: grid; grid-template-columns: 8px 52px minmax(0, 1fr); align-items: center; column-gap: 5px; min-height: 38px; padding: 4px 8px 4px 4px; box-sizing: border-box; cursor: default; }
-${P} .rows .step > .row + .list-head::before { content: ""; position: absolute; left: 49px; right: 10px; top: 0; border-top: 1px solid var(--ed-line); }
-${P} .rows .step > .list-head:first-child { border-radius: 7px 7px 0 0; }
-${P} .rows .list-head:hover { background: var(--ed-hover); }
-${P} .rows .list-head.selected { background: var(--ed-highlight); color: var(--ed-text); }
-${P} .rows .list-head .chip { width: 52px; }
-${P} .rows .row.nested { padding-left: 16px; grid-template-columns: 8px 32px minmax(0, 1fr); }
-${P} .rows.wide .row, ${P} .rows.wide .row.nested { grid-template-columns: 8px 44px minmax(0, 1fr); }
-${P} .rows .list-head + .row.nested::before, ${P} .rows .row.nested + .row.nested::before { content: ""; position: absolute; left: 61px; right: 10px; top: 0; border-top: 1px solid var(--ed-line); }
-${P} .rows .list-head.selected + .row::before { border-top-color: transparent; }
-${P} .detail .delay-box { display: flex; align-items: center; }
-${P} .detail .delay-box .ed-num { flex: none; width: 104px; }
-${P} .detail .delay-box .ed-num > label { display: none; }
-${P} .detail .delay-box .ed-num .unit { font-size: 12px; }
-${P} .rows .row.with .chip { color: var(--ed-muted); font-weight: 400; }
-${P} .rows .row.slide .chip { color: var(--ed-muted); font-weight: 400; }
-${P} .chip[aria-expanded="true"] { border-color: var(--ed-select); box-shadow: 0 0 0 1px var(--ed-select); }
-${P} .rows .row.selected .chip, ${P} .rows .list-head.selected .chip { border-color: rgba(255, 255, 255, 0.5); background: rgba(255, 255, 255, 0.16); color: inherit; }
-${P} .body { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
-${P} .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-${P} .text:empty::before { content: "Empty"; color: var(--ed-faint); }
-${P} .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ed-muted); font-size: 11px; }
-${P} .rows .row.selected .meta, ${P} .rows .list-head.selected .meta { color: inherit; opacity: 0.82; }
-${P} .row.tab .grip { visibility: hidden; }
-${P} .drop-line { position: absolute; left: 6px; right: 10px; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--ed-select); pointer-events: none; }
-${P} .drop-line::before { content: ""; position: absolute; left: -5px; top: -3px; width: 4px; height: 4px; border: 2px solid var(--ed-select); border-radius: 50%; background: var(--ed-panel); }
-${P} .slide-zone { border-radius: 8px; }
-${P} .slide-zone.drop { outline: 2px solid var(--ed-select); outline-offset: 2px; }
-${P} .detail { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px 10px; padding: 10px 12px; border-top: 1px solid var(--ed-line); }
-${P} .detail > span { color: var(--ed-muted); }
-${P} .detail .beeson-edit-select { justify-content: space-between; width: 100%; height: 24px; padding: 0 6px 0 9px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: 12px/1 var(--ed-font); }
-${P} .detail .beeson-edit-select:disabled { color: var(--ed-faint); }
-${P} .detail label { grid-column: 2; display: flex; align-items: center; gap: 6px; }
-${P} .detail input { margin: 0; accent-color: var(--ed-select); }
-${P} .detail.off > span, ${P} .detail.off label { color: var(--ed-faint); }
-${P} .foot { margin: 0; padding: 8px 12px 10px; border-top: 1px solid var(--ed-line); color: var(--ed-muted); font-size: 11px; }
-.beeson-steps-ghost { position: fixed; z-index: 95; box-sizing: border-box; display: grid; grid-template-columns: 8px 32px minmax(0, 1fr); align-items: center; column-gap: 5px; padding: 4px 8px 4px 4px; border: 1px solid var(--ed-line); border-radius: 8px; background: var(--ed-control); color: var(--ed-text); font: 12px/1.35 var(--ed-font, system-ui, sans-serif); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.14); opacity: 0.94; pointer-events: none; }
-.beeson-steps-ghost .grip { display: flex; justify-content: center; color: var(--ed-faint); }
-.beeson-steps-ghost .chip { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 20px; border: 1px solid var(--ed-control-line); border-radius: 10px; background: var(--ed-panel); color: inherit; font: 600 11px/1 var(--ed-font, system-ui, sans-serif); }
-.beeson-steps-ghost .chip svg { display: none; }
-.beeson-steps-ghost .body { display: flex; flex-direction: column; min-width: 0; }
-.beeson-steps-ghost .text, .beeson-steps-ghost .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.beeson-steps-ghost .meta { color: var(--ed-muted); font-size: 11px; }
-html.beeson-dragging-step, html.beeson-dragging-step * { cursor: grabbing !important; }
+${ANY} { color: var(--ed-text); font: 13px/18px var(--ed-font, system-ui, sans-serif); user-select: none; -webkit-user-select: none; }
+${P} .play { position: absolute; top: 5px; right: 12px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ed-text); cursor: default; }
+${P} .play::after { content: ''; position: absolute; inset: -6px; }
+${P} .play:hover { background: var(--ed-hover); }
+${P} .play:disabled { visibility: hidden; }
+${P} .play:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
+${P} .rows { position: relative; flex: 1; min-height: 0; overflow: hidden auto; padding: 4px 8px 32px 0; -webkit-touch-callout: none; }
+${P} .step { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr); margin-bottom: 14px; border-radius: 10px; }
+${P} .handle { display: flex; align-items: center; justify-content: flex-end; gap: 2px; height: 28px; padding-right: 10px; box-sizing: border-box; color: var(--ed-muted); font-weight: 600; font-variant-numeric: tabular-nums; cursor: grab; touch-action: none; }
+${P} .handle .beeson-icon { color: var(--ed-faint); }
+${P} .step.still .handle { cursor: default; touch-action: auto; }
+${P} .handle:hover .beeson-icon, ${P} .step:has(.selected) .handle { color: var(--ed-text); }
+${P} .step.now .handle { color: var(--ed-guide); }
+${ANY} .row { position: relative; display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 0 32px 0 8px; box-sizing: border-box; border-radius: 8px; outline: none; cursor: grab; }
+${P} .row.fixed { cursor: default; }
+${P} .row.nested { padding-left: 24px; }
+${P} .row:hover { background: var(--ed-hover); }
+${P} .row.selected { background: var(--ed-pressed); }
+${P} .row:focus-visible:not(.selected) { box-shadow: inset 0 0 0 2px var(--ed-focus); }
+${ANY} .row .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+${ANY} .row :is(.text.kind, .beeson-icon) { color: var(--ed-muted); }
+${ANY} .row > .beeson-icon { flex: none; }
+${ANY} .row .text svg { max-width: 100%; max-height: 20px; }
+${ANY} .row > img { flex: none; width: 40px; height: 24px; margin: 2px 0; border-radius: 4px; object-fit: cover; background: var(--ed-line); box-shadow: 0 0 0 1px var(--ed-line); }
+${P} .more { position: absolute; top: 0; right: 0; bottom: 0; display: grid; place-items: center; width: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); cursor: default; }
+${P} .row:not(:hover, .selected, :focus-within) .more.quiet:not([aria-expanded="true"]) { opacity: 0; }
+${P} .more:hover { background: var(--ed-pressed); }
+${P} .more:is(:hover, :focus-visible) .beeson-icon { color: var(--ed-text); }
+${P} .more:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
+${P} .rows.dragging, ${P} .rows.dragging * { cursor: grabbing; }
+${P} .rows.dragging .row:not(.selected):hover { background: transparent; }
+${P} .rows.dragging .more.quiet { visibility: hidden; }
+${P} .rows .row.away { opacity: 0.3; background: transparent; }
+${P} .step.join { background: color-mix(in srgb, var(--ed-select) 22%, transparent); }
+${P} .step.join .handle { color: var(--ed-text); }
+${P} .drop-line { position: absolute; left: 24px; right: 8px; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--ed-select); pointer-events: none; }
+${P} .drop-line::before { content: ''; position: absolute; left: -6px; top: -3px; width: 8px; height: 8px; box-sizing: border-box; border: 2px solid var(--ed-select); border-radius: 50%; background: var(--ed-panel); }
+html.beeson-editor .beeson-steps-ghost { position: fixed; z-index: 95; display: flex; align-items: center; box-sizing: border-box; border: 1px solid var(--ed-menu-line); border-radius: 12px; background: var(--ed-panel); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28); pointer-events: none; }
+html.beeson-editor .beeson-steps-ghost .row { flex: 1; min-width: 0; min-height: 32px; padding-right: 10px; }
+.beeson-steps-ghost .more { display: none; }
+.beeson-steps-ghost .count { flex: none; margin-right: 10px; color: var(--ed-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+@media (hover: none) { ${P} :is(.row, .handle) { min-height: 40px; } ${P} .more { width: 40px; } ${P} .row { padding-right: 40px; } }
 .beeson-badges { position: fixed; inset: 0; z-index: 52; pointer-events: none; }
 .beeson-badge { position: absolute; transform: translate(-50%, -50%); min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 5px; background: #b8470c; color: #fff; font: 600 12px/18px var(--ed-font, system-ui, sans-serif); font-variant-numeric: tabular-nums; text-align: center; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
 .beeson-badge.on { background: var(--ed-select, #8a2be2); }
@@ -524,27 +425,10 @@ html.beeson-editing.beeson-previewing .reveal .slides section .fragment.beeson-p
 
 function freeParts(app: App, slide: Element): { figure: Element; parts: string[] } | null {
   const figure = app.selection.only()?.closest('.tikz');
-  if (!figure || figure.closest('section') !== slide) return null;
+  if (!figure || figure.closest('section') !== slide || isKept(figure)) return null;
   const had = new Set([...figure.querySelectorAll(':scope > [data-part]')].map((s) => s.getAttribute('data-part')));
   const parts = (window.beesonFigures?.[(figure as HTMLElement).dataset.figure ?? '']?.parts ?? []).filter((p) => !had.has(p));
   return parts.length ? { figure, parts } : null;
-}
-
-type Run = { list: Element; items: number[]; from: number };
-function runsOf(m: Model): Run[] {
-  const out: Run[] = [];
-  const seen = new Set<Element>();
-  m.els.forEach((el) => {
-    const list = el.localName === 'li' ? el.parentElement : el.localName === 'tr' ? el.closest('table') : null;
-    if (!list || seen.has(list) || listOf(el) !== list) return;
-    seen.add(list);
-    const items = listItems(list).map((li) => m.els.indexOf(li));
-    if (items.length < 2 || items.some((i) => i < 0)) return;
-    const ks = items.map((i) => m.plan.groups.findIndex((g) => g.includes(i)));
-    if (ks[0] < 0 || ks.some((k, j) => k !== ks[0] + j || (j > 0 && m.plan.groups[k].length !== 1))) return;
-    out.push({ list, items, from: ks[0] });
-  });
-  return out;
 }
 
 export function stepVideos(slide: Element): { update(shown: (v: Element) => boolean): void; stop(): void } {
@@ -577,21 +461,78 @@ export function stepVideos(slide: Element): { update(shown: (v: Element) => bool
 
 const STEP_MS = 800;
 const END_MS = 700;
-const GHOST_WIDTH = 240;
+const SLOP = 4;
+const EDGE = 8;
+const HOLD_MS = 350;
+const LONGEST = 80;
+const MENU_EFFECTS: readonly Effect[] = ['in', 'out', 'play'];
+const MARKERS = '[data-part], [data-plot-show], [data-plot-hide], [data-plot-tab], [data-surface-state]';
+const GLYPHS: [string, string][] = [['table, tr', 'table'], ['svg.line', 'line-arrow'], ['video, :has(> video)', 'video'], ['.qr', 'qr'], ['pre', 'code'], ['tycho-viewer', 'orbit'], [`.tikz, ${MARKERS}`, 'plot']];
 
-type Row = { el: Element; i: number; row: HTMLElement; chip: HTMLButtonElement };
-type Head = { list: Element; head: HTMLElement; chip: HTMLButtonElement; run: Run };
-type Facts = { el: Element; stepped: boolean; start: StartKind | null; delay: number | null; effect: { id: Effect | null; label: string }; final: boolean };
+type Row = { el: Element; i: number; row: HTMLElement; more: HTMLButtonElement };
+type Target = { to: 'step' | 'gap'; k: number } | { to: 'slide' } | null;
+
+const samePlan = (a: Plan, b: Plan): boolean => {
+  const key = (p: Plan) => JSON.stringify([p.groups.map((g) => [...g].sort((x, y) => x - y)), p.finals]);
+  return key(a) === key(b);
+};
+
+const placed = (m: Model, plan: Plan): Plan => planOf(itemsOf(m.items, plan, m.kept));
+
+const stepOf = (plan: Plan, i: number): string => JSON.stringify([stepAt(plan, i), [...(plan.groups.find((g) => g.includes(i)) ?? [])].sort((a, b) => a - b)]);
+
+const fits = (m: Model, plan: Plan, i: number): boolean => stepOf(placed(m, plan), i) === stepOf(plan, i);
+
+const imageOf = (el: Element): HTMLImageElement | undefined => {
+  const all = el instanceof HTMLImageElement ? [el] : el.matches('figure, .figure-box, .plate') ? [...el.querySelectorAll('img')] : [];
+  return all.find((img) => img.getClientRects().length) ?? all[0];
+};
+
+function pictureOf(el: Element): Element | null {
+  const img = imageOf(el);
+  if (img) {
+    const small = make('img');
+    small.src = img.currentSrc || img.src;
+    small.alt = '';
+    small.decoding = 'async';
+    small.draggable = false;
+    return small;
+  }
+  const name = el.matches('.shape') ? `shape:${kindOf(el)}` : GLYPHS.find(([selector]) => el.matches(selector))?.[1];
+  return name ? icon(name, 18) : null;
+}
+
+function wordsOf(el: Element, { kind, text }: { kind: string; text: string }): HTMLElement {
+  const out = make('span', 'text');
+  let length = 0;
+  const walk = (node: Element) => {
+    for (const child of node.childNodes) {
+      if (length > LONGEST) return;
+      if (child.nodeType === Node.TEXT_NODE) {
+        const words = (child.nodeValue ?? '').replace(/\s+/g, ' ');
+        length += words.length;
+        out.append(words);
+      } else if (!(child instanceof Element) || child.matches('.beeson-badge, script, style, template, ul, ol, svg')) continue;
+      else if (child.localName === 'mjx-container') {
+        const formula = child.querySelector('svg')?.cloneNode(true);
+        if (formula) out.append(formula);
+        length += 8;
+      } else {
+        walk(child);
+        if (child.matches('li, p, td, th, br')) out.append(' ');
+      }
+    }
+  };
+  walk(el);
+  if (out.querySelector('svg') || out.textContent?.trim()) return out;
+  return el.matches(MARKERS) ? make('span', 'text', text) : make('span', 'text kind', kind);
+}
 
 export class Steps {
   readonly pane = make('div', 'beeson-edit-side');
   readonly badges = make('div', 'beeson-badges');
-  readonly slot = make('div', 'slot');
   private readonly list = make('div', 'rows');
-  private readonly detail = make('div', 'detail off');
   private readonly play = make('button', 'play');
-  private readonly each = make('button', '', 'One by one');
-  private readonly none = make('button', '', 'All at once');
   private readonly ctx: Ctx;
   private app: App | null = null;
   private on = false;
@@ -603,99 +544,42 @@ export class Steps {
     return this.ids.get(el) as number;
   }
   private rows: Row[] = [];
-  private heads: Head[] = [];
   private model: Model | null = null;
   private current: Row | null = null;
-  private start: HTMLButtonElement | null = null;
-  private effect: HTMLButtonElement | null = null;
-  private final: HTMLInputElement | null = null;
-  private delay: ReturnType<typeof numberField> | null = null;
   private playing: { stop(): void; done: Promise<void> } | null = null;
   private dragging = false;
+  private late = false;
 
   constructor(ctx: Ctx) {
     injectStyle('steps', CSS);
     this.ctx = ctx;
-    this.badges.className = 'beeson-badges';
-    const head = make('div', 'head');
     this.play.type = 'button';
-    this.play.setAttribute('aria-pressed', 'false');
-    this.each.type = 'button';
-    this.each.title = 'Show every element of the slide in a step of its own, in reading order';
-    this.none.type = 'button';
-    this.none.title = 'Show every element with the slide';
     this.setPlaying(false);
-    head.append(this.play, this.each, this.none);
     this.list.setAttribute('role', 'group');
     this.list.setAttribute('aria-label', 'Steps of the slide');
-    const foot = make('p', 'foot', 'Drag a row to change when it appears. The rows of a step appear together, at one click.');
-    this.pane.append(this.slot, head, this.list, this.detail, foot);
+    this.pane.append(this.play, this.list);
     this.list.addEventListener('keydown', (ev) => this.key_(ev));
+    this.list.addEventListener('keyup', (ev) => {
+      const r = ev.key === 'Tab' ? this.focused() : undefined;
+      if (r && !r.row.classList.contains('selected')) this.select(r);
+    });
+    this.list.addEventListener('touchmove', (ev) => this.dragging && ev.preventDefault(), { passive: false });
   }
 
   attach(app: App): void {
     this.app = app;
-    const run = (id: string) => () => void app.commands.run(id).catch((e) => app.fail(e));
     this.play.addEventListener('click', (ev) => {
       if (ev.detail > 0) this.play.blur();
-      run(!this.playing && this.selectedStep() !== null ? 'steps.playFrom' : 'steps.preview')();
+      this.run('preview.steps', { step: this.selectedStep() ?? 0 });
     });
-    this.each.addEventListener('click', run('steps.oneByOne'));
-    this.none.addEventListener('click', run('steps.allAtOnce'));
-    const field = (label: string, el: HTMLElement) => this.detail.append(make('span', '', label), el);
-    this.start = chromeSelect(app, {
-      label: 'Start of the step',
-      choices: () => STARTS.map(([value, label]) => ({ value, label })),
-      value: () => this.selected()?.start ?? 'click',
-      text: () => STARTS.find(([v]) => v === this.selected()?.start)?.[1] ?? '—',
-      onChange: (v) => this.runOn('steps.start', { start: v }),
-    });
-    const after = () => this.picked().filter((s) => s.start === 'after' && !s.final);
-    const shared = () => {
-      const ms = new Set(after().map((s) => s.delay));
-      return ms.size === 1 ? [...ms][0] : null;
-    };
-    const delay = numberField(app, {
-      label: 'Delay',
-      unit: 's',
-      step: 0.1,
-      min: MIN_DELAY / 1000,
-      max: 600,
-      value: () => {
-        const ms = shared();
-        return ms === null ? null : ms / 1000;
-      },
-      enabled: () => after().length > 0,
-      commit: (v) => {
-        if (after().some((s) => Math.round(v * 1000) !== s.delay)) this.runOn('steps.delay', { delay: v });
-      },
-    });
-    delay.input.classList.add('delay');
-    delay.input.setAttribute('aria-label', 'Delay after the step before, in seconds');
-    this.delay = delay;
-    const delayBox = make('span', 'delay-box');
-    delayBox.append(delay.el);
-    this.effect = chromeSelect(app, {
-      label: 'Effect of the step',
-      choices: () => effectsFor(this.selected()?.el).map(([value, label]) => ({ value, label })),
-      value: () => (this.selected()?.stepped ? (this.selected()?.effect.id ?? '') : ''),
-      text: () => (this.selected()?.stepped ? (this.selected()?.effect.label ?? '') : '—'),
-      onChange: (v) => this.runOn('steps.effect', { effect: v }),
-    });
-    const final = make('input');
-    final.type = 'checkbox';
-    final.addEventListener('change', () => this.runOn('steps.final', { on: final.checked }));
-    this.final = final;
-    const label = make('label');
-    label.title = 'Show the element after every other step of the slide, as with data-final';
-    label.append(final, document.createTextNode('Show last, after every step'));
-    field('Start', this.start);
-    field('Delay', delayBox);
-    field('Effect', this.effect);
-    this.detail.append(label);
     app.listen('slide', () => this.stop());
     app.selection.listen(() => this.mark());
     new MutationObserver(() => this.refresh()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  }
+
+  private run(id: string, arg?: Record<string, unknown>): void {
+    const app = this.app as App;
+    void app.commands.run(id, arg).catch((e) => app.fail(e));
   }
 
   toggle(): void {
@@ -710,19 +594,22 @@ export class Steps {
   }
 
   refresh(): void {
-    this.badges.replaceChildren();
+    this.late = this.dragging;
+    if (this.dragging) return;
     const app = this.app;
     const m = this.on && app ? modelOf(app, this.ctx.slide()) : null;
     this.model = m;
     if (!m || !app) {
       this.key = '';
       this.rows = [];
+      this.badges.replaceChildren();
       this.list.replaceChildren();
-      this.syncDetail();
+      this.play.disabled = true;
       return;
     }
     const { els, items, plan } = m;
     const at = (i: number) => stepAt(plan, i);
+    const badges: HTMLElement[] = [];
     if (!this.playing) {
       els.forEach((el, i) => {
         if (at(i) < 0 || el.closest(`.${OFF}`)) return;
@@ -741,219 +628,155 @@ export class Steps {
         badge.style.left = `${rect.left}px`;
         badge.style.top = `${rect.top}px`;
         (badge as HTMLElement & { owner?: Element }).owner = shown;
-        this.badges.append(badge);
+        badges.push(badge);
       });
     }
-    const described = els.map((el, i) => (m.lines[i] ? describeLines(m.lines[i] as LineStep) : describe(el, this.ctx.tex)));
-    const effects = els.map((el, i) => (m.lines[i] ? 'Highlight' : effectOf(classesOf(app, el)).label));
-    const delays = delaysOf(app, m);
+    this.badges.replaceChildren(...badges);
+    const math = mathIn(m.slide);
+    const described = els.map((el, i) => (m.lines[i] ? describeLines(m.lines[i] as LineStep) : describe(el, (formula) => math(formula)?.tex ?? null)));
+    const effects = els.map((el) => effectOf(classesOf(app, el)).label);
     const free = freeParts(app, m.slide);
-    const key = [app.pairing?.sections.findIndex((s) => s.live === m.slide), free && `${this.idOf(free.figure)}:${free.parts}`, JSON.stringify(plan), JSON.stringify([...delays]), ...els.map((el, i) => `${this.idOf(el)}|${described[i].kind}|${described[i].text}|${effects[i]}|${items[i].final}`)].join('\n');
+    const drawn = (el: Element) => `${imageOf(el)?.currentSrc ?? ''}|${el.querySelectorAll('mjx-container').length}`;
+    const key = [app.pairing?.sections.findIndex((s) => s.live === m.slide), free && `${this.idOf(free.figure)}:${free.parts}`, JSON.stringify(plan), ...els.map((el, i) => `${this.idOf(el)}|${described[i].kind}|${described[i].text}|${effects[i]}|${items[i].final}|${m.kept[i]}|${drawn(el)}`)].join('\n');
     if (key !== this.key) {
       this.key = key;
-      this.build(m, described, effects, delays, free);
+      this.build(m, described, effects, free);
     }
     this.mark();
   }
 
-  private build(m: Model, described: { kind: string; text: string }[], effects: string[], delays: Map<number, number>, free: ReturnType<typeof freeParts>): void {
-    const { els, plan } = m;
+  private build(m: Model, described: { kind: string; text: string }[], effects: string[], free: ReturnType<typeof freeParts>): void {
     const app = this.app as App;
-    const open = document.activeElement instanceof HTMLElement && this.list.contains(document.activeElement) ? this.rows.find((r) => r.row === document.activeElement || r.chip === document.activeElement)?.el : null;
+    const { els, plan } = m;
+    const focused = this.focused()?.el;
     this.rows = [];
-    this.heads = [];
-    this.list.replaceChildren();
-    this.list.classList.remove('wide');
-    if (!els.length) {
-      this.list.append(make('div', 'step empty', 'This slide does not have an element that can be a step.'));
-      return;
-    }
-    const G = plan.groups.length;
-    const row = (i: number, step: number) => {
-      const el = els[i];
-      const { start, delay } = startAt(app, m, i, delays);
-      const { kind, text } = described[i];
-      const final = plan.finals.includes(i);
-      const line = m.lines[i];
-      const locked = m.locked[i] && !line;
-      const r = make('div', `row${start === 'with' ? ' with' : ''}${step < 0 ? ' slide' : ''}${locked ? ' locked' : ''}${line ? ' line' : ''}`);
-      r.tabIndex = -1;
-      if (el.matches(CHILD)) r.classList.add('tab');
-      r.dataset.doc = String(i);
-      r.dataset.step = step < 0 ? '' : String(step);
-      const chip = make('button', 'chip');
-      chip.type = 'button';
-      chip.tabIndex = -1;
-      chip.setAttribute('aria-haspopup', 'menu');
-      chip.setAttribute('aria-expanded', 'false');
-      chip.setAttribute('aria-label', `Step of the ${kind.toLowerCase()}${text ? `: ${text}` : ''}`);
-      const how = step < 0 ? 'With the slide' : [final ? 'Last' : startLabel(start, delay), effects[i]].join(' · ');
-      chip.title = line ? `Step ${step + 1}, the ${kind.toLowerCase()} of the code box, set in its Code pane. Click to play the steps from it` : el.matches(CHILD) ? `${step < 0 ? 'Shown with the slide' : `Step ${step + 1}`}, set by the tabs at the slide. Click to play the steps from it` : locked ? `Step ${step + 1}, set in its text element` : step < 0 ? 'Shown with the slide. Click to choose a step' : `Step ${step + 1}, ${final ? 'last' : startLabel(start, delay)}. Click to change its step, start, or effect`;
-      chip.disabled = locked;
-      const mark = step < 0 || final ? null : start === 'with' ? startGlyph('with') : start === 'after' ? startGlyph('after') : null;
-      if (mark) chip.append(mark);
-      chip.dataset.start = step < 0 ? '' : final ? 'last' : (start ?? '');
-      chip.append(step < 0 ? '–' : final ? 'Last' : String(step + 1), icon('chevron-down', 9));
-      if (final || mark) {
-        chip.style.width = '44px';
-        this.list.classList.add('wide');
-      }
-      const meta = make('span', 'meta');
-      meta.append(make('span', 'kind', kind), ` · ${how}`);
-      const body = make('span', 'body');
-      body.append(fullText(text), meta);
-      const handle = make('span', 'grip');
-      handle.append(grip());
-      r.append(handle, chip, body);
-      r.setAttribute('aria-label', `${step < 0 ? 'With the slide' : final ? 'Last step' : `Step ${step + 1}`}, ${kind}${text ? `: ${text}` : ''}`);
-      const target = line ? (line.code.closest('pre') ?? el) : el;
-      r.addEventListener('pointerenter', () => {
-        if (this.dragging) return;
-        target.classList.add('beeson-hover');
-        if (line && !this.playing) dimLines(line.code, line.lines);
-      });
-      r.addEventListener('pointerleave', () => {
-        target.classList.remove('beeson-hover');
-        if (line && !this.playing) dimLines(null, null);
-      });
-      if (!locked) r.addEventListener('pointerdown', (ev) => this.press(ev, entry));
-      chip.addEventListener('click', (ev) => {
-        if (ev.detail === 0) this.openChip(entry, true);
-      });
-      const entry: Row = { el, i, row: r, chip };
-      this.rows.push(entry);
-      return r;
+    const box = (k: number, label: string): { step: HTMLElement; rows: HTMLElement; handle: HTMLElement } => {
+      const step = make('div', k < 0 ? 'step still' : 'step');
+      step.dataset.step = String(k);
+      step.setAttribute('role', 'group');
+      step.setAttribute('aria-label', label);
+      const handle = make('div', 'handle');
+      handle.title = label;
+      if (k >= 0) handle.append(icon('grip', 16));
+      handle.append(make('span', '', String(k + 1)));
+      const rows = make('div');
+      step.append(handle, rows);
+      return { step, rows, handle };
     };
-    const stepBoxes: HTMLElement[] = [];
-    const runs = new Map(runsOf(m).map((r) => [r.from, r]));
-    const inner = new Set([...runs.values()].flatMap((r) => r.items.slice(1).map((_, j) => r.from + 1 + j)));
-    plan.groups.forEach((g, k) => {
-      if (inner.has(k)) return;
-      const run = runs.get(k);
-      const stepBox = make('div', `step${run ? ' list' : ''}`);
-      stepBox.dataset.gap = String(k);
-      stepBox.setAttribute('role', 'group');
-      const n = run ? run.items.length : 1;
-      stepBox.setAttribute('aria-label', n > 1 ? `Steps ${k + 1} to ${k + n}` : `Step ${k + 1}`);
-      const others = [...g].filter((i) => !run?.items.includes(i)).sort((a, b) => a - b);
-      for (const i of others.filter((i) => !run || i < run.items[0])) stepBox.append(row(i, k));
-      if (run) {
-        stepBox.append(this.head(run, described));
-        run.items.forEach((i, j) => stepBox.append(row(i, k + j)));
-        for (const r of this.rows.slice(-run.items.length)) r.row.classList.add('nested');
+    const steps: HTMLElement[] = [];
+    const host = free ? els.findIndex((el) => el.contains(free.figure)) : -1;
+    const fill = (rows: HTMLElement, of: number[], k: number) => {
+      for (const i of of) {
+        rows.append(this.row(m, i, k, described[i], effects[i]));
+        if (free && i === host) rows.append(...free.parts.map((part) => this.part(free.figure, part)));
       }
-      for (const i of others.filter((i) => run && i > run.items[0])) stepBox.append(row(i, k));
-      stepBoxes.push(stepBox);
-    });
-    plan.finals.forEach((i, f) => {
-      const stepBox = make('div', 'step final');
-      stepBox.dataset.gap = String(G);
-      stepBox.setAttribute('role', 'group');
-      stepBox.setAttribute('aria-label', 'Last step');
-      stepBox.append(row(i, G + f));
-      stepBoxes.push(stepBox);
-    });
-    if (!stepBoxes.length) stepBoxes.push(make('div', 'step empty', 'The elements of this slide are not steps. Choose a step in the menu of a row, or drag a row here.'));
-    this.list.append(...stepBoxes);
+    };
     const rest = els.map((_, i) => i).filter((i) => stepAt(plan, i) < 0);
-    const parts = free?.parts ?? [];
-    if (rest.length || parts.length) {
-      const zone = make('div', 'slide-zone');
-      const head = make('div', 'section');
-      head.append(make('span', '', 'With the slide'), make('span', '', String(rest.length + parts.length)));
-      const stepBox = make('div', 'step plain');
-      stepBox.setAttribute('role', 'group');
-      stepBox.setAttribute('aria-label', 'With the slide');
-      for (const i of rest) stepBox.append(row(i, -1));
-      for (const p of parts) stepBox.append(this.partRow(free!.figure, p, plan.groups.length));
-      zone.append(head, stepBox);
-      this.list.append(zone);
+    if (rest.length) {
+      const { step, rows } = box(-1, 'With the Slide');
+      fill(rows, rest, -1);
+      steps.push(step);
     }
-    const back = open ? this.rows.find((r) => r.el === open) : null;
-    if (back) back.row.focus({ preventScroll: true });
+    [...plan.groups, ...plan.finals.map((i) => [i])].forEach((g, k) => {
+      const { step, rows, handle } = box(k, `Step ${k + 1}`);
+      const sorted = [...g].sort((a, b) => a - b);
+      fill(rows, sorted, k);
+      const loose = this.rows.slice(-g.length).filter((r) => this.movable(m, r.i));
+      handle.addEventListener('pointerdown', (ev) => {
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        this.current = null;
+        app.shownSteps.reveal(els[sorted[0]]);
+        app.selection.set('elements', sorted.map((i) => (m.lines[i] ? (els[i].parentElement as Element) : els[i])));
+        if (loose.length) this.lift(ev, loose);
+      });
+      steps.push(step);
+    });
+    this.list.replaceChildren(...steps);
+    if (focused) this.rows.find((r) => r.el === focused)?.row.focus({ preventScroll: true });
     const was = this.current;
     this.current = was ? (this.rows.find((r) => r.i === was.i && r.el === was.el) ?? null) : null;
   }
 
-  private partRow(figure: Element, part: string, steps: number): HTMLElement {
-    const app = this.app as App;
-    const r = make('div', 'row slide');
-    const chip = make('button', 'chip');
-    chip.type = 'button';
-    chip.setAttribute('aria-haspopup', 'menu');
-    chip.setAttribute('aria-label', `Step of the figure step: Part ${part}`);
-    chip.title = 'Shown with the slide. Click to choose a step';
-    chip.append('–', icon('chevron-down', 9));
-    const meta = make('span', 'meta');
-    meta.append(make('span', 'kind', 'Figure step'), ' · With the slide');
-    const body = make('span', 'body');
-    body.append(fullText(`Part ${part}`), meta);
-    r.append(make('span', 'grip'), chip, body);
-    r.dataset.step = '';
-    const run = (to: number | 'first' | 'last') => () => void app.commands.run('steps.part', { el: figure, part, to }).catch((e) => app.fail(e));
-    chip.addEventListener('click', () => {
-      const items: MenuItem[] = [...Array.from({ length: steps }, (_, k): MenuItem => ({ label: `Step ${k + 1}`, run: run(k) })), { label: 'New Step at Start', run: run('first') }, { label: 'New Step at End', run: run('last') }];
-      popover(openMenu(app, items, { anchor: rowAnchor(chip, r), placement: 'below', owner: chip, keyboard: false, label: 'Step', className: 'select steps' }).el, r);
-    });
-    return r;
+  private focused(): Row | undefined {
+    return this.rows.find((r) => r.row.contains(document.activeElement));
   }
 
-  private head(run: Run, described: { kind: string; text: string }[]): HTMLElement {
+  private movable(m: Model, i: number): boolean {
+    return !m.locked[i] && !m.kept[i] && !m.els[i].matches(CHILD);
+  }
+
+  private row(m: Model, i: number, k: number, described: { kind: string; text: string }, effect: string): HTMLElement {
     const app = this.app as App;
-    const n = run.items.length;
-    const steps = `${run.from + 1}–${run.from + n}`;
-    const head = make('div', 'list-head');
-    const chip = make('button', 'chip');
-    chip.type = 'button';
-    chip.tabIndex = -1;
-    chip.setAttribute('aria-haspopup', 'menu');
-    chip.setAttribute('aria-expanded', 'false');
-    chip.setAttribute('aria-label', `Delivery of the list, steps ${run.from + 1} to ${run.from + n}`);
-    chip.title = `Steps ${run.from + 1} to ${run.from + n}, item by item. Click to change the delivery of the list`;
-    chip.append(steps, icon('chevron-down', 9));
-    const meta = make('span', 'meta');
-    meta.append(make('span', 'kind', 'List'), ` · Item by item · ${n} steps`);
-    const body = make('span', 'body');
-    body.append(fullText(described[run.items[0]].text), meta);
-    head.append(make('span', 'grip'), chip, body);
-    head.setAttribute('aria-label', `List, item by item, steps ${run.from + 1} to ${run.from + n}`);
-    const entry: Head = { list: run.list, head, chip, run };
-    head.addEventListener('pointerdown', (ev) => {
-      if (ev.button !== 0) return;
+    const el = m.els[i];
+    const line = m.lines[i];
+    const { kind, text } = described;
+    const row = make('div', `row${this.movable(m, i) ? '' : ' fixed'}${el.matches(CHILD) ? ' tab' : ''}`);
+    row.tabIndex = 0;
+    row.title = text;
+    row.setAttribute('aria-label', `${kind}${text ? `: ${text}` : ''}`);
+    const picture = line ? icon('code', 18) : pictureOf(el);
+    if (picture) row.append(picture);
+    row.append(line ? make('span', 'text', text) : wordsOf(el, described));
+    const now = k < 0 || line ? null : effectOf(classesOf(app, el)).id;
+    const mark = k < 0 ? ['plus', 'Add Step'] : now === 'out' ? ['eye-off', effect] : now === 'play' ? ['play', effect] : m.plan.finals.includes(i) ? ['last', 'Show Last'] : null;
+    const more = make('button', k >= 0 && mark ? 'more' : 'more quiet');
+    const r: Row = { el, i, row, more };
+    if (this.movable(m, i)) {
+      more.type = 'button';
+      more.tabIndex = -1;
+      more.title = mark?.[1] ?? effect;
+      more.setAttribute('aria-label', more.title);
+      if (k >= 0) more.setAttribute('aria-haspopup', 'menu');
+      more.append(icon(mark?.[0] ?? 'dots', 18));
+      more.addEventListener('click', () => {
+        if (k < 0) this.addStep(r);
+        else if (menuOpen() && more.getAttribute('aria-expanded') === 'true') closeMenus();
+        else this.openMenu(r, false);
+      });
+      row.append(more);
+    }
+    const target = line?.code.closest('pre') ?? el;
+    const hover = (on: boolean) => {
+      target.classList.toggle('beeson-hover', on);
+      if (line && !this.playing) dimLines(on ? line.code : null, on ? line.lines : null);
+    };
+    row.addEventListener('pointerenter', () => this.dragging || hover(true));
+    row.addEventListener('pointerleave', () => hover(false));
+    row.addEventListener('pointerdown', (ev) => this.press(ev, r));
+    row.addEventListener('contextmenu', (ev) => {
       ev.preventDefault();
-      const onChip = ev.target instanceof Element && !!ev.target.closest('.chip');
-      if (onChip && menuOpen() && chip.getAttribute('aria-expanded') === 'true') {
-        closeMenus();
-        return;
-      }
-      app.selection.set('elements', [run.list]);
-      if (onChip) this.openDelivery(entry, false);
+      if (!this.dragging && more.getAttribute('aria-expanded') !== 'true') this.openMenu(r, false);
     });
-    chip.addEventListener('click', (ev) => {
-      if (ev.detail === 0) this.openDelivery(entry, true);
-    });
-    head.addEventListener('pointerenter', () => !this.dragging && run.list.classList.add('beeson-hover'));
-    head.addEventListener('pointerleave', () => run.list.classList.remove('beeson-hover'));
-    this.heads.push(entry);
-    return head;
+    this.rows.push(r);
+    return row;
   }
 
-  private deliveryItems(el: Element): MenuItem[] {
-    const app = this.app as App;
-    const list = listOf(el);
-    if (!list || !app.pairing?.elements.get(list)?.open) return [];
-    const now = deliveryOf(app, list);
-    const run = (by: Delivery | null) => () => void app.commands.run('steps.deliver', { el: list, by }).catch((e) => app.fail(e));
-    return deliveriesOf(list).map(([by, label]): MenuItem => ({ label, checked: now === by, run: run(by) }));
+  private part(figure: Element, part: string): HTMLElement {
+    const row = make('div', 'row fixed nested');
+    const more = make('button', 'more');
+    more.type = 'button';
+    more.title = 'Add Step';
+    more.setAttribute('aria-label', more.title);
+    more.append(icon('plus', 18));
+    more.addEventListener('click', () => this.run('steps.part', { el: figure, part, to: 'last' }));
+    row.append(icon('plot', 18), make('span', 'text', `Part ${part}`), more);
+    return row;
   }
 
-  private openDelivery(h: Head, keyboard: boolean): void {
-    const app = this.app as App;
-    const run = () => void app.commands.run('steps.deliver', { el: h.list, by: null }).catch((e) => app.fail(e));
-    const items: MenuItem[] = [...this.deliveryItems(h.list), { rule: true }, { label: 'With the Slide', run }];
-    const menu = openMenu(app, items, { anchor: rowAnchor(h.chip, h.head), placement: 'below', owner: h.chip, keyboard, label: 'Delivery', className: 'select steps' }).el;
-    popover(menu, h.head, true);
-    if (!keyboard) follow(menu, h.head);
+  private chosen(r: Row): Row[] {
+    const m = this.model as Model;
+    const all = this.rows.filter((x) => x.row.classList.contains('selected') && this.movable(m, x.i));
+    return all.length > 1 && all.includes(r) ? all : [r];
+  }
+
+  private addStep(r: Row): void {
+    const els = this.chosen(r).map((x) => x.el);
+    const list = listOf(r.el);
+    const items = list && this.app?.pairing?.elements.get(list)?.open ? listItems(list).filter((li) => !isKept(li)) : [];
+    const whole = items.length === els.length && items.every((li) => els.includes(li));
+    if (whole) this.run('steps.deliver', { el: list, by: 'item' });
+    else this.run('steps.set', { els, to: 'last' });
   }
 
   private mark(): void {
@@ -961,71 +784,28 @@ export class Steps {
     if (!app) return;
     const sel = app.selection;
     const items = sel.kind === 'elements' || sel.kind === 'text' ? sel.items : [];
-    const twins = this.model?.twins;
-    const hit = (el: Element) => [el, twins?.get(el)].some((e) => e && items.some((s) => s === e || s.contains(e) || e.contains(s)));
     const lines = this.model?.lines ?? [];
-    const cur = this.current && lines[this.current.i] && hit(this.current.el) ? this.current : null;
+    const faces = (r: Row) => [r.el, this.model?.twins?.get(r.el)].filter((e): e is Element => !!e);
+    const hit = new Set<Row>();
+    for (const s of items) {
+      const own = this.rows.filter((r) => faces(r).some((e) => s.contains(e)));
+      const around = this.rows.filter((r) => !lines[r.i] && faces(r).some((e) => e.contains(s)));
+      for (const r of own.length ? own : around.filter((r) => !around.some((x) => x !== r && r.el.contains(x.el)))) hit.add(r);
+    }
+    const cur = this.current && lines[this.current.i] && hit.has(this.current) ? this.current : null;
     let first: Row | null = null;
     for (const r of this.rows) {
-      const on = lines[r.i] ? r === cur : hit(r.el) && !(cur && cur.el.parentElement === r.el);
+      const on = hit.has(r) && (lines[r.i] ? r === cur : cur?.el.parentElement !== r.el);
       r.row.classList.toggle('selected', on);
       r.row.setAttribute('aria-selected', String(on));
       if (on && !first) first = r;
     }
-    for (const h of this.heads) h.head.classList.toggle('selected', items.includes(h.list));
-    for (const b of this.badges.children) b.classList.toggle('on', hit((b as HTMLElement & { owner?: Element }).owner as Element));
+    const faced = new Set([...hit].flatMap(faces));
+    for (const b of this.badges.children) b.classList.toggle('on', faced.has((b as HTMLElement & { owner?: Element }).owner as Element));
     if (first && !this.dragging) first.row.scrollIntoView({ block: 'nearest' });
-    for (const r of this.rows) r.row.tabIndex = r === (first ?? this.rows[0]) ? 0 : -1;
-    this.syncDetail();
-  }
-
-  private selected(): Facts | null {
-    return this.picked()[0] ?? null;
-  }
-
-  private picked(): Facts[] {
-    const m = this.model;
-    const app = this.app;
-    if (!m || !app) return [];
-    return this.rows.filter((r) => r.row.classList.contains('selected') && !m.lines[r.i] && !r.el.matches(CHILD)).map((r) => {
-      const { start, delay } = startAt(app, m, r.i);
-      return { el: r.el, stepped: stepAt(m.plan, r.i) >= 0, start, delay, effect: effectOf(classesOf(app, r.el)), final: m.plan.finals.includes(r.i) };
-    });
-  }
-
-  private syncDetail(): void {
-    const s = this.selected();
-    this.detail.classList.toggle('off', !s);
-    if (this.start) {
-      this.start.disabled = !s?.stepped || s.final;
-      (this.start as HTMLButtonElement & { refresh(): void }).refresh();
-    }
-    this.delay?.sync();
-    if (this.delay) this.delay.input.placeholder = new Set(this.picked().filter((r) => r.start === 'after' && !r.final).map((r) => r.delay)).size > 1 ? 'Multiple' : '';
-    if (this.effect) {
-      this.effect.disabled = !s;
-      (this.effect as HTMLButtonElement & { refresh(): void }).refresh();
-    }
-    if (this.final) {
-      this.final.disabled = !s;
-      this.final.checked = !!s?.final;
-    }
-    const m = this.model;
-    const steps = m ? m.plan.groups.length + m.plan.finals.length : 0;
-    this.play.disabled = !this.playing && !steps;
+    const plan = this.model?.plan;
+    this.play.disabled = !this.playing && !(plan && plan.groups.length + plan.finals.length && this.app?.commands.enabled('preview.steps'));
     this.setPlaying(!!this.playing);
-    this.each.disabled = !m?.els.length;
-    this.none.disabled = !steps;
-  }
-
-  private runOn(id: string, arg: Record<string, unknown>): void {
-    const s = this.selected();
-    const app = this.app;
-    if (s && app) void app.commands.run(id, this.several() ? arg : { el: s.el, ...arg }).catch((e) => app.fail(e));
-  }
-
-  private several(): boolean {
-    return this.rows.filter((r) => r.row.classList.contains('selected') && !this.model?.lines[r.i]).length > 1;
   }
 
   private select(r: Row): void {
@@ -1043,192 +823,199 @@ export class Steps {
     return k >= 0 ? k : null;
   }
 
-  private openChip(r: Row, keyboard: boolean): void {
+  private openMenu(r: Row, keyboard: boolean): void {
     const app = this.app;
     const m = this.model;
-    if (!app || !m) return;
-    const many = this.several() && r.row.classList.contains('selected') && !m.lines[r.i];
-    if (!many) this.select(r);
-    const { plan } = m;
-    const at = stepAt(plan, r.i);
-    const play: MenuItem = { label: at < 0 ? 'Play From Step' : `Play From Step ${at + 1}`, disabled: at < 0, run: () => void app.commands.run('steps.playFrom', { step: at }).catch((e) => app.fail(e)) };
-    if (m.lines[r.i] || r.el.matches(CHILD)) {
-      const menu = openMenu(app, [play], { anchor: rowAnchor(r.chip, r.row), placement: 'below', owner: r.chip, keyboard, label: 'Step', className: 'select steps' }).el;
-      popover(menu, r.row);
-      if (!keyboard) follow(menu, r.row);
-      return;
-    }
-    const final = plan.finals.includes(r.i);
-    const { start } = startAt(app, m, r.i);
-    const effect = effectOf(classesOf(app, r.el)).id;
-    const first = at === 0 && start === 'click';
-    const run = (id: string, arg: Record<string, unknown>) => () => void app.commands.run(id, many ? arg : { el: r.el, ...arg }).catch((e) => app.fail(e));
+    if (!app || !m || !this.movable(m, r.i)) return;
+    const rows = this.chosen(r);
+    if (rows.length < 2) this.select(r);
+    const els = rows.map((x) => x.el);
+    const at = stepAt(m.plan, r.i);
+    const final = m.plan.finals.includes(r.i);
+    const now = effectOf(classesOf(app, r.el)).id;
+    const entry = (label: string, checked: boolean, id: string, arg: Record<string, unknown>): MenuItem => ({ label, checked, run: () => this.run(id, arg) });
+    const effects = at < 0 ? [] : effectsFor(r.el).filter(([id]) => MENU_EFFECTS.includes(id));
+    const around = listOf(r.el);
+    const list = around && app.pairing?.elements.get(around)?.open ? around : null;
+    const by = list && deliveryOf(app, list);
     const items: MenuItem[] = [
-      { label: 'With the Slide', checked: at < 0, run: run('steps.set', { to: null }) },
-      ...plan.groups.map((_, k): MenuItem => ({ label: `Step ${k + 1}`, checked: at === k, run: run('steps.set', { to: k }) })),
-      { label: 'New Step at Start', run: run('steps.set', { to: 'first' }) },
-      { label: 'New Step at End', run: run('steps.set', { to: 'last' }) },
+      ...effects.map(([effect, label]) => entry(label, now === effect, 'steps.effect', { els, effect })),
       { rule: true },
-      { label: 'On Click', checked: start === 'click', disabled: at < 0 || final, run: run('steps.start', { start: 'click' }) },
-      { label: 'With Previous', checked: start === 'with', disabled: at < 0 || final || first, run: run('steps.start', { start: 'with' }) },
-      { label: 'After Previous', checked: start === 'after', disabled: at < 0 || final || first || !afterable(m, r.i), run: run('steps.start', { start: 'after' }) },
+      {
+        label: 'Step',
+        value: at < 0 ? '' : String(at + 1),
+        items: [
+          entry('With the Slide', at < 0, 'steps.set', { els, to: null }),
+          ...m.plan.groups.map((_, k) => ({ ...entry(`Step ${k + 1}`, at === k, 'steps.set', { els, to: k }), disabled: !fits(m, setStep(m.plan, r.i, k), r.i) })),
+          { label: 'New Step', run: () => this.run('steps.set', { els, to: 'last' }) },
+        ],
+      },
+      ...(at < 0 ? [] : [entry('Show Last', final, 'steps.final', { els, on: !final })]),
       { rule: true },
-      ...effectsFor(r.el).map(([id, label]): MenuItem => ({ label, checked: at >= 0 && effect === id, run: run('steps.effect', { effect: id }) })),
-      { rule: true },
-      { label: 'Show Last', checked: final, run: run('steps.final', { on: !final }) },
-      { rule: true },
-      play,
+      ...(list ? deliveriesOf(list).map(([to, label]) => entry(label, by === to, 'steps.deliver', { el: list, by: to })) : []),
     ];
-    const delivery = this.deliveryItems(r.el);
-    if (delivery.length) items.push({ rule: true }, ...delivery);
-    const menu = openMenu(app, items, { anchor: rowAnchor(r.chip, r.row), placement: 'below', owner: r.chip, keyboard, label: 'Step', className: 'select steps' }).el;
-    popover(menu, r.row);
-    if (!keyboard) follow(menu, r.row);
+    openMenu(app, items, { anchor: r.more.getBoundingClientRect(), placement: 'below', owner: r.more, keyboard, label: 'Step', className: 'select' });
   }
 
   private press(ev: PointerEvent, r: Row): void {
-    if (ev.button !== 0 || !this.app || !this.model) return;
-    ev.preventDefault();
-    const onChip = ev.target instanceof Element && !!ev.target.closest('.chip');
-    if (onChip && menuOpen() && r.chip.getAttribute('aria-expanded') === 'true') {
-      closeMenus();
-      return;
-    }
-    r.row.focus({ preventScroll: true });
-    if (onChip) {
-      this.openChip(r, false);
-      return;
-    }
-    if ((ev.shiftKey || (this.app.platform === 'mac' ? ev.metaKey : ev.ctrlKey)) && !this.model.lines[r.i]) {
-      const sel = this.app.selection;
-      const twin = this.model.twins?.get(r.el);
+    const app = this.app;
+    const m = this.model;
+    if (ev.button !== 0 || !app || !m) return;
+    const touch = ev.pointerType === 'touch';
+    if (!touch) ev.preventDefault();
+    if (ev.target instanceof Element && ev.target.closest('.more')) return;
+    const loose = this.movable(m, r.i);
+    if (!touch) r.row.focus({ preventScroll: true });
+    if ((ev.shiftKey || (app.platform === 'mac' ? ev.metaKey : ev.ctrlKey)) && !m.lines[r.i]) {
+      const sel = app.selection;
+      const twin = m.twins?.get(r.el);
       const held = twin && sel.items.includes(twin) && !sel.items.includes(r.el) ? twin : r.el;
       if (!ev.shiftKey) sel.toggle(held);
       else if (!sel.items.includes(held)) sel.add(r.el);
       this.current = r;
       return;
     }
-    this.select(r);
-    if (!this.model.lines[r.i] && !r.el.matches(CHILD)) this.drag(ev, r);
+    const rows = this.chosen(r);
+    const waits = touch || rows.length > 1;
+    if (!waits) this.select(r);
+    if (loose || touch) this.lift(ev, loose ? rows : [], () => waits && this.select(r), touch);
   }
 
-  private drag(ev: PointerEvent, r: Row): void {
-    const app = this.app as App;
-    const m = this.model as Model;
-    const x0 = ev.clientX;
-    const y0 = ev.clientY;
-    const box = r.row.getBoundingClientRect();
+  private planWith(m: Model, rows: Row[], t: Exclude<Target, null>): Plan {
+    const [first, ...others] = rows.map((r) => r.i).sort((a, b) => a - b);
+    if (t.to === 'slide') return rows.reduce((p, r) => setStep(p, r.i, null), m.plan);
+    const start = t.to === 'step' ? setStep(m.plan, first, t.k) : moveTo(m.plan, first, t.k);
+    return others.reduce((p, i) => setStep(p, i, stepAt(p, first)), start);
+  }
+
+  private lift(ev: PointerEvent, picked: Row[], click?: () => void, hold = false): void {
+    const list = this.list;
+    const line = make('div', 'drop-line');
+    const listeners = new AbortController();
+    let m = this.model as Model;
+    let rows = picked;
+    let top = 0;
     let ghost: HTMLElement | null = null;
-    let line: HTMLElement | null = null;
-    let target: number | null | undefined;
-    const end = () => {
-      window.removeEventListener('pointermove', move, true);
-      window.removeEventListener('pointerup', up, true);
-      window.removeEventListener('pointercancel', cancel, true);
-      window.removeEventListener('keydown', esc, true);
-      ghost?.remove();
-      line?.remove();
-      r.row.classList.remove('dragging');
-      this.list.querySelector('.slide-zone')?.classList.remove('drop');
-      document.documentElement.classList.remove('beeson-dragging-step');
-      this.dragging = false;
-    };
-    const move = (e: PointerEvent) => {
-      if (!ghost) {
-        if (Math.hypot(e.clientX - x0, e.clientY - y0) < 4) return;
-        this.dragging = true;
+    let boxes: { el: HTMLElement; k: number; top: number; bottom: number }[] = [];
+    let target: Target = null;
+    const start = () => {
+      m = this.model as Model;
+      rows = picked.map((r) => this.rows.find((x) => x.i === r.i && x.el === r.el) ?? r);
+      this.dragging = true;
+      const lr = list.getBoundingClientRect();
+      const from = rows[0].row.getBoundingClientRect();
+      top = from.top - ev.clientY;
+      boxes = [...list.querySelectorAll<HTMLElement>('.step')].map((el) => {
+        const b = el.getBoundingClientRect();
+        return { el, k: Number(el.dataset.step), top: b.top - lr.top + list.scrollTop, bottom: b.bottom - lr.top + list.scrollTop };
+      });
+      ghost = make('div', 'beeson-steps-ghost');
+      ghost.style.left = `${from.left}px`;
+      ghost.style.top = `${from.top}px`;
+      ghost.style.width = `${from.width}px`;
+      ghost.append(rows[0].row.cloneNode(true));
+      if (rows.length > 1) ghost.append(make('span', 'count', String(rows.length)));
+      document.body.append(ghost);
+      line.hidden = true;
+      list.append(line);
+      list.classList.add('dragging');
+      list.setPointerCapture(ev.pointerId);
+      for (const r of rows) {
+        r.row.classList.add('away');
         r.el.classList.remove('beeson-hover');
-        ghost = make('div', 'beeson-steps-ghost');
-        ghost.append(...[...r.row.children].map((c) => c.cloneNode(true)));
-        ghost.style.width = `${Math.min(box.width, GHOST_WIDTH)}px`;
-        document.body.append(ghost);
-        line = make('div', 'drop-line');
-        line.hidden = true;
-        this.list.append(line);
-        r.row.classList.add('dragging');
-        document.documentElement.classList.add('beeson-dragging-step');
       }
-      const lr = this.list.getBoundingClientRect();
-      const left = lr.left - ghost.offsetWidth - 12;
-      ghost.style.left = `${left >= 4 ? left : e.clientX + 16}px`;
-      ghost.style.top = `${left >= 4 ? e.clientY - ghost.offsetHeight / 2 : e.clientY + 18}px`;
-      if (e.clientY < lr.top + 24) this.list.scrollTop -= 8;
-      else if (e.clientY > lr.bottom - 24) this.list.scrollTop += 8;
-      target = this.dropAt(e.clientY, r, m, line as HTMLElement);
     };
-    const up = () => {
-      const dropped = ghost ? target : undefined;
+    const find = (y: number): { t: Target; at: number } => {
+      const G = m.plan.groups.length;
+      const still = boxes.find((b) => b.k < 0);
+      if (still && y < still.bottom + 2) return { t: { to: 'slide' }, at: 0 };
+      const steps = boxes.filter((b) => b.k >= 0);
+      const over = steps.find((b) => b.k < G && y > b.top + EDGE && y < b.bottom - EDGE);
+      if (over) return { t: { to: 'step', k: over.k }, at: 0 };
+      const next = steps.findIndex((b) => y < (b.top + b.bottom) / 2);
+      const before = (next < 0 ? steps.at(-1) : steps[next - 1])?.bottom ?? still?.bottom ?? (next < 0 ? 0 : steps[next].top - EDGE);
+      const after = next < 0 ? before + EDGE : steps[next].top;
+      return { t: { to: 'gap', k: Math.min(G, next < 0 ? G : steps[next].k) }, at: (before + after) / 2 };
+    };
+    const end = () => {
+      clearTimeout(timer);
+      listeners.abort();
+      if (!ghost) return;
+      ghost.remove();
+      line.remove();
+      list.classList.remove('dragging');
+      for (const r of rows) r.row.classList.remove('away');
+      for (const b of boxes) b.el.classList.remove('join');
+      this.dragging = false;
+      if (this.late) this.refresh();
+    };
+    const on = <K extends 'pointermove' | 'pointerup' | 'pointercancel' | 'keydown'>(type: K, fn: (e: WindowEventMap[K]) => void) => window.addEventListener(type, fn, { capture: true, signal: listeners.signal });
+    const same = (fn: (e: PointerEvent) => void) => (e: PointerEvent) => e.pointerId === ev.pointerId && fn(e);
+    on('pointermove', same((e) => {
+      if (!ghost) {
+        if (Math.hypot(e.clientX - ev.clientX, e.clientY - ev.clientY) < SLOP) return;
+        if (hold) return end();
+        start();
+      }
+      const lr = list.getBoundingClientRect();
+      if (e.clientY < lr.top + 24) list.scrollTop -= 8;
+      else if (e.clientY > lr.bottom - 24) list.scrollTop += 8;
+      (ghost as unknown as HTMLElement).style.top = `${top + e.clientY}px`;
+      const { t, at } = find(e.clientY - lr.top + list.scrollTop);
+      const plan = t && this.planWith(m, rows, t);
+      target = plan && fits(m, plan, rows[0].i) && !samePlan(placed(m, plan), m.plan) ? t : null;
+      line.hidden = target?.to !== 'gap';
+      line.style.top = `${at}px`;
+      for (const b of boxes) b.el.classList.toggle('join', !!target && (target.to === 'step' ? b.k === target.k : target.to === 'slide' && b.k < 0));
+    }));
+    on('pointerup', same(() => {
+      const lifted = !!ghost;
       end();
-      if (dropped !== undefined) void app.commands.run('steps.move', { el: r.el, gap: dropped }).catch((e) => app.fail(e));
-    };
-    const cancel = () => end();
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (!lifted) return click?.();
+      const now = this.model;
+      if (!target || !now || !samePlan(now.plan, m.plan) || now.els.length !== m.els.length || now.els.some((el, i) => el !== m.els[i])) return;
+      const els = rows.map((r) => r.el);
+      if (target.to === 'gap') this.run('steps.move', { els, gap: target.k });
+      else this.run('steps.set', { els, to: target.to === 'slide' ? null : target.k });
+    }));
+    on('pointercancel', same(end));
+    on('keydown', (e) => {
+      if (e.key !== 'Escape' || !ghost) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       end();
-    };
-    window.addEventListener('pointermove', move, true);
-    window.addEventListener('pointerup', up, true);
-    window.addEventListener('pointercancel', cancel, true);
-    window.addEventListener('keydown', esc, true);
-  }
-
-  private dropAt(y: number, r: Row, m: Model, line: HTMLElement): number | null | undefined {
-    const zone = this.list.querySelector('.slide-zone');
-    const lr = this.list.getBoundingClientRect();
-    const stepBoxes = [...this.list.querySelectorAll<HTMLElement>('.step:not(.plain)')];
-    const zr = zone?.getBoundingClientRect();
-    const lastBottom = stepBoxes.length ? stepBoxes[stepBoxes.length - 1].getBoundingClientRect().bottom : lr.top;
-    const overZone = !!zr && y > Math.max(zr.top - 4, lastBottom + 6);
-    zone?.classList.toggle('drop', overZone);
-    if (overZone) {
-      line.hidden = true;
-      return stepAt(m.plan, r.i) < 0 ? undefined : null;
-    }
-    const edges: { y: number; gap: number }[] = [];
-    stepBoxes.forEach((c, k) => {
-      const b = c.getBoundingClientRect();
-      const before = k ? stepBoxes[k - 1].getBoundingClientRect().bottom : b.top - 6;
-      edges.push({ y: (before + b.top) / 2, gap: Number(c.dataset.gap ?? 0) });
-      if (k === stepBoxes.length - 1) edges.push({ y: b.bottom + 3, gap: m.plan.groups.length });
     });
-    if (!edges.length) return undefined;
-    const best = edges.reduce((a, b) => (Math.abs(b.y - y) < Math.abs(a.y - y) ? b : a));
-    line.hidden = false;
-    line.style.top = `${best.y - lr.top + this.list.scrollTop}px`;
-    if (m.plan.finals.includes(r.i) && best.gap >= m.plan.groups.length) return undefined;
-    return best.gap;
+    const timer = hold && picked.length ? window.setTimeout(start, HOLD_MS) : 0;
   }
 
   private key_(ev: KeyboardEvent): void {
-    const i = this.rows.findIndex((r) => r.row === document.activeElement);
-    if (i < 0 || ev.altKey || ev.metaKey || ev.ctrlKey) return;
+    const r = this.focused();
+    if (!r || ev.altKey || ev.metaKey || ev.ctrlKey) return;
     const go = (to: number) => {
-      const r = this.rows[Math.max(0, Math.min(this.rows.length - 1, to))];
-      r.row.focus();
-      this.select(r);
+      const next = this.rows[Math.max(0, Math.min(this.rows.length - 1, to))];
+      next.row.focus();
+      this.select(next);
     };
+    const i = this.rows.indexOf(r);
     if (ev.key === 'ArrowDown') go(i + 1);
     else if (ev.key === 'ArrowUp') go(i - 1);
     else if (ev.key === 'Home') go(0);
     else if (ev.key === 'End') go(this.rows.length - 1);
-    else if (ev.key === 'Enter' || ev.key === ' ') this.openChip(this.rows[i], true);
+    else if (ev.key === 'Enter' || ev.key === ' ' || ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey)) this.openMenu(r, true);
     else if (ev.key === 'Delete' || ev.key === 'Backspace') {
-      if (!this.model?.lines[this.rows[i].i]) this.runOn('steps.set', { to: null });
-    }
-    else return;
+      if (this.model && this.movable(this.model, r.i)) this.run('steps.set', { els: this.chosen(r).map((x) => x.el), to: null });
+    } else return;
     ev.preventDefault();
     ev.stopPropagation();
   }
 
   private setPlaying(on: boolean): void {
     const from = on ? null : this.selectedStep();
-    const label = on ? 'Stop' : from !== null ? 'Play From' : 'Preview Steps';
-    if (this.play.textContent === label) return;
-    this.play.replaceChildren(icon(on ? 'square' : 'play', 12), label);
-    this.play.setAttribute('aria-pressed', String(on));
-    this.play.title = on ? 'Stop the preview' : from !== null ? `Play the steps of the slide in place from step ${from + 1}` : 'Play the steps of the slide in place, and end on its last step';
+    const label = on ? 'Stop' : from !== null ? `Play From Step ${from + 1}` : 'Preview Steps';
+    if (this.play.title === label) return;
+    this.play.replaceChildren(icon(on ? 'stop' : 'play', 16));
+    this.play.title = label;
+    this.play.setAttribute('aria-label', label);
   }
 
   get previewing(): boolean {
@@ -1278,6 +1065,7 @@ export class Steps {
         if (lines.length) dimLines(null, null);
         html.classList.remove('beeson-previewing');
         if (this.app) setPreview(this.app, 'steps', false);
+        now(null);
         this.playing = null;
         this.setPlaying(false);
         window.removeEventListener('keydown', esc, true);
@@ -1299,7 +1087,11 @@ export class Steps {
       if (keep === null) return false;
       return /^\s*\d+\s*$/.test(keep) ? k <= (stepOf.get(keep.trim()) ?? Number(keep)) : k <= f.step + 1;
     };
+    const now = (k: number | null) => {
+      for (const step of this.list.querySelectorAll<HTMLElement>('.step')) step.classList.toggle('now', k !== null && k > 0 && step.dataset.step === String(k - 1));
+    };
     const frame = (k: number, restored = false) => {
+      now(byModel && !restored ? k : null);
       for (const f of frags) {
         const dims = f.el.classList.contains('semi-fade-out');
         const shown = dims || f.el.classList.contains('play') || shownAt(f, k);

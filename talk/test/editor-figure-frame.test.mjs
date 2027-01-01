@@ -5,7 +5,8 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, center, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, panes, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
+import { stepRows } from './helpers/steps.mjs';
 
 describe('the figure frame in fields, Align, and snap', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -18,7 +19,6 @@ describe('the figure frame in fields, Align, and snap', () => {
   const IMG = '.reveal section.present img';
   const HEADING = '.reveal section.present > h2';
   const FRAME = '.beeson-overlay > .beeson-frame.selected';
-  const PANEL = '#beeson-edit-panel-format';
   const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
   const SOURCE = readFileSync(DECK, 'utf8');
   const SLIDE = { width: 1920, height: 1080 };
@@ -128,16 +128,12 @@ describe('the figure frame in fields, Align, and snap', () => {
     await byteExact(page);
   }
 
-  const showTab = async (page, name) => {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === ${js(name)})?.click()`);
-    await frames(page);
-  };
   async function fieldValue(page, id) {
-    await showTab(page, 'Arrange');
+    await showPane(page, 'arrange');
     return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
   }
   async function typeField(page, id, value) {
-    await showTab(page, 'Arrange');
+    await showPane(page, 'arrange');
     const input = `#beeson-edit-num-${id}`;
     assert.equal(await page.evaluate(`!!document.querySelector('${input}') && !document.querySelector('${input}').disabled`), true, `the field ${id} is not enabled`);
     await page.evaluate(`(() => { const i = document.querySelector('${input}'); i.focus(); i.select(); })()`);
@@ -258,7 +254,7 @@ describe('the figure frame in fields, Align, and snap', () => {
         }
       });
 
-      if (platform === 'other') test(`the readouts of a drag and a nudge, Zoom to Selection, and a group take the frame of a figure, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other') test(`the readouts of a drag and a nudge take the frame of a figure, on ${platform} in ${mode} mode`, async (t) => {
         const page = await load(t, platform, mode, FIGURE_BOX_PAIR);
         for (const n of mode === 'dark' ? FIGURES : PAIRS) {
           await turnTo(page, n);
@@ -282,17 +278,6 @@ describe('the figure frame in fields, Align, and snap', () => {
           await frames(page);
           assert.equal(shown, `x: ${Math.round(frame.left + d.x)} px  y: ${Math.round(frame.top + d.y)} px`, `the readout of a drag of ${where} from its frame at ${show(frame)}`);
           await roundTrip(page, await render(page));
-
-          await exec(page, 'zoom.selection');
-          await frames(page);
-          const off = await page.evaluate(`(() => {
-          const v = window.BeesonEditorShell.stage.viewport;
-          const r = document.querySelector(${js(FRAME)}).getBoundingClientRect();
-          return { x: r.left + r.width / 2 - (v.left + v.width / 2), y: r.top + r.height / 2 - (v.top + v.height / 2) };
-        })()`);
-          assert.ok(Math.abs(off.x) < 2 && Math.abs(off.y) < 2, `Zoom to Selection leaves the frame of ${where} off the center of the canvas by ${Math.round(off.x)}, ${Math.round(off.y)}`);
-          await page.evaluate('window.BeesonEditorShell.stage.setZoom(null)');
-          await frames(page);
 
           assert.deepEqual(page.errors, []);
         }
@@ -341,11 +326,11 @@ describe('the figure frame in fields, Align, and snap', () => {
   }
 
   const menuItems = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].filter((i) => i.getClientRects().length).map((i) => ({ text: i.textContent.trim().replace(/\\s+/g, ' '), off: i.classList.contains('disabled') || i.getAttribute('aria-disabled') === 'true' }))`);
-  const KIND_ITEMS = ['Replace Image…', 'Edit Alt Text…', 'Edit Mask'];
+  const KIND_ITEMS = ['Replace Image…', 'Crop'];
 
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
-      if (platform === 'other' && mode === 'dark') test(`the context menu of a locked figure shows Replace Image…, Edit Alt Text…, and Edit Mask dimmed, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other' && mode === 'dark') test(`the context menu of a locked figure shows Replace Image… and Crop dimmed, on ${platform} in ${mode} mode`, async (t) => {
         const page = await load(t, platform, mode, FIGURE_BOX_PAIR);
         for (const n of FIGURES) {
           await turnTo(page, n);
@@ -686,8 +671,7 @@ describe('a plot handled as an opaque figure', () => {
       await click(page, `${SLIDE} .plot`);
       await wait(page);
       assert.deepEqual(await selected(page, 'div.plot.figure-box'), [true]);
-      assert.equal(await page.evaluate(`document.querySelector('#beeson-edit-panel-format .ed-panes').dataset.pane`), 'arrange');
-      assert.equal(await page.evaluate(`!!document.querySelector('#beeson-edit-panel-format .ed-tabs')`), false, 'the Format tab of a plot has more panes than Arrange');
+      assert.deepEqual(await panes(page), ['arrange'], 'the Format tab of a plot has more panes than Arrange');
       await click(page, `${SLIDE} .plot`, { button: 'right' });
       await wait(page, 150);
       const labels = await menuLabels(page);
@@ -734,7 +718,7 @@ describe('a plot handled as an opaque figure', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a plot over a text is reported as a plot, and its row of the Object List reads Plot (${platform})`, async (t) => {
+    if (platform === 'other') test(`a plot over a text is reported as a plot (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURE_BOX_SLIDE);
       await click(page, `${SLIDE} .plot`);
       await wait(page);
@@ -744,10 +728,6 @@ describe('a plot handled as an opaque figure', () => {
       await exec(page, 'slide.layout.wide');
       await wait(page, 400);
       assert.match(await title(page), /1 text is under a plot\b/);
-      await exec(page, 'view.objects');
-      await wait(page);
-      const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-objects .row')].map((r) => r.querySelector('.name').textContent)`);
-      assert.ok(rows.includes('Plot'), `the Object List does not name the plot: ${rows.join(', ')}`);
       assert.deepEqual(page.errors, []);
     });
 
@@ -775,8 +755,8 @@ describe('a plot handled as an opaque figure', () => {
         ['<span class="fragment" data-plot-tab="two">', '<span class="fragment" data-plot-tab="two" data-fragment-index="2">']]);
       await exec(page, 'view.steps');
       await wait(page);
-      const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-side .rows .row .meta')].map((r) => r.textContent)`);
-      assert.ok(rows.some((r) => /^Plot(?! step)/.test(r)), `the Steps pane does not name the plot: ${rows.join(', ')}`);
+      const kinds = (await stepRows(page)).map((r) => r.kind);
+      assert.ok(kinds.includes('Plot'), `the Steps pane does not name the plot: ${kinds.join(', ')}`);
       await roundTrip(page, source);
       const { text } = await saveAndReopen(page, `r20-1-${++saves}.html`);
       assert.equal(text, stepped);

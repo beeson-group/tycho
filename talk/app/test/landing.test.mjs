@@ -138,7 +138,7 @@ test('the address of the template deck cannot change its options, and its speake
 
 test('the landing page starts on its first slide when its stylesheet arrives after its script', { timeout: 120_000 }, async (t) => {
   const running = await boot(t);
-  const slow = createServer(async (req, res) => {
+  const answer = async (req, res) => {
     const file = await fetch(`${running.url}${req.url}`);
     const type = file.headers.get('content-type');
     if (type.startsWith('text/css')) await new Promise((done) => setTimeout(done, 300));
@@ -146,7 +146,8 @@ test('the landing page starts on its first slide when its stylesheet arrives aft
     const body = Buffer.from(await file.arrayBuffer());
     const late = (link) => `<script>document.head.append(document.createRange().createContextualFragment('${link}'))</script>`;
     res.end(type.startsWith('text/html') ? body.toString().replace(/<link rel="stylesheet"[^>]*>/, late) : body);
-  });
+  };
+  const slow = createServer((req, res) => answer(req, res).catch(() => res.destroy()));
   await new Promise((done) => slow.listen(0, '127.0.0.1', done));
   t.after(() => slow.close());
   const page = await open(t);

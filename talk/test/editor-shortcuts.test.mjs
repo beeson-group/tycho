@@ -4,6 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, captured, click, clickText, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
+import { stepRows } from './helpers/steps.mjs';
 
 describe('keys listed in context menus and the sheet', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -135,7 +136,7 @@ describe('keys listed in context menus and the sheet', () => {
     test(`every item of every context menu is listed with the keys of the menu bar (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 4 });
       const bar = await menuBarRows(page);
-      assert.ok(bar.some((b) => b.command === 'arrange.unlock' && b.keys), 'Arrange > Unlock is not listed with its keys');
+      assert.ok(bar.some((b) => b.command === 'arrange.toggleLock' && b.keys), 'Arrange > Lock is not listed with its keys');
       const found = [];
       const context = async (at, where, keys = bar) => {
         await click(page, at, { button: 'right' });
@@ -152,7 +153,7 @@ describe('keys listed in context menus and the sheet', () => {
       await clickText(page, IMAGE);
       await exec(page, 'arrange.lock');
       const locked = await context(IMAGE, 'a locked element');
-      assert.ok(locked.some((r) => r.label === 'Unlock'), 'the menu of a locked element does not list Unlock');
+      assert.ok(locked.some((r) => r.label === 'Lock'), 'the menu of a locked element does not list Lock');
       await context('.reveal section.present > p', 'a text');
       await click(page, '.beeson-edit-nav .row');
       await frames(page);
@@ -237,8 +238,8 @@ describe('keys listed in context menus and the sheet', () => {
         const page = await load(t, platform, { deck: PAIR_DECK, n: 0, mode });
         await exec(page, 'view.steps');
         await frames(page);
-        const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector .rows .row .chip')].map((c) => c.getAttribute('aria-label'))`);
-        assert.equal(rows.filter((r) => /A figure/.test(r)).length, 1, `the pair is not one row: ${rows.join(' | ')}`);
+        const rows = (await stepRows(page)).map((r) => r.text);
+        assert.equal(rows.filter((r) => r === `figure-${mode}.png`).length, 1, `the pair is not one row: ${rows.join(' | ')}`);
         await exec(page, 'steps.oneByOne');
         const text = await render(page);
         const tags = imageTags(text);
@@ -255,18 +256,16 @@ describe('keys listed in context menus and the sheet', () => {
   }
 
   const LISTED = {
-    mac: { chrome: { Lock: '⌘L', Unlock: '⌥⌘L' }, safari: { Lock: '⌃⌘L', Unlock: '⌃⌥⌘L' } },
-    other: { chrome: { Lock: 'Ctrl+L', Unlock: 'Ctrl+Shift+L' } },
+    mac: { chrome: '⌘L', safari: '⌃⌘L' },
+    other: { chrome: 'Ctrl+L' },
   };
 
   for (const platform of PLATFORMS) {
     for (const browserName of platform === 'mac' ? ['chrome', 'safari'] : ['chrome']) {
-      test(`Lock and Unlock list the key of Keynote first where the browser passes it to the page, in ${browserName} (${platform})`, async (t) => {
+      test(`Lock lists the key of Keynote first where the browser passes it to the page, in ${browserName} (${platform})`, async (t) => {
         const page = await load(t, platform, { n: 4, query: browserName === 'safari' ? '&edit-browser=safari' : '' });
         const rows = await menuBarRows(page);
-        const keysOf = (id) => rows.find((r) => r.command === id)?.keys ?? '';
-        const want = LISTED[platform][browserName];
-        assert.deepEqual({ Lock: keysOf('arrange.lock'), Unlock: keysOf('arrange.unlock') }, want);
+        assert.equal(rows.find((r) => r.command === 'arrange.toggleLock')?.keys, LISTED[platform][browserName]);
         if (platform !== 'mac') return;
         const IMAGE = '.reveal section.present figure.figure-box > img';
         const locks = browserName === 'safari' ? [['Ctrl+Mod+L', 'Ctrl+Mod+Alt+L'], ['Mod+L', 'Mod+Alt+L']] : [['Mod+L', 'Mod+Alt+L'], ['Ctrl+Mod+L', 'Ctrl+Mod+Alt+L']];
@@ -755,18 +754,16 @@ describe('the key of each menu item runs it', () => {
       const page = await load(t, platform, { width: 800, height: 900 });
       const checks = async () => {
         await openBar(page, 'View');
-        const out = await page.evaluate(`(() => { const c = (l) => (${findItem})(l)?.getAttribute('aria-checked'); return { navigator: c('Navigator'), slideOnly: c('Slide Only'), drawn: !!document.querySelector('.beeson-edit-nav')?.getClientRects().length }; })()`);
+        const out = await page.evaluate(`(() => { const c = (l) => (${findItem})(l)?.getAttribute('aria-checked'); return { navigator: c('Navigator'), drawn: !!document.querySelector('.beeson-edit-nav')?.getClientRects().length }; })()`);
         await closeMenus(page);
         return out;
       };
-      assert.deepEqual(await checks(), { navigator: 'false', slideOnly: 'true', drawn: false });
+      assert.deepEqual(await checks(), { navigator: 'false', drawn: false });
       await choose(page, 'View', 'Navigator');
-      assert.deepEqual(await checks(), { navigator: 'true', slideOnly: 'false', drawn: true });
+      assert.deepEqual(await checks(), { navigator: 'true', drawn: true });
       assert.equal(await page.evaluate(`!!document.querySelector('.beeson-edit-inspector')?.getClientRects().length`), false, 'the navigator is shown in place of the inspector');
       await choose(page, 'View', 'Navigator');
-      assert.deepEqual(await checks(), { navigator: 'false', slideOnly: 'true', drawn: false });
-      await choose(page, 'View', 'Slide Only');
-      assert.deepEqual(await checks(), { navigator: 'true', slideOnly: 'false', drawn: true });
+      assert.deepEqual(await checks(), { navigator: 'false', drawn: false });
       assert.equal(await render(page), page.source);
       assert.deepEqual(page.errors, []);
     });

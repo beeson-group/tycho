@@ -35,7 +35,7 @@ export function Files(props: Props) {
   const now = useLatest(props);
   const holder = useRef<HTMLDivElement>(null);
   const panel = useRef<FilesPanel | null>(null);
-  const [menu, setMenu] = useState<{ anchor: HTMLElement; items: MenuEntry[]; label: string } | null>(null);
+  const [menu, setMenu] = useState<{ anchor: HTMLElement; items: MenuEntry[]; label: string; byKey?: boolean } | null>(null);
   useLayoutEffect(() => {
     const { projectId, open } = now.current;
     const made = filesPanel(
@@ -60,7 +60,7 @@ export function Files(props: Props) {
         close: () => now.current.onClose(),
         insert: (path, at) => now.current.onInsert(path, at),
         hint: (path, at) => now.current.onHint(path, at),
-        menu: (anchor, items, label) => setMenu({ anchor, items, label }),
+        menu: (anchor, items, label, asked) => setMenu({ anchor, items, label, byKey: asked }),
       },
       open,
     );
@@ -90,7 +90,7 @@ export function Files(props: Props) {
     <>
       <div ref={holder} />
       {menu && <div className="menu-cover" />}
-      {menu && <Menu anchor={menu.anchor} items={menu.items} label={menu.label} onClose={() => setMenu(null)} />}
+      {menu && <Menu anchor={menu.anchor} items={menu.items} label={menu.label} byKey={menu.byKey} onClose={() => setMenu(null)} />}
     </>
   );
 }

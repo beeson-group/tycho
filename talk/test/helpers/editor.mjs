@@ -13,6 +13,19 @@ export const places = (page, changed = '.ed-num') => page.evaluate(`[...document
   .filter((el) => !el.closest('${changed}') && !el.closest('svg') && el.getClientRects().length)
   .map((el) => { const r = el.getBoundingClientRect(); return [el.localName + '.' + el.className, r.left, r.top, r.width, r.height].join(' '); })`);
 
+export const panes = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector [data-pane]')].map((el) => el.dataset.pane)`);
+
+export async function showPane(page, kind) {
+  if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format').then(() => true)`);
+  await frames(page);
+  await page.evaluate(`(() => {
+    const pane = document.querySelector('.beeson-edit-inspector [data-pane="${kind}"]');
+    pane?.querySelector('.ed-fold[aria-expanded="false"]')?.click();
+    pane?.scrollIntoView({ block: 'nearest' });
+  })()`);
+  await frames(page);
+}
+
 const BITS = { Alt: 1, Ctrl: 2, Meta: 4, Shift: 8 };
 
 const NAMED = {
@@ -109,6 +122,19 @@ export async function click(page, at, { button = 'left', count = 1, modifiers = 
     await mouse(page, 'mousePressed', x, y, { button, buttons, clickCount: n, modifiers: bits });
     await mouse(page, 'mouseReleased', x, y, { button, clickCount: n, modifiers: bits });
   }
+}
+
+export async function modClick(page, at) {
+  const ctrlIsRightClick = process.platform === 'darwin' && (await page.evaluate(`new URLSearchParams(location.search).get('edit-platform')`)) === 'other';
+  if (!ctrlIsRightClick) await click(page, at, { modifiers: 'Mod' });
+  else {
+    await page.evaluate(`(() => {
+      const el = document.elementFromPoint(${at.x}, ${at.y});
+      for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, ctrlKey: true, clientX: ${at.x}, clientY: ${at.y} }));
+      return true;
+    })()`);
+  }
+  await frames(page);
 }
 
 export async function clickText(page, at, options = {}) {

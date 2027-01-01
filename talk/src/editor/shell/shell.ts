@@ -7,7 +7,7 @@ import { closeMenus, openContextMenu, openMenu, menuItems, type MenuItem } from 
 import { keyClashes, sheetClashes } from './keys-sheet.ts';
 import { overlay } from '../canvas/frames.ts';
 import { lineAt, onCanvas, stackAt } from '../canvas/hit.ts';
-import { describeObject } from '../navigator/objects.ts';
+import { nameOf } from '../canvas/names.ts';
 import { backdropAt } from '../commands/backdrop.ts';
 import { PANE_KEYS } from '../commands/view.ts';
 import { tileSlide } from '../navigator/sorter.ts';
@@ -29,7 +29,7 @@ html.beeson-editor body > .beeson-edit-header { grid-area: top; position: relati
 html.beeson-editor body > .beeson-edit-nav { grid-area: nav; position: relative; inset: auto; width: auto; min-width: 0; min-height: 0; z-index: 50; background: var(--ed-panel); border-right: 1px solid var(--ed-line); color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
 html.beeson-editor body > .beeson-edit-nav-edge { grid-area: nav; justify-self: end; position: relative; z-index: 55; width: 7px; margin-right: -4px; display: none; cursor: ew-resize; touch-action: none; }
 html.beeson-editor.beeson-nav body > .beeson-edit-nav-edge { display: block; }
-html.beeson-resizing, html.beeson-resizing * { cursor: ew-resize !important; user-select: none !important; }
+html.beeson-resizing .beeson-cursor-shield { display: block; cursor: ew-resize; }
 html.beeson-editor body > .beeson-edit-nav-edge:hover, html.beeson-editor body > .beeson-edit-nav-edge:focus-visible { outline: none; background: color-mix(in srgb, var(--ed-select) 45%, transparent); }
 html.beeson-editor .beeson-edit-peek { left: calc(var(--ed-nav-col) + 8px); }
 html.beeson-editor body > .beeson-edit-pane { grid-area: notes; position: relative; inset: auto; height: auto; min-height: 0; z-index: 0; background: var(--ed-panel); border-top: 1px solid var(--ed-line); color: var(--ed-faint); font: 11px/1.4 var(--ed-font); padding: 6px 12px; }
@@ -42,11 +42,11 @@ html.beeson-editor${PANES} body > .beeson-edit-inspector { display: flex; }
   html.beeson-editor body.reveal-viewport { grid-template-rows: minmax(var(--ed-top-row), auto) minmax(160px, 1fr) minmax(0, var(--ed-notes-row)) minmax(0, var(--ed-insp-row)) ${STATUS_H}px; grid-template-areas: "top top top" "nav canvas canvas" "nav notes notes" "insp insp insp" "status status status"; }
   html.beeson-editor body > .beeson-edit-inspector { border-left: 0; border-top: 1px solid var(--ed-line); }
 }
-.beeson-edit-inspector .tabs { display: flex; margin: 10px 12px 6px; padding: 2px; border-radius: 7px; background: var(--ed-pressed); }
+.beeson-edit-inspector .tabs { flex: none; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 42px; padding: 0 12px 0 8px; }
 .beeson-edit-inspector :is(.tabs, .title)[hidden] { display: none; }
-.beeson-edit-inspector .tabs button { position: relative; flex: 1; padding: 3px 0; border: 0; border-radius: 5px; background: transparent; color: var(--ed-text); font: 500 12px/1.3 var(--ed-font); cursor: default; }
+.beeson-edit-inspector .tabs button { position: relative; flex: none; height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ed-muted); font: 600 14px/1.3 var(--ed-font); cursor: default; }
 .beeson-edit-inspector .tabs button::after { content: ''; position: absolute; inset: -6px 0; }
-.beeson-edit-inspector .tabs button[aria-selected="true"] { background: var(--ed-segment); box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.2); }
+.beeson-edit-inspector .tabs button:is(:hover, [aria-selected="true"]) { color: var(--ed-text); }
 .beeson-edit-inspector .tabs button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
 .beeson-edit-inspector .title { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 40px; margin-top: 2px; padding: 0 8px 0 14px; }
 .beeson-edit-inspector .title button { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); cursor: default; }
@@ -59,8 +59,6 @@ html.beeson-editor${PANES} body > .beeson-edit-inspector { display: flex; }
 .beeson-edit-inspector > .panel { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .beeson-edit-inspector > .panel[hidden] { display: none; }
 html.beeson-editor .beeson-edit-inspector .beeson-edit-side { position: static; inset: auto; width: auto; flex: 1; min-height: 0; border: 0; background: transparent; color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
-html.beeson-editor .beeson-edit-inspector .beeson-edit-side .row { grid-template-columns: minmax(0, 8.5em) auto minmax(0, 1fr); }
-html.beeson-editor .beeson-edit-inspector .beeson-edit-side .row select { width: 100%; min-width: 0; }
 `;
 
 declare global {
@@ -152,16 +150,20 @@ export function install(app: App): void {
     const startX = ev.clientX;
     const start = navWidth;
     edge.setPointerCapture(ev.pointerId);
-    html.classList.add('beeson-resizing');
-    const onMove = (e: PointerEvent) => setNavWidth(start + e.clientX - startX, false);
+    const onMove = (e: PointerEvent) => {
+      html.classList.add('beeson-resizing');
+      setNavWidth(start + e.clientX - startX, false);
+    };
     const onUp = () => {
       html.classList.remove('beeson-resizing');
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
       store(NAV_WIDTH_KEY, String(navWidth));
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   });
   edge.addEventListener('dblclick', () => setNavWidth(NAV_DEFAULT));
 
@@ -187,7 +189,7 @@ export function install(app: App): void {
     else if (pane === to) pane = null;
     if (on && app.steps.shown) app.steps.toggle();
     syncInspector();
-    app.relayout();
+    app.stage.place();
   };
   const setFormat = (on: boolean) => setPane('format', on);
   function syncInspector(): void {
@@ -264,30 +266,6 @@ export function install(app: App): void {
       run: () => {},
     });
 
-  const slideOnly = () => !app.nav.seen;
-  let reopen: string | null = null;
-  app.commands.define({
-    id: 'view.slideOnly',
-    label: 'Slide Only',
-    menu: { bar: 'View', group: 'panes', order: 10.2 },
-    checked: slideOnly,
-    run: async () => {
-      if (!slideOnly() && app.commands.get('view.lightTable') && app.commands.state('view.lightTable').checked) await app.commands.run('view.lightTable');
-      const back = reopen;
-      reopen = null;
-      if (back && !slideOnly() && !pane && !app.steps.shown) {
-        await app.commands.run(back);
-        if (app.nav.seen) app.nav.toggle();
-        app.relayout();
-        return;
-      }
-      if (app.nav.shown && !app.nav.seen) reopen = commandOf(app.steps.shown ? 'steps' : pane);
-      app.nav.toggle();
-      if (app.nav.shown && !app.nav.seen) app.nav.toggle();
-      app.relayout();
-    },
-  });
-
   queueMicrotask(() => {
     arrange();
     app.invalidate();
@@ -322,7 +300,7 @@ export function install(app: App): void {
     if (pane === 'format' && formatTab.disabled) setFormat(false);
     if (app.steps.shown && stepsTab.disabled) app.steps.toggle();
   });
-  app.onRefresh(['selection', 'content', 'structure', 'slide'], () => pane === 'format' && fillFormat());
+  app.onRefresh(['selection', 'content', 'structure', 'slide', 'live'], () => pane === 'format' && fillFormat());
   new MutationObserver(() => pane === 'format' && fillFormat()).observe(html, { attributes: true, attributeFilter: ['data-theme'] });
 
   function placeOf(target: Element | null): { kind: Context; target: Element | null } | null {
@@ -356,7 +334,7 @@ export function install(app: App): void {
       (app.hostOf(document.activeElement) as HTMLElement | null)?.blur();
       app.selection.set('elements', [el]);
     };
-    return stack.length > 1 ? [{ label: 'Select', items: stack.map((el) => ({ label: describeObject(el).name, checked: app.selection.elements().includes(el), run: () => pick(el) })) }] : [];
+    return stack.length > 1 ? [{ label: 'Select', items: stack.map((el) => ({ label: nameOf(el), checked: app.selection.elements().includes(el), run: () => pick(el) })) }] : [];
   };
 
   const lineOf = (ev: MouseEvent) => (app.state === 'loaded' && ev.target instanceof Element && onCanvas(ev.target, app, { x: ev.clientX, y: ev.clientY }) && !document.documentElement.classList.contains('beeson-drawing-line') ? lineAt(app, ev.clientX, ev.clientY) : null);

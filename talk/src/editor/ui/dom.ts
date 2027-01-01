@@ -1,3 +1,5 @@
+export { paintRanges } from '../../session/client/ranges.ts';
+
 export function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -21,13 +23,6 @@ export function injectStyle(id: string, css: string): HTMLStyleElement {
   style.textContent = css;
   document.head.append(style);
   return style;
-}
-
-export function paintRanges(name: string, ranges: Range[]): void {
-  if (typeof Highlight !== 'function' || !CSS.highlights) return;
-  CSS.highlights.delete(name);
-  if (ranges.length) CSS.highlights.set(name, new Highlight(...ranges));
-  document.documentElement.classList.toggle(`has-${name}`, ranges.length > 0);
 }
 
 export const PHONE = '(max-width: 599.98px)';

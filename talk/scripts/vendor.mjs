@@ -21,7 +21,12 @@ for (const dir of ['reveal', 'fonts', 'mathjax', 'three', 'tycho']) rmSync(join(
 copy('reveal.js/dist/reveal.js', 'reveal/reveal.js');
 copy('reveal.js/dist/reveal.css', 'reveal/reveal.css');
 copy('reveal.js/dist/reset.css', 'reveal/reset.css');
-copy('reveal.js/dist/plugin/notes.js', 'reveal/notes.js');
+const SENDER = 'if( window.location.origin !== event.origin &&';
+const notes = readFileSync(join(modules, 'reveal.js/dist/plugin/notes.js'), 'utf8').split(SENDER);
+if (notes.length !== 2) {
+  throw new Error(`the check of the sender is found ${notes.length - 1} times in the notes plugin of reveal.js instead of once. Without it, a page on a slide can write into the speaker view. Change SENDER in scripts/vendor.mjs to the check of the new version.`);
+}
+writeFileSync(join(out, 'reveal/notes.js'), notes.join(SENDER.replace('if(', 'if( ( event.source !== window.opener && event.source?.parent !== window ) ||')));
 copy('reveal.js/dist/plugin/highlight.js', 'reveal/highlight.js');
 copy('highlight.js/LICENSE', 'reveal/LICENSE-highlight.js');
 copy('reveal.js/LICENSE', 'reveal/LICENSE');

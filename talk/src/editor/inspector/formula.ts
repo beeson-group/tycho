@@ -5,8 +5,8 @@ import { sheetTarget, texEditor } from '../text/mathpop.ts';
 import { editing } from '../ui/code.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
-import { openMenu, type MenuItem } from '../ui/menu.ts';
-import { keepFocus, note, row, section, type Control, type Run } from './controls.ts';
+import type { MenuItem } from '../ui/menu.ts';
+import { dropdown, keepFocus, note, row, section, type Control, type Run } from './controls.ts';
 
 const CSS = `
 .beeson-edit-inspector .ed-tex { display: flex; flex-direction: column; gap: 8px; }
@@ -23,9 +23,6 @@ export const COLOR_CSS = `
 .beeson-edit-inspector .ed-tones { display: flex; gap: 10px; }
 .beeson-edit-inspector .ed-tones button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px var(--ed-edge); cursor: default; }
 .beeson-edit-inspector .ed-tones button[aria-pressed="true"] { outline: 2px solid var(--ed-select); outline-offset: 2px; }
-.beeson-edit-inspector .ed-step { flex: 1; min-width: 0; height: 26px; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 6px 0 10px; border: 0; border-radius: 7px; background: var(--ed-control); box-shadow: 0 0 0 1px var(--ed-line); color: var(--ed-text); font: 12px/1 var(--ed-font); cursor: default; }
-.beeson-edit-inspector .ed-step span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.beeson-edit-inspector .ed-step:disabled { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-colored { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .beeson-edit-inspector .ed-colored li { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 4px 0 6px; border-radius: 6px; }
 .beeson-edit-inspector .ed-colored li:hover { background: var(--ed-hover); }
@@ -113,20 +110,24 @@ function colorPart(app: App, run: Run, shared: Shared): Control {
     tones.append(b);
     return { b, tone };
   });
-  const stepRow = make('div', 'ed-row');
-  const { el: step, text: stepText } = stepButton((keyboard) => openSteps(app, step, keyboard, options, current(), (o) => ((chosenStep = o?.label ?? null), sync())));
   const apply = make('button', 'ed-btn', 'Color Symbol');
   apply.type = 'button';
   apply.dataset.command = 'math.color';
   apply.style.flex = '0 0 auto';
   keepFocus(apply);
-  stepRow.append(step, apply);
   const list = make('ul', 'ed-colored');
   list.setAttribute('aria-label', 'Colored symbols');
-  el.append(tip, tones, stepRow, list);
 
   let options: ColorStep[] = [];
   const current = (): ColorStep | null => options.find((o) => o.label === chosenStep) ?? options[0] ?? null;
+  const step = stepRow(app, {
+    options: () => options,
+    current,
+    empty: 'The slide does not have a later step',
+    choose: (o) => ((chosenStep = o?.label ?? null), sync()),
+    enabled: () => options.length > 0,
+  });
+  el.append(tip, tones, row([step, { el: apply, sync: () => {} }]).el, list);
   const selected = (): { start: number; end: number } | null => {
     const f = shared.field;
     if (!f || f.selectionStart === f.selectionEnd) return null;
@@ -151,8 +152,7 @@ function colorPart(app: App, run: Run, shared: Shared): Control {
       b.disabled = !f;
     }
     const o = current();
-    stepText.textContent = o ? o.label : 'The slide does not have a later step';
-    step.disabled = !options.length;
+    step.sync();
     const sel = selected();
     apply.disabled = !f || !sel || !o;
     tip.textContent = !f ? '' : !options.length
@@ -177,28 +177,24 @@ function colorPart(app: App, run: Run, shared: Shared): Control {
   return { el, sync };
 }
 
-export function stepButton(open: (keyboard: boolean) => void, label = 'Step of the color'): { el: HTMLButtonElement; text: HTMLElement } {
-  const el = make('button', 'ed-step');
-  el.type = 'button';
-  el.setAttribute('aria-haspopup', 'menu');
-  el.setAttribute('aria-label', label);
-  const text = make('span');
-  el.append(text, icon('chevron-down', 14));
-  keepFocus(el);
-  el.addEventListener('pointerdown', () => open(false));
-  el.addEventListener('click', (ev) => {
-    if (ev.detail === 0) open(true);
-  });
-  return { el, text };
-}
+type StepOptions = { label?: string; options(): ColorStep[]; current(): ColorStep | null; start?: string; empty?: string; choose(o: ColorStep | null): void; enabled(): boolean };
 
-export function openSteps(app: App, owner: HTMLElement, keyboard: boolean, options: ColorStep[], current: ColorStep | null, choose: (o: ColorStep | null) => void, start = false): void {
-  const items: MenuItem[] = start ? [{ label: 'From the Start', checked: !current, run: () => choose(null) }] : [];
-  for (const group of [options.filter((o) => o.step !== null), options.filter((o) => o.step === null)]) {
-    if (items.length && group.length) items.push({ rule: true });
-    for (const o of group) items.push({ label: o.label, checked: o === current, run: () => choose(o) });
-  }
-  openMenu(app, items, { anchor: owner.getBoundingClientRect(), placement: 'below', owner, keyboard, label: 'Step of the color', className: 'select' });
+export function stepRow(app: App, s: StepOptions): Control {
+  return dropdown(app, {
+    label: s.label,
+    name: 'Step of the color',
+    value: () => s.current()?.label ?? s.start ?? s.empty ?? '',
+    items: () => {
+      const options = s.options(), current = s.current();
+      const items: MenuItem[] = s.start ? [{ label: s.start, checked: !current, run: () => s.choose(null) }] : [];
+      for (const group of [options.filter((o) => o.step !== null), options.filter((o) => o.step === null)]) {
+        if (items.length && group.length) items.push({ rule: true });
+        for (const o of group) items.push({ label: o.label, checked: o === current, run: () => s.choose(o) });
+      }
+      return items;
+    },
+    enabled: s.enabled,
+  });
 }
 
 export function coloredItem(app: App, c: { name: string; body: string; tone: Tone | null }, at: string, remove: () => void, command: string): HTMLLIElement {
@@ -237,11 +233,11 @@ export function formulaPane(app: App, run: Run): Control[] {
   ];
 }
 
-export function formulaView(app: App): { tabs: ('formula' | 'text' | 'arrange')[]; items: Element[] } | null {
+export function formulaView(app: App): { panes: ('formula' | 'text' | 'arrange')[]; items: Element[] } | null {
   const f = formulaOf(app);
   if (!f) return null;
   const display = displayOf(f);
-  if (display) return { tabs: ['formula', 'arrange'], items: [display] };
+  if (display) return { panes: ['formula', 'arrange'], items: [display] };
   const host = app.hostOf(f);
-  return host ? { tabs: ['formula', 'text', 'arrange'], items: [host] } : null;
+  return host ? { panes: ['formula', 'text', 'arrange'], items: [host] } : null;
 }

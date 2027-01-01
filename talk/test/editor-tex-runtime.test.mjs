@@ -5,6 +5,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { attributeProblem, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { byteExact, center, click, clickText, drag, press, render, saveAndReopen, type } from './helpers/editor.mjs';
+import { layers } from './helpers/layers.mjs';
 
 const DECK = 'test/pages/tex/index.html';
 const SOURCE = readFileSync(DECK, 'utf8');
@@ -316,11 +317,9 @@ test('the references of a slide are not an object of the editor', async (t) => {
   await drag(page, at, { dx: at.to.x - at.x, dy: at.to.y - at.y });
   await settle(page);
   assert.equal(await page.evaluate(`window.BeesonEditor.selection().some((el) => el.closest('.refs'))`), false, 'a marquee selects the references');
-  await exec(page, 'view.objects');
-  await settle(page);
-  const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-objects .row .name')].map((r) => r.textContent)`);
-  assert.ok(rows.length > 0, 'the object list is not shown');
-  assert.equal(rows.some((r) => /Koon|Gómez|Szebehely/.test(r)), false, `the object list names the references: ${rows.join(' | ')}`);
+  const names = await layers(page);
+  assert.ok(names.length > 0, 'Tab selects nothing');
+  assert.equal(names.some((r) => /Koon|Gómez|Szebehely/.test(r)), false, `Tab selects the references: ${names.join(' | ')}`);
   assert.deepEqual((await page.evaluate('window.BeesonEditor.status()')).problems, []);
   await byteExact(page);
   assert.deepEqual(page.errors, []);

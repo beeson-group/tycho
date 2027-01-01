@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, captured, click, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, captured, click, drag, frames, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const PANEL = '#beeson-edit-panel-format';
@@ -204,7 +204,7 @@ for (const platform of PLATFORMS) {
     await shownIn(page2, files);
   });
 
-  if (platform === 'other') test(`${platform}: Invert and Decorative on an image of a pair act on the image where they take effect, and on both`, async (t) => {
+  if (platform === 'other') test(`${platform}: Invert on an image of a pair acts on the image where it takes effect`, async (t) => {
     const page = await load(t, platform, { n: FIGURE });
     await selectPicture(page);
     assert.equal((await state(page, 'figure.invert')).enabled, true);
@@ -215,16 +215,6 @@ for (const platform of PLATFORMS) {
     assert.notEqual((await page.evaluate(SHOWN)).filters[0], 'none', 'the dark image is not inverted');
     await setMode(page, 'light');
     await roundTrip(page);
-
-    const page2 = await load(t, platform, { n: FIGURE });
-    await selectPicture(page2);
-    await tap(page2, 'Decorative');
-    const bare = (tag) => tag.replace(/alt="[^"]*"/, 'alt');
-    await byteExact(page2, [[DARK, bare(DARK)], [LIGHT, bare(LIGHT)]]);
-    await roundTrip(page2);
-    await selectPicture(page2);
-    await tap(page2, 'Decorative');
-    await byteExact(page2, [[bare(DARK), DARK.replace(/ alt="[^"]*"/, '')], [bare(LIGHT), LIGHT.replace(/ alt="[^"]*"/, '')]]);
   });
 
   if (platform === 'other') test(`${platform}: a picture added on a slide whose zone is filled is put in free space, with the first figure seen`, async (t) => {
@@ -283,10 +273,9 @@ for (const platform of PLATFORMS) {
     await frames(page);
     assert.equal(await render(page), both);
     assert.equal((await state(page, 'edit.undo')).label, 'Undo Distribute Evenly');
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} [role=tab]')].find((t) => t.textContent === 'Arrange')?.click()`);
-    await frames(page);
-    const buttons = await page.evaluate(`[...document.querySelectorAll('${PANEL} button')].map((b) => b.textContent.trim())`);
-    assert.deepEqual(buttons.filter((b) => ['Horizontally', 'Vertically', 'Evenly'].includes(b)), ['Horizontally', 'Vertically', 'Evenly']);
+    await showPane(page, 'arrange');
+    const buttons = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector [role="group"][aria-label="Distribute"] button')].map((b) => b.title)`);
+    assert.deepEqual(buttons, ['Distribute Horizontally', 'Distribute Vertically', 'Distribute Evenly']);
     await roundTrip(page);
   });
 }
@@ -414,28 +403,10 @@ for (const platform of ['other']) {
   }
 }
 
-const NOTE = 'Only the width is written';
-const notes = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-note')].filter((n) => !n.hidden).map((n) => n.textContent)`);
 const NOTE_FILE = join(mkdtempSync(join(tmpdir(), 'r9-9-')), 'note.txt');
 writeFileSync(NOTE_FILE, 'a note, not a picture\n');
 
 for (const platform of PLATFORMS) {
-  if (platform === 'other') test(`${platform}: the Size section of a locked figure does not have the note on the width`, async (t) => {
-    const page = await load(t, platform, { n: FIGURE });
-    await click(page, await centerOf(page, shownImage));
-    await frames(page);
-    assert.deepEqual(await selection(page), ['figure.figure-box.beeson-movable']);
-    await tap(page, 'Arrange');
-    assert.ok(!(await notes(page)).some((n) => n.startsWith(NOTE)), 'the note is shown on the figure before the lock');
-    await press(page, 'Mod+L');
-    await frames(page);
-    assert.equal((await state(page, 'arrange.unlock')).enabled, true, 'the figure is not locked');
-    assert.ok(!(await notes(page)).some((n) => n.startsWith(NOTE)), 'the note is shown on the locked figure');
-    await press(page, platform === 'mac' ? 'Mod+Alt+L' : 'Mod+Shift+L');
-    await frames(page);
-    assert.ok(!(await notes(page)).some((n) => n.startsWith(NOTE)), 'the note is shown after the unlock');
-  });
-
   if (platform === 'other') test(`${platform}: a file that is not a picture is not offered a drop, and a picture still is`, async (t) => {
     const page = await load(t, platform, { n: 2 });
     const at = await centerOf(page, '.reveal .slides > section.present > p');

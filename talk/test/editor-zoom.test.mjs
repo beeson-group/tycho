@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, drag, editorPage, press, saveAndReopen, selectFigure, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, editorPage, press, saveAndReopen, selectFigure, showPane, type } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const FIG = '.reveal section.present .figure-box > img';
@@ -114,14 +114,8 @@ for (const platform of PLATFORMS) {
       assert.equal(await page.evaluate('window.__taken'), true);
     }
     await setZoom(page, null);
-    assert.equal(await zoomAfter('Shift+2'), null);
     await clickText(page, FIG);
-    const keys = platform === 'mac' ? ['Shift+2', 'Mod+Shift+0'] : ['Shift+2'];
-    for (const k of keys) {
-      await setZoom(page, null);
-      assert.ok((await zoomAfter(k)) > fit, `${k} did not zoom to the selection`);
-    }
-    await setZoom(page, null);
+    for (const k of ['Shift+2', 'Mod+Shift+0']) assert.equal(await zoomAfter(k), null, `${k} is still a key of the zoom`);
     await clickText(page, '.reveal section.present h2');
     assert.equal(await page.evaluate(`document.activeElement.matches('.reveal section.present h2')`), true);
     assert.ok((await zoomAfter('Mod+=')) > fit);
@@ -129,23 +123,6 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 }
-
-test('Zoom to Selection fills the cell with the selected figure and centers it', async (t) => {
-  const page = await open(t, 'other');
-  await figureSlide(page);
-  await clickText(page, FIG);
-  await page.evaluate(`window.BeesonEditor.exec('zoom.selection')`);
-  await frames(page);
-  const s = await stage(page);
-  const img = await rectOf(page, '.beeson-frame.selected');
-  const v = s.viewport;
-  const end = await page.evaluate(`(() => { const c = window.BeesonEditorShell.stage.el; return Math.abs(c.scrollLeft - (c.scrollWidth - c.clientWidth)) < 1; })()`);
-  assert.ok(end || Math.abs(img.left + img.width / 2 - (v.left + v.width / 2)) < 2, JSON.stringify({ img, v }));
-  assert.ok(img.left >= v.left && img.right <= v.right, JSON.stringify({ img, v }));
-  assert.ok(Math.abs(img.top + img.height / 2 - (v.top + v.height / 2)) < 2, JSON.stringify({ img, v }));
-  assert.ok(img.height <= v.height && img.height > v.height - 100, `the figure is ${img.height} px high in a cell of ${v.height}`);
-  assert.deepEqual(page.errors, []);
-});
 
 test('the frames and handles are clipped to the canvas at a zoom', async (t) => {
   const page = await open(t, 'other');
@@ -574,10 +551,8 @@ describe('the slide kept in place at Fit', () => {
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
 
-  const PANEL = '#beeson-edit-panel-format';
   async function typeField(page, id, value) {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Arrange')?.click()`);
-    await frames(page);
+    await showPane(page, 'arrange');
     await page.evaluate(`(() => { const i = document.querySelector('#beeson-edit-num-${id}'); i.focus(); i.select(); })()`);
     await type(page, String(value));
     await press(page, 'Enter');

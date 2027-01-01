@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { click, frames, press, render, state, undo } from './helpers/editor.mjs';
+import { click, frames, panes, press, render, state, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -16,6 +16,40 @@ const IMAGE = resolve('figures/figure-light.png');
 const VIDEO = resolve('videos/clip-dark.mp4');
 const IMAGE_BYTES = readFileSync(IMAGE).length;
 const VIDEO_BYTES = readFileSync(VIDEO).length;
+
+const LATE_FRAMES = `(() => {
+  const report = HTMLVideoElement.prototype.requestVideoFrameCallback;
+  const { createElement } = Document.prototype;
+  const { drawImage } = CanvasRenderingContext2D.prototype;
+  window.__drawn = [];
+  window.__late = [];
+  const hold = (video, mediaTime) => window.__late.push(() => {
+    const shown = video.deref();
+    if (!shown) return;
+    shown.displayed = mediaTime;
+    for (const done of shown.asked.splice(0)) done(0, { mediaTime });
+  });
+  const follow = (video) => report.call(video, (_, { mediaTime }) => {
+    hold(new WeakRef(video), mediaTime);
+    follow(video);
+  });
+  Document.prototype.createElement = function (...of) {
+    const el = createElement.apply(this, of);
+    if (el instanceof HTMLVideoElement) {
+      el.asked = [];
+      follow(el);
+    }
+    return el;
+  };
+  HTMLVideoElement.prototype.requestVideoFrameCallback = function (done) {
+    this.asked.push(done);
+  };
+  CanvasRenderingContext2D.prototype.drawImage = function (from, ...at) {
+    if (from instanceof HTMLVideoElement) window.__drawn.push({ time: from.currentTime, displayed: from.displayed ?? null });
+    return drawImage.call(this, from, ...at);
+  };
+  return true;
+})()`;
 
 const SPLIT_FIGURE_BOX = '<div class="figure-box"></div>';
 const DARK = '<img class="for-dark" src="../../figures/figure-dark.png" alt="A figure, dark version">';
@@ -282,11 +316,39 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
+  if (platform === 'other') test(`${platform}: a poster is drawn only once the frame of its time is displayed, also when memory is freed until then`, async () => {
+    const page = await mediaPage(platform);
+    await emptyFigureBox(page);
+    await page.evaluate(LATE_FRAMES);
+    const drawn = async (count) => {
+      for (;;) {
+        await page.waitFor(`window.__late.length || window.__drawn.length === ${count}`, 30000);
+        if (!(await page.evaluate('window.__late.length'))) return page.evaluate('window.__drawn.at(-1)');
+        await page.send('HeapProfiler.collectGarbage');
+        await page.evaluate('window.__late.splice(0).forEach((tell) => tell())');
+      }
+    };
+    await page.evaluate(`window.BeesonEditor.exec('insert.video').then(() => (window.__done = true)); 0`);
+    await choose(page, [VIDEO]);
+    assert.deepEqual(await drawn(1), { time: 0, displayed: 0 });
+    await page.waitFor('window.__done', 30000);
+    const video = '.reveal section.present > .figure-box > video';
+    const slider = `document.querySelector('${PANEL} input[name="poster-frame"]')`;
+    await click(page, await centerOf(page, video));
+    await page.waitFor(`${slider}?.disabled === false`, 10000);
+    for (const [count, time] of [[2, 12], [3, 0.001]]) {
+      await page.evaluate(`(() => { const s = ${slider}; s.value = ${time}; for (const type of ['input', 'change']) s.dispatchEvent(new Event(type, { bubbles: true })); return true; })()`);
+      const { time: asked, displayed } = await drawn(count);
+      assert.ok(Math.abs(asked - time) < 0.01 && displayed !== null && Math.abs(displayed - time) < 0.05, `the poster of ${time} s is drawn at ${asked} s while the frame of ${displayed} s is displayed`);
+    }
+    assert.deepEqual(page.errors, []);
+  });
+
   if (platform === 'other') test(`${platform}: Replace… and Capture Poster of the inspector change the file of a figure`, async () => {
     const page = await mediaPage(platform, slideWith('<figure class="figure-box fragment"'));
     await click(page, await centerOf(page, '.reveal section.present figure.figure-box > img'));
     await frames(page);
-    assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane ?? null`), 'image');
+    assert.deepEqual(await panes(page), ['image', 'arrange']);
     const shown = (await shownFrom(page, '.reveal section.present figure.figure-box > img')).length;
     assert.equal(shown, 2);
     const dark = await page.evaluate(`getComputedStyle(document.querySelector('.reveal section.present figure.figure-box > img.for-dark')).display !== 'none'`);
@@ -313,7 +375,7 @@ for (const platform of PLATFORMS) {
     const base = await render(page);
     await click(page, await centerOf(page, '.reveal section.present .figure-box > video'));
     await frames(page);
-    assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane ?? null`), 'video');
+    assert.deepEqual(await panes(page), ['video', 'arrange']);
     await tap(page, 'Capture Poster');
     await waitText(page, 'poster="videos/clip-dark-2.png"');
     const captured = base.replace(CLIP, CLIP.replace('poster="../../videos/clip-dark.png"', 'poster="videos/clip-dark-2.png"'));

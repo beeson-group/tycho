@@ -46,14 +46,16 @@ test('the line width of the icons is written once', () => {
 });
 
 test('the editor has no icon on a grid of its own', () => {
-  for (const file of ['ui/icons.ts', 'shell/toolbar.ts', 'find.ts', 'inspector/controls.ts', 'inspector/arrange.ts', 'inspector/text.ts', 'navigator/objects.ts', 'ui/dialog.ts'])
+  for (const file of ['ui/icons.ts', 'shell/toolbar.ts', 'find.ts', 'inspector/controls.ts', 'inspector/arrange.ts', 'inspector/text.ts', 'ui/dialog.ts'])
     assert.doesNotMatch(readFileSync(resolve('src/editor', file), 'utf8'), /0 0 (16 16|20 20)/, file);
 });
 
 test('each icon that the editor asks for by name is in the set', () => {
   const named = /\bicon\('([^'$]+)'|\bicon: '([^'$]+)'|\btool\([\d.]+, '([^'$]+)'/g;
   const asked = filesOf(resolve('src')).flatMap((file) => [...readFileSync(file, 'utf8').matchAll(named)].map((found) => [found[1] ?? found[2] ?? found[3], file]));
-  assert.ok(asked.length > 100);
-  for (const [name, file] of asked) assert.ok(hasIcon(name), `${file} asks for the icon ${name}, which is not in the set`);
+  const arrange = resolve('src/editor/inspector/arrange.ts');
+  const sets = [...readFileSync(arrange, 'utf8').matchAll(/\bset\('[^']+', '(\w+)', \[([^\]]+)\]/g)].flatMap(([, of, names]) => names.match(/\w+/g).map((name) => [`${of}-${name}`, arrange]));
+  assert.ok(asked.length > 30 && sets.length > 5);
+  for (const [name, file] of [...asked, ...sets]) assert.ok(hasIcon(name), `${file} asks for the icon ${name}, which is not in the set`);
   assert.equal(hasIcon('shape:rectangle') && !hasIcon('shape:none') && !hasIcon('none'), true);
 });

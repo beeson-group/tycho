@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, press, render, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, panes, press, render, saveAndReopen, type } from './helpers/editor.mjs';
 
 const EQUATIONS = 3;
 const DISPLAY = String.raw`\[\ddot x - \class{coriolis}{2\dot y} = -\frac{\partial \class{potential}{\tilde U}}{\partial x},\qquad \ddot y + \class{coriolis}{2\dot x} = -\frac{\partial \class{potential}{\tilde U}}{\partial y},\]`;
@@ -75,7 +75,7 @@ async function selectDisplay(page) {
   await sleep(300);
   await press(page, 'Escape');
   await sleep(300);
-  assert.equal(await page.evaluate(`document.querySelector('${FORMAT} .ed-panes')?.dataset.pane`), 'formula');
+  assert.equal((await panes(page))[0], 'formula');
 }
 
 const selectInField = (page, part) =>
@@ -89,7 +89,7 @@ const selectInField = (page, part) =>
   })()`);
 
 async function chooseStep(page, prefix) {
-  await clickText(page, await center(page, `${FORMAT} .ed-step`));
+  await clickText(page, await center(page, `${FORMAT} [aria-label="Step of the color"]`));
   await sleep(150);
   const at = await page.evaluate(`(() => {
     const item = [...document.querySelectorAll('[role=menu] [role=menuitemcheckbox]')].find((i) => i.textContent.startsWith(${JSON.stringify(prefix)}));

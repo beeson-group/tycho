@@ -266,8 +266,7 @@ const survey = (page) => page.evaluate(`(() => {
   return { subs, commands, wrong };
 })()`);
 
-const TEXT_SUBMENUS = ['Format > Font', 'Format > Text', 'Format > Font > Text Color'];
-const TEXT_COMMANDS = ['text.bold', 'text.italic', 'text.tone.accent', 'text.style.body', 'text.list.ul', 'text.clear', 'text.link'];
+const TEXT_COMMANDS = ['text.bold', 'text.italic', 'text.underline', 'text.code', 'text.clear', 'text.link'];
 
 for (const platform of PLATFORMS) {
   if (platform === 'other') test(`${platform}: a menu item is enabled only where its command can run, with nothing, a caret, a figure, or two elements selected`, async () => {
@@ -278,14 +277,13 @@ for (const platform of PLATFORMS) {
 
     const nothing = await survey(page);
     assert.deepEqual(nothing.wrong, [], 'with nothing selected, a submenu is enabled without an item that can run');
-    assert.deepEqual(off(nothing, [...TEXT_SUBMENUS, ...TEXT_COMMANDS, 'Arrange > Align', 'Arrange > Distribute']), [], 'with nothing selected, a text or an arrange item is enabled');
+    assert.deepEqual(off(nothing, [...TEXT_COMMANDS, 'Arrange > Align', 'Arrange > Distribute']), [], 'with nothing selected, a text or an arrange item is enabled');
 
     await clickText(page, '.reveal section.present > p');
     await sleep(50);
     const caret = await survey(page);
     assert.deepEqual(caret.wrong, [], 'with the caret in a paragraph, a submenu does not follow its items');
-    assert.equal(caret.subs['Format > Text'], true, 'with the caret in a paragraph, its style cannot be set');
-    assert.equal(caret.commands['text.style.body'], true, 'with the caret in a paragraph, its style cannot be set');
+    assert.equal(caret.commands['text.bold'], true, 'with the caret in a paragraph, its words cannot be set in bold');
     assert.equal(caret.commands['selection.all'], true);
 
     await press(page, 'Escape');
@@ -294,7 +292,7 @@ for (const platform of PLATFORMS) {
     await sleep(50);
     const figure = await survey(page);
     assert.deepEqual(figure.wrong, [], 'with a figure selected, a submenu does not follow its items');
-    assert.deepEqual(off(figure, [...TEXT_SUBMENUS, ...TEXT_COMMANDS]), [], 'the text submenus of Format are left enabled while a figure is selected');
+    assert.deepEqual(off(figure, TEXT_COMMANDS), [], 'the text items of Format are left enabled while a figure is selected');
 
     await click(page, '.reveal section.present > p', { modifiers: 'Shift' });
     await sleep(50);
@@ -306,7 +304,6 @@ for (const platform of PLATFORMS) {
 }
 
 test('a label of the history is set in the title case of Apple, with short words in lowercase inside it', () => {
-  assert.equal(titled('resize column to fit content'), 'Resize Column to Fit Content');
   assert.equal(titled('typing'), 'Typing');
   assert.equal(titled('move to the back'), 'Move to the Back');
   assert.equal(titled('size of text and color'), 'Size of Text and Color');
@@ -405,45 +402,37 @@ const tree = (page) => page.evaluate(`(() => {
   return Object.fromEntries(${JSON.stringify(MENUS)}.map((bar) => [bar, walk(window.BeesonEditorShell.menuItems(bar))]));
 })()`);
 
-const ONE = ['Edit > Spelling and Grammar'];
-
 function sparse(items, path, out = []) {
   const groups = [[]];
   for (const i of items) if (i === '|') groups.push([]); else groups.at(-1).push(i);
   if (groups.length > 1) for (const g of groups) if (g.length === 1 && typeof g[0] === 'string') out.push(`${path} > ${g[0]} is a group of one item`);
   for (const i of items) {
     if (typeof i !== 'object') continue;
-    if (i.items.filter((x) => x !== '|').length === 1 && !ONE.includes(`${path} > ${i.label}`)) out.push(`${path} > ${i.label} is a submenu of one item`);
+    if (i.items.filter((x) => x !== '|').length === 1) out.push(`${path} > ${i.label} is a submenu of one item`);
     sparse(i.items, `${path} > ${i.label}`, out);
   }
   return out;
 }
 
 for (const platform of PLATFORMS) {
-  if (platform === 'other') test(`${platform}: the Format menu is grouped as in Keynote, and a menu does not have a submenu of one item`, async () => {
+  if (platform === 'other') test(`${platform}: the Format menu lists the text items before the objects, and a menu does not have a submenu of one item`, async () => {
     const page = await editor(platform);
     await caretInParagraph(page);
     const menus = await tree(page);
     assert.deepEqual(Object.entries(menus).flatMap(([bar, items]) => sparse(items, bar).filter((p) => p.includes('submenu'))), [], 'a submenu holds a single item');
     const format = menus.Format;
-    assert.deepEqual(format.slice(0, 2).map((i) => i.label), ['Font', 'Text'], 'the Format menu does not open with Font and Text');
-    const font = format[0].items.filter((i) => i !== '|').map((i) => i.label ?? i);
-    for (const want of ['Bold', 'Italic', 'Text Color']) assert.ok(font.includes(want), `${want} is not in Font`);
-    const text = format[1].items.filter((i) => i !== '|').map((i) => i.label ?? i);
-    for (const want of ['Body', 'Subheading', 'Arrows', 'Numbers']) assert.ok(text.includes(want), `${want} is not in Text`);
     const top = format.map((i) => i.label ?? i);
     assert.ok(top.indexOf('Image') > top.indexOf('Clear Formatting') && top.indexOf('Table') > top.indexOf('Clear Formatting'), `the object items do not follow the text items: ${top.join(', ')}`);
     assert.deepEqual(sparse(format, 'Format').filter((p) => p.split(' > ').length === 2), [], 'the Format menu has a group of one item');
 
-    await barMenu(page, 'Format');
+    await barMenu(page, 'View');
     const hover = async (label, level) => {
       const at = await page.evaluate(`(() => { const i = [...[...document.querySelectorAll('.beeson-edit-menu')][${level}].querySelectorAll('.item')].find((x) => x.querySelector('.label').textContent === ${JSON.stringify(label)}); const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
       await sleep(350);
     };
-    await hover('Font', 0);
-    await hover('Text Color', 1);
-    assert.deepEqual(await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')][2]?.querySelectorAll('.item .label') ?? []].map((l) => l.textContent)`), ['Text', 'Accent', 'Violet', 'Blue', 'Red', 'Subtle', 'Muted', 'Color at a Step…', 'Remove Color at Step']);
+    await hover('Zoom', 0);
+    assert.deepEqual(await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')][1]?.querySelectorAll('.item .label') ?? []].map((l) => l.textContent)`), ['Fit Slide', 'Actual Size', 'Zoom In', 'Zoom Out']);
     await page.evaluate('window.BeesonEditorShell.closeMenus()');
     assert.deepEqual(page.errors, []);
   });
@@ -464,7 +453,7 @@ for (const platform of PLATFORMS) {
       assert.ok(i >= 0, `${label} is not offered on an image: ${labels.join(', ')}`);
       return i;
     };
-    const kind = Math.max(at('Replace Image…'), at('Edit Alt Text…'));
+    const kind = Math.max(at('Replace Image…'), at('Crop'));
     const arrange = Math.min(at('Bring to Front'), at('Send to Back'));
     assert.ok(kind < arrange, `the items of an image do not come before the arrange items: ${labels.join(', ')}`);
     assert.ok(!labels.includes('Edit Text'), `Edit Text is offered on an image: ${labels.join(', ')}`);
@@ -521,15 +510,6 @@ for (const platform of PLATFORMS) {
 }
 
 const readoutOf = (page) => page.evaluate(`(() => { const o = document.querySelector('.beeson-offset'); if (!o || o.hidden) return null; const r = o.getBoundingClientRect(); return { text: o.textContent, left: r.left, top: r.top }; })()`);
-
-async function arrangeXY(page) {
-  if (!(await page.evaluate(`window.BeesonEditor.state('shell.format')`)).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
-  await sleep(50);
-  const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('#beeson-edit-panel-format button')].find((b) => [b.textContent.trim(), b.title, b.getAttribute('aria-label')].includes('Arrange')); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  if (at) await clickText(page, at);
-  await sleep(50);
-  return page.evaluate(`['x', 'y'].map((n) => document.querySelector('#beeson-edit-panel-format #beeson-edit-num-' + n).value).join(', ')`);
-}
 
 for (const platform of ['other']) {
   test(`${platform}: the position of a dragged figure, its upper left corner in slide px, is shown next to the pointer`, async () => {
@@ -608,24 +588,6 @@ for (const platform of ['other']) {
     await page.evaluate('window.BeesonEditor.redo()');
     assert.equal(await page.evaluate('window.BeesonEditor.render()'), after, 'a redo does not write the resize again');
     await saved();
-    assert.deepEqual(page.errors, []);
-  });
-}
-
-const sizeNotes = (page) => page.evaluate(`[...document.querySelector('#beeson-edit-num-height').closest('.ed-sec').querySelectorAll('.ed-note')].filter((n) => !n.hidden).map((n) => n.textContent)`);
-
-for (const platform of ['other']) {
-  test(`${platform}: the size fields of the Arrange pane have a note for a QR code, whose height is not written, and no note for an image`, async () => {
-    const page = await editor(platform, MULTI);
-    await selectFigure(page, FIGURE_BOX_IMG);
-    await arrangeXY(page);
-    assert.deepEqual(await sizeNotes(page), [], 'a figure, whose size fields size its image, shows a note');
-    await clickText(page, FIGURE_BOX_IMG);
-    await arrangeXY(page);
-    assert.deepEqual(await sizeNotes(page), [], 'an image whose height is written shows a note');
-    await clickText(page, QR);
-    await arrangeXY(page);
-    assert.deepEqual(await sizeNotes(page), ['Only the width is written, and the height follows the aspect or the layout.']);
     assert.deepEqual(page.errors, []);
   });
 }

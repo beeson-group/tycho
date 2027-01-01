@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { launch as launchDriver } from '../scripts/webdriver.mjs';
 import { COVER_LIMIT } from '../src/cover-limit.ts';
 import { TALK } from './helpers/client.mjs';
-import { frames, press } from './helpers/editor.mjs';
+import { press } from './helpers/editor.mjs';
+import { firefoxSkip } from './helpers/firefox.mjs';
 import { managed } from './helpers/managed.mjs';
 import { decodePng } from './helpers/png.mjs';
 import { until } from './helpers/session.mjs';
@@ -53,10 +53,9 @@ const COVERED = `!document.querySelector('.beeson-edit-show iframe.finished')`;
 const GONE = `!document.querySelector('.beeson-edit-show')`;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-const geckodriver = !!process.env.GECKOWEBDRIVER || !spawnSync('geckodriver', ['--version']).error;
 const SKIP = {
   chrome: false,
-  firefox: !geckodriver && 'geckodriver is not installed',
+  firefox: firefoxSkip(),
   safari: !process.env.SAFARI && 'Safari opens a window, hence it is tested only with SAFARI=1',
 };
 
@@ -143,13 +142,13 @@ for (const name of ['chrome', 'firefox', 'safari']) {
       for (const [what, part] of Object.entries(PARTS)) {
         const release = talk.hold(part);
         await page.evaluate(PRESENT);
-        await frames(page);
+        const first = await page.screenshot();
         const shown = film(page);
         const asked = await talk.askedFor(part, 3000).then(() => true, () => false);
         if (!asked && (name === 'chrome' || what === 'the style sheets')) wrong.push(`${what}: not requested`);
         await sleep(400);
         await until(() => shown.frames.length > 0, 'a frame of the show');
-        const seen = shown.frames.slice();
+        const seen = [first, ...shown.frames];
         release();
         await page.waitFor(FINISHED, 8000).catch((e) => wrong.push(`${what}: ${e.message.split('\n')[0]}`));
         await shown.stop();

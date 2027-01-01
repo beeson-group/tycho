@@ -148,25 +148,6 @@ describe('the close and keys of Slide Sorter', () => {
     });
   }
 
-  for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`a value typed into the Zoom dialog replaces the value shown (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: 'test/pages/editor-r16-4.html' });
-      await choose(page, 'View', 'Zoom');
-      await sleep(100);
-      const at = await itemAt(page, 'Zoom…');
-      assert.ok(at, 'the menu View > Zoom does not have Zoom…');
-      await clickText(page, at);
-      await page.waitFor(`document.activeElement?.name === 'percent'`);
-      assert.match(await page.evaluate('document.activeElement.value'), /^\d+$/);
-      for (const key of ['1', '4', '0']) await press(page, key);
-      assert.equal(await page.evaluate('document.activeElement.value'), '140');
-      await press(page, 'Enter');
-      await sleep(200);
-      assert.equal(await page.evaluate('Math.round(window.BeesonEditorShell.stage.zoom * 100)'), 140);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
   const menus = (page) =>
     page.evaluate(`(() => {
     const all = [...document.querySelectorAll('.beeson-edit-menu')];
@@ -451,16 +432,16 @@ describe('New Slide, Select All, and Delete on tiles', () => {
 
   for (const platform of ['other']) {
     for (const [what, field] of [
-      ['the Description field of the Format pane', () => `document.querySelector('#beeson-edit-panel-format textarea[name="alt"]')`],
+      ['the Text field of the Format pane', () => `document.querySelector('#beeson-edit-panel-format textarea[name="qr"]')`],
     ]) {
-      test(`Edit > Delete and Edit > Select All with the caret in ${what} act on its text, and not on the figure selected on the canvas (${platform})`, async (t) => {
+      test(`Edit > Delete and Edit > Select All with the caret in ${what} act on its text, and not on the QR code selected on the canvas (${platform})`, async (t) => {
         const page = await load(t, platform);
-        const n = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('figure.figure-box'))`);
+        const n = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('.qr'))`);
         await page.evaluate(`Reveal.slide(${n})`);
         await settle(page);
         const at = field(n);
-        const figure = () => rect(page, `[...document.querySelectorAll('.reveal section.present figure.figure-box img')].find((i) => i.getClientRects().length)`);
-        const figures = (text) => text.split('<figure').length;
+        const code = () => rect(page, `document.querySelector('.reveal section.present .qr')`);
+        const codes = (text) => text.split('data-qr=').length;
         const textOf = () => page.evaluate(`(() => { const f = ${at}; return 'value' in f ? f.value : f.textContent; })()`);
         const choose = async (label) => {
           await openBar(page, 'Edit');
@@ -470,7 +451,7 @@ describe('New Slide, Select All, and Delete on tiles', () => {
           await closeMenus(page);
           return state;
         };
-        await click(page, await figure());
+        await click(page, await code());
         await settle(page);
         await click(page, await rect(page, at));
         await settle(page);
@@ -478,7 +459,7 @@ describe('New Slide, Select All, and Delete on tiles', () => {
         const text = await textOf();
         assert.ok(text.length > 3, `${what} does not have a text`);
         const caret = await choose('Delete');
-        assert.equal(figures(await render(page)), figures(page.source), `Edit > Delete at a caret in ${what} deleted the figure`);
+        assert.equal(codes(await render(page)), codes(page.source), `Edit > Delete at a caret in ${what} deleted the QR code`);
         assert.equal(caret.disabled, true, `Edit > Delete is not dimmed at a caret in ${what}`);
         await choose('Select All');
         const selected = await page.evaluate(`(() => { const f = ${at}; return document.activeElement === f && ('value' in f ? f.value.slice(f.selectionStart, f.selectionEnd) : getSelection().toString()); })()`);
@@ -486,17 +467,17 @@ describe('New Slide, Select All, and Delete on tiles', () => {
         const range = await choose('Delete');
         assert.equal(range.disabled, false, `Edit > Delete is dimmed on a selected text in ${what}`);
         assert.equal(await textOf(), '', `Edit > Delete does not delete the selected text of ${what}`);
-        assert.equal(figures(await render(page)), figures(page.source), `Edit > Delete on a selected text in ${what} deleted the figure`);
+        assert.equal(codes(await render(page)), codes(page.source), `Edit > Delete on a selected text in ${what} deleted the QR code`);
         await page.evaluate(`Promise.resolve(window.BeesonEditor.exec('edit.paste', 'One\\n two')).then(() => true)`);
         await settle(page);
         assert.equal(await textOf(), 'One\n two', `Paste does not put the text into ${what}`);
-        assert.equal(figures(await render(page)), figures(page.source), `Paste with the caret in ${what} changed the figures of the slide`);
-        await click(page, await figure(), { button: 'right' });
+        assert.equal(codes(await render(page)), codes(page.source), `Paste with the caret in ${what} changed the QR codes of the slide`);
+        await click(page, await code(), { button: 'right' });
         await settle(page);
-        assert.equal((await itemState(page, 'Delete'))?.disabled, false, 'Delete is dimmed in the menu of the figure');
+        assert.equal((await itemState(page, 'Delete'))?.disabled, false, 'Delete is dimmed in the menu of the QR code');
         await click(page, await item(page, 'Delete'));
         await settle(page);
-        assert.equal(figures(await render(page)), figures(page.source) - 1, 'Delete in the menu of the figure does not delete it');
+        assert.equal(codes(await render(page)), codes(page.source) - 1, 'Delete in the menu of the QR code does not delete it');
         assert.deepEqual(page.errors, []);
       });
     }
@@ -693,8 +674,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       assert.equal((await state(page, 'arrange.distribute.vertical')).enabled, true);
       assert.equal((await state(page, 'arrange.alignTo.selection')).enabled, false);
       assert.equal((await state(page, 'arrange.alignTo.slide')).checked, true);
-      await tap(page, 'Arrange');
-      await tap(page, 'Horizontally');
+      await exec(page, 'arrange.distribute.horizontal');
       const text = await render(page);
       const dx = Number(text.match(/<figure class="figure-box fragment" data-fragment-index="2" style="translate: (-?\d+)px 0px">/)?.[1]);
       assert.ok(dx < 0, `the offset of the figure is ${dx}`);
@@ -704,8 +684,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       assert.ok(Math.abs(frame.x - slide.x) <= 1.5, `the figure is centered at ${frame.x}, and the slide at ${slide.x}`);
       await roundTrip(page, text);
       await selectFigure(page, IMG);
-      await tap(page, 'Arrange');
-      await tap(page, 'Vertically');
+      await exec(page, 'arrange.distribute.vertical');
       const both = await render(page);
       const dy = Number(both.match(/data-fragment-index="2" style="translate: -?\d+px (-?\d+)px">/)?.[1]);
       assert.ok(Number.isFinite(dy) && dy !== 0, `the vertical offset of the figure is ${dy}`);
@@ -722,15 +701,15 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       await click(page, { x: p.right + 3, y: p.y }, { modifiers: 'Shift' });
       await frames(page);
       assert.equal((await state(page, 'arrange.alignTo.selection')).enabled, true);
-      for (const ref of ['Slide', 'Selection']) {
-        await tap(page, ref);
-        assert.equal((await state(page, 'arrange.distribute.horizontal')).enabled, false, `two elements are distributed with Align to ${ref}`);
+      for (const ref of ['slide', 'selection']) {
+        await exec(page, `arrange.alignTo.${ref}`);
+        assert.equal((await state(page, 'arrange.distribute.horizontal')).enabled, false, `two elements are distributed with Align to the ${ref}`);
       }
       assert.equal(await render(page), page.source);
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Arrowhead at Start in the Line pane and in Format > Line writes marker-start alone (${platform})`, async (t) => {
+    test(`Arrowhead at Start in the Line pane writes marker-start alone (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       await exec(page, 'insert.line', { from: { x: 300, y: 500 }, to: { x: 800, y: 500 } });
       await frames(page);
@@ -756,16 +735,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       await frames(page);
       page.source = await render(page);
       assert.ok(page.source.includes(end));
-      await click(page, await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === 'Format').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
-      await frames(page);
-      const sub = await itemAt(page, 'Line');
-      assert.ok(sub, 'Format does not have the submenu Line');
-      await click(page, sub);
-      await frames(page);
-      const item = await itemAt(page, 'Arrowhead at Start');
-      assert.ok(item, 'Format > Line does not list Arrowhead at Start');
-      await click(page, item);
-      await frames(page);
+      await tap(page, 'Arrowhead at Start');
       await byteExact(page, [[end, start]]);
       await roundTrip(page, await render(page));
       assert.deepEqual(page.errors, []);

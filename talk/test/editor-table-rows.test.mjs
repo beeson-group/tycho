@@ -2,21 +2,18 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { numberOf, sortOrder } from '../src/editor/table.ts';
 import { attributeProblem, editProblems, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, contrast, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, click, contrast, drag, frames, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
 import { decodePng } from './helpers/png.mjs';
 
-describe('rows of a new table, and Sort', () => {
+describe('rows of a new table', () => {
   const DECK = 'test-deck.html';
   const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
   const PLATFORMS = ['mac', 'other'];
   const SIZES = { mac: { width: 1600, height: 1000 }, other: { width: 1920, height: 1080 } };
   const FIGURES = 4;
-  const TABLES = 'test/pages/editor-tables.html';
-  const PANEL = '#beeson-edit-panel-format';
 
   let browser;
   let server;
@@ -95,78 +92,6 @@ describe('rows of a new table, and Sort', () => {
       assert.equal(await undoLabel(page), 'Undo Insert Table');
       const edited = await roundTrip(page);
       assert.equal(count(edited, /<tr>/g), rows + 3);
-    });
-  }
-
-  const itemAt = (page, label) => page.evaluate(`(() => {
-  const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
-  if (!item || item.getAttribute('aria-disabled') === 'true') return null;
-  const r = item.getBoundingClientRect();
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-})()`);
-
-  const cellOf = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;
-  const PLAIN = [
-    '<tr><td>Moon</td><td>\\(0.01215\\)</td><td>Earth and Moon</td></tr>',
-    '<tr><td>Europa</td><td>2.53e-5</td><td>Jupiter</td></tr>',
-    '<tr><td>Titan</td><td>2.37e-4</td><td>Saturn</td></tr>',
-  ];
-  const plainRows = (order) => order.map((i) => PLAIN[i]).join('\n      ');
-
-  test('numbers of a table are read by value, and a sort puts numbers before texts and empty cells last', () => {
-    assert.equal(numberOf('1,200'), 1200);
-    assert.equal(numberOf('(10.00)'), -10);
-    assert.equal(numberOf('12 %'), 0.12);
-    assert.equal(numberOf('−3.5'), -3.5);
-    assert.equal(numberOf('2.53e-5'), 2.53e-5);
-    assert.equal(numberOf('Halo'), null);
-    assert.deepEqual(sortOrder(['10', '9', '100']), [1, 0, 2]);
-    assert.deepEqual(sortOrder(['10', '9', '100'], true), [2, 0, 1]);
-    assert.deepEqual(sortOrder(['b', '', '2', 'A', '1']), [4, 2, 3, 0, 1]);
-    assert.deepEqual(sortOrder(['b', '', '2', 'A', '1'], true), [2, 4, 0, 3, 1]);
-    assert.deepEqual(sortOrder(['x', 'y', 'x']), [0, 2, 1]);
-  });
-
-  for (const platform of PLATFORMS) {
-    test(`Sort Descending in the menu of a cell reorders the body rows by its column, as one entry (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: TABLES, n: 1 });
-      await clickText(page, cellOf(2, 1));
-      await frames(page);
-      await click(page, cellOf(2, 1), { button: 'right' });
-      await page.waitFor(`!!document.querySelector('.beeson-edit-menu.cell')`);
-      const item = await itemAt(page, 'Sort Descending');
-      assert.ok(item, 'the menu of the cell does not offer Sort Descending');
-      await click(page, item);
-      await frames(page);
-      await byteExact(page, [[plainRows([0, 1, 2]), plainRows([0, 2, 1])]]);
-      assert.equal(await undoLabel(page), 'Undo Sort Descending');
-      await roundTrip(page);
-    });
-
-    if (platform === 'other') test(`Sort Ascending in the Table pane reorders the body rows by the column of the caret (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: TABLES, n: 1 });
-      await clickText(page, cellOf(1, 0));
-      await frames(page);
-      const button = await rect(page, `${PANEL} [data-command="table.sortAscending"]`);
-      assert.ok(button, 'the Table pane does not have Sort Ascending');
-      await click(page, button);
-      await frames(page);
-      await byteExact(page, [[plainRows([0, 1, 2]), plainRows([1, 0, 2])]]);
-      assert.equal(await undoLabel(page), 'Undo Sort Ascending');
-      assert.equal(await page.evaluate('document.activeElement.textContent'), 'Moon');
-      await roundTrip(page);
-      await clickText(page, cellOf(1, 0));
-      await exec(page, 'table.sortAscending');
-      assert.equal(await render(page), page.source);
-      assert.equal((await state(page, 'edit.undo')).enabled, false);
-    });
-
-    if (platform === 'other') test(`Sort is dimmed for a table with a cell over two rows (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: TABLES, n: 0 });
-      await clickText(page, cellOf(3, 1));
-      await frames(page);
-      assert.equal((await state(page, 'table.sortAscending')).enabled, false);
-      assert.equal((await state(page, 'table.sortDescending')).enabled, false);
     });
   }
 
@@ -671,14 +596,6 @@ describe('Start at, and rows moved by their bars', () => {
   getSelection().collapse(last, last.length);
 })()`);
 
-  async function showTab(page, name) {
-    if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-    await frames(page);
-    const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === ${js(name)}); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    if (at) await click(page, at);
-    await frames(page);
-  }
-
   const START = '.beeson-edit-inspector input[name="Start at"]';
 
   test('the theme displays a numbered list from its attribute start, in the show and in the print view', async (t) => {
@@ -707,7 +624,7 @@ describe('Start at, and rows moved by their bars', () => {
     test(`the field Start at of the Text pane writes start on a numbered list, and a 1 takes it off (${platform})`, async (t) => {
       const page = await load(t, platform, LISTS);
       await click(page, await pointOf(page, ITEM, 'Bravo'));
-      await showTab(page, 'Text');
+      await showPane(page, 'text');
       assert.equal(await page.evaluate(`document.querySelector(${js(START)})?.value`), '1', 'the Text pane does not have a field Start at that shows 1');
       await click(page, START, { count: 3 });
       await type(page, '4');
@@ -719,7 +636,7 @@ describe('Start at, and rows moved by their bars', () => {
       await numbersAre(page, '.reveal section.present ol > li', ['4', '5', '6', '7', '8']);
       await roundTrip(page);
       await click(page, await pointOf(page, ITEM, 'Charlie'));
-      await showTab(page, 'Text');
+      await showPane(page, 'text');
       assert.equal(await page.evaluate(`document.querySelector(${js(START)}).value`), '4');
       await click(page, START, { count: 3 });
       await type(page, '1');
@@ -734,7 +651,7 @@ describe('Start at, and rows moved by their bars', () => {
       await click(page, await pointOf(page, ITEM, 'Bravo'));
       await exec(page, 'text.list.ul');
       await frames(page);
-      await showTab(page, 'Text');
+      await showPane(page, 'text');
       assert.equal(await page.evaluate(`document.querySelector(${js(START)})?.disabled`), true, 'Start at is not dimmed in a list of dashes');
       assert.equal((await state(page, 'text.list.start')).enabled, false);
     });

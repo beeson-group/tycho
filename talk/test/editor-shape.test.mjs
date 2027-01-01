@@ -5,7 +5,7 @@ import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { declarationProblem, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { ELEMENT_KINDS, elementText } from '../src/editor/model/templates.ts';
-import { byteExact, click, clickText, drag, frames, places, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, panes, places, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
 import { shapePath } from '../src/shapes.ts';
 
 describe('shapes made by Insert > Shape', () => {
@@ -79,8 +79,6 @@ describe('shapes made by Insert > Shape', () => {
 
   const caretBack = (page) => page.evaluate(`(() => { const p = Reveal.getCurrentSlide().querySelector('.shape p'); p.focus(); const r = document.createRange(); r.selectNodeContents(p); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); })()`);
 
-  const objectNames = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-objects .row')].map((r) => r.textContent.trim())`);
-
   test('the scope rule takes the width and the height of a shape in px, and the template of a shape is in it', () => {
     assert.equal(declarationProblem('div', ['shape', 'rounded'], 'height', '127px'), null);
     assert.equal(declarationProblem('div', ['shape'], 'width', '525px'), null);
@@ -111,7 +109,7 @@ describe('shapes made by Insert > Shape', () => {
       assert.deepEqual(rect, [300, 400, 500, 200]);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
       await frames(page);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].map((b) => b.textContent)`), ['Shape', 'Arrange']);
+      assert.deepEqual(await panes(page), ['shape', 'arrange']);
       await inScope(page);
       await undo(page);
       await byteExact(page);
@@ -231,7 +229,7 @@ describe('shapes made by Insert > Shape', () => {
       assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 2);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
       await frames(page);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].map((b) => b.textContent)`), ['Shape', 'Arrange']);
+      assert.deepEqual(await panes(page), ['shape', 'arrange']);
       const source = await render(page);
       const steps = [
         ['shape.tone.accent', 'shape rounded tone-accent'],
@@ -266,7 +264,7 @@ describe('shapes made by Insert > Shape', () => {
       await frames(page);
       all = await shapes(page);
       assert.deepEqual(all.map((s) => [s.cls, s.d]), [['shape tone-blue ellipse', null], ['shape tone-blue ellipse', null]]);
-      await clickText(page, `${PANEL} .ed-shape-kind`);
+      await clickText(page, `${PANEL} [aria-label="Shape"]`);
       await frames(page);
       const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => i.textContent.trim())`);
       for (const label of ['Rectangle', 'Rounded Rectangle', 'Ellipse', 'Triangle', 'Block Arrow', 'Double Block Arrow', 'Brace', 'Plus', 'Equals']) assert.ok(items.some((t) => t.startsWith(label)), `${label} in ${items}`);
@@ -304,8 +302,7 @@ describe('shapes made by Insert > Shape', () => {
       await frames(page);
       await press(page, 'Escape');
       await frames(page);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].map((b) => b.textContent)`), ['Shape', 'Text', 'Arrange']);
-      await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Shape').click()`);
+      assert.deepEqual(await panes(page), ['shape', 'text', 'arrange']);
       await caretBack(page);
       const words = await page.evaluate(`(() => { const el = Reveal.getCurrentSlide().querySelector('.shape'), p = el.querySelector('p'); const a = el.getBoundingClientRect(), b = p.getBoundingClientRect(); return { dx: Math.round(b.left + b.width / 2 - a.left - a.width / 2), dy: Math.round(b.top + b.height / 2 - a.top - a.height / 2), size: getComputedStyle(p).fontSize }; })()`);
       assert.deepEqual(words, { dx: 0, dy: 0, size: '48px' });
@@ -354,12 +351,8 @@ describe('shapes made by Insert > Shape', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a shape is named in the Object List, moved, copied, grouped, locked, and ordered byte for byte, on ${platform}`, async () => {
+    if (platform === 'other') test(`a shape is moved, copied, grouped, locked, and ordered byte for byte, on ${platform}`, async () => {
       const page = await shapePage(platform, EVERY);
-      if (!(await state(page, 'view.objects')).checked) await exec(page, 'view.objects');
-      await frames(page);
-      const names = await objectNames(page);
-      for (const n of ['Rounded Rectangle: Goal', 'Rectangle', 'Ellipse', 'Triangle', 'Block Arrow', 'Double Block Arrow', 'Brace', 'Plus', 'Equals']) assert.ok(names.includes(n), `${n} in ${names}`);
       const r = await screen(page, 750, 340);
       await clickText(page, r);
       await frames(page);
@@ -411,11 +404,13 @@ describe('shapes made by Insert > Shape', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`the commands of Format > Shape are disabled for a locked shape and do not change it, on ${platform}`, async () => {
+    if (platform === 'other') test(`the settings of a shape are disabled for a locked shape and do not change it, on ${platform}`, async () => {
       const page = await shapePage(platform, EVERY);
       await clickText(page, await screen(page, 160, 300));
       assert.equal(await page.evaluate(`window.BeesonEditor.selection()[0]?.matches('.shape.rounded') ?? false`), true);
-      const ids = await page.evaluate(`window.BeesonEditorShell.menuItems('Format', 'Shape').filter((i) => i.command).map((i) => i.command)`);
+      await page.evaluate(`window.BeesonEditorShell.define({ id: 'test.app', label: 'App', run: (app) => { window.app = app; } })`);
+      await exec(page, 'test.app');
+      const ids = await page.evaluate(`window.app.commands.list().map((c) => c.id).filter((id) => /^shape\\.(tone|fill|weight|corner|kind)\\./.test(id))`);
       assert.ok(ids.includes('shape.fill.none') && ids.includes('shape.kind.ellipse'), ids.join(' '));
       const enabled = async () => {
         const out = [];
@@ -566,9 +561,8 @@ describe('the Text pane on the words of shapes', () => {
   async function disabledInText(page) {
     if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
     await frames(page);
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Text').click()`);
-    await frames(page);
-    return page.evaluate(`[...document.querySelectorAll('${PANEL} button')].filter((b) => !b.closest('.ed-tabs') && b.offsetParent && b.disabled).map((b) => b.dataset.command ?? b.title ?? b.textContent)`);
+    await showPane(page, 'text');
+    return page.evaluate(`[...document.querySelectorAll('${PANEL} [data-pane="text"] button')].filter((b) => b.offsetParent && b.disabled).map((b) => b.dataset.command ?? b.title ?? b.textContent)`);
   }
 
   async function chooseStyle(page, style) {
@@ -667,19 +661,18 @@ describe('the Text pane on the words of shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a style of the Text pane keeps a selected shape selected, and the tabs and the other parts stay in place, on ${platform}`, async () => {
+    if (platform === 'other') test(`a style of the Text pane keeps a selected shape selected, and the panes and the other parts stay in place, on ${platform}`, async () => {
       const page = await shapePage(platform, WORDS);
-      const tabs = () => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].map((b) => b.textContent)`);
       await clickShape(page);
       await disabledInText(page);
-      const before = await places(page, '.ed-popup span');
+      const before = await places(page, '[aria-label="Paragraph Style"] .value');
       assert.ok(before.length > 30, `only ${before.length} parts are compared`);
       for (const [style, words] of [['subheading', '<h3>Goal</h3>'], ['small', '<p class="small">Goal</p>'], ['caption', '<p class="caption">Goal</p>'], ['footnote', '<div class="foot">Goal</div>'], ['body', '<p>Goal</p>']]) {
         await chooseStyle(page, style);
         await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', words)]]);
         assert.deepEqual(await selected(page), ['div.shape.rounded.tone-accent'], `the selection after ${style}`);
-        assert.deepEqual(await tabs(), ['Shape', 'Text', 'Arrange'], `the tabs after ${style}`);
-        assert.deepEqual(await places(page, '.ed-popup span'), before, `a part is moved by ${style}`);
+        assert.deepEqual(await panes(page), ['shape', 'text', 'arrange'], `the panes after ${style}`);
+        assert.deepEqual(await places(page, '[aria-label="Paragraph Style"] .value'), before, `a part is moved by ${style}`);
       }
       await exec(page, 'text.style.subheading');
       await undo(page);
@@ -728,6 +721,53 @@ describe('the Text pane on the words of shapes', () => {
         await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', words)]]);
         assert.equal((await state(page, `text.style.${style}`)).checked, true, style);
       }
+      assert.deepEqual(page.errors, []);
+    });
+
+    if (platform === 'other') for (const caret of [false, true]) test(`the words of a shape aligned to the left become a list and paragraphs again and stay to the left, ${caret ? 'with the caret in them' : 'with the shape selected'}, on ${platform}`, async () => {
+      const page = await shapePage(platform, WORDS);
+      const aligned = () => page.evaluate(`getComputedStyle(Reveal.getCurrentSlide().querySelector('.shape :is(li, p)')).textAlign`);
+      const act = async (id, words, side) => {
+        await exec(page, id);
+        await frames(page);
+        await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', words)]]);
+        assert.equal(await aligned(), side, id);
+        for (const s of ['left', 'center']) assert.equal((await state(page, `text.align.${s}`)).checked, s === side, `${s} after ${id}`);
+      };
+      await clickShape(page);
+      if (caret) await press(page, 'Enter');
+      await frames(page);
+      assert.equal(await caretInShape(page), caret);
+      await act('text.align.left', '<p class="left">Goal</p>', 'left');
+      await act('text.list.ul', '<ul class="left">\n  <li>Goal</li>\n</ul>', 'left');
+      await act('text.list.ol', '<ol class="left">\n  <li>Goal</li>\n</ol>', 'left');
+      await act('text.align.center', '<ol>\n  <li>Goal</li>\n</ol>', 'center');
+      await act('text.align.left', '<ol class="left">\n  <li>Goal</li>\n</ol>', 'left');
+      await act('text.list.none', '<p class="left">Goal</p>', 'left');
+      await undo(page);
+      await undo(page);
+      await undo(page);
+      await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', '<ol class="left">\n  <li>Goal</li>\n</ol>')]]);
+      assert.deepEqual(page.errors, []);
+    });
+
+    if (platform === 'other') test(`Enter in the words of a shape aligned to the left starts a paragraph, and Enter twice ends a list, both to the left, on ${platform}`, async () => {
+      const page = await shapePage(platform, WORDS);
+      await clickShape(page);
+      await press(page, 'Enter');
+      await exec(page, 'text.align.left');
+      await press(page, 'End');
+      await press(page, 'Enter');
+      await type(page, 'Path');
+      await frames(page);
+      await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', '<p class="left">Goal</p><p class="left">Path</p>')]]);
+      await exec(page, 'text.list.ul');
+      await press(page, 'End');
+      await press(page, 'Enter');
+      await press(page, 'Enter');
+      await type(page, 'End');
+      await frames(page);
+      await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', '<p class="left">Goal</p><ul class="left">\n  <li>Path</li>\n</ul><p class="left">End</p>')]]);
       assert.deepEqual(page.errors, []);
     });
 
@@ -1108,12 +1148,8 @@ describe('braces, double clicks, and lists in shapes', () => {
   const ORDER = [['Objects'], ['A paragraph.'], ['Back'], ['Locked'], ['One'], ['Two'], ['line']];
 
   for (const platform of PLATFORMS) {
-    test(`Tab and Shift+Tab select the next and the previous object in the order of the Object List, from back to front, around both ends (${platform})`, async (t) => {
+    test(`Tab and Shift+Tab select the next and the previous object in the order of their layers, from back to front, around both ends (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
-      await exec(page, 'view.objects');
-      await frames(page);
-      const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-objects .row')].map((r) => r.textContent.trim())`);
-      assert.deepEqual(rows, ['Line', 'Rounded Rectangle: Two', 'Rounded Rectangle: One', 'Ellipse: Locked', 'Rectangle: Back', 'Text: A paragraph.', 'Text: Objects']);
       await clickText(page, await wordAt(page, '.reveal section.present .shape p', 'Back'));
       await frames(page);
       assert.deepEqual(await selected(page), ['Back']);
@@ -1214,7 +1250,6 @@ describe('a text color chosen on a selected shape', () => {
   const r = s.getBoundingClientRect(), k = r.width / s.offsetWidth;
   return { x: r.left + ${x} * k, y: r.top + ${y} * k };
 })()`);
-  const tab = (page, name) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === ${JSON.stringify(name)})?.click()`);
   const swatch = (page, id) => page.evaluate(`document.querySelector('${PANEL} [data-command="${id}"]')?.getAttribute('aria-pressed') ?? null`);
   const colors = (page) => page.evaluate(`[...Reveal.getCurrentSlide().querySelectorAll('.shape p')].map((p) => getComputedStyle(p.querySelector('span') ?? p).color)`);
   const shapeColor = (page) => page.evaluate(`getComputedStyle(Reveal.getCurrentSlide().querySelector('.shape')).color`);
@@ -1241,7 +1276,7 @@ describe('a text color chosen on a selected shape', () => {
     assert.deepEqual(await colors(page), words);
     assert.equal((await state(page, 'text.tone.blue')).checked, true);
     assert.equal((await state(page, 'shape.tone.blue')).checked, true);
-    await tab(page, 'Text');
+    await showPane(page, 'text');
     await frames(page);
     assert.equal(await swatch(page, 'text.tone.blue'), 'true');
     assert.equal(await swatch(page, 'text.tone.accent'), 'false');

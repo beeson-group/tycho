@@ -187,15 +187,13 @@ test('the editor has no command, no menu entry, no key, and no button for a grou
   const page = await load(t, 0);
   for (const id of REMOVED) await assert.rejects(state(page, id), new RegExp(`there is no command ${id.replace('.', '\\.')}`));
   if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-  if (!(await state(page, 'view.objects')).checked) await exec(page, 'view.objects');
   await pickAll(page);
   assert.equal((await shown(page)).length, 2, 'each of the two elements has a frame');
   const words = await page.evaluate(`(() => {
     const walk = (items) => items.flatMap((i) => i.command ? [window.BeesonEditor.state(i.command).label] : i.items ? [i.label, ...walk(typeof i.items === 'function' ? i.items() : i.items)] : i.label ? [i.label] : []);
-    const lines = (q) => document.querySelector(q).innerText.split('\\n').map((l) => l.trim()).filter(Boolean);
-    return { menu: walk(window.BeesonEditorShell.menuItems('Arrange')), panel: lines('.beeson-edit-inspector'), objects: lines('.beeson-edit-objects'), titles: [...document.querySelectorAll('.beeson-overlay [title]')].map((e) => e.title) };
+    return { menu: walk(window.BeesonEditorShell.menuItems('Arrange')), panel: [...document.querySelectorAll('.beeson-edit-inspector button')].map((b) => b.title || b.textContent), titles: [...document.querySelectorAll('.beeson-overlay [title]')].map((e) => e.title) };
   })()`);
-  assert.ok(words.menu.includes('Lock') && words.panel.includes('Unlock') && words.objects.some((w) => w.startsWith('Text: A grouped')) && words.titles.includes('Lock'), js(words));
+  assert.ok(words.menu.includes('Lock') && words.panel.includes('Lock (Ctrl+L)') && words.titles.includes('Lock'), js(words));
   await exec(page, 'help.keys');
   await page.waitFor(`document.querySelectorAll('.beeson-edit-keys .row').length > 20`);
   const keys = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-keys .row')].map((r) => r.textContent)`);

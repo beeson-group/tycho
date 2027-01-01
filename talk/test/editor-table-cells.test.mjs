@@ -6,7 +6,7 @@ import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { byteExact, click, clickText, drag, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
-describe('popovers, the fill handle, and cell frames', () => {
+describe('popovers and cell frames', () => {
   const PLATFORMS = ['mac', 'other'];
   const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
   const PANEL = '#beeson-edit-panel-format';
@@ -234,7 +234,6 @@ describe('popovers, the fill handle, and cell frames', () => {
   }
 
   const cellAt = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;
-  const paneNote = (page) => page.evaluate(`document.querySelector('${PANEL} .ed-note')?.textContent`);
 
   async function tableSlide(page) {
     await exec(page, 'slide.new.content');
@@ -246,33 +245,6 @@ describe('popovers, the fill handle, and cell frames', () => {
       await type(page, text);
     }
     await frames(page);
-  }
-
-  for (const platform of ['other']) {
-    test(`the fill handle of a range follows the pointer, and the Table pane counts the range during the drag (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await tableSlide(page);
-      const from = middle(await rectOf(page, cellAt(1, 0)));
-      const to = middle(await rectOf(page, cellAt(2, 2)));
-      await drag(page, from, { dx: to.x - from.x, dy: to.y - from.y });
-      await frames(page);
-      assert.match(await paneNote(page), /cells A2:C3$/);
-      const handle = middle(await rectOf(page, '.beeson-table-bars .fill'));
-      const end = middle(await rectOf(page, cellAt(4, 2)));
-      await drag(page, handle, { dy: end.y - handle.y, steps: 12, hold: true });
-      await frames(page);
-      const moved = middle(await rectOf(page, '.beeson-table-bars .fill'));
-      assert.ok(Math.abs(moved.x - handle.x) < 3 && Math.abs(moved.y - end.y) < 3, `the fill handle at ${js(moved)} is not under the pointer at ${js({ x: handle.x, y: end.y })}`);
-      assert.match(await paneNote(page), /cells A2:C5$/, 'the Table pane does not count the range during the drag');
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: handle.x, y: end.y, button: 'left', clickCount: 1 });
-      await page.waitFor(`window.BeesonEditor.state('edit.undo').label === 'Undo Autofill'`);
-      await frames(page);
-      assert.match(await paneNote(page), /cells A2:C5$/);
-      const corner = await rectOf(page, '.beeson-table-bars .cell');
-      const back = middle(await rectOf(page, '.beeson-table-bars .fill'));
-      assert.ok(Math.abs(back.x - corner.right) < 6 && Math.abs(back.y - corner.bottom) < 6, 'the fill handle is not back at the corner of the range after the drag');
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   const frameInside = (page) => page.evaluate(`(() => {

@@ -58,8 +58,8 @@ const ALIGNED = 'h1, h2, h3, p, ul, ol, li, td, th, .caption, div.math';
 function alignTargets(app: App): Element[] {
   const pairing = app.pairing;
   if (!pairing) return [];
-  const els = formatTargets(app).flatMap((el) => (el.matches('div.shape') ? [...el.children] : [el]));
-  return els.filter((el) => el.matches(ALIGNED) && pairing.elements.get(el)?.open && !el.closest('aside.notes'));
+  const els = formatTargets(app).flatMap((el) => (el.matches('div.shape') ? [...el.children] : el.matches('div.shape > :is(ul, ol) > li') ? [el.parentElement!] : [el]));
+  return [...new Set(els)].filter((el) => el.matches(ALIGNED) && pairing.elements.get(el)?.open && !el.closest('aside.notes'));
 }
 
 const inShape = (el: Element): boolean => !!el.parentElement?.matches('div.shape');
@@ -81,7 +81,7 @@ export function install(app: App): void {
   carry.install(app);
   const c = app.commands;
   const define = (command: Command) => c.define(command);
-  const menu = (group: string, order: number, submenu?: string) => ({ bar: 'Format', group, order, ...(submenu ? { submenu } : {}) });
+  const menu = (group: string, order: number) => ({ bar: 'Format', group, order });
 
   const inNotes = (a: App) => a.region() === 'notes';
   define({
@@ -127,18 +127,17 @@ export function install(app: App): void {
       run: (a) => (carry.canFormat(a, true) ? carry.toggleFormat(a, name) : inline.toggle(a, name)),
       ...(name === 'bold' || name === 'italic' ? { context: ['text' as const] } : {}),
     });
-  format('bold', 'Bold', 10, { mac: ['Mod+B'], other: ['Mod+B'] }, [...FORMAT, 'notes']);
-  format('italic', 'Italic', 11, { mac: ['Mod+I'], other: ['Mod+I'] }, [...FORMAT, 'notes']);
-  format('underline', 'Underline', 11.5, { mac: ['Mod+U'], other: ['Mod+U'] });
-  format('code', 'Code', 12, {});
+  format('bold', 'Bold', 1, { mac: ['Mod+B'], other: ['Mod+B'] }, [...FORMAT, 'notes']);
+  format('italic', 'Italic', 2, { mac: ['Mod+I'], other: ['Mod+I'] }, [...FORMAT, 'notes']);
+  format('underline', 'Underline', 3, { mac: ['Mod+U'], other: ['Mod+U'] });
+  format('code', 'Code', 4, {});
   const boxes = (a: App) => a.selection.elements().filter(isShape);
   const words = (a: App, shapes: Element[]) => inline.inlineTargets(a).filter((t) => !shapes.some((el) => el.contains(t.host)));
-  inline.TONES.forEach((tone, i) =>
+  inline.TONES.forEach((tone) =>
     define({
       id: `text.tone.${tone}`,
       label: TONE_LABELS[tone],
       in: FORMAT,
-      menu: menu('tone', tone === 'text' ? 40 : 41 + i, 'Text Color'),
       undoable: true,
       undo: 'Text Color',
       enabled: (a) => (boxes(a).length ? isShapeTone(tone) : inline.inlineTargets(a).length > 0 || carry.canFormat(a)),
@@ -155,12 +154,11 @@ export function install(app: App): void {
       },
     }));
 
-  textElements.PARAGRAPH_STYLES.forEach((style, i) =>
+  textElements.PARAGRAPH_STYLES.forEach((style) =>
     define({
       id: `text.style.${style}`,
       label: STYLE_LABELS[style],
       in: FORMAT,
-      menu: menu('style', 50 + i, 'Paragraph Style'),
       undoable: true,
       undo: 'Paragraph Style',
       enabled: (a) => textElements.canStyle(a, style) || carry.canStyle(a),
@@ -169,12 +167,11 @@ export function install(app: App): void {
       run: (a) => (carry.canStyle(a) ? carry.chooseStyle(a, style) : textElements.setStyle(a, style)),
     }));
 
-  (['none', 'ul', 'ol'] as const).forEach((kind, i) =>
+  (['none', 'ul', 'ol'] as const).forEach((kind) =>
     define({
       id: `text.list.${kind}`,
       label: LIST_LABELS[kind],
       in: [...TEXT, 'notes'],
-      menu: menu('list', 60 + i, 'List'),
       undoable: true,
       undo: 'List Style',
       enabled: (a) => (notes.notesListKind(a) ? notes.canSetNotesList(a, kind) : textElements.canSetList(a, kind) || carry.canList(a)),
@@ -186,13 +183,12 @@ export function install(app: App): void {
         kept();
       },
     }));
-  (['left', 'center'] as const).forEach((align, i) =>
+  (['left', 'center'] as const).forEach((align) =>
     define({
       id: `text.align.${align}`,
       label: align === 'left' ? 'Align Left' : 'Center',
       ...(align === 'center' ? { keys: { mac: ['Mod+Shift+|'] } } : {}),
       in: FORMAT,
-      menu: menu('align', 65 + i, 'Alignment'),
       undoable: true,
       undo: 'Alignment',
       enabled: (a) => alignTargets(a).length > 0,
@@ -204,8 +200,8 @@ export function install(app: App): void {
     }));
   define({ id: 'text.renameSection', label: 'Rename Section', undoable: true, enabled: (a) => !!a.pairing, run: (a, arg) => renameSection(a, arg) });
   define({ id: 'text.list.start', label: 'Start At', in: TEXT, undoable: true, enabled: (a) => !!textElements.startList(a), run: (a, arg) => textElements.setStart(a, Number((arg as { start?: unknown } | undefined)?.start)) });
-  define({ id: 'text.indent', label: 'Increase Indent Level', keys: { mac: ['Mod+]', 'Tab'], other: ['Tab', 'Mod+]'] }, in: TEXT, menu: menu('list', 70, 'List'), undoable: true, enabled: (a) => textElements.inList(a) || flow.canLevel(a), run: (a) => marked(a, () => flow.level(a, true)) });
-  define({ id: 'text.outdent', label: 'Decrease Indent Level', keys: { mac: ['Mod+[', 'Shift+Tab'], other: ['Shift+Tab', 'Mod+['] }, in: TEXT, menu: menu('list', 71, 'List'), undoable: true, enabled: (a) => textElements.inList(a) || flow.canLevel(a), run: (a) => marked(a, () => flow.level(a, false)) });
+  define({ id: 'text.indent', label: 'Increase Indent Level', keys: { mac: ['Mod+]', 'Tab'], other: ['Tab', 'Mod+]'] }, in: TEXT, menu: menu('indent', 5), undoable: true, enabled: (a) => textElements.inList(a) || flow.canLevel(a), run: (a) => marked(a, () => flow.level(a, true)) });
+  define({ id: 'text.outdent', label: 'Decrease Indent Level', keys: { mac: ['Mod+[', 'Shift+Tab'], other: ['Shift+Tab', 'Mod+['] }, in: TEXT, menu: menu('indent', 5.1), undoable: true, enabled: (a) => textElements.inList(a) || flow.canLevel(a), run: (a) => marked(a, () => flow.level(a, false)) });
   for (const back of [false, true]) {
     const key = back ? 'Shift+Tab' : 'Tab';
     define({ id: back ? 'text.tabBack' : 'text.tab', label: key, keys: { mac: [key], other: [key] }, in: TEXT, enabled: (a) => !document.activeElement?.closest('td, th') && !textElements.inList(a) && !flow.canLevel(a), run: (a) => tabIn(a, back) });
@@ -216,7 +212,7 @@ export function install(app: App): void {
     label: (a) => (inline.linkAt(a) ? 'Edit Link…' : 'Add Link…'),
     keys: { mac: ['Mod+K'], other: ['Mod+K'] },
     in: FORMAT,
-    menu: menu('link', 80),
+    menu: menu('link', 6),
     context: ['text'],
     enabled: inline.canLink,
     run: (a, arg) => {
@@ -228,7 +224,7 @@ export function install(app: App): void {
     id: 'text.removeLink',
     label: 'Remove Link',
     in: FORMAT,
-    menu: menu('link', 81),
+    menu: menu('link', 6.1),
     undoable: true,
     enabled: (a) => inline.linkAt(a) !== null,
     run: inline.removeLink,
@@ -253,7 +249,7 @@ export function install(app: App): void {
     label: 'Clear Formatting',
     keys: { mac: ['Mod+\\'], other: ['Mod+Space', 'Mod+\\'] },
     in: [...FORMAT, 'notes'],
-    menu: menu('link', 90),
+    menu: menu('link', 7),
     context: ['text'],
     undoable: true,
     enabled: (a) => inline.inlineTargets(a, true).length > 0,

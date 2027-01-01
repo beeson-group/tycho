@@ -1,4 +1,4 @@
-import { App } from './app.ts';
+import { ALL, App } from './app.ts';
 import { installKeys } from './commands.ts';
 import { install as installTrusted } from '../session/client/trusted.ts';
 import { pair } from './render.ts';
@@ -64,7 +64,6 @@ import { install as installShapeCommands } from './commands/shape.ts';
 import { install as installMaskCommands } from './commands/mask.ts';
 import { install as installSession, loadEngine } from './session/port.ts';
 import { load as loadSession } from './session/load.ts';
-import { install as installObjects } from './navigator/objects.ts';
 import { Doc } from './model/doc.ts';
 import { locateEditor } from './ui/script.ts';
 import { showOver } from './show.ts';
@@ -96,10 +95,9 @@ const steps = new Steps({
   slide: () => app.current(),
   edits: app.tagEdits,
   markDirty: () => app.markDirty(),
-  layout: () => app.relayout(),
+  layout: () => app.stage.place(),
   show: (el) => app.showSlide(el),
   record: (e) => app.history.push(e),
-  tex: (el) => mathLookup()(el)?.tex ?? null,
   changed: () => app.invalidate('content'),
 });
 const shownSteps = new ShownSteps(() => app.current(), () => {
@@ -109,16 +107,14 @@ const shownSteps = new ShownSteps(() => app.current(), () => {
 app.nav = nav;
 app.steps = steps;
 app.shownSteps = shownSteps;
-app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], (flags) => {
+app.onRefresh([...ALL, 'live'], () => {
   shownSteps.refresh();
   steps.refresh();
-  if (flags.has('content') || flags.has('structure')) nav.refresh();
-  else nav.follow();
 });
+app.onRefresh(ALL, (flags) => (flags.has('content') || flags.has('structure') ? nav.refresh() : nav.follow()));
 
 installTrusted();
 installCanvas(app);
-installToolbar(app);
 installNotes(app);
 installStatusbar(app);
 installFiles(app);
@@ -172,7 +168,7 @@ installSurfaceCommands(app);
 installLineCommands(app);
 installShapeCommands(app);
 installMaskCommands(app);
-installObjects(app);
+installToolbar(app);
 const session = installSession(app);
 if (/[?&]session(=|&|$)/.test(location.search) && /[?&]edit(=|&|$)/.test(location.search)) session.begin();
 const startSession = loadSession(app, session);
@@ -213,7 +209,7 @@ async function init(): Promise<void> {
     d.on('resize', () => {
       if (app.stage?.zooming) return;
       app.emit('resize');
-      app.invalidate();
+      app.invalidate('layout');
     });
     app.relayout();
   }

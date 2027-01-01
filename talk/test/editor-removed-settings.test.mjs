@@ -2,21 +2,27 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
-import { byteExact, click, editorPage, frames, press, render, state, type, undo } from './helpers/editor.mjs';
+import { serve } from '../scripts/webdriver.mjs';
+import { byteExact, click, editorPage, frames, press, render, saveAndReopen, showPane, state, type, undo } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-removed-settings.html';
 const SOURCE = readFileSync(DECK, 'utf8');
 const REMOVED = ['figure.whiteFigure', 'figure.oval', 'arrange.faint', 'arrange.constrainProportions', 'math.hold', 'slide.runningHead', 'slide.footnote'];
-const [WHITE, OVAL, CROP, FAINT, KEPT, STRETCHED, SECTION, FOOT] = SOURCE.split('<section').slice(1).keys();
+const [WHITE, OVAL, CROP, FAINT, KEPT, STRETCHED, SECTION, FOOT, DESCRIBED] = SOURCE.split('<section').slice(1).keys();
 
 let browser;
+let server;
 before(async () => {
-  browser = await launch();
+  browser = await launch({ offline: false });
+  server = await serve('.');
 });
-after(() => browser?.close());
+after(async () => {
+  await browser?.close();
+  server?.close();
+});
 
-const editor = async (t, clear = false) => {
-  const page = await editorPage(browser, { deck: DECK, query: 'edit&still&edit-platform=mac', page: { width: 1440, height: 900 }, clear });
+const editor = async (t, { clear = false, deck = DECK } = {}) => {
+  const page = await editorPage(browser, { deck, text: SOURCE, query: 'edit&still&edit-platform=mac', page: { width: 1440, height: 900 }, clear });
   t.after(() => page.close());
   return page;
 };
@@ -80,14 +86,11 @@ test('a deck written with Keep Through the Next Step holds the display at full o
   await byteExact(edited, []);
 });
 
-const pane = async (page, slide, selector, tab) => {
+const pane = async (page, slide, selector, kind) => {
   await slideTo(page, slide);
   if (selector) await click(page, `.reveal section.present ${selector}`);
   await frames(page);
-  if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
-  await frames(page);
-  if (tab) await click(page, `.beeson-edit-inspector .ed-tabs button:nth-child(${tab})`);
-  await frames(page);
+  await showPane(page, kind);
   return page.evaluate(`(() => {
     const panel = document.querySelector('.beeson-edit-inspector');
     return { labels: panel.innerText.split('\\n').map((l) => l.trim()).filter(Boolean), names: [...panel.querySelectorAll('input, textarea')].map((e) => e.name || e.dataset.command || '') };
@@ -97,14 +100,14 @@ const pane = async (page, slide, selector, tab) => {
 test('White Figure, Oval, Faint, Constrain Proportions, Keep Through the Next Step, Running Head, and Footnote are not commands of the editor, and the Format column does not have a control for them', async (t) => {
   const page = await editor(t);
   for (const id of REMOVED) await assert.rejects(state(page, id), new RegExp(`there is no command ${id.replace('.', '\\.')}`));
-  const image = await pane(page, WHITE, 'img', 1);
+  const image = await pane(page, WHITE, 'img', 'image');
   assert.ok(image.labels.includes('Caption') && image.labels.some((l) => l.startsWith('Invert in dark mode')), image.labels.join(' | '));
-  const arrange = await pane(page, WHITE, 'img', 2);
-  assert.ok(arrange.labels.includes('Reset Size') && arrange.labels.includes('Unlock'), arrange.labels.join(' | '));
-  const formula = await pane(page, KEPT, 'div.math', 1);
-  assert.ok(formula.labels.includes('TeX'), formula.labels.join(' | '));
-  const section = await pane(page, SECTION);
-  const content = await pane(page, FOOT);
+  const arrange = await pane(page, WHITE, 'img', 'arrange');
+  assert.ok(arrange.labels.includes('Width') && arrange.labels.includes('Height'), arrange.labels.join(' | '));
+  const formula = await pane(page, KEPT, 'div.math', 'formula');
+  assert.ok(formula.labels.includes('Color at a Step'), formula.labels.join(' | '));
+  const section = await pane(page, SECTION, null, 'slide');
+  const content = await pane(page, FOOT, null, 'slide');
   for (const { labels } of [section, content]) assert.ok(labels.includes('Hidden in the show') && labels.includes('Draft'), labels.join(' | '));
   assert.equal(section.labels.includes('Running Head'), false);
   assert.deepEqual(content.labels.slice(-2), ['Running Head', '“Short name”, from the last section slide']);
@@ -112,6 +115,62 @@ test('White Figure, Oval, Faint, Constrain Proportions, Keep Through the Next St
     assert.deepEqual(labels.filter((l) => /^(White Figure|Oval|Faint|Constrain Proportions|Keep through|Footnote)/i.test(l)), []);
     assert.deepEqual(names.filter((n) => REMOVED.includes(n) || n === 'running-head'), []);
   }
+  assert.deepEqual(page.errors, []);
+});
+
+const ALT = 'Curves & "points" — a  <plot>';
+const ALTS = `[...document.querySelectorAll('.reveal section.present > img')].map((img) => img.getAttribute('alt'))`;
+const TOLD = `[...document.querySelectorAll('body *')].filter((el) => !el.closest('.reveal')).flatMap((el) => [...el.attributes].map((a) => a.value).concat(el.value ?? '', el.childElementCount ? '' : el.textContent)).filter((text) => text.includes('Curves'))`;
+
+test('the description of an image is displayed nowhere in the editor, which does not have a command, a control, or a scope of Find for it', async (t) => {
+  const page = await editor(t);
+  for (const id of ['figure.alt', 'figure.decorative', 'find.scopeAlt']) await assert.rejects(state(page, id), new RegExp(`there is no command ${id.replace('.', '\\.')}`));
+  await slideTo(page, DESCRIBED);
+  await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
+  await frames(page);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-side .row')].map((row) => row.title)`), ['Images with a description written earlier', 'figure-light.png', 'figure-dark.png', 'figure-light.png', 'figure-dark.png']);
+  assert.deepEqual(await page.evaluate(TOLD), []);
+  const panes = [];
+  for (const n of [2, 3, 4, 5]) {
+    const { labels, names } = await pane(page, DESCRIBED, `> img:nth-child(${n})`, 'image');
+    assert.deepEqual(await page.evaluate(TOLD), []);
+    panes.push({ labels: labels.filter((label) => !/^figure-(light|dark)\.png$/.test(label)), names });
+  }
+  for (const shown of panes) assert.deepEqual(shown, panes[0]);
+  assert.ok(panes[0].labels.includes('Caption'), panes[0].labels.join(' | '));
+  assert.equal(panes[0].labels.some((label) => /descri|decorative|alt text/i.test(label)), false);
+  await click(page, '.reveal section.present > img:nth-child(2)', { button: 'right' });
+  await frames(page);
+  const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((label) => label.textContent)`);
+  assert.deepEqual(await page.evaluate(TOLD), []);
+  assert.ok(items.includes('Crop') && !items.some((item) => /alt text|decorative/i.test(item)), items.join(' | '));
+  await press(page, 'Escape');
+  await page.evaluate(`window.BeesonEditor.exec('find.open', 'Curves &')`);
+  await frames(page);
+  assert.equal(await page.evaluate(`document.querySelector('.beeson-find .count').textContent`), 'Not found');
+  await byteExact(page, []);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the description of an image is in the show, and is kept byte for byte when the image is edited and the deck is saved', async (t) => {
+  const shown = await show(t);
+  await slideTo(shown, DESCRIBED);
+  assert.deepEqual(await shown.evaluate(ALTS), [ALT, '', '', null]);
+  const page = await editor(t, { deck: `${server.origin}/${DECK}` });
+  const tags = [...SOURCE.split('<section')[DESCRIBED + 1].matchAll(/<img [^\n]*>/g)].map(([tag]) => tag);
+  assert.equal(tags.length, 4);
+  await slideTo(page, DESCRIBED);
+  for (const n of [2, 3, 4, 5]) {
+    await click(page, `.reveal section.present > img:nth-child(${n})`);
+    await page.evaluate(`window.BeesonEditor.exec('figure.invert')`);
+    await page.evaluate(`window.BeesonEditor.exec('arrange.nudge.down')`);
+    await frames(page);
+  }
+  const edits = tags.map((tag) => [tag, tag.replace('class="fragment"', 'class="fragment invert"').replace(' 300px"', ' 301px"')]);
+  await byteExact(page, edits);
+  const { text } = await saveAndReopen(page, 'descriptions.html');
+  assert.equal(text, edits.reduce((deck, [from, to]) => deck.replace(from, () => to), SOURCE));
+  assert.deepEqual(await page.evaluate(ALTS), [ALT, '', '', null]);
   assert.deepEqual(page.errors, []);
 });
 

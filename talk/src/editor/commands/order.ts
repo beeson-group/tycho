@@ -2,6 +2,7 @@ import type { App } from '../app.ts';
 import type { Command } from '../commands.ts';
 import { locked } from '../canvas/drag.ts';
 import { LINE, MOVABLE, OUTSIDE, objectsOf } from '../canvas/hit.ts';
+import { selectedRange } from './table.ts';
 import { stateOf } from '../tags.ts';
 
 export type Order = 'front' | 'forward' | 'backward' | 'back';
@@ -306,25 +307,24 @@ async function applyPlan(app: App, plan: Plan): Promise<void> {
   });
 }
 
-function changes(app: App, slide: Element | null, els: Set<Element>, o: Order, solved = true): boolean {
-  const known = asked?.find((a) => a.slide === slide && a.o === o && a.solved === solved && same(a.els, [...els]));
+function changes(app: App, slide: Element | null, els: Set<Element>, o: Order): boolean {
+  const known = asked?.find((a) => a.slide === slide && a.o === o && same(a.els, [...els]));
   if (known) return known.value;
   if (!asked) queueMicrotask(() => (asked = null));
   asked ??= [];
   const list = slide ? (asked.find((a) => a.slide === slide)?.list ?? layersOf(app, slide)) : [];
   const target = targetOf(list, els, o);
-  const value = !same(seen(target), seen(list)) && (!solved || !!planOf(app, target, [...els], true));
-  asked.push({ slide, els: [...els], o, solved, list, value });
+  const value = !same(seen(target), seen(list)) && !!planOf(app, target, [...els], true);
+  asked.push({ slide, els: [...els], o, list, value });
   return value;
 }
-let asked: { slide: Element | null; els: Element[]; o: Order; solved: boolean; list: Element[]; value: boolean }[] | null = null;
+let asked: { slide: Element | null; els: Element[]; o: Order; list: Element[]; value: boolean }[] | null = null;
 
-async function arrange(app: App, slide: Element, els: Element[], o: Order): Promise<boolean> {
+async function arrange(app: App, slide: Element, els: Element[], o: Order): Promise<void> {
   const list = layersOf(app, slide);
   const target = targetOf(list, new Set(els), o);
   const plan = same(seen(target), seen(list)) ? null : planOf(app, target, els);
   if (plan) await applyPlan(app, plan);
-  return !!plan;
 }
 
 export async function overShapes(app: App, el: Element): Promise<void> {
@@ -335,22 +335,6 @@ export async function overShapes(app: App, el: Element): Promise<void> {
 export async function toFront(app: App, el: Element): Promise<void> {
   const slide = el.closest('section');
   if (slide) await arrange(app, slide, [el], 'front');
-}
-
-export const canStep = (app: App, el: Element, up: boolean): boolean => changes(app, el.closest('section'), new Set([el]), up ? 'forward' : 'backward', false);
-
-export function layerLimit(app: App, el: Element, up: boolean, selected: Set<Element>): Element | null {
-  const slide = el.closest('section');
-  const list = slide ? layersOf(app, slide) : [];
-  const target = targetOf(list, selected, up ? 'front' : 'back');
-  const k = list.indexOf(el);
-  const passed = list.filter((s, i) => !selected.has(s) && !hidden(s) && (up ? i > k : i < k && target.indexOf(s) > target.indexOf(el)));
-  return (up ? passed.at(-1) : passed[0]) ?? null;
-}
-
-export async function stepLayer(app: App, el: Element, up: boolean): Promise<boolean> {
-  const slide = el.closest('section');
-  return !!slide && arrange(app, slide, [el], up ? 'forward' : 'backward');
 }
 
 const selectedEls = (app: App): Element[] => {
@@ -402,6 +386,11 @@ function lockTargets(app: App, on: boolean): Element[] {
   return [...new Set([...els, ...locked])];
 }
 
+function allLocked(app: App): boolean {
+  const els = lockTargets(app, false);
+  return els.length > 0 && els.every(locked);
+}
+
 function setLock(app: App, on: boolean, targets: Element[] = lockTargets(app, on)): void {
   const els = targets.filter((el) => locked(el) !== on);
   for (const el of els) app.doc.setTag(el, { attrs: { 'data-locked': on ? '' : null } }, on ? 'lock' : 'unlock');
@@ -437,9 +426,6 @@ export function commands(app: App): Command[] {
     {
       id: 'arrange.lock',
       label: 'Lock',
-      keys: { mac: app.safari ? ['Ctrl+Mod+L', 'Mod+L'] : ['Mod+L', 'Ctrl+Mod+L'], other: ['Mod+L'] },
-      in: ['canvas'],
-      menu: arrange(70, 'lock'),
       enabled: (app) => objectEls(app).some((el) => !locked(el)),
       undoable: true,
       run: (app) => setLock(app, true),
@@ -449,31 +435,35 @@ export function commands(app: App): Command[] {
       label: 'Unlock',
       keys: { mac: app.safari ? ['Ctrl+Mod+Alt+L', 'Mod+Alt+L'] : ['Mod+Alt+L', 'Ctrl+Mod+Alt+L'], other: ['Mod+Shift+L'] },
       in: ['canvas', 'text'],
-      menu: arrange(71, 'lock'),
       enabled: (app) => lockTargets(app, false).some(locked),
       undoable: true,
       run: (app) => setLock(app, false),
     },
     {
       id: 'arrange.toggleLock',
-      label: (app) => (objectEls(app).length && objectEls(app).every(locked) ? 'Unlock' : 'Lock'),
-      listedAs: (app) => (objectEls(app).length && objectEls(app).every(locked) ? 'arrange.unlock' : 'arrange.lock'),
+      label: 'Lock',
+      keys: { mac: app.safari ? ['Ctrl+Mod+L', 'Mod+L'] : ['Mod+L', 'Ctrl+Mod+L'], other: ['Mod+L'] },
+      in: ['canvas'],
+      menu: arrange(70, 'lock'),
       context: ['element'],
-      enabled: (app) => objectEls(app).length > 0,
+      enabled: (app) => lockTargets(app, false).length > 0,
+      checked: allLocked,
+      runsAs: (app) => (allLocked(app) ? 'arrange.unlock' : 'arrange.lock'),
       undoable: true,
-      run: (app) => setLock(app, !objectEls(app).every(locked)),
+      run: (app) => setLock(app, !allLocked(app)),
     },
   );
   return list;
 }
 
 const CHANGES = new RegExp([
-  '^(figure|image|media|code|surface|line|shape|backdrop|math|text)\\.',
+  '^(figure|image|media|code|surface|line|shape|backdrop|math|text|theorem)\\.',
   '^arrange\\.(?!(lock|unlock|toggleLock)$)',
   '^table\\.(?!(select|extend|cell\\.))',
-  '^steps\\.(set|add|remove|start|delay|deliver|listDelivery|final|move|earlier|later|effect)$',
-  '^(edit\\.cut|selection\\.editText)$',
+  '^(edit\\.cut|selection\\.editText|insert\\.stack)$',
 ].join('|'));
+const INSIDE = /^(edit\.paste(AndMatchStyle)?|element\.delete)$/;
+const AT_CARET = /^(text\.|edit\.(cut|paste))/;
 
 export const fieldOf = (app: App): HTMLElement | null => {
   const f = document.activeElement;
@@ -489,9 +479,10 @@ export function lockedSelection(app: App): boolean {
 
 export function install(app: App): void {
   for (const c of commands(app)) app.commands.define(c);
-  const inField = (a: App, id: string) => /^(edit\.(cut|paste)|element\.delete)$/.test(id) && !!fieldOf(a);
-  app.commands.veto((a, c) => !inField(a, c.id) && (CHANGES.test(c.id) || (c.id === 'edit.paste' && a.selection.kind === 'text')) && lockedSelection(a));
+  const inField = (a: App, id: string) => (id === 'edit.cut' || INSIDE.test(id)) && !!fieldOf(a);
+  app.commands.veto((a, c) => !inField(a, c.id) && (CHANGES.test(c.id) || (INSIDE.test(c.id) && (a.selection.kind === 'text' || !!selectedRange(a)))) && lockedSelection(a));
   app.commands.veto((a, c) => c.id === 'element.delete' && !inField(a, c.id) && a.selection.kind !== 'text' && a.selection.elements().length > 0 && a.selection.elements().every((el) => !!el.closest('[data-locked]')));
+  app.commands.veto((a, c) => (AT_CARET.test(c.id) || (c.id === 'element.delete' && a.selection.kind !== 'slides')) && !!a.hostOf(document.activeElement)?.closest('[data-locked]'));
   document.addEventListener('beforeinput', (ev) => {
     if (ev.target instanceof Element && ev.target.closest('.reveal .slides [data-locked]')) ev.preventDefault();
   }, true);

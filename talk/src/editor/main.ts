@@ -200,7 +200,7 @@ async function init(): Promise<void> {
   await revealReady();
   const d = app.deck();
   if (d) {
-    d.configure({ transition: 'none', backgroundTransition: 'none', fragments: false, autoPlayMedia: false, keyboard: false, progress: false });
+    d.configure({ transition: 'none', backgroundTransition: 'none', fragments: false, autoPlayMedia: false, keyboard: false, progress: false, autoAnimate: false });
     for (const v of document.querySelectorAll<HTMLVideoElement>('.reveal .slides video')) {
       if (v.paused) continue;
       v.pause();

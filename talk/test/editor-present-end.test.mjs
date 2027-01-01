@@ -187,6 +187,45 @@ describe('the end of Present past its last slide', () => {
       assert.deepEqual(page.errors, []);
     });
 
+    if (platform === 'other') test(`a Magic Move is played by Present, by Presenter View, and by its preview, and a step in the editor goes without it (${platform})`, async (t) => {
+      const page = await load(t, platform, 0, 'test/pages/editor-r23-1.html');
+      const listen = (reveal) => page.evaluate(`(() => {
+        const R = ${reveal};
+        window.__played = [];
+        R.on('autoanimate', (e) => window.__played.push([e.fromSlide, e.toSlide].map((s) => R.getIndices(s).h)));
+      })()`);
+      await listen('Reveal');
+      await page.evaluate('Reveal.slide(1), Reveal.slide(0), 0');
+      assert.deepEqual(await page.evaluate('window.__played'), []);
+      assert.equal(await page.evaluate(`document.querySelectorAll('[data-auto-animate-target], [data-auto-animate="pending"], [data-auto-animate="running"]').length`), 0);
+      const playing = page.evaluate(`new Promise((done) => new MutationObserver((_, o) => {
+        const layer = document.querySelector('.beeson-edit-preview[data-phase="play"]');
+        if (layer) o.disconnect(), done(layer.dataset.kind);
+      }).observe(document.body, { subtree: true, childList: true, attributes: true }))`);
+      await page.evaluate(`void window.BeesonEditor.exec('slide.previewTransition')`);
+      assert.equal(await playing, 'magic');
+      await press(page, 'Escape');
+      await press(page, 'Mod+Enter');
+      await page.waitFor(showReady, 20000);
+      await listen(`${SHOW}.Reveal`);
+      await press(page, 'ArrowRight');
+      await page.waitFor('window.__played.length > 0');
+      assert.deepEqual(await page.evaluate('window.__played'), [[0, 1]]);
+      await press(page, 'Escape');
+      await page.waitFor(`!document.querySelector('.beeson-edit-show')`);
+      await page.evaluate(`(() => { const real = window.open; window.open = (...a) => (window.__tab = real.apply(window, a)); Reveal.slide(0); })()`);
+      await press(page, 'Alt+Enter');
+      await page.waitFor(`!!window.__tab?.Reveal?.isReady() && document.querySelector('dialog.beeson-edit-presenter .audience').textContent === 'The show is open in a separate tab'`, 20000);
+      await listen('window.__tab.Reveal');
+      await press(page, 'ArrowRight');
+      await page.waitFor('window.__played.length > 0');
+      assert.deepEqual(await page.evaluate('window.__played'), [[0, 1]]);
+      await press(page, 'Escape');
+      await page.waitFor(`!document.querySelector('dialog.beeson-edit-presenter[open]')`);
+      await byteExact(page);
+      assert.deepEqual(page.errors, []);
+    });
+
     if (platform === 'other') test(`the show played by Present goes through the steps of its last slides before it ends (${platform})`, async (t) => {
       const page = await present(t, platform, 11);
       const steps = await page.evaluate(`${SHOW}.Reveal.availableFragments().next`);

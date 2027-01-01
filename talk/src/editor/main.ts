@@ -1,4 +1,4 @@
-import { App } from './app.ts';
+import { ALL, App } from './app.ts';
 import { installKeys } from './commands.ts';
 import { install as installTrusted } from '../session/client/trusted.ts';
 import { pair } from './render.ts';
@@ -107,12 +107,11 @@ const shownSteps = new ShownSteps(() => app.current(), () => {
 app.nav = nav;
 app.steps = steps;
 app.shownSteps = shownSteps;
-app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], (flags) => {
+app.onRefresh([...ALL, 'live'], () => {
   shownSteps.refresh();
   steps.refresh();
-  if (flags.has('content') || flags.has('structure')) nav.refresh();
-  else nav.follow();
 });
+app.onRefresh(ALL, (flags) => (flags.has('content') || flags.has('structure') ? nav.refresh() : nav.follow()));
 
 installTrusted();
 installCanvas(app);

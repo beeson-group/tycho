@@ -1,5 +1,5 @@
 import type { Deck } from './reveal.d.ts';
-import { stepShown } from './video.ts';
+import { stepShown, transitionsEnd } from './video.ts';
 
 type Viewer = HTMLElement & {
   readonly state?: object | null;
@@ -61,6 +61,7 @@ export function whenLoaded(v: Element): Promise<void> {
 }
 
 const plays = (v: Element, slide: Element) => {
+  if (v.hasAttribute('data-autoplay')) return true;
   const step = v.closest('.fragment.play');
   return !!step && slide.contains(step);
 };
@@ -75,14 +76,19 @@ async function start(viewers: Viewer[]): Promise<void> {
     running.add(v);
     turns.set(v, mine);
   }
+  const play = (ready: Viewer[]) => {
+    const current = ready.filter((v) => turns.get(v) === mine && running.has(v) && loaded(v));
+    for (const v of current) v.seek(0);
+    for (const v of current) v.play();
+  };
   const waiting = viewers.filter((v) => !loaded(v));
   if (waiting.length) {
     for (const v of viewers) hold(v);
     await Promise.race([Promise.all(waiting.map(whenLoaded)), sleep(5000)]);
   }
-  const current = viewers.filter((v) => turns.get(v) === mine && running.has(v) && loaded(v));
-  for (const v of current) v.seek(0);
-  for (const v of current) v.play();
+  const late = viewers.filter((v) => !loaded(v));
+  play(viewers);
+  for (const v of late) void whenLoaded(v).then(() => play([v]));
 }
 
 function stop(v: Viewer): void {
@@ -103,7 +109,15 @@ export function stepViewers(slide: Element, shown: (v: Element) => boolean = (v)
 }
 
 function leave(slide: Element): void {
-  for (const v of slide.querySelectorAll<Viewer>('tycho-viewer')) if (plays(v, slide)) stop(v);
+  const left = [...slide.querySelectorAll<Viewer>('tycho-viewer')].filter((v) => plays(v, slide));
+  if (!left.length) return;
+  for (const v of left) {
+    running.delete(v);
+    turns.delete(v);
+  }
+  setTimeout(() => {
+    for (const v of left) if (!running.has(v)) hold(v);
+  }, transitionsEnd(getComputedStyle(slide)) + 50);
 }
 
 export function initViewers(deck: Deck): void {
@@ -114,9 +128,10 @@ export function initViewers(deck: Deck): void {
       if (!running.has(v)) hold(v);
     });
   }
+  const previewed = () => deck.isSpeakerNotes() || deck.isOverview();
   const sync = () => {
     const slide = deck.getCurrentSlide();
-    if (slide) stepViewers(slide);
+    if (slide) stepViewers(slide, (v) => stepShown(v, slide) && !(v.hasAttribute('data-autoplay') && previewed()));
   };
   deck.on('slidechanged', (event) => {
     const previous = (event as Event & { previousSlide?: HTMLElement | null }).previousSlide;
@@ -125,5 +140,6 @@ export function initViewers(deck: Deck): void {
   });
   deck.on('fragmentshown', sync);
   deck.on('fragmenthidden', sync);
+  deck.on('overviewhidden', sync);
   sync();
 }

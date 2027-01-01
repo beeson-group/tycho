@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
 
 const DECK = 'test/pages/viewer-play.html';
+const AUTOPLAY = 'test/pages/viewer-autoplay.html';
+const ALL = `[...document.querySelectorAll('tycho-viewer')]`;
+const HELD = { playing: false, time: 0 };
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -16,10 +19,10 @@ after(async () => {
   await browser?.close();
 });
 
-async function open(t, hash) {
+async function open(t, hash, deck = DECK, query = '') {
   const page = await browser.newPage({ motion: true });
   t.after(() => page.close());
-  await page.goto(deckUrl(DECK, '', hash));
+  await page.goto(deckUrl(deck, query, hash));
   await page.waitFor(deckSettled);
   await page.waitFor(`[...Reveal.getCurrentSlide().querySelectorAll('tycho-viewer')].every((viewer) => viewer.state)`);
   return page;
@@ -140,4 +143,105 @@ test('the print view shows the still of each viewer of the style play on every s
   assert.ok(stills.flat().every((left) => left >= 0), `a still lies outside the box of its viewer: ${JSON.stringify(stills)}`);
   const [left, right] = stills[5];
   assert.ok(left < right, 'the two stills of the plate are side by side');
+});
+
+async function openAutoplay(t, hash, query) {
+  const page = await open(t, hash, AUTOPLAY, query);
+  await page.waitFor(`${ALL}.every((viewer) => viewer.state)`);
+  return page;
+}
+
+test('a viewer with data-autoplay is played from its start each time its slide is shown', { timeout: 120000 }, async (t) => {
+  const page = await openAutoplay(t, '/0');
+  await sleep(500);
+  await until(page, 'auto', HELD);
+  await page.evaluate('Reveal.next()');
+  await until(page, 'auto', { playing: true });
+  await page.waitFor('auto.time > 0.2');
+  const before = await page.evaluate('auto.time');
+  await page.evaluate('Reveal.next()');
+  await until(page, 'auto', { playing: true });
+  assert.ok(await page.evaluate('auto.time') >= before, 'it is restarted at a later step');
+  assert.ok(await page.evaluate('(Reveal.slide(2), auto.time)') >= before, 'it is rewound while its slide fades out');
+  await until(page, 'auto', HELD);
+  await page.evaluate(`(() => {
+    const play = auto.play.bind(auto);
+    window.__starts = [];
+    auto.play = () => {
+      window.__starts.push(auto.time);
+      play();
+    };
+    return true;
+  })()`);
+  await page.evaluate('Reveal.slide(1)');
+  await page.waitFor('auto.playing && auto.time > 0.2');
+  assert.deepEqual(await page.evaluate('window.__starts'), [0], 'it is played again once, from its start');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a viewer with data-autoplay on the slide at which the deck is opened is played', { timeout: 120000 }, async (t) => {
+  const page = await openAutoplay(t, '/1');
+  await page.waitFor('auto.playing && auto.time > 0.2');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a viewer with data-autoplay that appears at a step is played from its start at this step', { timeout: 120000 }, async (t) => {
+  const page = await openAutoplay(t, '/3');
+  await sleep(500);
+  await until(page, 'faded', HELD);
+  await page.evaluate('Reveal.next()');
+  await page.waitFor('faded.playing && faded.time > 0.2');
+  await page.evaluate('Reveal.prev()');
+  await until(page, 'faded', HELD);
+  assert.deepEqual(page.errors, []);
+});
+
+test('a viewer with data-autoplay whose scene is loaded more than 5 s after its slide is shown is played once it is loaded', { timeout: 120000 }, async (t) => {
+  const page = await openAutoplay(t, '/0');
+  await page.evaluate(`(() => {
+    const read = (kind) => atob(auto.querySelector('[data-tycho="' + kind + '"]').textContent.trim());
+    window.__files = [read('scene'), Uint8Array.from(read('data'), (c) => c.charCodeAt(0))];
+    const late = auto.cloneNode(false);
+    late.id = 'late';
+    auto.replaceWith(late);
+    return true;
+  })()`);
+  await page.evaluate('Reveal.slide(1)');
+  await sleep(5500);
+  assert.equal(await page.evaluate('late.state'), null);
+  await page.evaluate('late.load(...window.__files).then(() => true)');
+  await page.waitFor('late.playing && late.time > 0.2');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a viewer without data-autoplay and without a step is neither played nor rewound by the deck', { timeout: 120000 }, async (t) => {
+  const page = await openAutoplay(t, '/2');
+  await sleep(500);
+  await until(page, 'plain', HELD);
+  await page.evaluate('plain.seek(1)');
+  const { time } = await page.evaluate(stateOf('plain'));
+  assert.ok(time > 0.9, `the scene is at ${time} s`);
+  await page.evaluate('Reveal.slide(0)');
+  await page.evaluate('Reveal.slide(2)');
+  await sleep(500);
+  await until(page, 'plain', { playing: false, time });
+  assert.deepEqual(page.errors, []);
+});
+
+test('a viewer with data-autoplay is not played in the overview, and is played once its slide is shown from it', { timeout: 120000 }, async (t) => {
+  const page = await openAutoplay(t, '/0');
+  await page.evaluate('Reveal.toggleOverview(true)');
+  await page.evaluate('Reveal.slide(1)');
+  await sleep(500);
+  await until(page, 'auto', HELD);
+  await page.evaluate('Reveal.toggleOverview(false)');
+  await page.waitFor('auto.playing && auto.time > 0.2');
+  assert.deepEqual(page.errors, []);
+});
+
+test('a viewer with data-autoplay is not played in the frames of the speaker view', { timeout: 120000 }, async (t) => {
+  const page = await openAutoplay(t, '/1', 'receiver');
+  await sleep(500);
+  await until(page, 'auto', HELD);
+  assert.deepEqual(page.errors, []);
 });

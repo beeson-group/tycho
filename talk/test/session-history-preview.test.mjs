@@ -8,6 +8,7 @@ import { drag, press, type, typeKeys } from './helpers/editor.mjs';
 import { action, closePoint, craft, crafted, FRAMED, FRAMES, HELD, LIST, MIN, named, nameNow, OLD, OPEN, openPane, openPoint, recordToasts, SHOWN, tapOn, versionsOf, VIEW } from './helpers/history.mjs';
 import { BUBBLE, HOLDER, select, session } from './helpers/presence.mjs';
 import { post } from './helpers/session.mjs';
+import { TIMERS } from './helpers/session-mode.mjs';
 
 const el = (slide, selector) => `document.querySelectorAll('.reveal .slides > section')[${slide}].querySelector('${selector}')`;
 const HEADINGS = `${FRAMES}.map((d) => d.querySelector('section.present h2')?.textContent ?? null)`;
@@ -204,22 +205,56 @@ test('while a version is open, every inert part of the editor but the canvas is 
   clean(ann);
 });
 
-test('a change that needs a load of the page is delayed while a version is open, which its bar says', { timeout: 300_000 }, async (t) => {
+const LATER = `${SUB} === 'The deck was changed. It is loaded again when this version is closed.'`;
+
+async function changeStart({ port, base }) {
+  const bo = (await post(port, `${base}.session/hello`, { name: 'Bo' })).json();
+  const at = bo.text.indexOf('Beeson.start({});');
+  const answer = (await post(port, `${base}.session/op`, { token: bo.token, seq: 1, base: bo.v, patches: [{ start: at, end: at + 17, text: 'Beeson.start({ });' }] })).json();
+  assert.equal(answer.ok, true);
+}
+
+test('a change that needs a load of the page is delayed while a version is open, which its bar says, and the current deck stays in view', { timeout: 300_000 }, async (t) => {
   const { server, pages: [ann] } = await start(t, ['Ann']);
   await nameNow(ann, 'Seen');
   await openPane(ann);
   await openPoint(ann, named('Seen'));
   await ann.evaluate('window.__before = true');
-  const { port, base } = server.edit;
-  const bo = (await post(port, `${base}.session/hello`, { name: 'Bo' })).json();
-  const at = bo.text.indexOf('Beeson.start({});');
-  const answer = (await post(port, `${base}.session/op`, { token: bo.token, seq: 1, base: bo.v, patches: [{ start: at, end: at + 17, text: 'Beeson.start({ });' }] })).json();
-  assert.equal(answer.ok, true);
-  await ann.waitFor(`${SUB} === 'The deck was changed. It is loaded again when this version is closed.'`, 20_000);
+  await ann.evaluate(TIMERS);
+  await changeStart(server.edit);
+  await ann.waitFor(LATER, 20_000);
+  await ann.evaluate('(window.__timers.run(), true)');
+  assert.deepEqual(await ann.evaluate(HEADINGS), ['One', 'One']);
   assert.deepEqual(await ann.evaluate(`[window.__before, ${OPEN}]`), [true, true]);
   await tapOn(ann, action('Close'));
   await ann.waitFor(`window.__before === undefined && !!window.BeesonEditor && ${ONLINE}`, 20_000);
   await ann.waitFor(`${TEXT}.includes('Beeson.start({ });')`);
+  clean(ann);
+});
+
+test('the current deck is shown beside a version that is still read when a change needs a load of the page', { timeout: 300_000 }, async (t) => {
+  const { server, pages: [ann] } = await start(t, ['Ann']);
+  await nameNow(ann, 'Old');
+  await write(server, ann, TALK.replace('First slide', 'First slide changed'), 'First slide changed');
+  await nameNow(ann, 'New');
+  await openPane(ann);
+  await ann.evaluate(`(() => {
+    const fetched = window.fetch;
+    const held = new Promise((done) => (window.__release = done));
+    window.fetch = async function (input, init) {
+      const answer = await fetched.call(this, input, init);
+      if (String(input).includes('?version=')) await held;
+      return answer;
+    };
+    return true;
+  })()`);
+  await tapOn(ann, named('Old'));
+  await ann.waitFor(OPEN);
+  await changeStart(server.edit);
+  await ann.waitFor(LATER, 20_000);
+  assert.deepEqual(await ann.evaluate(HEADINGS), []);
+  await ann.evaluate('(window.__release(), true)');
+  await ann.waitFor(`JSON.stringify(${HEADINGS}) === '["One","One"]'`);
   clean(ann);
 });
 

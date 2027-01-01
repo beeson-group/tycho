@@ -378,3 +378,53 @@ for (const [label, change, word = 'whole'] of WORDS) {
     assert.deepEqual(b.errors, []);
   });
 }
+
+const LIST = '  <ul>\n    <li>Same item.</li>\n    <li>Same item.</li>\n  </ul>\n';
+const ITEMS = [
+  ['changes one of them', '', [['Same new item|.', 'Same item.'], ['Same new item.', 'Same item|.']]],
+  ['changes one of them and adds an item', '\n    <li>One more.</li>', [['Same new item|.', 'One more.', 'Same item.'], ['Same new item.', 'One more.', 'Same item|.']]],
+];
+for (const hosted of [false, true]) {
+  const where = hosted ? ' in a session of the app' : '';
+  for (const [label, more, expected] of ITEMS) {
+    test(`the caret stays in its item of two equal items when another person ${label} together with another slide${where}`, async (t) => {
+      const b = await sessionPage(browser);
+      t.after(() => b.close());
+      await b.evaluate(`${E}.session.managed(${hosted})`);
+      await showSlide(b, 'Show your steps');
+      const source = once(b.source, LINE, LINE + LIST);
+      const text = once(once(source, LIST, LIST.replace('Same item.</li>', `Same new item.</li>${more}`)), 'Thank you', 'Thanks');
+      for (const item of [0, 1]) {
+        assert.equal((await applyOn(b, source)).reload, false);
+        await b.evaluate(`(() => {
+          const li = ${P1}.nextElementSibling.children[${item}];
+          li.focus();
+          getSelection().collapse(li.firstChild, 'Same item'.length);
+          return true;
+        })()`);
+        assert.equal((await applyOn(b, text)).reload, false);
+        assert.deepEqual(await b.evaluate(`(() => {
+          const { focusNode, focusOffset } = getSelection();
+          return [...${P1}.nextElementSibling.children].map((li) => (li.contains(focusNode) ? li.textContent.slice(0, focusOffset) + '|' + li.textContent.slice(focusOffset) : li.textContent));
+        })()`), expected[item]);
+      }
+      assert.deepEqual(b.errors, []);
+    });
+  }
+
+  test(`the caret and the selection at a word that another person removes together with a change of another slide are left in its place${where}`, async (t) => {
+    const b = await sessionPage(browser);
+    t.after(() => b.close());
+    await b.evaluate(`${E}.session.managed(${hosted})`);
+    await showSlide(b, 'Show your steps');
+    await b.evaluate(`((window.__p = ${P1}), true)`);
+    const text = once(once(b.source, 'the complete slide first', 'the  slide first'), 'Thank you', 'Thanks');
+    for (const from of ['Design the complete'.length, 'Design the '.length]) {
+      assert.equal((await applyOn(b, b.source)).reload, false);
+      await b.evaluate(`(window.__p.focus(), getSelection().setBaseAndExtent(window.__p.firstChild, ${from}, window.__p.firstChild, 'Design the complete'.length), true)`);
+      assert.equal((await applyOn(b, text)).reload, false);
+      assert.deepEqual(await b.evaluate(selectionIn('window.__p')), { anchor: 'Design the '.length, focus: 'Design the '.length });
+    }
+    assert.deepEqual(b.errors, []);
+  });
+}

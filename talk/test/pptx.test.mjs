@@ -5,7 +5,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
-import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
+import { deckSettled, deckUrl, launch, printView, showStep } from '../scripts/chrome.mjs';
 import { pptx, stepsOf, zip } from '../scripts/pptx.mjs';
 import { recordScenes } from '../scripts/scenes.mjs';
 import { SURFACE, listAnimations, recordAnimation } from '../scripts/animations.mjs';
@@ -253,6 +253,22 @@ test('videos are placed on their steps of a deck, in the box of their picture', 
   assert.ok(!parts.has('ppt/notesSlides/notesSlide2.xml'));
 });
 
+test('a formula in the notes is written as it was typed, on the slide of each step, and a citation as it is displayed', () => {
+  const parts = exportDeck('test/pages/notes-formulas.html');
+  assertPackage(parts);
+  const notes = (n) => [...text(parts, `ppt/notesSlides/notesSlide${n}.xml`).matchAll(/<a:t>(.*?)<\/a:t>/g)].map((m) => m[1]);
+  assert.deepEqual(notes(1), [
+    String.raw`Before \(x^2\) after, and \(a &lt; b\).`,
+    String.raw`\[ \norm{\vb{x}} \in \R \]`,
+    String.raw`\begin{equation} E = 0 \end{equation}`,
+    String.raw`– A point \(\gamma\)`,
+    'Cited by Koon.',
+    String.raw`With an error: \(\frac{a}\).`,
+  ]);
+  assert.equal(slideCount(parts), 3);
+  for (const n of [2, 3]) assert.deepEqual(notes(n), [String.raw`At each step \(y\) is shown.`]);
+});
+
 test('a video is played through the steps of its slide', () => {
   const parts = exportDeck('test/pages/video-steps.html');
   assertPackage(parts);
@@ -306,7 +322,7 @@ for (const [deck, videos] of [['test-deck.html', true], ['test-deck-3d.html', fa
 }
 
 async function differences(a, b) {
-  const pixels = async ({ png, mp4, time, crop }) => {
+  const pixels = async ({ png, mp4, time, fps, crop }) => {
     let source, over = [];
     if (png) {
       [source, ...over] = await Promise.all([png].flat().map(async (data) => {
@@ -316,19 +332,32 @@ async function differences(a, b) {
         return image;
       }));
     } else {
-      source = document.createElement('video');
-      source.muted = true;
-      source.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(mp4), (c) => c.charCodeAt(0))], { type: 'video/mp4' }));
+      const video = document.createElement('video');
+      video.muted = true;
+      video.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(mp4), (c) => c.charCodeAt(0))], { type: 'video/mp4' }));
       await new Promise((done, fail) => {
-        source.onloadeddata = done;
-        source.onerror = () => fail(new Error(`the MP4 is not decoded: ${source.error?.message}`));
+        video.onloadeddata = done;
+        video.onerror = () => fail(new Error(`the MP4 is not decoded: ${video.error?.message}`));
       });
-      source.currentTime = time;
-      await new Promise((done) => { source.onseeked = done; });
+      video.currentTime = time;
+      const frame = () => {
+        try {
+          return new VideoFrame(video);
+        } catch (error) {
+          if (error.name !== 'InvalidStateError') throw error;
+          return null;
+        }
+      };
+      const wanted = (f) => f && f.timestamp / 1e6 <= time && time < f.timestamp / 1e6 + 1 / fps;
+      while (!wanted((source = frame()))) {
+        source?.close();
+        await new Promise(requestAnimationFrame);
+      }
     }
-    const { x = 0, y = 0, width = source.videoWidth ?? source.naturalWidth, height = source.videoHeight ?? source.naturalHeight } = crop ?? {};
+    const { x = 0, y = 0, width = source.displayWidth ?? source.naturalWidth, height = source.displayHeight ?? source.naturalHeight } = crop ?? {};
     const g = new OffscreenCanvas(width, height).getContext('2d');
     for (const image of [source, ...over]) g.drawImage(image, x, y, width, height, 0, 0, width, height);
+    source.close?.();
     return g.getImageData(0, 0, width, height);
   };
   const [p, q] = await Promise.all([pixels(a), pixels(b)]);
@@ -358,8 +387,7 @@ async function printedSteps(page, deck) {
     .map((step) => ({ y: window.scrollY + step.getBoundingClientRect().top, height: step.getBoundingClientRect().height }))`);
   const shots = [];
   for (const { y } of boxes) {
-    await page.evaluate(`window.scrollTo(0, ${y})`);
-    await page.waitFor('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+    await showStep(page, y);
     shots.push(await page.screenshot({ x: 0, y, width: 1920, height: 1080, scale: 1 }));
   }
   return { heights: boxes.map((b) => b.height), shots };
@@ -370,7 +398,7 @@ const stepOf = (parts, n) => parts.get(relationships(parts, `ppt/slides/slide${n
 
 test('the picture of each step is its page of the print view, the last page too', { timeout: 300000 }, async (t) => {
   const parts = exportDeck('test/pages/print-rows.html');
-  const browser = await launch({ wholeFrames: true });
+  const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ scale });
   const { heights, shots } = await printedSteps(page, 'test/pages/print-rows.html');
@@ -457,7 +485,7 @@ test('a frame of a recording is the picture of its viewer on the page at the sam
     await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
     const box = await page.evaluate('steady.getBoundingClientRect().toJSON()');
     const shot = await page.screenshot({ x: box.x, y: box.y, width: box.width, height: box.height, scale: 1 });
-    const seen = await compare(page, { png: shot.toString('base64') }, { mp4, time: (k + 0.5) / fps });
+    const seen = await compare(page, { png: shot.toString('base64') }, { mp4, time: (k + 0.5) / fps, fps });
     t.diagnostic(`frame ${k}: ${JSON.stringify(seen)}`);
     assert.ok(seen.psnr > 40 && seen.over < 0.003 && seen.mean < 1, `frame ${k}: ${JSON.stringify(seen)}`);
   }
@@ -528,7 +556,7 @@ test('a plot is recorded at each step as a loop of its pass and its pause, at th
 });
 
 test('while a surface or a plot is recorded, only its page of the print view is rendered, and every page is rendered again after', { timeout: 300000 }, async (t) => {
-  const browser = await launch({ wholeFrames: true });
+  const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ scale, motion: true });
   await printView(page, deckUrl('test/pages/animations-record.html', 'print-pdf&still&pdfPageHeightOffset=0'));
@@ -554,7 +582,7 @@ test('while a surface or a plot is recorded, only its page of the print view is 
 });
 
 test('the frames of a surface are rendered and encoded a second per DevTools call, and at the size of the video at its pixel ratio and at twice it', { timeout: 600000 }, async (t) => {
-  const browser = await launch({ wholeFrames: true });
+  const browser = await launch();
   t.after(() => browser.close());
   const record = async (ratio) => {
     const page = await browser.newPage({ scale: ratio, motion: true });
@@ -598,7 +626,7 @@ test('with --still, the surfaces and the plots are the pictures of their steps, 
 });
 
 test('a surface is recorded at the size of its box and 24 frames per second by default, and a plot at twice the size of its box and 30', { timeout: 120000 }, async (t) => {
-  const browser = await launch({ wholeFrames: true });
+  const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
   await printView(page, deckUrl('test/pages/animations-record.html', 'print-pdf&still&pdfPageHeightOffset=0'));
@@ -741,7 +769,7 @@ const LAYERS = { mean: 0.005, max: 160, few: 0.0001 };
 test('the still of a recorded slide with the words of a step over it is the picture of the step in the file of --still', { timeout: 600000 }, async (t) => {
   const { parts } = recordDeck();
   const still = recordStillDeck();
-  const browser = await launch({ wholeFrames: true });
+  const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
   const picture = (file, n, label) => {

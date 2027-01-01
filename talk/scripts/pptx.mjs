@@ -199,6 +199,25 @@ export function zip(parts) {
 
 const number = (value) => (typeof value === 'number' ? value : NaN);
 
+export const notesOf = `(step) => {
+  const items = window.MathJax?.startup?.document?.getMathItemsWithin([document.body]) ?? [];
+  const typed = new Map(items.map(({ display, start, math, end }) => [display + math, start.delim + math + end.delim]));
+  return [...step.querySelectorAll('aside.notes')]
+    .flatMap((aside) => {
+      const copy = aside.cloneNode(true);
+      for (const formula of copy.querySelectorAll('mjx-container')) {
+        formula.replaceWith(typed.get(formula.hasAttribute('display') + formula.querySelector('[data-latex]')?.dataset.latex) ?? '');
+      }
+      for (const li of copy.querySelectorAll('li')) {
+        li.prepend('\\n\\n– ');
+        li.append('\\n\\n');
+      }
+      return copy.textContent.split(/\\n\\s*\\n/);
+    })
+    .map((text) => text.replace(/\\s+/g, ' ').trim())
+    .filter(Boolean);
+}`;
+
 export const stepsOf = (steps) => steps.map(({ top, continues, name, notes, videos }) => ({
   top: number(top),
   continues: !!continues,

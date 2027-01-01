@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, selectFigure } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, press, render, saveAndReopen, selectFigure } from './helpers/editor.mjs';
 
 const SHOWN_AT = `(() => { const heading = (s) => s?.querySelector('h1, h2')?.textContent; const shown = document.querySelector('dialog.beeson-edit-presenter .shot.current .pic')?.shadowRoot?.querySelector('.slides > section'); return [...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => heading(s) === heading(shown)) + 1; })()`;
 
@@ -166,6 +166,7 @@ describe('the end of Present past its last slide', () => {
       const page = await present(t, platform, 0);
       await press(page, 'Escape');
       await page.waitFor(`!document.querySelector('.beeson-edit-show')`);
+      await page.waitFor(`[...document.querySelectorAll('.beeson-edit-nav .row .pic')].every((pic) => pic.shadowRoot?.querySelector('.beeson-thumb') && !pic.hasAttribute('data-due'))`);
       await frames(page);
       await page.send('Tracing.start', { transferMode: 'ReturnAsStream', traceConfig: { includedCategories: ['devtools.timeline'] } });
       await page.evaluate(`document.querySelector('.beeson-edit-menubar [role="menuitem"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`);
@@ -180,7 +181,7 @@ describe('the end of Present past its last slide', () => {
         text += part.base64Encoded ? Buffer.from(part.data, 'base64').toString('utf8') : part.data;
         eof = part.eof;
       }
-      const styled = JSON.parse(text).traceEvents.filter((e) => e.name === 'UpdateLayoutTree').map((e) => e.args.elementCount);
+      const styled = JSON.parse(text).traceEvents.filter((e) => e.name === 'UpdateLayoutTree' && 'elementCount' in e.args).map((e) => e.args.elementCount);
       assert.ok(styled.length, 'the trace has no computation of a style');
       const whole = await page.evaluate(`document.querySelectorAll('body *').length`);
       assert.ok(Math.max(...styled) < whole / 4, `of ${whole} elements the style of ${Math.max(...styled)} elements is computed`);
@@ -258,48 +259,6 @@ describe('the end of Present past its last slide', () => {
     });
   }
 
-  const centerOf = (page, selector) => page.evaluate(`(() => { const r = [...Reveal.getCurrentSlide().querySelectorAll(${js(selector)})].map((e) => e.getBoundingClientRect()).find((r) => r.width); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  const rotorShown = (page) => page.evaluate(`(() => { const g = document.querySelector('.beeson-rotor'); return !!g && getComputedStyle(g).display !== 'none' && g.getBoundingClientRect().width > 0; })()`);
-
-  for (const platform of ['other']) {
-    test(`a group in a selection of several elements is turned as one object about its center (${platform})`, async (t) => {
-      const page = await load(t, platform, 4);
-      await selectFigure(page, 'img.for-light');
-      await click(page, '.reveal section.present > p', { modifiers: 'Shift' });
-      await exec(page, 'arrange.group');
-      await click(page, '.reveal section.present > h2', { modifiers: 'Shift' });
-      await frames(page);
-      assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 3);
-      assert.equal(await rotorShown(page), true, 'the selection does not have a rotate handle');
-      const grouped = await render(page);
-      const before = { p: await centerOf(page, 'p'), img: await centerOf(page, 'img.for-light'), h2: await centerOf(page, 'h2') };
-      await drag(page, '.beeson-rotor', { dx: 120, dy: 60 });
-      await frames(page);
-      const dragged = { p: await centerOf(page, 'p'), img: await centerOf(page, 'img.for-light'), h2: await centerOf(page, 'h2') };
-      assert.ok(Math.abs(gap(dragged.p, dragged.img) - gap(before.p, before.img)) < 2, 'the handle moves the members of the group apart');
-      assert.ok(gap(dragged.p, before.p) > 10, 'the handle does not turn the group about its center');
-      assert.ok(gap(dragged.h2, before.h2) < 2, 'the handle does not turn the heading about its own center');
-      await page.evaluate('window.BeesonEditor.undo()');
-      assert.equal(await render(page), grouped);
-      await page.evaluate(`window.BeesonEditor.exec('arrange.setRotation', { deg: 20 })`);
-      await frames(page);
-      const now = { p: await centerOf(page, 'p'), img: await centerOf(page, 'img.for-light'), h2: await centerOf(page, 'h2') };
-      assert.ok(Math.abs(gap(now.p, now.img) - gap(before.p, before.img)) < 2, 'the members of the group are moved apart');
-      assert.ok(gap(now.p, before.p) > 20, 'the group is not turned about its center');
-      assert.ok(gap(now.h2, before.h2) < 2, 'the heading is not turned about its own center');
-      const angle = (a, b) => (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
-      assert.ok(Math.abs(angle(now.p, now.img) - angle(before.p, before.img) - 20) < 1.5, 'the group is not turned by the angle');
-      const turned = await render(page);
-      assert.match(turned, /<h2 style="rotate: 20deg">/);
-      await page.evaluate('window.BeesonEditor.undo()');
-      assert.equal(await render(page), grouped);
-      await page.evaluate('window.BeesonEditor.redo()');
-      assert.equal(await render(page), turned);
-      await saveAndReopen(page);
-      assert.deepEqual(page.errors, []);
-    });
-  }
 
   async function command(page, platform, key, name) {
     const base = { key, code: `Key${key.toUpperCase()}`, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0), modifiers: platform === 'mac' ? 4 : 2 };

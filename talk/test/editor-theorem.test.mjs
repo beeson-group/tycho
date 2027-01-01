@@ -88,7 +88,7 @@ const onTop = (page) => page.evaluate(`(() => {
 })()`);
 const heads = (page, title) => page.evaluate(`[...${slideOf(title)}.querySelectorAll('p.theorem')].map((p) => p.dataset.head)`);
 
-test('a shape placed over a theorem, sent behind it, grouped with it, and dragged is saved with the theorem over it', async (t) => {
+test('a shape placed over a theorem, sent behind it, and dragged with it is saved with the theorem over it', async (t) => {
   const page = await open();
   t.after(() => page.close?.());
   await show(page, 'Theorems');
@@ -108,30 +108,24 @@ test('a shape placed over a theorem, sent behind it, grouped with it, and dragge
   await click(page, '.reveal section.present p.theorem[data-name]', { modifiers: 'Shift' });
   await settle(page);
   assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 2, 'the shape and the theorem are not selected');
-  await exec(page, 'arrange.group');
-  await settle(page);
-  const grouped = await render(page);
-  assert.equal(sectionOf(grouped, 'Theorems').split('data-group="g1"').length - 1, 2, 'the shape and the theorem are not one group');
-  assert.match(grouped, /<p class="theorem" data-kind="theorem" data-name="stable manifold" data-group="g1">/);
-
   const scale = await page.evaluate('Reveal.getScale()');
-  const from = await page.evaluate(`(() => { const r = document.querySelector('.reveal section.present > .shape').getBoundingClientRect(); return { x: r.left + 6, y: r.top + r.height / 2 }; })()`);
+  const from = await page.evaluate(`(() => { const r = document.querySelector('.reveal section.present > .shape').getBoundingClientRect(); return { x: r.left + 6, y: r.top + r.height / 4 }; })()`);
   await drag(page, from, { dx: 100 * scale, dy: 60 * scale });
   await sleep(300);
   await settle(page);
   const dragged = await render(page);
   assert.equal(await undoLabel(page), 'Undo Move');
-  assert.match(dragged, /<p class="theorem" data-kind="theorem" data-name="stable manifold" style="translate: (9\d|1\d\d)px [56]\dpx" data-group="g1">/, 'the theorem is not moved with the group');
+  assert.match(dragged, /<p class="theorem" data-kind="theorem" data-name="stable manifold" style="translate: (9\d|1\d\d)px [56]\dpx">/, 'the theorem is not moved with the shape');
   assertClean(dragged, 'the workflow');
-  assert.match(sectionOf(dragged, 'Theorems'), /<div class="shape" style="width: \d+px; height: \d+px; translate: \d+px \d+px; z-index: -1" data-group="g1"><\/div>\n {4}$/, 'the drag changes the layer of the shape');
+  assert.match(sectionOf(dragged, 'Theorems'), /<div class="shape" style="width: \d+px; height: \d+px; z-index: -1; translate: \d+px \d+px"><\/div>\n {4}$/, 'the drag changes the layer of the shape');
   assert.equal(await onTop(page), true, 'the drag puts the shape over the theorem');
 
-  for (const state of [grouped, layered, inserted, SOURCE]) {
+  for (const state of [layered, inserted, SOURCE]) {
     await undo(page);
     await settle(page);
     assert.equal(await render(page), state);
   }
-  for (const state of [inserted, layered, grouped, dragged]) {
+  for (const state of [inserted, layered, dragged]) {
     await redo(page);
     await settle(page);
     assert.equal(await render(page), state);
@@ -203,8 +197,8 @@ async function pane(page, selector) {
 const theoremSection = (page) => page.evaluate(`(() => {
   const s = [...document.querySelectorAll('${PANEL} .ed-sec')].find((x) => x.querySelector(':scope > h5')?.textContent === 'Theorem');
   if (!s) return null;
-  const note = s.querySelector('.ed-note:not([hidden])');
-  return { kind: s.querySelector('.ed-theorem-kind')?.textContent.trim(), name: s.querySelector('input[name="theorem-name"]')?.value, note: note ? note.textContent : null };
+  const warning = s.querySelector('.ed-warn');
+  return { kind: s.querySelector('[aria-label="Kind"]')?.textContent.trim(), name: s.querySelector('input[name="theorem-name"]')?.value, warning: getComputedStyle(warning).visibility === 'visible' ? warning.title : null };
 })()`);
 
 async function setName(page, value) {
@@ -222,9 +216,9 @@ test('the section Theorem of the Text pane sets the kind and the name of a theor
   t.after(() => page.close?.());
   await show(page, 'Theorems');
   await pane(page, 'p.theorem[data-name]');
-  assert.deepEqual(await theoremSection(page), { kind: 'Theorem', name: 'stable manifold', note: null });
+  assert.deepEqual(await theoremSection(page), { kind: 'Theorem', name: 'stable manifold', warning: null });
 
-  const at = await page.evaluate(`(() => { const r = document.querySelector('${PANEL} .ed-theorem-kind').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const at = await page.evaluate(`(() => { const r = document.querySelector('${PANEL} [aria-label="Kind"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   await clickText(page, at);
   await sleep(100);
   assert.deepEqual(await rows(page), ['Theorem', 'Lemma', 'Proposition', 'Corollary', 'Definition', 'Example', 'Remark', 'Proof', 'Note']);
@@ -267,6 +261,6 @@ test('the section Theorem of the Text pane sets the kind and the name of a theor
 
   await show(page, 'More theorems');
   await pane(page, 'p.theorem[data-kind="conjecture"]');
-  assert.deepEqual(await theoremSection(page), { kind: 'conjecture', name: '', note: 'The kind conjecture is not defined in the preamble.' });
+  assert.deepEqual(await theoremSection(page), { kind: 'conjecture', name: '', warning: 'The kind conjecture is not defined in the preamble.' });
   assert.deepEqual(page.errors, []);
 });

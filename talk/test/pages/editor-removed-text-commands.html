@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deck written with the removed text commands</title>
+<link rel="stylesheet" href="../../theme/vendor/reveal/reset.css">
+<link rel="stylesheet" href="../../theme/vendor/reveal/reveal.css">
+<link rel="stylesheet" href="../../theme/vendor/fonts/stix-two-text.css">
+<link rel="stylesheet" href="../../theme/beeson.css">
+<script src="../../theme/mathjax-config.js"></script>
+<script src="../../theme/vendor/mathjax/tex-svg.js"></script>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<section>
+  <h2>Raised and lowered</h2>
+  <p id="sup">Orion<sup>2,3</sup> flies</p>
+  <p id="sub">Water is H<sub>2</sub>O</p>
+  <p id="plain">A plain text</p>
+</section>
+
+<section>
+  <h2>Sizes</h2>
+  <p>Body</p>
+  <p class="small">Small paragraph</p>
+  <h3>Subheading</h3>
+  <ul>
+    <li class="small">Small item</li>
+    <li>Body item</li>
+  </ul>
+  <div class="foot">Footnote</div>
+</section>
+
+<section>
+  <h2>Small words and code</h2>
+  <table>
+    <tr><th>Name</th><th>Period</th></tr>
+    <tr><td>Halo <span class="small">north</span></td><td>3.1</td></tr>
+  </table>
+  <pre style="font-size: 18px"><code class="language-python">x = 1</code></pre>
+</section>
+
+<section>
+  <h2>Dots</h2>
+  <ul class="dots">
+    <li>Dot one
+      <ul class="dots">
+        <li>Inner dot</li>
+      </ul>
+    </li>
+    <li>Dot two</li>
+  </ul>
+  <ul>
+    <li>Arrow</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Struck, boxed, and dashes</h2>
+  <p id="struck">An <s>old</s> and a <del>wrong</del> value</p>
+  <p id="boxed">A <span class="tone-accent"><span class="boxed">framed</span></span> word</p>
+  <ul id="dashed" class="dashes">
+    <li>Dash one
+      <ul class="dashes">
+        <li>Inner dash</li>
+      </ul>
+    </li>
+    <li>Dash two</li>
+  </ul>
+  <p id="beside">Another text</p>
+</section>
+
+</div>
+</div>
+<script src="../../theme/vendor/reveal/reveal.js"></script>
+<script src="../../theme/vendor/reveal/notes.js"></script>
+<script src="../../theme/beeson.js"></script>
+<script>Beeson.start({});</script>
+</body>
+</html>

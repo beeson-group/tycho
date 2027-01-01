@@ -159,21 +159,19 @@ async function whole(page, expression) {
   await frame(page);
 }
 
-test('a paragraph style, a list style, or Paste Style over a text selection from a locked paragraph into the one before it is refused, and over two paragraphs that are not locked it is taken', { timeout: 240_000 }, async (t) => {
+test('a paragraph style or a list style over a text selection from a locked paragraph into the one before it is refused, and over two paragraphs that are not locked it is taken', { timeout: 240_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: [['    <li>Beta</li>\n  </ul>', '    <li>Beta</li>\n  </ul>\n  <p>Third</p>\n  <p>Fourth</p>\n  <p>Fifth</p>\n  <p>Sixth</p>']] });
   await show(ana, 'Two');
   await show(ben, 'Two');
   await kept(ana, ben, FOURTH, ' typed');
   const before = await ben.evaluate(HEAD);
-  await caretAtEnd(ben, ALPHA);
-  await ben.evaluate(`${C}.app.commands.run('text.copyStyle')`);
   const fromStart = (page, expression) => spanUp(page, expression, 0);
   const cases = [
     ['text.list.ol', spanUp],
     ['text.list.none', spanUp],
     ['text.style.subheading', spanUp],
-    ['text.pasteStyle', fromStart],
-    ['text.pasteStyle', whole],
+    ['text.style.small', fromStart],
+    ['text.style.caption', whole],
   ];
   for (const [id, put] of cases) {
     const what = `${id} over ${put === whole ? 'the whole text' : 'a text selection up into the paragraph before'}`;
@@ -203,11 +201,11 @@ test('a paragraph style, a list style, or Paste Style over a text selection from
 
 const STYLE = (expression) => `${expression}.getAttribute('style')`;
 
-test('a drag of the move handle, the rotate handle, or a grip of a locked paragraph is refused, also by a touch on a phone, and the holder keeps typing', { timeout: 300_000 }, async (t) => {
+test('a drag of the move handle or a grip of a locked paragraph is refused, also by a touch on a phone, and the holder keeps typing', { timeout: 300_000 }, async (t) => {
   const { server, pages: [ana, ben, cy] } = await session(t, ['Ana', 'Ben', 'Cy'], { pages: [{}, {}, { width: 390, height: 844, mobile: true }] });
   for (const page of [ana, ben, cy]) await show(page, 'Two');
   await holding(ana, ben, SECOND, ' typed');
-  for (const handle of ['.beeson-handle', '.beeson-rotor', '.beeson-grip[data-handle="e"]']) {
+  for (const handle of ['.beeson-handle', '.beeson-grip[data-handle="e"]']) {
     await select(ben, SECOND);
     await frame(ben);
     await unbubble(ben);
@@ -350,9 +348,9 @@ const OTHER = `  <p>Second slide</p>
     <tr><td>C2</td><td>D2</td></tr>
     <tr><td>C3</td><td>D3</td></tr>
   </table>`;
-const GESTURES = ['beeson-row-resizing', 'beeson-dragging', 'beeson-column-resizing', 'beeson-resizing', 'beeson-line-moving', 'beeson-line-refused', 'beeson-autofilling'];
+const GESTURES = ['beeson-dragging', 'beeson-column-resizing', 'beeson-resizing', 'beeson-line-moving', 'beeson-line-refused'];
 
-test('a drag of the grip of a column or of a row, of the edge of a table, of the table, of the bar of a row, or of the fill handle, in a table whose cell is locked, is refused at its first move, the same drag in a table that is not locked is taken, and the holder keeps typing', { timeout: 360_000 }, async (t) => {
+test('a drag of the grip of a column, of the edge of a table, of the table, or of the bar of a row, in a table whose cell is locked, is refused at its first move, the same drag in a table that is not locked is taken, and the holder keeps typing', { timeout: 360_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: [['  <p>First slide</p>', TABLE], ['  <p>Second slide</p>', OTHER]] });
   await show(ana, 'One');
   await show(ben, 'One');
@@ -361,7 +359,7 @@ test('a drag of the grip of a column or of a row, of the edge of a table, of the
   const rows = (n) => ben.evaluate(`[...${el(n, 'table')}.rows].map((r) => { const b = r.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; })`);
   const run = (id) => ben.evaluate(`${C}.app.commands.run(${JSON.stringify(id)})`);
   const cases = [
-    ['the grip of a column', () => click(ben, 'section.present th:nth-child(2)'), '.beeson-table-bars .grip[data-grip="1"]', async () => ({ dx: 40 })],
+    ['the grip of a column', () => click(ben, 'section.present th:nth-child(2)'), () => ben.evaluate(`(() => { const r = document.querySelector('.beeson-table-bars .grip[data-grip="1"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 8 }; })()`), async () => ({ dx: 40 })],
     ['the edge of the table', async () => {
       await click(ben, 'section.present th:nth-child(2)');
       await press(ben, 'Escape');
@@ -370,15 +368,10 @@ test('a drag of the grip of a column or of a row, of the edge of a table, of the
       await click(ben, 'section.present tr:nth-child(3) td');
       await run('table.selectRow');
     }, () => ben.evaluate(`(() => { const r = document.querySelector('.beeson-table-bars .bar.rows > [data-index="2"]').getBoundingClientRect(); return { x: r.left + 1, y: r.top + r.height / 2 }; })()`), async (n, from) => ({ dy: (await rows(n))[1].top + 4 - from.y })],
-    ['the grip of a row', () => click(ben, 'section.present th:nth-child(2)'), () => ben.evaluate(`(() => { const r = document.querySelector('.beeson-table-bars .grips.rows [data-row="0"]').getBoundingClientRect(); return { x: r.left + 4, y: r.top + r.height / 2 }; })()`), async () => ({ dy: 20 })],
     ['the table', async () => {
       await click(ben, 'section.present th:nth-child(2)');
       await press(ben, 'Escape');
     }, 'section.present tr:nth-child(3) td:nth-child(2)', async () => ({ dx: 40, dy: 20 })],
-    ['the fill handle', async () => {
-      await click(ben, 'section.present th');
-      await run('table.selectRow');
-    }, '.beeson-table-bars .fill', async (n, from) => ({ dy: (await rows(n))[1].bottom - 4 - from.y })],
   ];
   for (const [what, put, grip, far] of cases) {
     for (const [n, heading] of [[0, 'One'], [1, 'Two']]) {
@@ -397,7 +390,6 @@ test('a drag of the grip of a column or of a row, of the edge of a table, of the
         assert.equal(await ben.evaluate(BUBBLE), REFUSED, `a drag of ${what} is refused before its release`);
         assert.deepEqual(await ben.evaluate(`${JSON.stringify(GESTURES)}.filter((c) => document.documentElement.classList.contains(c))`), [], `a refused drag of ${what} ends at its first move`);
         assert.ok(!(await ben.evaluate(`${table}.outerHTML`)).includes('style'), `a refused drag of ${what} does not change the table on the page`);
-        assert.equal(await ben.evaluate(`!!document.querySelector('.beeson-table-bars .spread:not([hidden])')`), false, `a refused drag of ${what} does not mark cells to fill`);
       }
       await unbubble(ben);
       await ben.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: from.x + dx, y: from.y + dy, button: 'left', clickCount: 1 });
@@ -580,7 +572,7 @@ test('Caption off, Delete of a footnote, and a layout of the slide are refused w
 
 const PREVIEWS = ['slide.previewTransition', 'steps.preview', 'steps.playFrom', 'backdrop.preview', 'preview.backdrop', 'preview.selectBackdrop'];
 
-test('a locked paragraph selected as an element takes Enter, Escape, Tab, PageUp, New Slide, Text Box, Copy Style, Format, Comment, and a preview', { timeout: 420_000 }, async (t) => {
+test('a locked paragraph selected as an element takes Enter, Escape, Tab, PageUp, New Slide, Text Box, Format, Comment, and a preview', { timeout: 420_000 }, async (t) => {
   const { pages: [ana, ben] } = await session(t);
   await show(ana, 'Two');
   await show(ben, 'Two');
@@ -601,7 +593,6 @@ test('a locked paragraph selected as an element takes Enter, Escape, Tab, PageUp
       await ben.evaluate(`window.__boxes = Reveal.getCurrentSlide().querySelectorAll('p').length`);
       await ben.evaluate(`${C}.app.commands.run('insert.text')`);
     }, () => ben.evaluate(`Reveal.getCurrentSlide().querySelectorAll('p').length === window.__boxes + 1`)],
-    ['text.copyStyle', () => ben.evaluate(`${C}.app.commands.run('text.copyStyle')`), () => ben.evaluate(`${C}.app.commands.enabled('text.pasteStyle')`)],
     ['shell.format', async () => {
       await ben.evaluate(`window.__format = ${C}.app.commands.state('shell.format').checked`);
       await ben.evaluate(`${C}.app.commands.run('shell.format')`);
@@ -625,8 +616,8 @@ test('a locked paragraph selected as an element takes Enter, Escape, Tab, PageUp
   clean(ben);
 });
 
-const TAKEN = ['insert.shape.rectangle', 'insert.line', 'insert.arrow', 'insert.table', 'insert.tableSize', 'insert.formula', 'insert.code', 'insert.theorem', 'insert.qr', 'insert.image', 'insert.video', 'insert.file', 'insert.footnote', 'insert.backdrop', 'find.matchCase', 'find.wholeWords', 'find.tex', 'find.scopeAll', 'find.scopeNotes', 'find.scopeAlt', 'notes.zoomIn', 'notes.zoomOut', 'notes.zoomReset', 'slide.duplicate', 'slide.gallery', 'slide.transition.fade', 'play.rehearse', 'play.useTimings', 'play.clearTimings', 'text.bold', 'text.italic', 'text.code', 'text.strike', 'text.superscript', 'text.subscript', 'text.tone.text', 'text.link', 'text.removeLink', 'text.clear'];
-const KEPT = ['steps.add', 'insert.citation', 'element.delete', 'arrange.nudge.right.far', 'find.replaceAll', 'text.bigger', 'slide.magicMove'];
+const TAKEN = ['insert.shape.rectangle', 'insert.line', 'insert.arrow', 'insert.table', 'insert.tableSize', 'insert.formula', 'insert.code', 'insert.theorem', 'insert.qr', 'insert.image', 'insert.video', 'insert.file', 'insert.footnote', 'insert.backdrop', 'find.matchCase', 'find.wholeWords', 'find.tex', 'find.scopeAll', 'find.scopeNotes', 'notes.zoomIn', 'notes.zoomOut', 'notes.zoomReset', 'slide.duplicate', 'slide.gallery', 'slide.transition.fade', 'play.rehearse', 'play.useTimings', 'play.clearTimings', 'text.bold', 'text.italic', 'text.code', 'text.tone.text', 'text.link', 'text.removeLink', 'text.clear'];
+const KEPT = ['steps.add', 'insert.citation', 'element.delete', 'arrange.nudge.right.far', 'find.replaceAll', 'text.style.small', 'slide.magicMove'];
 
 test('a locked paragraph selected as an element takes a new shape, table, or slide, the options of Find, the zoom of the notes, a transition, the timings, and the formats of text, and refuses a step, a citation, and a delete', { timeout: 480_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t);

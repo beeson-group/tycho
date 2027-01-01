@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckUrl, launch } from '../scripts/chrome.mjs';
 import { launch as launchDriver } from '../scripts/webdriver.mjs';
 import { editorPage, frames, press, render, typeKeys, undo } from './helpers/editor.mjs';
+import { firefoxSkip } from './helpers/firefox.mjs';
 
 const DECK = 'test/pages/editor-rare-joins.html';
 const SOURCE = readFileSync(DECK, 'utf8');
 const CODES = { Backspace: '\ue003', Delete: '\ue017' };
-const geckodriver = !!process.env.GECKOWEBDRIVER || !spawnSync('geckodriver', ['--version']).error;
-const SKIP = { chrome: false, firefox: !geckodriver && 'geckodriver is not installed' };
+const SKIP = { chrome: false, firefox: firefoxSkip() };
 
 const JOINS = [
   ['a selection from a formula to the text of an item', '#j0', "[at('p'), 2]", "[at('li:last-child').firstChild, 0]", 'Backspace', String.raw`<p>Low \(f\)|Next \(b\)</p>`],

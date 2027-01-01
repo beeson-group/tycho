@@ -49,8 +49,6 @@ export function selectedShapes(app: App): Element[] {
   return els.length && els.every(isShape) ? els : [];
 }
 
-export const isDrawn = (el: Element): boolean => DRAWN.some((k) => el.classList.contains(k));
-
 export const kindOf = (el: Element): string => KIND_CLASSES.find((k) => el.classList.contains(k)) ?? 'rectangle';
 
 const choiceOf = (el: Element, family: [string, string, string | null][]): string =>

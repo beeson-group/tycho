@@ -147,18 +147,10 @@ for (const platform of ['other']) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`Zoom to Selection centers a figure at the edge of the slide, with the pasteboard grown (${platform})`, async (t) => {
+  test(`a figure at the edge of the slide is zoomed with the pasteboard at its margin (${platform})`, async (t) => {
     const page = await load(t, platform, { deck: 'test-deck.html', size: { width: 1600, height: 1000 } });
     await page.evaluate(`Reveal.slide(Reveal.getIndices(document.querySelector('.reveal .slides section .figure-box > img').closest('section')).h)`);
     await frames(page);
-    const fig = '.reveal section.present .figure-box > img';
-    await clickText(page, fig);
-    await exec(page, 'zoom.selection');
-    await frames(page);
-    const r = await page.evaluate(`(() => { const v = window.BeesonEditorShell.stage.viewport; const i = document.querySelector('.beeson-overlay > .beeson-frame.selected:not([hidden])').getBoundingClientRect(); return { cx: i.left + i.width / 2 - (v.left + v.width / 2), cy: i.top + i.height / 2 - (v.top + v.height / 2) }; })()`);
-    assert.ok(Math.abs(r.cx) < 2 && Math.abs(r.cy) < 2, `the figure is off the center of the canvas by ${JSON.stringify(r)}`);
-    const p = await pasteboard(page);
-    assert.ok(Math.abs(p.left - p.right) < 1 && Math.abs(p.top - p.bottom) < 1 && Math.abs(p.left - p.top) < 1 && p.left > 32, JSON.stringify(p));
     await page.evaluate('window.BeesonEditorShell.stage.setZoom(2)');
     await frames(page);
     const q = await pasteboard(page);
@@ -308,11 +300,7 @@ for (const platform of ['other']) {
 
 const DELETE = { mac: 'Backspace', other: 'Delete' };
 const TITLE_QR = '<div class="qr" data-qr="https://github.com/beeson-group/slides"></div>';
-const shownFrames = (page) => page.evaluate(`(() => {
-  const frames = [...document.querySelectorAll('.beeson-frame.selected')].filter((f) => !f.hidden && f.getBoundingClientRect().width).length;
-  const group = [...document.querySelectorAll('.beeson-frame.union.group')].some((f) => !f.hidden);
-  return group ? window.BeesonEditor.selection().filter((e) => e.getBoundingClientRect().width).length : frames;
-})()`);
+const shownFrames = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-frame.selected')].filter((f) => !f.hidden && f.getBoundingClientRect().width).length`);
 
 for (const platform of PLATFORMS) {
   if (platform === 'other') test(`Delete skips a locked element, and deletes nothing when every selected element is locked (${platform})`, async (t) => {
@@ -336,40 +324,6 @@ for (const platform of PLATFORMS) {
     assert.ok(!edited.includes('<h1>Every layout</h1>'), 'the heading was not deleted');
     assert.equal(await shownFrames(page), 1);
     await undoRedo(page, locked, edited);
-    assert.deepEqual(page.errors, []);
-  });
-}
-
-const GROUP_KEY = { mac: 'Mod+Alt+G', other: 'Mod+G' };
-
-for (const platform of PLATFORMS) {
-  test(`a copy of a group made with Duplicate or a paste is a new group (${platform})`, async (t) => {
-    const page = await load(t, platform);
-    await click(page, '.reveal section.present h1', { modifiers: 'Shift' });
-    await click(page, '.reveal section.present > .qr', { modifiers: 'Shift' });
-    await press(page, GROUP_KEY[platform]);
-    await frames(page);
-    const grouped = await render(page);
-    assert.equal(grouped.split('data-group="g1"').length - 1, 2);
-    await press(page, 'Mod+D');
-    await frames(page);
-    const duplicated = await render(page);
-    assert.equal(duplicated.split('data-group="g1"').length - 1, 2, 'the copies joined the group of their sources');
-    assert.equal(duplicated.split('data-group="g2"').length - 1, 2, 'the copies are not one new group');
-    await undoRedo(page, grouped, duplicated);
-    await undo(page);
-    await frames(page);
-    await exec(page, 'selection.clear');
-    await clickText(page, '.reveal section.present > .qr');
-    assert.equal(await shownFrames(page), 2);
-    await exec(page, 'edit.copy');
-    await exec(page, 'edit.paste');
-    await frames(page);
-    const pasted = await render(page);
-    assert.equal(pasted.split('data-group="g1"').length - 1, 2, 'the pasted copies joined the group of their sources');
-    assert.equal(pasted.split('data-group="g2"').length - 1, 2, 'the pasted copies are not one new group');
-    await undoRedo(page, grouped, pasted);
-    await savedAs(page, pasted);
     assert.deepEqual(page.errors, []);
   });
 }

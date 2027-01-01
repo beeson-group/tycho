@@ -256,7 +256,8 @@ test('an error of the encoder is reported with its reason and the option --still
   t.after(() => page.evaluate(`(window.VideoEncoder = window.__realEncoder, delete window.__realEncoder)`));
   await assert.rejects(record(page, await stepsOf('A closing slide')), (e) => {
     assert.match(e.message, /EncodingError: the stub failed/);
-    assert.match(e.message, /--still/);
+    assert.doesNotMatch(e.message, /--still/);
+    assert.match(e.hint, /--still/);
     return true;
   });
 });
@@ -297,5 +298,5 @@ test('the software encoder is asked for first, since it gives the same file on e
 });
 
 test('a recording is at 3840 by 2160 px and 60 frames per second by default, and a browser that does not encode H.264 at this size is refused, with the option --still', { timeout: 60000 }, async () => {
-  await assert.rejects(recorder(stubbed(`() => false`)), /at 3840 by 2160 px and 60 frames per second[^]*--still/);
+  await assert.rejects(recorder(stubbed(`() => false`)), { message: /at 3840 by 2160 px and 60 frames per second$/, hint: /--still/ });
 });

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, drag, editorPage, press, saveAndReopen, selectFigure, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, editorPage, press, saveAndReopen, selectFigure, showPane, type } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const FIG = '.reveal section.present .figure-box > img';
@@ -551,10 +551,8 @@ describe('the slide kept in place at Fit', () => {
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
 
-  const PANEL = '#beeson-edit-panel-format';
   async function typeField(page, id, value) {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Arrange')?.click()`);
-    await frames(page);
+    await showPane(page, 'arrange');
     await page.evaluate(`(() => { const i = document.querySelector('#beeson-edit-num-${id}'); i.focus(); i.select(); })()`);
     await type(page, String(value));
     await press(page, 'Enter');

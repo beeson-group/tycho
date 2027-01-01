@@ -1,40 +1,26 @@
 import type { App } from '../app.ts';
 import type { Command } from '../commands.ts';
 import { imageOf } from './figure.ts';
-import { MASK_STYLE, begin, editing, install as installMask, masked, orbitOf, pinned, scaleOf, scaleText, styleEdit } from '../canvas/mask.ts';
-
-function backdropsOf(app: App): HTMLElement[] {
-  const slide = app.current();
-  if (!slide) return [];
-  return [...slide.querySelectorAll<HTMLElement>('.backdrop')].filter((el) => app.pairing?.elements.get(el)?.open && orbitOf(el) && el.offsetHeight > 0);
-}
-
-function backdropOf(app: App, arg: unknown): HTMLElement | null {
-  const list = backdropsOf(app);
-  const t = (arg as { target?: Element | null } | undefined)?.target;
-  return list.find((el) => t && el.contains(t)) ?? list[0] ?? null;
-}
-
-const startMask = (app: App) => {
-  const img = imageOf(app);
-  if (img) begin(app, img);
-};
+import { MASK_STYLE, begin, editing, install as installMask, masked, pinned, scaleOf, scaleText, styleEdit } from '../canvas/mask.ts';
 
 const commands = (): Command[] => [
   {
     id: 'image.editMask',
-    label: 'Edit Mask',
+    label: 'Crop',
     keys: { mac: ['Mod+Shift+M'], other: ['Ctrl+Shift+M'] },
     in: ['canvas'],
-    menu: { bar: 'Format', group: 'mask', order: 40, submenu: 'Image' },
+    menu: { bar: 'Format', group: 'mask', order: 9.2, submenu: 'Image' },
     context: ['element'],
     enabled: (app) => !!imageOf(app) && !editing(),
-    run: startMask,
+    run: (app) => {
+      const img = imageOf(app);
+      if (img) begin(app, img);
+    },
   },
   {
     id: 'image.resetMask',
     label: 'Reset Mask',
-    menu: { bar: 'Format', group: 'mask', order: 41, submenu: 'Image' },
+    menu: { bar: 'Format', group: 'mask', order: 9.3, submenu: 'Image' },
     context: ['element'],
     undoable: true,
     enabled: (app) => {
@@ -50,24 +36,6 @@ const commands = (): Command[] => [
       if (pinned(img)) style['object-fit'] = 'contain';
       const edit = styleEdit(app, img, style);
       if (edit) app.doc.setTag(img, edit, 'mask');
-    },
-  },
-  {
-    id: 'image.crop',
-    label: 'Crop',
-    menu: { bar: 'Format', group: 'mask', order: 95 },
-    enabled: (app) => !!imageOf(app) && !editing(),
-    run: startMask,
-  },
-  {
-    id: 'backdrop.editWindow',
-    label: 'Edit Backdrop Window',
-    menu: { bar: 'Format', group: 'mask', order: 96 },
-    context: ['canvas'],
-    enabled: (app) => backdropsOf(app).length > 0 && !editing(),
-    run: (app, arg) => {
-      const el = backdropOf(app, arg);
-      if (el) begin(app, el);
     },
   },
 ];

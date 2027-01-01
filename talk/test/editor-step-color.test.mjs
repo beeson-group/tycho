@@ -174,12 +174,9 @@ test('after a color at a new step, the next color is set at the step that was ma
   assert.deepEqual(page.errors, []);
 });
 
-test('Format > Text Color > Color at a Step… opens the steps of the Text pane, and a step of another color is refused', async (t) => {
+test('words join the color of a step, and a step of another color is refused', async (t) => {
   const page = await open(t, 'mac');
   await selectWords(page, 'equation boxes');
-  await exec(page, 'text.color');
-  await page.waitFor(`[...document.querySelectorAll('.beeson-edit-menu [role^="menuitem"]')].some((i) => i.textContent.trim() === 'From the Start')`);
-  await press(page, 'Escape');
   await assert.rejects(exec(page, 'text.color', { tone: 'violet', step: 2 }), /Orange/);
   await byteExact(page);
   await selectWords(page, 'equation boxes');

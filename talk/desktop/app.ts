@@ -20,6 +20,7 @@ import { join, resolve } from 'node:path';
 import type { DesktopCommand, DesktopEntry, Update } from '../app/web/src/desktop.ts';
 import { APP_KEY_HEADER } from '../app/server/key.ts';
 import { CachedTalk } from './cached-talk.ts';
+import { exportProgram } from './export-browser.ts';
 import { menuTemplate } from './menu.ts';
 import { HiddenPages } from './pages.ts';
 import { isOwnUrl, isShowUrl, type ServerMessage, type ServerRequest, type ServerStarted } from './protocol.ts';
@@ -28,6 +29,7 @@ import { checkRegularly, type Updater } from './update.ts';
 export type System = {
   visible: boolean;
   chooseFolder: (window: BrowserWindow, from?: string) => Promise<string | null>;
+  chooseFile: (window: BrowserWindow, name: string, from: string | null) => Promise<string | null>;
   showInFinder: (folder: string) => void;
   openExternal: (url: string) => void;
   openAtLogin: () => boolean;
@@ -107,7 +109,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
         );
       });
       server.once('exit', (code) => fail(new Error(`the server of the app ended with code ${code}`)));
-      send({ name: 'start', dataDir: app.getPath('userData'), repoRoot: REPO_ROOT });
+      send({ name: 'start', dataDir: app.getPath('userData'), repoRoot: REPO_ROOT, exportProgram: exportProgram() });
     });
 
   const connect = async () => {
@@ -326,6 +328,10 @@ export async function startDesktop(system: System): Promise<Desktop> {
   listen('talk-drawn', (_event, id) => cached.drew(String(id)));
   listen('show-home', () => cached.home());
   handle('choose-folder', (from) => system.chooseFolder(window, String(from)));
+  handle('choose-file', (asked) => {
+    const { name, from } = asked as { name: string; from: string | null };
+    return system.chooseFile(window, name, from);
+  });
   handle('show-in-finder', (folder) => system.showInFinder(String(folder)));
   handle('open-at-login', () => system.openAtLogin());
   handle('set-open-at-login', (on) => {

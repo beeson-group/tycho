@@ -136,7 +136,7 @@ describe('keys listed in context menus and the sheet', () => {
     test(`every item of every context menu is listed with the keys of the menu bar (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 4 });
       const bar = await menuBarRows(page);
-      assert.ok(bar.some((b) => b.command === 'arrange.unlock' && b.keys), 'Arrange > Unlock is not listed with its keys');
+      assert.ok(bar.some((b) => b.command === 'arrange.toggleLock' && b.keys), 'Arrange > Lock is not listed with its keys');
       const found = [];
       const context = async (at, where, keys = bar) => {
         await click(page, at, { button: 'right' });
@@ -153,7 +153,7 @@ describe('keys listed in context menus and the sheet', () => {
       await clickText(page, IMAGE);
       await exec(page, 'arrange.lock');
       const locked = await context(IMAGE, 'a locked element');
-      assert.ok(locked.some((r) => r.label === 'Unlock'), 'the menu of a locked element does not list Unlock');
+      assert.ok(locked.some((r) => r.label === 'Lock'), 'the menu of a locked element does not list Lock');
       await context('.reveal section.present > p', 'a text');
       await click(page, '.beeson-edit-nav .row');
       await frames(page);
@@ -256,18 +256,16 @@ describe('keys listed in context menus and the sheet', () => {
   }
 
   const LISTED = {
-    mac: { chrome: { Lock: '⌘L', Unlock: '⌥⌘L' }, safari: { Lock: '⌃⌘L', Unlock: '⌃⌥⌘L' } },
-    other: { chrome: { Lock: 'Ctrl+L', Unlock: 'Ctrl+Shift+L' } },
+    mac: { chrome: '⌘L', safari: '⌃⌘L' },
+    other: { chrome: 'Ctrl+L' },
   };
 
   for (const platform of PLATFORMS) {
     for (const browserName of platform === 'mac' ? ['chrome', 'safari'] : ['chrome']) {
-      test(`Lock and Unlock list the key of Keynote first where the browser passes it to the page, in ${browserName} (${platform})`, async (t) => {
+      test(`Lock lists the key of Keynote first where the browser passes it to the page, in ${browserName} (${platform})`, async (t) => {
         const page = await load(t, platform, { n: 4, query: browserName === 'safari' ? '&edit-browser=safari' : '' });
         const rows = await menuBarRows(page);
-        const keysOf = (id) => rows.find((r) => r.command === id)?.keys ?? '';
-        const want = LISTED[platform][browserName];
-        assert.deepEqual({ Lock: keysOf('arrange.lock'), Unlock: keysOf('arrange.unlock') }, want);
+        assert.equal(rows.find((r) => r.command === 'arrange.toggleLock')?.keys, LISTED[platform][browserName]);
         if (platform !== 'mac') return;
         const IMAGE = '.reveal section.present figure.figure-box > img';
         const locks = browserName === 'safari' ? [['Ctrl+Mod+L', 'Ctrl+Mod+Alt+L'], ['Mod+L', 'Mod+Alt+L']] : [['Mod+L', 'Mod+Alt+L'], ['Ctrl+Mod+L', 'Ctrl+Mod+Alt+L']];

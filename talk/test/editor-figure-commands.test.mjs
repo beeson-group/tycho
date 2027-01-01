@@ -5,7 +5,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, click, drag, frames, press, render, state, type } from './helpers/editor.mjs';
+import { byteExact, click, drag, frames, press, render, showPane, state, type } from './helpers/editor.mjs';
 
 describe('commands on a figure or its picture', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -16,7 +16,6 @@ describe('commands on a figure or its picture', () => {
   const NAMES = ['a pair in a zone', 'one image in a zone', 'a pair in a plate', 'one image in a plate', 'a slide without a figure', 'a stepped pair'];
   const IMG = '.reveal section.present img';
   const CAPTION = '.reveal section.present .caption';
-  const PANEL = '#beeson-edit-panel-format';
   const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
   const SOURCE = readFileSync(DECK, 'utf8');
 
@@ -74,11 +73,6 @@ describe('commands on a figure or its picture', () => {
   }
 
   const tagsOf = (text, n, names) => [...slideOf(text, n).matchAll(/<([a-z0-9-]+)\b[^>]*>/g)].filter((m) => names.includes(m[1])).map((m) => m[0]);
-
-  const showTab = async (page, name) => {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === ${js(name)})?.click()`);
-    await frames(page);
-  };
 
   let last = null;
   async function load(t, platform, mode, n) {
@@ -144,7 +138,7 @@ describe('commands on a figure or its picture', () => {
   }
 
   async function typeField(page, id, value) {
-    await showTab(page, 'Arrange');
+    await showPane(page, 'arrange');
     const input = `#beeson-edit-num-${id}`;
     assert.equal(await page.evaluate(`!!document.querySelector('${input}') && !document.querySelector('${input}').disabled`), true, `the field ${id} is not enabled`);
     await page.evaluate(`(() => { const i = document.querySelector('${input}'); i.focus(); i.select(); })()`);
@@ -153,7 +147,7 @@ describe('commands on a figure or its picture', () => {
     await frames(page);
   }
   async function fieldValue(page, id) {
-    await showTab(page, 'Arrange');
+    await showPane(page, 'arrange');
     return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
   }
 
@@ -452,7 +446,7 @@ describe('commands on a figure or its picture', () => {
 
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
-      if ((platform === 'mac') === (mode === 'dark')) test(`Lock and Unlock of the context menu of a figure and of its picture are written on the figure, on ${platform} in ${mode} mode`, async (t) => {
+      if ((platform === 'mac') === (mode === 'dark')) test(`Lock of the context menu of a figure and of its picture is written on the figure, on ${platform} in ${mode} mode`, async (t) => {
         for (const n of [FIGURE_BOX_PAIR, PLATE_PAIR]) {
           for (const from of ['figure', 'picture']) {
             const page = await load(t, platform, mode, n);
@@ -467,12 +461,12 @@ describe('commands on a figure or its picture', () => {
             await click(page, IMG, { button: 'right' });
             await frames(page);
             const items = await menuItems(page);
-            const unlock = items.find((i) => i.text.startsWith('Unlock'));
-            assert.ok(unlock && !unlock.off, 'Unlock is missing or dimmed in the menu of a locked figure');
-            assert.equal(unlock.text, platform === 'mac' ? 'Unlock⌥⌘L' : 'UnlockCtrl+Shift+L');
+            const lock = items.find((i) => i.text.startsWith('Lock'));
+            assert.ok(lock && !lock.off, 'Lock is missing or dimmed in the menu of a locked figure');
+            assert.equal(lock.text, platform === 'mac' ? 'Lock⌘L' : 'LockCtrl+L');
             for (const name of ['Cut', 'Delete', 'Bring to Front']) assert.ok(items.find((i) => i.text.startsWith(name))?.off, `${name} is live in the menu of a locked figure`);
             for (const name of ['Copy', 'Duplicate']) assert.equal(items.find((i) => i.text.startsWith(name))?.off, false, `${name} is dimmed in the menu of a locked figure`);
-            await chooseItem(page, 'Unlock');
+            await chooseItem(page, 'Lock');
             await byteExact(page);
             await undo(page);
             await frames(page);

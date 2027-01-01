@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile } from 'node:child_process';
 import { createHash, createSign, randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
@@ -762,6 +762,13 @@ async function withoutHooks(dir: string): Promise<string[]> {
 
 const stagedFiles = (dir: string): Promise<string> => runGit(dir, ['diff', '--cached', '--name-only']).then((r) => r.stdout.trim());
 
+function copyIndex(index: string, copy: string): void {
+  const { mtimeMs } = statSync(index);
+  copyFileSync(index, copy);
+  const seconds = Math.floor(mtimeMs / 1000);
+  utimesSync(copy, seconds, seconds);
+}
+
 const scratchIn = (dir: string, name: string): string => {
   mkdirSync(join(dir, '.session'), { recursive: true });
   return join(dir, '.session', `${name}.${randomBytes(6).toString('hex')}`);
@@ -831,7 +838,7 @@ async function commitAside(dir: string, deck: Buffer | null, message: string): P
   const copy = scratchIn(dir, 'git-index');
   const env = { GIT_INDEX_FILE: copy };
   try {
-    if (existsSync(index)) copyFileSync(index, copy);
+    if (existsSync(index)) copyIndex(index, copy);
     if (await indexInUse(dir, env)) throw new GitError('the backup was stopped, since something is staged', 409);
     await stageAllowed(dir, env);
     if (deck) await stageDeckSnapshot(dir, deck, env);
@@ -842,7 +849,7 @@ async function commitAside(dir: string, deck: Buffer | null, message: string): P
     try {
       await runGit(dir, ['update-ref', '-m', `commit: ${message.split('\n')[0]}`, 'HEAD', commit, head ?? '0'.repeat(commit.length)]);
     } catch (e) {
-      await runGit(dir, ['read-tree', '-i', '-m', commit, before]).catch(() => {});
+      if ((await gitHead(dir)) === head) await runGit(dir, ['read-tree', '-i', '-m', commit, before]).catch(() => {});
       throw e;
     }
     await runGit(dir, ['update-index', '-q', '--refresh']).catch(() => {});

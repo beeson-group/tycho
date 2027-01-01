@@ -95,6 +95,9 @@ test('on macOS the developer tools are looked for, and the git of Apple that ope
   const xcodeSelect = join(on.root, 'xcode-select');
   const mac = { platform: 'darwin', apple, xcodeSelect };
   const shell = (...parts) => program(process.env.SHELL, `exec /usr/bin/env -i PATH='${parts.map((part) => join(on.root, part)).join(':')}' /bin/sh -c "$2"`);
+  const from = process.cwd();
+  process.chdir(on.root);
+  t.after(() => process.chdir(from));
 
   shell('linked', 'usr/bin');
   assert.equal(await findGit(mac), null);
@@ -175,6 +178,7 @@ test('a talk is connected with every 15 min and is committed and pushed as the p
   );
   assert.deepEqual(await on.good('git/repositories?q='), { owner: '', repositories: [] });
   assert.deepEqual(await on.good('git/branches'), { branches: ['main'] });
+  assert.equal((await on.good('files')).git, null);
   assert.equal((await on.good('git/unlink', {})).githubRepo, null);
   assert.deepEqual(await on.good('git/status').then((s) => [s.githubRepo, s.autoBackupMinutes]), [null, 0]);
 });
@@ -255,6 +259,7 @@ test('a branch that is chosen in the panel is switched to, unless a change would
   on.git('switch', '-q', 'main');
   on.git('branch', '-qD', 'next');
   on.write('notes.txt', 'mine\n');
+  on.git('remote', 'set-url', 'origin', 'git@github.com:ann/talk.git');
   const refused = await on.api('git/link', { repo: 'ann/talk', branch: 'next', autoBackupMinutes: 15 });
   assert.equal(refused.status, 500);
   assert.match(refused.data.error, /would be overwritten/);
@@ -264,7 +269,7 @@ test('a branch that is chosen in the panel is switched to, unless a change would
   assert.deepEqual([githubBranch, autoBackupMinutes, on.git('branch', '--show-current')], ['next', 15, 'next']);
   assert.equal(readFileSync(join(on.dir, 'notes.txt'), 'utf8'), 'of next\n');
   await on.good('git/link', { repo: 'ann/talk', branch: 'main', autoBackupMinutes: 15 });
-  assert.equal(on.git('branch', '--show-current'), 'main');
+  assert.deepEqual([on.git('branch', '--show-current'), on.git('config', '--get', 'remote.origin.url')], ['main', 'git@github.com:ann/talk.git']);
   on.git('switch', '-q', '--orphan', 'pages');
   on.git('commit', '-q', '--allow-empty', '-m', 'Pages');
   on.git('push', '-q', 'origin', 'pages');
@@ -295,6 +300,9 @@ test('with Commit and Sync, what is staged is committed alone with the hooks and
   assert.deepEqual([done.commit.committed, done.pushed, existsSync(signed)], [true, true, true]);
   assert.deepEqual(names(on.git('show', '--name-only', '--format=')), ['one.txt']);
   assert.deepEqual(names(on.git('status', '--porcelain')), ['?? two.txt']);
+  on.git('config', 'log.showSignature', 'true');
+  rmSync(signed);
+  assert.deepEqual([(await on.good('git/log')).commits[0].hash, existsSync(signed)], [on.head(), false]);
   on.git('config', 'commit.gpgSign', 'false');
   program(join(on.dir, '.git', 'hooks', 'pre-commit'), 'exit 1');
   assert.equal((await on.api('git/commit', { message: 'Two', sync: true })).status, 500);
@@ -343,6 +351,10 @@ test('a backup is made only when something has changed, and not before its time'
   assert.deepEqual(await on.tick(29), []);
   assert.equal(on.git('rev-list', '--count', `${before}..`), '1');
   assert.deepEqual(await on.tick(30), [on.id]);
+  on.write('notes.txt', 'another\n');
+  on.justBefore('rev-parse --git-path index', `echo two > '${join(on.dir, 'notes.txt')}'`);
+  await on.tick(45);
+  assert.deepEqual([on.git('rev-list', '--count', `${before}..`), on.git('status', '--porcelain')], ['2', '']);
 });
 
 test('a first backup is made in a talk without a commit', TIME, async (t) => {
@@ -368,6 +380,11 @@ const STATES = {
   'Rebase in progress': {
     start: ({ git, fails }) => fails('rebase', '-q', '--exec', 'false', 'HEAD~1'),
     end: ({ git }) => git('rebase', '--abort'),
+  },
+  'a rebase that applies patches': {
+    said: 'Rebase in progress',
+    start: ({ fails }) => fails('rebase', '-q', '--apply', 'other'),
+    end: ({ git, dir }) => (rmSync(join(dir, 'notes.txt')), git('rebase', '--abort')),
   },
   'Cherry-pick in progress': {
     start: ({ git, fails }) => (fails('cherry-pick', 'other'), git('checkout', '--ours', 'same.txt'), git('add', 'same.txt')),
@@ -412,15 +429,15 @@ for (const format of ['files', 'reftable'])
       }
       const at = { ...on, fails: (...args) => on.fails(on.dir, ...args) };
       let minutes = 0;
-      for (const [state, { start, end }] of Object.entries(STATES)) {
+      for (const [state, { said = state, start, end }] of Object.entries(STATES)) {
         start(at);
         on.write('notes.txt', `${state}\n`);
         const [head, status] = [on.head(), on.git('status', '--porcelain=v2')];
         assert.deepEqual(await on.tick(minutes), [], state);
         assert.deepEqual([on.head(), on.git('status', '--porcelain=v2')], [head, status], state);
-        if (/^[A-Z]/.test(state)) {
+        if (/^[A-Z]/.test(said)) {
           const refused = await on.api('git/commit', { message: 'By hand', sync: true });
-          assert.deepEqual([refused.status, refused.data.error], [409, state]);
+          assert.deepEqual([refused.status, refused.data.error], [409, said]);
           assert.deepEqual([on.head(), on.git('status', '--porcelain=v2')], [head, status], state);
         }
         end(at);
@@ -437,8 +454,8 @@ for (const format of ['files', 'reftable'])
 test('what is staged while a backup is made stays staged and is not committed', TIME, async (t) => {
   const on = await connected(t);
   let minutes = 0;
-  for (const command of ['add', 'write-tree', 'commit-tree']) {
-    const file = `${command}.txt`;
+  for (const command of ['rev-parse --git-path index', 'add', 'write-tree', 'commit-tree']) {
+    const file = `${command.split(' ')[0]}.txt`;
     const before = on.head();
     on.write('notes.txt', `${command}\n`);
     on.write(file, 'first\n');
@@ -453,6 +470,32 @@ test('what is staged while a backup is made stays staged and is not committed', 
     assert.deepEqual([on.git('status', '--porcelain'), on.pushed()], ['', on.head()], command);
     minutes += 60;
   }
+});
+
+test('a commit that the person makes while a backup is made is kept, and nothing is staged by it', TIME, async (t) => {
+  const on = await connected(t);
+  const before = on.head();
+  on.write('notes.txt', 'one\n');
+  on.justBefore('update-ref -m', `cd '${on.dir}'`, '$GIT commit -q --allow-empty -m Mine');
+  await on.tick();
+  assert.deepEqual([on.git('log', '-1', '--format=%s %P'), on.git('diff', '--cached', '--name-only')], [`Mine ${before}`, '']);
+  on.write('notes.txt', 'two\n');
+  assert.deepEqual(await on.tick(15), [on.id]);
+  assert.deepEqual([on.pushed('%s'), on.pushed(), on.git('status', '--porcelain')], [AUTO.replace('14:00', '14:15'), on.head(), '']);
+});
+
+test('a change of the same size in the same second as the commit before is backed up', TIME, async (t) => {
+  const on = await connected(t);
+  on.write('notes.txt', 'one\n');
+  const at = new Date(Math.floor(Date.now() / 1000) * 1000);
+  const same = () => [join(on.dir, 'notes.txt'), join(on.dir, '.git', 'index')].forEach((file) => utimesSync(file, at, at));
+  same();
+  on.git('add', '-A');
+  on.git('commit', '-qm', 'One');
+  on.write('notes.txt', 'two\n');
+  same();
+  assert.deepEqual(await on.tick(), [on.id]);
+  assert.deepEqual([on.git('show', 'HEAD:notes.txt'), on.git('status', '--porcelain')], ['two', '']);
 });
 
 test('a lock file is never deleted, and nothing is committed while it is there', TIME, async (t) => {
@@ -510,6 +553,7 @@ test('a backup runs no hook, asks for no signature, and never asks for a passwor
   on.gitOn(peer, 'add', '-A');
   on.gitOn(peer, 'commit', '-qm', 'Ben');
   on.gitOn(peer, 'push', '-q', 'origin', 'main');
+  on.git('tag', '-a', '-m', 'Mine', 'mine');
   on.git('config', 'core.hooksPath', join(on.root, 'hooks'));
   on.git('config', 'hook.a name.command', note('config'));
   for (const event of ['pre-push', 'reference-transaction', 'post-merge']) on.git('config', '--add', 'hook.a name.event', event);
@@ -522,6 +566,7 @@ test('a backup runs no hook, asks for no signature, and never asks for a passwor
   assert.deepEqual(await on.tick(), [on.id]);
   assert.equal(existsSync(ran) ? readFileSync(ran, 'utf8') : '', '');
   assert.deepEqual([on.pushed(), on.pushed('%P').split(' ').length], [on.head(), 2]);
+  assert.equal(on.gitOn(on.remote, 'tag'), '');
   const remote = on.calls().filter(({ args }) => args.includes('fetch') || args.includes('push'));
   assert.deepEqual(
     remote.map(({ asks }) => asks),

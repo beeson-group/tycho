@@ -3,10 +3,19 @@ import test from 'node:test';
 import { apply, shiftOffset } from '../../src/session/patch.ts';
 import { randomBytes, toBase64Url } from '../../src/sync/seal.ts';
 import { random } from '../../test/helpers/devices.mjs';
-import { code, DECK, heldFlushes, syncServer, until } from './helpers/sync.mjs';
+import { code, heldFlushes, syncServer, until } from './helpers/sync.mjs';
 
 const DEVICES = 3;
 const ROUNDS = 6;
+const LINES = [
+  'The orbit of a halo family is stable near this point.',
+  'Fuel was used by both probes during their first days.',
+  'Each burn changes speed and heading at once.',
+  'Stations on Earth measure range every hour.',
+  'A lunar flyby bends any path toward home.',
+  'Small errors grow with time unless corrected.',
+];
+const DECK = `<!doctype html>\n<body>\n${LINES.map((line, i) => `<section>\n  <h2>Slide ${i}</h2>\n  <p>${line}</p>\n</section>\n`).join('')}</body>\n`;
 const LETTERS = 'abcdefghiklmnoprstuvwxy';
 const wordOf = (i) => `${LETTERS[i % 23]}${LETTERS[Math.floor(i / 23) % 23]}${LETTERS[(i * 7) % 23]}qzj`;
 const wordsIn = (text) => [...text.matchAll(/<(h2|p)>([^<]*)<\/\1>/g)].flatMap(([, , words]) => words.split(/[\s.]+/)).filter(Boolean);
@@ -16,6 +25,7 @@ const lettersOutside = (text) =>
     .replace(/<[^>]*>/g, '')
     .trim();
 const slidesOf = (text) => [...text.matchAll(/<section>[^]*?<\/section>\n/g)].map(({ index, 0: slide }) => ({ start: index, end: index + slide.length }));
+const headingAt = (text, at) => text.slice(text.lastIndexOf('<section>', at), at).match(/<h2>.*<\/h2>/)?.[0];
 const without = (text, { start, end }) => text.slice(0, start) + text.slice(end);
 
 class Connection {
@@ -95,7 +105,7 @@ class Person {
     assert.ok(from < to && to < end);
     const spaces = [...talk.text.slice(from, to).matchAll(/ /g)].map(({ index }) => from + index);
     const place = r.chance(0.6) ? to - 1 : spaces[r.int(spaces.length)];
-    const typed = { text: word.slice(0, Math.max(3, letters)) };
+    const typed = { text: word.slice(0, Math.max(3, letters)), heading: headingAt(talk.text, place) };
     this.words.push(typed);
     this.insert(place, ` ${typed.text}`);
     this.now = typed.text === word ? null : { word, typed, caret: place + 1 + typed.text.length };
@@ -109,6 +119,17 @@ class Person {
     const text = this.talk.text.slice(slide.start, slide.end);
     this.change([{ start: slide.start, end: slide.end, text: '' }]);
     return text;
+  }
+
+  replaceWord(word) {
+    const words = [...this.talk.text.matchAll(/<p>[^<]*<\/p>/g)].flatMap(({ index, 0: line }) =>
+      [...line.matchAll(/\b\w*[a-z]{2,}(?=[ .])/g)].map((found) => ({ start: index + found.index, text: found[0] })),
+    );
+    if (!words.length) return '';
+    const { start, text } = words[this.r.int(words.length)];
+    this.words.push({ text: word, heading: headingAt(this.talk.text, start) });
+    this.change([{ start, end: start + text.length, text: word }]);
+    return `<p>${text}</p>`;
   }
 
   moveSlide() {
@@ -144,6 +165,7 @@ async function randomTalk(t, { server, disk, accounts }, seed, { conflicts = 0, 
     const person = people[r.int(DEVICES)];
     if (!r.chance(conflicts)) words += person.type(wordOf(words), byLetter ? 1 + r.int(3) : Infinity);
     else if (r.chance(0.3)) removed.push(person.removeSlide());
+    else if (r.chance(0.4)) removed.push(person.replaceWord(wordOf(words++)));
     else person.moveSlide();
   };
   const endsBeforeTheFlush = async () => {
@@ -207,12 +229,14 @@ async function randomTalk(t, { server, disk, accounts }, seed, { conflicts = 0, 
   const whole = new Set([...typed, ...wordsIn(DECK)]);
   const [inAsides, inRemoved] = [asides, removed].map((texts) => new Set(texts.flatMap(wordsIn)));
   const held = typed.filter((word) => !found.has(word) && inAsides.has(word));
+  const gone = typed.filter((word) => !found.has(word) && inRemoved.has(word));
   const wrong = {
-    torn: [...found.keys()].filter((word) => !whole.has(word) && !held.some((one) => one.startsWith(word))),
+    torn: [...found.keys()].filter((word) => !whole.has(word) && ![...held, ...gone].some((one) => one.startsWith(word))),
     doubled: typed.filter((word) => found.get(word) > 1),
     lost: typed.filter((word) => !found.has(word) && !inAsides.has(word) && !inRemoved.has(word)),
+    inOtherSlides: people.flatMap(({ words }) => words.filter((word) => found.has(word.text) && headingAt(text, text.indexOf(word.text)) !== word.heading)),
   };
-  assert.deepEqual(wrong, { torn: [], doubled: [], lost: [] }, `talk ${seed}`);
+  assert.deepEqual(wrong, { torn: [], doubled: [], lost: [], inOtherSlides: [] }, `talk ${seed}`);
   return { asides: asides.length, held: held.length, typed: typed.length };
 }
 

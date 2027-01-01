@@ -1,5 +1,5 @@
-import { apply, checksum, shift, valid, type Patch } from '../session/patch.ts';
-import { composed, PatchedText } from './patches.ts';
+import { apply, checksum, valid, type Patch } from '../session/patch.ts';
+import { composed, PatchedText, shiftWhole } from './patches.ts';
 import { WINDOW } from './protocol.ts';
 
 const CHECK_EVERY = 64;
@@ -60,7 +60,7 @@ export class Order {
     const over = this.placed.slice(first);
     if (!valid(content.patches, over[0]?.lengthBefore ?? this.all.length)) return null;
     let patches: Patch[] | null = content.patches;
-    for (const one of over) if (!(patches = shift(patches, one.patches, one.client < client))) return null;
+    for (const one of over) if (!(patches = shiftWhole(patches, one.patches, one.client < client))) return null;
     return patches;
   }
 

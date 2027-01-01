@@ -40,7 +40,7 @@ test('a device goes on after its change was refused as too old and is in a confl
 });
 
 test('a change with another checksum is void on every device and for a viewer, and the edits after it are kept', async (t) => {
-  const { ann, ben, first, second } = await shared(t);
+  const { server, ann, ben, first, second } = await shared(t);
   await postChange(ann, first, { sum: '3-00000000', patches: addAt(DECK, ' by nobody') });
   replaceWords(first, 1, 'Words of Ann');
   replaceWords(second, 2, 'Words of Ben');
@@ -48,6 +48,32 @@ test('a change with another checksum is void on every device and for a viewer, a
   const text = DECK.replace('Words of slide 1', 'Words of Ann').replace('Words of slide 2', 'Words of Ben');
   for (const talk of [first, second, await ben.open(first.id)]) assert.equal(talk.text, text);
   for (const { asides } of [first, second]) assert.deepEqual(asides, []);
+  replaceWords(first, 3, 'Words after them');
+  first.foldAfter = 1;
+  await first.sync();
+  assert.equal(rows(server, 'SELECT upto FROM talks')[0].upto, first.device.order.n);
+});
+
+test('a talk that is loaded while changes are received does not go back to an older text', async (t) => {
+  const { ann, first, second } = await shared(t);
+  const { fetch } = ann;
+  const [held, released] = [Promise.withResolvers(), Promise.withResolvers()];
+  ann.fetch = async (url, init) => {
+    const answer = await fetch(url, init);
+    if (!url.includes('whole=0')) return answer;
+    held.resolve();
+    await released.promise;
+    return answer;
+  };
+  const loaded = first.alone(() => first.load());
+  await held.promise;
+  replaceWords(second, 0, 'Words of Ben');
+  await second.sync();
+  await first.receive();
+  released.resolve();
+  await loaded;
+  assert.equal(first.text, DECK.replace('Words of slide 0', 'Words of Ben'));
+  assert.deepEqual(first.asides, []);
 });
 
 test('a talk is loaded at most once a minute by each device while changes with another checksum keep coming', async (t) => {
@@ -150,6 +176,15 @@ test('a talk is not rewritten over a change with an older base', async (t) => {
   await first.fold();
   assert.equal(rows(server, 'SELECT upto FROM talks')[0].upto, 0);
   assert.equal(first.parts.get('index.html').version, version);
+});
+
+test('a change whose base is more than 1000 changes old is refused, and the others are in the text of every device', async (t) => {
+  const { ann, ben, first, second } = await shared(t);
+  const post = () => postChange(ann, first, { patches: addAt(DECK, '+') });
+  for (let i = 0; i < 1001; i += 77) await Promise.all(Array.from({ length: 77 }, post));
+  await assert.rejects(post(), code(409, 'stale'));
+  await settle(first, second);
+  for (const talk of [first, second, await ben.open(first.id)]) assert.equal(talk.text, DECK.replace('.</p>', `${'+'.repeat(1001)}.</p>`));
 });
 
 test('a server that names another part as the deck does not change the text of a device', async (t) => {

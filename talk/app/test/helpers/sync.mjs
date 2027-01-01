@@ -275,18 +275,6 @@ export function writeWord(talk, r, word, slide = r.int(PARAGRAPHS)) {
   talk.edit(`${text.slice(0, place)} ${word}${text.slice(place)}`);
 }
 
-export function typeWord(talk, r, word, slide = r.int(PARAGRAPHS)) {
-  const { text } = talk;
-  const start = text.indexOf('<p>', text.indexOf(`<h2>Slide ${slide}</h2>`)) + 3;
-  const end = text.indexOf('</p>', start);
-  const spaces = [...text.slice(start, end).matchAll(/ /g)].map(({ index }) => start + index);
-  const dot = text.lastIndexOf('.', end);
-  const place = r.chance(0.6) ? (dot > start ? dot : end) : spaces[r.int(spaces.length)];
-  talk.edit(`${text.slice(0, place)} ${word}${text.slice(place)}`);
-}
-
-export const OTHER_ORDER = { 'session/patch.ts': ['? aFirst : spaced(b.text)', '? !aFirst : spaced(b.text)'] };
-
 let words = 0;
 export const newWord = () => String.fromCodePoint(0x4e00 + words++);
 

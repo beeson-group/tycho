@@ -5,7 +5,7 @@ import { Order } from '../src/sync/order.ts';
 import { FORMAT } from '../src/sync/protocol.ts';
 import { random } from './helpers/devices.mjs';
 
-const MERGE_OF_FORMAT = { 1: 'hVxyb622twR6rtWDWj62Y6OcmmO3mrDdxB_P0OuD7qU' };
+const MERGE_OF_FORMAT = { 1: 'hPpSPyrD5fuoB3t_eHKhPVoUYQBYLN7-iH6lV5D8qtc' };
 
 const DECK = `<!doctype html>\n<body>\n${Array.from({ length: 6 }, (_, i) => `<section>\n  <h2 title="A title">Slide ${i}</h2>\n  <p>Words of <b>slide ${i}</b> &amp; more 😀.</p>\n</section>\n`).join('')}</body>\n`;
 

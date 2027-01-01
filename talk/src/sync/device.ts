@@ -1,6 +1,6 @@
-import { apply, conflict, diff, invert, shift, unsliced, type Patch } from '../session/patch.ts';
+import { apply, diff, invert, shift, unsliced, type Patch } from '../session/patch.ts';
 import { CLIENTS, type Change, type Order } from './order.ts';
-import { compose, composed, parted, PatchedText, wordDiff } from './patches.ts';
+import { compose, composed, isConflict, parted, PatchedText, shiftWhole, wordDiff } from './patches.ts';
 
 export type Aside = { base: string; mine: string };
 export type Flight = { seq: number; base: number; patches: Patch[]; now: Patch[]; answer: 'stored' | 'late' | null };
@@ -116,7 +116,7 @@ export class Device {
 
   private receive(patches: Patch[], isFirst: boolean): void {
     const { flight } = this;
-    const now = flight && shift(flight.now, patches, isFirst);
+    const now = flight && shiftWhole(flight.now, patches, isFirst);
     if (!now) this.recall();
     const before = now ? flight.now : [];
     this.rebase(shift(patches, before, !isFirst)!, isFirst, () => apply(this.order.text, before));
@@ -131,9 +131,10 @@ export class Device {
   }
 
   private freeOf(edits: Patch[], over: Patch[], base: () => string, aside: () => Aside): Patch[] {
-    const hit = edits.filter((edit) => over.some((patch) => conflict(edit, patch)));
+    let read: string | undefined;
+    const hit = edits.filter((edit) => over.some((patch) => isConflict(edit, patch) && isConflict(edit, patch, (read ??= base()))));
     if (!hit.length) return edits;
-    const text = base();
+    const text = read!;
     const removed = ({ start, end }: Patch) => linesOf(text.slice(start, end));
     const added = (edit: Patch) => linesOf(edit.text);
     const [gone, come] = [removed, added].map((of) => new Set(hit.flatMap(of)));

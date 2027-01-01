@@ -353,7 +353,7 @@ describe('a backdrop selected, moved, and deleted', () => {
       assert.deepEqual(await selected(page), ['backdrop']);
       await exec(page, 'arrange.lock');
       await frames(page);
-      assert.equal(tubesTag(await render(page)), TUBES.replace('>', ' data-locked>'));
+      assert.equal(tubesTag(await render(page)), TUBES.replace(/>$/, ' data-locked>'));
       assert.equal(await undoLabel(page), 'Undo Lock');
     });
 

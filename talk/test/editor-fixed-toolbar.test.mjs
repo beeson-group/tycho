@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { editorPage, frames, press } from './helpers/editor.mjs';
+import { serve } from '../scripts/webdriver.mjs';
+import { byteExact, editorPage, frames, press, render, saveAndReopen } from './helpers/editor.mjs';
+import { pickLayer, selectedLayers } from './helpers/layers.mjs';
 import { PAGE_KEY } from './helpers/page-key.mjs';
 
 const WIDTHS = [1440, 1000, 700, 390];
@@ -40,10 +43,14 @@ test('the toolbar, a hidden toolbar, and the Object List that an earlier version
   assert.deepEqual(page.errors, []);
 });
 
-test('the toolbar has the same buttons in each state of the editor', async (t) => {
+test('the toolbar has a button for each of its commands, and the same buttons in each state of the editor', async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await editorPage(browser, { page: { width: 1440, height: 800 } });
+  await page.evaluate(`window.BeesonEditorShell.define({ id: 'test.app', label: 'App', run: (a) => { window.app = a; } })`);
+  await page.evaluate(`window.BeesonEditor.exec('test.app').then(() => true)`);
+  const defined = await page.evaluate(`window.app.commands.forToolbar().flatMap((g) => g.commands.filter((c) => !c.toolbar.split || g.commands.find((d) => d.toolbar.split === c.toolbar.split) === c)).map((c) => c.id)`);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top [data-command]')].map((b) => b.dataset.command)`), defined, 'a command of the toolbar is defined after the toolbar, hence its button is missing');
   const first = await buttons(page);
   await page.evaluate(`document.querySelectorAll('.beeson-edit-top button').forEach((b) => (b.kept = true))`);
   const kept = async (why) => {
@@ -80,4 +87,39 @@ test('the removed commands are not defined, and their keys do nothing', async (t
     }
     assert.deepEqual(page.errors, []);
   }
+});
+
+test('a locked element under another one keeps its markup over an edit and a save, and can be selected, unlocked, moved, and deleted', async (t) => {
+  const browser = await launch({ offline: false });
+  const server = await serve('.');
+  t.after(async () => {
+    await browser.close();
+    server.close();
+  });
+  const DECK = 'test/pages/editor-locked-under.html';
+  const page = await editorPage(browser, { deck: `${server.origin}/${DECK}`, text: readFileSync(DECK, 'utf8'), page: { width: 1440, height: 800 } });
+  const exec = (id) => page.evaluate(`window.BeesonEditor.exec('${id}').then(() => true)`);
+  const line = page.source.split('\n').find((l) => l.includes('data-locked'));
+  const heading = ['<h2>A heading</h2>', '<h2 style="translate: 1px 0px">A heading</h2>'];
+  await pickLayer(page, 'A heading');
+  await press(page, 'ArrowRight');
+  await byteExact(page, [heading]);
+  const { text } = await saveAndReopen(page);
+  assert.equal(text, page.source.replace(...heading));
+  await pickLayer(page, 'Under');
+  assert.deepEqual(await selectedLayers(page), ['Under & locked']);
+  await press(page, 'ArrowRight');
+  await press(page, 'Delete');
+  await frames(page);
+  assert.equal(await render(page), text, 'a locked element is changed');
+  await exec('arrange.unlock');
+  await press(page, 'ArrowRight');
+  await frames(page);
+  const moved = (await render(page)).split('\n').find((l) => l.includes('Under'));
+  assert.match(moved, /data-own=kept class='shape' .*translate: 901px 500px/);
+  assert.doesNotMatch(moved, /data-locked/);
+  await press(page, 'Delete');
+  await frames(page);
+  assert.equal(await render(page), text.replace(`${line}\n`, ''));
+  assert.deepEqual(page.errors, []);
 });

@@ -3,6 +3,7 @@ import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { byteExact, center, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { js } from './helpers/steps.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { GLYPHS } from '../src/files/glyphs.ts';
 
@@ -411,7 +412,6 @@ describe('the cuts and the View button', () => {
     server?.close();
   });
 
-  const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
   const has = (page, id) => page.evaluate(`(() => { try { window.BeesonEditor.state(${js(id)}); return true; } catch { return false; } })()`);
   const menuItems = (page) =>

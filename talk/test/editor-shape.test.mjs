@@ -5,7 +5,7 @@ import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { declarationProblem, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { ELEMENT_KINDS, elementText } from '../src/editor/model/templates.ts';
-import { byteExact, click, clickText, drag, frames, panes, places, press, render, saveAndReopen, showPane, state, type, VALUE } from './helpers/editor.mjs';
+import { byteExact, choose, click, clickText, drag, frames, panes, places, press, render, saveAndReopen, showPane, state, type, VALUE } from './helpers/editor.mjs';
 import { shapePath } from '../src/shapes.ts';
 
 describe('shapes made by Insert > Shape', () => {
@@ -247,7 +247,9 @@ describe('shapes made by Insert > Shape', () => {
         ['shape.tone.text', 'shape rounded'],
       ];
       for (const [id, cls] of steps) {
-        await click(page, `${PANEL} [data-command="${id}"]`);
+        const name = { fill: 'Fill', weight: 'Outline', corner: 'Corners' }[id.split('.')[1]];
+        if (name) await choose(page, name, (await state(page, id)).label);
+        else await click(page, `${PANEL} [data-command="${id}"]`);
         await frames(page);
         assert.deepEqual((await shapes(page)).map((s) => s.cls), [cls, cls], id);
         assert.equal((await state(page, id)).checked, true, id);
@@ -264,11 +266,11 @@ describe('shapes made by Insert > Shape', () => {
       await frames(page);
       all = await shapes(page);
       assert.deepEqual(all.map((s) => [s.cls, s.d]), [['shape tone-blue ellipse', null], ['shape tone-blue ellipse', null]]);
-      await clickText(page, `${PANEL} [aria-label="Shape"]`);
+      await click(page, `${PANEL} .ed-drop [aria-label="Shape"]`);
       await frames(page);
-      const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => i.textContent.trim())`);
-      for (const label of ['Rectangle', 'Rounded Rectangle', 'Ellipse', 'Triangle', 'Block Arrow', 'Double Block Arrow', 'Brace', 'Plus', 'Equals']) assert.ok(items.some((t) => t.startsWith(label)), `${label} in ${items}`);
-      await click(page, await page.evaluate(`(() => { const i = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.textContent.trim().startsWith('Triangle')); const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+      const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => i.getAttribute('aria-label'))`);
+      for (const label of ['Rectangle', 'Rounded Rectangle', 'Ellipse', 'Triangle', 'Block Arrow', 'Double Block Arrow', 'Brace', 'Plus', 'Equals']) assert.ok(items.includes(label), `${label} in ${items}`);
+      await click(page, '.beeson-edit-menu .item[aria-label="Triangle"]');
       await frames(page);
       all = await shapes(page);
       assert.deepEqual(all.map((s) => s.cls), ['shape tone-blue triangle', 'shape tone-blue triangle']);
@@ -581,7 +583,7 @@ describe('the Text pane on the words of shapes', () => {
       assert.deepEqual(await selected(page), ['div.shape.rounded.tone-accent']);
       assert.equal(await caretInShape(page), false);
       for (const id of [...ids, 'text.italic', 'text.style.small', 'text.tone.violet', 'text.align.left']) assert.equal((await state(page, id)).enabled, true, id);
-      assert.deepEqual((await disabledInText(page)).filter((b) => !paragraphDisabled.includes(b)), ['text.tone.subtle'], 'the buttons of the Text tab disabled for a selected shape and not for a paragraph');
+      assert.deepEqual((await disabledInText(page)).filter((b) => !paragraphDisabled.includes(b)), [], 'a button of the Text pane is disabled for a selected shape and not for a paragraph');
       for (const id of ids) {
         await selectShape(page);
         await exec(page, id);
@@ -1274,16 +1276,17 @@ describe('a text color chosen on a selected shape', () => {
     assert.deepEqual(await colors(page), words);
     assert.equal((await state(page, 'text.tone.blue')).checked, true);
     assert.equal((await state(page, 'shape.tone.blue')).checked, true);
-    await showPane(page, 'text');
+    await showPane(page, 'shape');
     await frames(page);
-    assert.equal(await swatch(page, 'text.tone.blue'), 'true');
-    assert.equal(await swatch(page, 'text.tone.accent'), 'false');
-    await click(page, `${PANEL} [data-command="text.tone.text"]`);
+    assert.equal(await swatch(page, 'text.tone.blue'), null);
+    assert.equal(await swatch(page, 'shape.tone.blue'), 'true');
+    assert.equal(await swatch(page, 'shape.tone.accent'), 'false');
+    await click(page, `${PANEL} [data-command="shape.tone.text"]`);
     await frames(page);
     await oneEntry(page, [[GOAL, GOAL.replace(' tone-accent', '')]], blue);
     assert.deepEqual(await colors(page), words);
-    assert.equal(await swatch(page, 'text.tone.text'), 'true');
-    assert.equal((await state(page, 'text.tone.subtle')).enabled, false);
+    assert.equal(await swatch(page, 'shape.tone.text'), 'true');
+    assert.equal((await state(page, 'text.tone.subtle')).enabled, true);
     await page.close();
   });
 

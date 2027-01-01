@@ -4,7 +4,7 @@ import { injectStyle } from '../ui/dom.ts';
 import { setItemIcon } from '../ui/icons.ts';
 import { overlay, view, wh } from '../canvas/frames.ts';
 import { frameOf, onCanvas } from '../canvas/hit.ts';
-import { LINE_TONES } from './line.ts';
+import { TONES } from '../text/inline.ts';
 import { toFront } from './order.ts';
 import { DRAWN, shapePath } from '../../shapes.ts';
 
@@ -57,9 +57,8 @@ const choiceOf = (el: Element, family: [string, string, string | null][]): strin
 const choose = (family: [string, string, string | null][], id: string): Record<string, boolean> =>
   Object.fromEntries(family.filter(([, , cls]) => cls).map(([k, , cls]) => [cls!, k === id]));
 
-const shapeTones = (): [string, string, string | null][] => LINE_TONES.map(([t, label]) => [t, label, t === 'text' ? null : `tone-${t}`]);
+const shapeTones = (): [string, string, string | null][] => Object.entries(TONES).map(([t, label]) => [t, label, t === 'text' ? null : `tone-${t}`]);
 export const toneOfShape = (el: Element): string => choiceOf(el, shapeTones());
-export const isShapeTone = (tone: string): boolean => shapeTones().some(([t]) => t === tone);
 
 export function setShapeTone(app: App, els: Element[], tone: string): void {
   for (const el of els) app.doc.setTag(el, { classes: choose(shapeTones(), tone) }, 'Shape Color');

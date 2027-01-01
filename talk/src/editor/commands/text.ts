@@ -8,7 +8,7 @@ import { renameSection } from '../text/outline.ts';
 import { formatTargets } from '../text/targets.ts';
 import { openLink, applyLink, type LinkKind } from '../text/link.ts';
 import { isSmart, setSmart, type Smart } from '../text/substitute.ts';
-import { isShape, isShapeTone, setShapeTone, toneOfShape } from './shape.ts';
+import { isShape, setShapeTone, toneOfShape } from './shape.ts';
 import * as notes from '../notes.ts';
 import { kindsOf, type Kind } from '../../kinds.ts';
 
@@ -23,7 +23,7 @@ export function theoremOf(app: App): HTMLElement | null {
 const TEXT: Region[] = ['text'];
 const FORMAT: Region[] = ['text', 'canvas'];
 
-const TONE_LABELS: Record<inline.Tone, string> = { accent: 'Accent', violet: 'Violet', blue: 'Blue', red: 'Red', subtle: 'Subtle', muted: 'Muted', text: 'Text' };
+const TONE_ORDER: inline.Tone[] = ['text', 'accent', 'violet', 'blue', 'red', 'subtle', 'muted'];
 async function marked(app: App, fn: () => void | Promise<void>): Promise<void> {
   const kept = app.history.keep(() => flow.mark(app));
   await fn();
@@ -133,15 +133,15 @@ export function install(app: App): void {
   format('code', 'Code', 12, {});
   const boxes = (a: App) => a.selection.elements().filter(isShape);
   const words = (a: App, shapes: Element[]) => inline.inlineTargets(a).filter((t) => !shapes.some((el) => el.contains(t.host)));
-  inline.TONES.forEach((tone, i) =>
+  TONE_ORDER.forEach((tone, i) =>
     define({
       id: `text.tone.${tone}`,
-      label: TONE_LABELS[tone],
+      label: inline.TONES[tone],
       in: FORMAT,
-      menu: menu('tone', tone === 'text' ? 40 : 41 + i, 'Text Color'),
+      menu: menu('tone', 40 + i, 'Text Color'),
       undoable: true,
       undo: 'Text Color',
-      enabled: (a) => (boxes(a).length ? isShapeTone(tone) : inline.inlineTargets(a).length > 0 || carry.canFormat(a)),
+      enabled: (a) => boxes(a).length > 0 || inline.inlineTargets(a).length > 0 || carry.canFormat(a),
       checked: (a) => {
         const shapes = boxes(a), rest = words(a, shapes);
         const on = carry.canFormat(a) ? (carry.toneOf(a) ?? 'text') === tone : rest.length ? (tone === 'text' ? inline.textColored(a, rest) : inline.toneAt(a, rest) === tone) : shapes.length > 0;

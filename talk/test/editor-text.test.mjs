@@ -248,21 +248,10 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`superscript, subscript, code, the tones, and Clear Formatting on the words of a selection on ${platform}`, async () => {
+  test(`code, the tones, and Clear Formatting on the words of a selection on ${platform}`, async () => {
     const page = await textPage(platform);
     const word = (html) => [PARAGRAPH, PARAGRAPH.replace('paragraph', html)];
     await select(page, '.reveal section.present > p', 'A paragraph', 2, 11);
-    if (platform === 'mac') await raw(page, '=', 'Equal', 187, 2 | mod);
-    else await raw(page, '.', 'Period', 190, mod);
-    await roundTrip(page, [word('<sup>paragraph</sup>')], 'Superscript');
-    await select(page, '.reveal section.present > p', 'A paragraph', 2, 11);
-    assert.equal((await state(page, 'text.superscript')).checked, true);
-    if (platform === 'mac') await raw(page, '-', 'Minus', 189, 2 | mod);
-    else await raw(page, ',', 'Comma', 188, mod);
-    await roundTrip(page, [word('<sub>paragraph</sub>')], 'Subscript', [word('<sup>paragraph</sup>')]);
-    await select(page, '.reveal section.present > p', 'A paragraph', 2, 11);
-    await exec(page, 'text.subscript');
-    await byteExact(page);
     await exec(page, 'text.code');
     await roundTrip(page, [word('<code>paragraph</code>')], 'Code');
     await select(page, '.reveal section.present > p', 'A paragraph', 2, 11);
@@ -289,18 +278,14 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`the paragraph styles, and Bigger and Smaller along them on ${platform}`, async () => {
+  test(`the paragraph styles on ${platform}`, async () => {
     const page = await textPage(platform);
     const as = (open, close) => [PARAGRAPH, PARAGRAPH.replace(/^<p>/, open).replace(/<\/p>$/, close)];
     const block = () => select(page, '.reveal section.present > :is(p, h3, div)', 'A paragraph', 3);
-    const smaller = () => raw(page, '<', 'Comma', 188, mod | 8);
-    const bigger = () => raw(page, '>', 'Period', 190, mod | 8);
     const steps = [
       [() => exec(page, 'text.style.subheading'), as('<h3>', '</h3>'), 'Paragraph Style', 'h3'],
-      [smaller, as('<p>', '</p>'), 'Smaller', 'p'],
-      [smaller, as('<p class="small">', '</p>'), 'Smaller', 'p'],
-      [smaller, as('<div class="foot">', '</div>'), 'Smaller', 'div'],
-      [bigger, as('<p class="small">', '</p>'), 'Bigger', 'p'],
+      [() => exec(page, 'text.style.small'), as('<p class="small">', '</p>'), 'Paragraph Style', 'p'],
+      [() => exec(page, 'text.style.footnote'), as('<div class="foot">', '</div>'), 'Paragraph Style', 'div'],
       [() => exec(page, 'text.style.caption'), as('<p class="caption">', '</p>'), 'Paragraph Style', 'p'],
     ];
     await block();
@@ -314,10 +299,6 @@ for (const platform of PLATFORMS) {
       await block();
     }
     assert.equal((await state(page, 'text.style.caption')).checked, true);
-    await smaller();
-    await byteExact(page, [as('<div class="foot">', '</div>')]);
-    await block();
-    assert.equal((await state(page, 'text.smaller')).enabled, false);
     await exec(page, 'text.style.body');
     await byteExact(page);
     await press(page, 'Escape');

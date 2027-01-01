@@ -406,7 +406,7 @@ describe('the Edit menu in the order of Keynote', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`the list buttons of the Text pane make a selected paragraph a list and a selected list paragraphs (${platform})`, async (t) => {
+    if (platform === 'other') test(`the list buttons of the Text pane make a selected paragraph a list and a second press on the icon of a selected list makes it paragraphs (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       const p = '.reveal section.present > p:first-of-type';
       await clickText(page, p);
@@ -428,7 +428,7 @@ describe('the Edit menu in the order of Keynote', () => {
       await press(page, 'Escape');
       await frames(page);
       assert.equal((await state(page, 'text.list.ol')).checked, true);
-      await click(page, `${PANEL} [data-command="text.list.none"]`);
+      await click(page, `${PANEL} [data-command="text.list.ol"]`);
       await frames(page);
       await roundTrip(page, [[
         '<ol>\n    <li class="fragment" data-fragment-index="3">A first step</li>\n    <li class="fragment" data-final>A final step</li>\n  </ol>',

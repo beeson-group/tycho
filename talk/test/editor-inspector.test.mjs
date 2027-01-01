@@ -538,7 +538,7 @@ describe('the Text pane with several text blocks', () => {
       assert.deepEqual(await inspector(page), { panes: ['text', 'arrange'], style: 'Mixed', on: ['text.tone.text=true', 'text.align.left=true'] });
       await shiftClick(page, TITLE);
       await shiftClick(page, `${SLIDE} > ol > li`);
-      assert.deepEqual((await inspector(page)).on, ['text.tone.text=true', 'text.align.left=true', 'text.list.none=mixed', 'text.list.ol=mixed']);
+      assert.deepEqual((await inspector(page)).on, ['text.tone.text=true', 'text.align.left=true', 'text.list.ol=mixed']);
       await shiftClick(page, `${SLIDE} > div.math`);
       assert.deepEqual((await inspector(page)).panes, ['arrange']);
       await byteExact(page);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { click, editorPage, frames, places, press, render, showPane, state, type, undo, VALUE } from './helpers/editor.mjs';
+import { click, editorPage, frames, places, press, render, showPane, type, undo, VALUE } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-locks.html';
 const LINE = 'section > p:nth-of-type(4)';
@@ -181,27 +181,6 @@ test('only the controls that an object has are displayed: a heading, a cell, a t
     await mark(page, selector, 1);
     assert.deepEqual(await names(page), [...style, ...FONT, ...TONES, ...ALIGNMENT, ...more], selector);
   }
-  assert.equal(await render(page), page.source);
-  assert.deepEqual(page.errors, []);
-});
-
-test('Color at a Step… of the menu selects the words of a caret and of an object, and opens the menu of Step', async (t) => {
-  const page = await open(t, SIZES[0][1]);
-  for (const [object, words] of [[false, 'first'], [true, 'A first line']]) {
-    await mark(page, LINE, 4);
-    if (object) {
-      await press(page, 'Escape');
-      await frames(page);
-      assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 1);
-    }
-    await exec(page, 'text.color');
-    await frames(page);
-    assert.equal(await page.evaluate('getSelection().toString()'), words);
-    assert.equal(await live(page, STEP), true);
-    assert.equal(await page.evaluate(`document.querySelector('${STEP}').getAttribute('aria-expanded')`), 'true');
-    await press(page, 'Escape');
-  }
-  assert.equal((await state(page, 'edit.undo')).enabled, false);
   assert.equal(await render(page), page.source);
   assert.deepEqual(page.errors, []);
 });

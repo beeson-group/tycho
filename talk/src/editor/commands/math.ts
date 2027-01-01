@@ -3,7 +3,7 @@ import { HOST } from '../app.ts';
 import { classesIn, mathLookup, suggestName, unwrapClass, wrapClass } from '../math.ts';
 import { isRuntimeClass } from '../render.ts';
 import { textTarget } from '../text/elements.ts';
-import { around, edit, formatted, inlineTargets, selectWords, setFormat, wordsSelected } from '../text/inline.ts';
+import { around, edit, formatted, inlineTargets, setFormat } from '../text/inline.ts';
 import { setStep, stepAt } from '../shown-steps.ts';
 import { describe, modelOf, writePlan, type Model } from '../steps.ts';
 import { openInsert, sheetTarget } from '../text/mathpop.ts';
@@ -343,12 +343,11 @@ export function install(app: App): void {
     enabled: (a) => inlineTargets(a).length > 0,
     run: async (a, arg) => {
       if (arg) return colorWords(a, arg as StepArg);
-      if (!wordsSelected(a)) selectWords(a);
       const { showFormat } = await import('../inspector/inspector.ts');
       showFormat(a, 'text');
       const step = document.querySelector<HTMLElement>('#beeson-edit-panel-format [aria-label="Step of the color"]:not(:disabled)');
       step?.scrollIntoView({ block: 'nearest' });
-      if (wordsSelected(a)) step?.click();
+      step?.click();
     },
   });
   c.define({

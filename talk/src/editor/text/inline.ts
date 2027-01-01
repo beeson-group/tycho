@@ -79,12 +79,7 @@ export function inlineTargets(app: App, notes = false, edge = false): Target[] {
 }
 
 export const wordsSelected = (app: App): boolean =>
-  app.selection.kind === 'text' && inlineTargets(app).length > 0 && (flow.spanTargets(app).length > 0 || !textTarget(app)?.range.collapsed);
-
-export function selectWords(app: App): void {
-  const targets = inlineTargets(app), a = targets[0], b = targets[targets.length - 1];
-  flow.select(app, [a.host, offsetIn(a.host, a.range.startContainer, a.range.startOffset)], [b.host, offsetIn(b.host, b.range.endContainer, b.range.endOffset)]);
-}
+  app.selection.kind === 'text' && inlineTargets(app).length > 0 && (flow.spanTargets(app).length > 0 || textTarget(app)?.range.collapsed === false);
 
 function wordsIn(range: Range): Node[] {
   const root = range.commonAncestorContainer;

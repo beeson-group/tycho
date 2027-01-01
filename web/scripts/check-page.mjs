@@ -238,30 +238,33 @@ try {
       await page.waitFor(SHOWN);
     }),
   );
-  await check('moves the shadow on the Moon of the toggle during both switches, and back to its place', async () => {
+  await check('moves the shadow on the Moon of the toggle during both switches, and back to its place, and not with reduced motion', async () => {
     await page.goto(address('page.html'));
     await page.waitFor(SHOWN);
+    const still = await evaluate(`matchMedia('(prefers-reduced-motion: reduce)').matches`);
     const switches = [];
     for (let k = 0; k < 2; k++) {
       await evaluate(`(() => {
         const moon = find('.theme-toggle path:last-child');
         const rest = moon.getAttribute('d');
         window.seen = { live: new Set(), lifted: new Set(), done: false };
+        const start = performance.now();
         const look = () => {
           seen.live.add(moon.getAttribute('d'));
           const lifted = document.querySelector('.theme-moon path:last-child');
           if (lifted) seen.lifted.add(lifted.getAttribute('d'));
-          seen.done = seen.live.size > 3 && moon.getAttribute('d') === rest && !lifted;
+          seen.done = ${still} ? performance.now() - start > 1500 : seen.live.size > 3 && moon.getAttribute('d') === rest && !lifted;
           if (!seen.done) requestAnimationFrame(look);
         };
         look();
       })()`);
       await press('.theme-toggle');
       await page.waitFor('seen.done');
-      switches.push(await evaluate(`[${DARK} ? 'dark' : 'light', seen.lifted.size > 3]`));
+      switches.push(await evaluate(`[${DARK} ? 'dark' : 'light', seen.live.size, seen.lifted.size]`));
     }
     await evaluate(`localStorage.removeItem('tycho-theme')`);
-    return switches.every(([theme, lifted]) => lifted === (theme === 'dark')) || switches;
+    const right = ([theme, live, lifted]) => (still ? live === 1 && lifted === 0 : live > 3 && (theme === 'dark' ? lifted > 3 : lifted === 0));
+    return (switches[0][0] !== switches[1][0] && switches.every(right)) || switches;
   });
   await check('changes the theme on a click of the toggle at 390 px as well', () => toggles(() => openPhone('alone.html')));
   await check('fits a phone of 390 px, with its Play button on the screen', async () => {

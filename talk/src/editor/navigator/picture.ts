@@ -29,6 +29,12 @@ function fileOf(url: string): Promise<string> {
   return file;
 }
 
+async function figureOf(url: string): Promise<string> {
+  const file = await fileOf(url.replace(/#|$/, '?$&'));
+  if (file === EMPTY) throw new Error(`${url} is missing`);
+  return file + new URL(url).hash;
+}
+
 const URLS = /url\(\s*(["']?)(?!["'\s]|data:|#)(.+?)\1\s*\)/gi;
 type Inlined = { text: string; images: string[] };
 async function inlined(text: string): Promise<Inlined> {
@@ -106,10 +112,7 @@ function boxesOf(wrap: HTMLElement, root: ShadowRoot): Map<Element, Box> {
   document.body.append(host);
   inside.append(wrap);
   try {
-    return new Map(shown.map((el) => {
-      const { width, height } = getComputedStyle(el);
-      return [el, { width, height }];
-    }));
+    return new Map(shown.map((el) => [el, getComputedStyle(el)] as const).map(([el, { width, height }]) => [el, { width, height }]));
   } finally {
     root.append(wrap);
     host.remove();
@@ -125,16 +128,13 @@ async function loaded(url: string, box: Box, scale: number): Promise<Loaded> {
   await image.decode();
   const { naturalWidth: width, naturalHeight: height } = image;
   if (!width || !height) throw new Error(`${url} has no size`);
-  const most = Math.max(1, scale * Math.max(inPixels(box.width), (inPixels(box.height) * width) / height));
-  const vector = /\.svg\b/i.test(url);
-  const across = vector ? most : Math.min(width, most);
+  if (/\.svg\b/i.test(url)) return { data: await figureOf(url), width, height, density: 1 };
+  const across = Math.min(width, Math.max(1, scale * Math.max(inPixels(box.width), (inPixels(box.height) * width) / height)));
   const pen = penOf(across, (across * height) / width);
   const { width: resizeWidth, height: resizeHeight } = pen.canvas;
-  if (!vector && across < width) {
-    const small = await createImageBitmap(image, { resizeWidth, resizeHeight, resizeQuality: 'high' });
-    pen.drawImage(small, 0, 0);
-    small.close();
-  } else pen.drawImage(image, 0, 0, resizeWidth, resizeHeight);
+  const small = await createImageBitmap(image, { resizeWidth, resizeHeight, resizeQuality: 'high' });
+  pen.drawImage(small, 0, 0);
+  small.close();
   return { data: await dataOf(await blobOf(pen.canvas, /\.jpe?g\b/i.test(url) ? 'image/jpeg' : 'image/png')), width, height, density: resizeWidth / width };
 }
 
@@ -187,7 +187,7 @@ async function selfContained(page: Document, wrap: HTMLElement, boxes: Map<Eleme
   }
   for (const el of copy.querySelectorAll('image')) {
     const href = el.getAttribute('href') ?? el.getAttribute('xlink:href') ?? '';
-    if (href && !href.startsWith('data:') && own(el)) jobs.push(fileOf(new URL(href, document.baseURI).href).then((data) => el.setAttribute('href', data)));
+    if (href && !href.startsWith('data:') && own(el)) jobs.push(figureOf(new URL(href, document.baseURI).href).then((data) => el.setAttribute('href', data)));
   }
   await Promise.all(jobs);
   return { copy, images };

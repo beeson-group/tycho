@@ -485,7 +485,7 @@ abstract class Pictures {
   protected readonly inView = new Set<HTMLElement>();
   protected readonly shown = new Set<HTMLElement>();
   protected readonly folded = new Set<HTMLElement>();
-  taken = new WeakMap<Element, HTMLImageElement>();
+  readonly taken = new WeakMap<Element, HTMLImageElement>();
   protected listShown = true;
   width: number;
   protected readonly seenBy: IntersectionObserver[];
@@ -607,14 +607,15 @@ export class Copies extends Pictures {
   }
 
   hide(): void {
-    this.setHosts(new Map());
-    this.taken = new WeakMap();
+    for (const seen of this.seenBy) seen.disconnect();
+    this.inView.clear();
+    this.shown.clear();
+    for (const host of this.hosts.values()) host.setAttribute('data-away', '');
+    this.hosts.clear();
   }
 
   protected dropped(_slide: Element, host: HTMLElement): void {
     this.copied.delete(host);
-    host.setAttribute('data-away', '');
-    host.shadowRoot?.replaceChildren();
   }
 
   copyDrawn(): void {

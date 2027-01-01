@@ -390,6 +390,15 @@ const STATES = {
     start: ({ git, fails }) => (fails('cherry-pick', 'other'), git('checkout', '--ours', 'same.txt'), git('add', 'same.txt')),
     end: ({ git }) => git('cherry-pick', '--abort'),
   },
+  'a commit of a cherry-pick before the next one': {
+    said: 'Cherry-pick in progress',
+    start: ({ git, fails }) => (
+      fails('cherry-pick', 'other', ':/^one'),
+      git('checkout', '--ours', 'same.txt'),
+      git('commit', '-q', '--allow-empty', '-am', 'Picked')
+    ),
+    end: ({ git }) => git('cherry-pick', '--quit'),
+  },
   'Revert in progress': {
     start: ({ git, fails }) => (fails('revert', '--no-edit', ':/^one'), git('checkout', '--ours', 'same.txt'), git('add', 'same.txt')),
     end: ({ git }) => git('revert', '--abort'),
@@ -454,15 +463,27 @@ for (const format of ['files', 'reftable'])
 test('what is staged while a backup is made stays staged and is not committed', TIME, async (t) => {
   const on = await connected(t);
   let minutes = 0;
-  for (const command of ['rev-parse --git-path index', 'add', 'write-tree', 'commit-tree']) {
+  for (const [command, state] of [
+    ['rev-parse --git-path index', 'A '],
+    ['add', 'AM'],
+    ['write-tree', 'AM'],
+    ['commit-tree', 'AM'],
+  ]) {
     const file = `${command.split(' ')[0]}.txt`;
     const before = on.head();
     on.write('notes.txt', `${command}\n`);
     on.write(file, 'first\n');
-    on.justBefore(command, `cd '${on.dir}'`, 'unset GIT_INDEX_FILE', `echo staged > ${file}`, `$GIT add ${file}`, `echo changed > ${file}`);
+    on.justBefore(
+      command,
+      `cd '${on.dir}'`,
+      'unset GIT_INDEX_FILE',
+      `echo staged > ${file}`,
+      `$GIT add ${file}`,
+      state === 'AM' ? `echo changed > ${file}` : '',
+    );
     await on.tick(minutes);
     assert.equal(on.head(), before, command);
-    assert.ok(names(on.git('status', '--porcelain')).includes(`AM ${file}`), command);
+    assert.ok(names(on.git('status', '--porcelain')).includes(`${state} ${file}`), command);
     assert.equal(on.git('show', `:${file}`), 'staged', command);
     assert.deepEqual(await on.tick(minutes + 15), [], command);
     on.git('commit', '-qm', 'Staged');
@@ -486,6 +507,7 @@ test('a commit that the person makes while a backup is made is kept, and nothing
 
 test('a change of the same size in the same second as the commit before is backed up', TIME, async (t) => {
   const on = await connected(t);
+  on.git('config', 'core.trustctime', 'false');
   on.write('notes.txt', 'one\n');
   const at = new Date(Math.floor(Date.now() / 1000) * 1000);
   const same = () => [join(on.dir, 'notes.txt'), join(on.dir, '.git', 'index')].forEach((file) => utimesSync(file, at, at));

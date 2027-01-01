@@ -9,6 +9,10 @@ export const render = (page) => page.evaluate('window.BeesonEditor.render()');
 export const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
 export const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)})`);
 
+export const places = (page, changed = '.ed-num') => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector *')]
+  .filter((el) => !el.closest('${changed}') && !el.closest('svg') && el.getClientRects().length)
+  .map((el) => { const r = el.getBoundingClientRect(); return [el.localName + '.' + el.className, r.left, r.top, r.width, r.height].join(' '); })`);
+
 const BITS = { Alt: 1, Ctrl: 2, Meta: 4, Shift: 8 };
 
 const NAMED = {

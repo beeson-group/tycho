@@ -7,8 +7,8 @@ export type Match = (el: Element) => boolean;
 
 const tagIs = (...tags: string[]): Match => (el) => tags.includes(el.localName);
 
-export const TONES = ['accent', 'violet', 'blue', 'red', 'subtle', 'muted', 'text'] as const;
-export type Tone = (typeof TONES)[number];
+export const TONES = { text: 'Text', subtle: 'Subtle', muted: 'Muted', accent: 'Accent', violet: 'Violet', blue: 'Blue', red: 'Red' } as const;
+export type Tone = keyof typeof TONES;
 
 export const isTone: Match = (el) => el.localName === 'span' && el.classList.length === 1 && el.classList[0].startsWith('tone-');
 

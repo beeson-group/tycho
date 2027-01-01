@@ -50,6 +50,7 @@ const isInt = (x: unknown): x is number => Number.isSafeInteger(x) && (x as numb
 const bytesOf = (x: unknown) => Buffer.byteLength(JSON.stringify(x));
 const headBytes = (t: Comment) => bytesOf({ ...t, replies: [] }) + 1;
 const replyBytes = (r: CommentReply) => bytesOf(r) + 1;
+const othersBytes = (others: Other[]) => others.reduce((n, other) => n + bytesOf(other) + 1, 0);
 const tooLarge = () => fail(413, 'the comments of the deck are too large');
 const copyKept = (k: Kept): Kept => (typeof k === 'string' ? unsliced(k) : { tag: unsliced(k.tag), sum: k.sum });
 const copyRemoved = (r: NonNullable<Anchored['removed']>) => (r.slide === undefined ? { text: r.text && copyKept(r.text) } : { text: r.text && copyKept(r.text), slide: copyKept(r.slide) });
@@ -201,7 +202,7 @@ export class Comments {
     const text = withMentions(body.text);
     if (isFailure(text)) return text;
     if (this.locked) return readOnly();
-    if (this.threads.size >= this.maxThreads) return fail(409, `a deck has at most ${this.maxThreads} threads`);
+    if (this.threads.size + this.others.length >= this.maxThreads) return fail(409, `a deck has at most ${this.maxThreads} threads`);
     if (this.bytes + bytesOf(text) > this.maxBytes) return tooLarge();
     const n = typeof body.base === 'string' ? this.authority.reach(body.base) : null;
     if (n === null) return fail(409, 'base is not in the log, read the deck again');
@@ -371,14 +372,14 @@ export class Comments {
     for (const t of changed) t.mentions = mentionsOf(t);
     this.threads = new Map(merged.map((t) => [t.id, t]));
     this.heads = new Map();
-    this.bytes = 0;
+    this.bytes = othersBytes(others);
     for (const t of merged) {
       this.recount(t);
       for (const r of t.replies) this.bytes += replyBytes(r);
     }
     fresh.forEach((t, k) => this.setAnchors(t, placed[k]));
     const undo = () => Object.assign(this, before);
-    const failed = merged.length > this.maxThreads || this.bytes > this.maxBytes ? (undo(), tooLarge()) : this.commit([...changed.map((t) => t.id), ...gone], undo, NOT_SAVED);
+    const failed = merged.length + others.length > this.maxThreads || this.bytes > this.maxBytes ? (undo(), tooLarge()) : this.commit([...changed.map((t) => t.id), ...gone], undo, NOT_SAVED);
     if (failed) throw new Error(failed.error);
     for (const id of gone) this.checks.delete(id);
   }
@@ -517,6 +518,7 @@ export class Comments {
       if (check) this.checks.set(t.id, check);
       else this.checks.delete(t.id);
     }
+    this.bytes = othersBytes(this.others);
     for (const t of this.threads.values()) {
       this.recount(t);
       for (const r of t.replies) this.bytes += replyBytes(r);

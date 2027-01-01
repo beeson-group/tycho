@@ -1140,6 +1140,38 @@ test('merged comments above the limits are refused as a whole', (t) => {
   assert.equal(here.words(), before);
 });
 
+test('entries of a newer version count in the limits of the comments, and the written file is read again', (t) => {
+  const polls = (n, from = 0) => Array.from({ length: n }, (_, k) => ({ id: `poll-${from + k}`, votes: 1 }));
+  const dir = sessionDir(t);
+  const { authority, comments } = open(dir, DECK);
+  const { id } = comments.add(ANN, onDeck(authority, 'one'));
+  const sent = (others) => ({ ...comments.shared(), comments: [...comments.shared().comments, ...others] });
+  const before = comments.words();
+  assert.throws(() => comments.merge(null, sent(polls(2000))), /too large/);
+  assert.equal(comments.words(), before);
+  comments.merge(null, sent(polls(1999)));
+  assert.equal(comments.add(ANN, onDeck(authority, 'two')).status, 409);
+  comments.stopSync();
+  const again = open(dir, DECK).comments.shared().comments;
+  assert.deepEqual([again.length, again[0].id], [2000, id]);
+  assert.deepEqual(readdirSync(dir).filter((name) => name.startsWith('comments-unreadable')), []);
+});
+
+test('the bytes of entries of a newer version count in the limits of the comments, also after a start', (t) => {
+  const dir = sessionDir(t);
+  const first = open(dir, DECK, { maxBytes: 5000 });
+  const large = (size) => ({ sum: first.comments.shared().sum, comments: [{ id: 'poll', words: 'x'.repeat(size) }] });
+  assert.throws(() => first.comments.merge(null, large(5000)), /too large/);
+  first.comments.merge(null, large(4000));
+  const add = ({ authority, comments }) => comments.add(ANN, onDeck(authority, 'y'.repeat(1000))).status;
+  assert.equal(add(first), 413);
+  first.comments.stopSync();
+  const second = open(dir, DECK, { maxBytes: 5000 });
+  assert.equal(add(second), 413);
+  second.comments.merge(large(4000), { ...large(0), comments: [] });
+  assert.equal(add(second), undefined);
+});
+
 test('fields and entries of a newer version are merged, and are written again with the comments', (t) => {
   const dir = sessionDir(t);
   const first = open(dir, DECK);

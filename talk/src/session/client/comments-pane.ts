@@ -193,7 +193,7 @@ class Pane {
     const want = this.groupsOf('open', open, places);
     if (!want.length) want.push(this.empty);
     want.push(this.fold, ...this.groupsOf('resolved', this.unfolded ? resolved : [], places));
-    this.fold.hidden = !resolved.length;
+    if (this.fold.hidden !== !resolved.length) this.fold.hidden = !resolved.length;
     const count = `${resolved.length} resolved`;
     if (this.count.textContent !== count) this.count.textContent = count;
     if (this.fold.getAttribute('aria-expanded') !== String(this.unfolded)) this.fold.setAttribute('aria-expanded', String(this.unfolded));
@@ -1140,7 +1140,7 @@ export function install(client: Client): void {
     id: 'view.commentBadges',
     label: 'Comment Badges',
     keys: { mac: ['Shift+C'], other: ['Shift+C'] },
-    menu: { bar: 'View', group: 'guides', order: 55 },
+    menu: { bar: 'View', group: 'badges', order: 55 },
     checked: () => badges.shown,
     run: () => badges.toggle(),
   });

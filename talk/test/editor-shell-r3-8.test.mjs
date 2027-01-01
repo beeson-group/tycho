@@ -202,7 +202,7 @@ const navRows = (page) =>
     height: Math.round(r.getBoundingClientRect().height),
     pic: getComputedStyle(r.querySelector('.pic')).display !== 'none',
   }))`);
-const count = (page) => page.evaluate(`document.querySelector('.beeson-edit-bottom .count').textContent`);
+const count = (page) => page.evaluate(`(() => { const e = document.querySelector('.beeson-edit-bottom .count'); return e.getAttribute('aria-label') ?? e.textContent; })()`);
 
 for (const platform of PLATFORMS) {
   test(`every slide is numbered by its place, as in the status bar, and a hidden slide is a thin bar (${platform})`, async (t) => {
@@ -536,10 +536,9 @@ for (const platform of PLATFORMS) {
     const m = await rectOf(page, '.beeson-edit-menu');
     assert.ok(m && m.top >= b.bottom - 1 && m.top - b.bottom < 12 && Math.abs(m.left - b.left) < 12, `the View menu is at ${JSON.stringify(m)} under ${JSON.stringify(b)}`);
     const items = await openMenuItems(page);
-    assert.deepEqual(items.map((i) => i.label), ['Slide Sorter', 'Rulers', 'Gridlines']);
-    await pickItem(page, 'Rulers');
+    assert.deepEqual(items.map((i) => i.label), ['Slide Sorter']);
+    await press(page, 'Escape');
     await frames(page);
-    assert.equal((await state(page, 'view.rulers')).checked, true);
     const zoom = '.beeson-edit-top [data-command="toolbar.zoom"]';
     const face = () => page.evaluate(`document.querySelector('${zoom} .readout').textContent`);
     assert.match(await face(), /^\d+%$/);

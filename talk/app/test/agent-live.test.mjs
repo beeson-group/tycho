@@ -1102,10 +1102,12 @@ await locked(${JSON.stringify(work)}, async () => {
   rmSync(${JSON.stringify(inside)});
 });`;
   let child = null;
+  let exited = null;
   const realRm = fs.rmSync;
   fs.rmSync = function (target, ...rest) {
     if (target === lock && !child && fs.readFileSync(lock, 'utf8') === staleToken) {
       child = spawn(process.execPath, ['--input-type=module', '-e', childScript], { stdio: 'inherit' });
+      exited = new Promise((done) => child.on('exit', done));
       const until = Date.now() + 1500;
       while (!fs.existsSync(childIn) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
     }
@@ -1122,7 +1124,7 @@ await locked(${JSON.stringify(work)}, async () => {
     rmSync(inside);
   });
   assert.ok(child, 'a second process came for the stale lock while it was taken over');
-  assert.equal(await new Promise((done) => child.on('exit', done)), 0);
+  assert.equal(await exited, 0);
 });
 
 test('the verifier finds slides as the editor does, follows the slides of Reveal, and rechecks every slide when the head or a staged file changes', async (t) => {

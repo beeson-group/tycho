@@ -902,7 +902,6 @@ describe('table bars and zoom keys during a preview', () => {
     handle: '.beeson-overlay .beeson-handle',
     bar: '.beeson-table-bars .bar',
     grip: '.beeson-table-bars .beeson-grip',
-    fill: '.beeson-table-bars .fill',
     corner: '.beeson-table-bars .corner',
   };
   const drawn = {};

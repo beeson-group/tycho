@@ -7,7 +7,7 @@ import { contentWithTex, mathLookup } from '../math.ts';
 import { emptySlot } from '../media/actions.ts';
 import { textStyle } from '../model/templates.ts';
 import {
-  CELL, GRID, MOST, around, fillLine, boxOf, cellAfter, cellBeside, cellHtml, cellOver, columnName, columnsOf, emptyRows, gridOf, grow, hasHeader, numericOf, sortOrder,
+  CELL, GRID, MOST, around, boxOf, cellAfter, cellBeside, cellHtml, cellOver, columnName, columnsOf, emptyRows, gridOf, grow, hasHeader,
   CELLS, editorHeads, parseEditorTable, parseHtmlTable, parseTabular, placeOf, placesOf, rowHtml, spotsIn, tableHtml, type Box, type Place,
 } from '../table.ts';
 import { offsetIn, selectIn } from '../text/elements.ts';
@@ -40,14 +40,11 @@ html.beeson-editing .reveal .slides :is(td,th)[contenteditable="true"]:focus{out
 dialog.beeson-table-size .fields{display:grid;grid-template-columns:auto 72px;gap:8px 12px;align-items:center;margin:4px 0 18px}
 dialog.beeson-table-size .fields input{box-sizing:border-box;width:100%;padding:3px 6px;border:1px solid var(--ed-control-line);border-radius:6px;background:var(--ed-field,var(--ed-control));color:var(--ed-text);font:inherit;font-variant-numeric:tabular-nums}
 dialog.beeson-table-size .fields input:focus-visible{outline:3px solid var(--ed-focus);outline-offset:0}
-.beeson-table-bars .fill{width:11px;height:11px;border-radius:50%;background:#ffc400;box-shadow:0 0 0 1.5px #fff,0 0 0 2.5px #0006;cursor:crosshair;touch-action:none}
 .beeson-table-bars .corner{width:11px;height:11px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px #444,0 0 0 2px #0004;touch-action:none}
-.beeson-table-bars .corner[data-corner="upper-left"]{cursor:nwse-resize}
-.beeson-table-bars .corner:not([data-corner="upper-left"]){cursor:nesw-resize}
-.beeson-table-bars :is(.fill,.corner,.spread,.beeson-grip)[hidden]{display:none}
+.beeson-table-bars .corner:is([data-corner="upper-left"],[data-corner="lower-right"]){cursor:nwse-resize}
+.beeson-table-bars .corner:is([data-corner="upper-right"],[data-corner="lower-left"]){cursor:nesw-resize}
+.beeson-table-bars :is(.corner,.beeson-grip)[hidden]{display:none}
 .beeson-table-bars .beeson-grip{box-sizing:content-box}
-.beeson-table-bars .spread{border:2px dashed #e0a800;border-radius:2px;pointer-events:none}
-html.beeson-autofilling,html.beeson-autofilling *{cursor:crosshair!important}
 .beeson-table-bars{position:fixed;inset:0;z-index:52;pointer-events:none}
 .beeson-table-bars[hidden]{display:none}
 .beeson-table-bars>*{position:fixed;box-sizing:border-box;pointer-events:auto;cursor:default}
@@ -66,8 +63,6 @@ html.beeson-autofilling,html.beeson-autofilling *{cursor:crosshair!important}
 .beeson-table-bars .grips{position:static}
 .beeson-table-bars .grip{position:fixed;cursor:col-resize;touch-action:none}
 .beeson-table-bars .grip::after{content:"";position:absolute;right:2px;top:3px;bottom:0;width:1px;background:#fff;box-shadow:0 0 0 1px #0008;opacity:0}
-.beeson-table-bars .grips.rows .grip{cursor:row-resize}
-.beeson-table-bars .grips.rows .grip::after{right:0;left:0;top:50%;bottom:auto;width:auto;height:1px}
 .beeson-table-bars .grip:hover::after,.beeson-table-bars .grip.on::after{opacity:1}
 .beeson-table-bars .drop{border-radius:1.5px;background:#fff;box-shadow:0 0 0 1px #0008;pointer-events:none}
 .beeson-table-bars .drop[hidden]{display:none}
@@ -77,7 +72,6 @@ html.beeson-autofilling,html.beeson-autofilling *{cursor:crosshair!important}
 html.beeson-line-moving,html.beeson-line-moving *{cursor:grabbing!important}
 html.beeson-line-refused,html.beeson-line-refused *{cursor:not-allowed!important}
 html.beeson-column-resizing,html.beeson-column-resizing *{cursor:col-resize!important}
-html.beeson-row-resizing,html.beeson-row-resizing *{cursor:row-resize!important}
 html.beeson-cell-range .reveal *{user-select:none!important;-webkit-user-select:none!important}
 .beeson-table-bars .cell.range{border-width:${FRAME_RANGE}px;background:color-mix(in srgb,var(--text) 10%,transparent)}
 `;
@@ -102,8 +96,6 @@ export function cellAt(app: App): HTMLTableCellElement | null {
 
 let cellRange: { anchor: HTMLTableCellElement; focus: HTMLTableCellElement } | null = null;
 let caretCell: HTMLTableCellElement | null = null;
-let reaching: { table: HTMLTableElement; box: Box } | null = null;
-export const fillRange = (table: HTMLTableElement): Box | null => (reaching?.table === table ? reaching.box : null);
 
 function syncCell(app: App): void {
   const c = cellAt(app);
@@ -243,46 +235,17 @@ function baseOf(app: App, parent: Element): string {
 
 const right = (cell: Element) => (cell as HTMLElement).style.textAlign === 'right';
 
-function cellText(cell: Element, delimiters = false): string {
+function cellText(cell: Element): string {
   const tex = mathLookup();
   let out = '';
   const walk = (n: Node) => {
     const info = n instanceof Element && n.localName === 'mjx-container' ? tex(n) : undefined;
-    if (info !== undefined) out += info ? (delimiters ? info.open + info.tex + info.close : info.tex) : '';
+    if (info !== undefined) out += info ? info.open + info.tex + info.close : '';
     else if (n.nodeType === 3) out += (n as Text).data;
     else n.childNodes.forEach(walk);
   };
   walk(cell);
   return out;
-}
-
-const numbersOf = (table: HTMLTableElement): boolean[] => numericOf(table, cellText);
-
-function sortable(table: HTMLTableElement): HTMLTableRowElement[] | null {
-  const body = table.tBodies[0];
-  if (!body) return null;
-  const rows = [...body.rows];
-  while (rows.length && rows[0].cells.length && [...rows[0].cells].every((c) => c.localName === 'th')) rows.shift();
-  if (rows.length < 2 || rows.some((tr) => [...tr.cells].some((c) => c.rowSpan !== 1))) return null;
-  return rows;
-}
-
-async function sortRows(app: App, t: Target, descending: boolean): Promise<void> {
-  const rows = sortable(t.table);
-  const col = t.box?.c0;
-  if (!rows || col === undefined) return;
-  const g = gridOf(t.table);
-  const all = [...t.table.rows];
-  const keys = rows.map((tr) => {
-    const s = g.grid[all.indexOf(tr)]?.[col];
-    return s ? cellText(s.cell) : '';
-  });
-  const order = sortOrder(keys, descending).map((i) => rows[i]);
-  const label = descending ? 'sort descending' : 'sort ascending';
-  for (const [i, tr] of order.entries()) {
-    const now = sortable(t.table)!;
-    if (now[i] !== tr) await app.doc.move(tr, now[i].parentElement!, now[i], label);
-  }
 }
 
 type Line = 'row' | 'column';
@@ -599,39 +562,6 @@ async function setHeader(app: App, t: Target, on: boolean): Promise<void> {
   if (caret) placeCaret(caret);
 }
 
-function alignNumbers(app: App, t: Target, on: boolean, box?: Box): void {
-  for (const p of misaligned(t, on, box)) app.doc.setTag(p.cell, { style: { 'text-align': right(p.cell) ? null : 'right' } }, 'align numbers');
-}
-
-function misaligned(t: Target, on: boolean, box?: Box): Place[] {
-  const numeric = numbersOf(t.table);
-  const shown = (p: Place) => !box || (p.row >= box.r0 && p.row <= box.r1 && p.col >= box.c0 && p.col <= box.c1);
-  return placesOf(t.table).flat().filter((p) => shown(p) && right(p.cell) !== (on && numeric[p.col]));
-}
-
-const alignBox = (t: Target) => (t.box && spotsIn(gridOf(t.table), t.box).length > 1 ? t.box : undefined);
-
-function numbersRight(t: Target | null): boolean {
-  if (!t) return false;
-  const numeric = numbersOf(t.table);
-  const cells = placesOf(t.table).flat().filter((p) => numeric[p.col]);
-  return cells.length > 0 && cells.every((p) => right(p.cell));
-}
-
-const RULE = 'rule-below';
-
-function ruledCells(t: Target): HTMLTableCellElement[] {
-  if (t.box) return [...new Set(spotsIn(gridOf(t.table), t.box).map((s) => s.cell))];
-  return t.cell ? [t.cell] : [];
-}
-
-const ruled = (t: Target | null) => !!t && ruledCells(t).length > 0 && ruledCells(t).every((cell) => cell.classList.contains(RULE));
-
-function ruleBelow(app: App, t: Target): void {
-  const on = !ruled(t);
-  for (const cell of ruledCells(t)) if (cell.classList.contains(RULE) !== on) app.doc.setTag(cell, { classes: { [RULE]: on } }, 'rule below');
-}
-
 async function mergeCells(app: App, t: Target): Promise<void> {
   const box = t.box!;
   const [first, ...rest] = spotsIn(gridOf(t.table), box);
@@ -696,69 +626,16 @@ function writeWidths(app: App, widths: Map<HTMLTableCellElement, number>, label:
   }
 }
 
-function firstRowIn(t: Target): Place[] {
-  const g = gridOf(t.table);
-  const box = t.box && t.box.c1 > t.box.c0 ? t.box : { c0: 0, c1: g.width - 1 };
-  return (g.spots[0] ?? []).filter((s) => s.col >= box.c0 && s.col + s.span - 1 <= box.c1);
-}
-
-function distributeColumns(app: App, t: Target): void {
-  const cells = firstRowIn(t);
-  const outer = cells.map((s) => (s.cell as HTMLElement).offsetWidth);
-  const each = outer.reduce((a, b) => a + b, 0) / cells.reduce((n, s) => n + s.span, 0);
-  writeWidths(app, new Map(cells.map((s, i) => [s.cell, each * s.span - (outer[i] - contentWidth(s.cell))])), 'distribute columns');
-}
-
-function rowsIn(t: Target): HTMLTableRowElement[] {
-  const rows = [...t.table.rows];
-  return t.box && t.box.r1 > t.box.r0 ? rows.slice(t.box.r0, t.box.r1 + 1) : rows;
-}
-
-function distributeRows(app: App, t: Target): void {
-  const rows = rowsIn(t);
-  const slides = app.slides() as HTMLElement;
-  const k = slides.offsetWidth ? slides.getBoundingClientRect().width / slides.offsetWidth : 1;
-  const high = (r: HTMLTableRowElement) => r.getBoundingClientRect().height / k;
-  const outer = rows.map(high);
-  const least = rows.map((r) => {
-    const kept = r.style.height;
-    r.style.height = '1px';
-    const h = high(r);
-    r.style.height = kept;
-    return h;
-  });
-  const each = Math.max(outer.reduce((a, b) => a + b, 0) / rows.length, ...least);
-  const write = (r: HTMLTableRowElement, h: number) => {
-    const text = `${Math.max(1, Math.round(h))}px`;
-    if (r.style.height !== text) app.doc.setTag(r, { style: { height: text } }, 'distribute rows');
-  };
-  for (const r of rows) write(r, each);
-  for (const r of rows) if (Math.abs(high(r) - each) >= 0.5) write(r, 2 * each - high(r));
-}
-
-function columnWidths(table: HTMLTableElement, nowrap: boolean, from = 0, to = Infinity): Map<HTMLTableCellElement, number> {
-  const g = gridOf(table);
+function columnWidths(table: HTMLTableElement): Map<HTMLTableCellElement, number> {
   const out = new Map<HTMLTableCellElement, number>();
-  for (const head of (g.spots[0] ?? []).filter((s) => s.span === 1 && s.col >= from && s.col <= to)) {
-    const column = g.grid.map((r) => r[head.col]).filter((s): s is Place => !!s && s.span === 1);
-    const kept = column.map((s) => [s.cell.style.whiteSpace, s.cell.style.width, s.cell.hasAttribute('style')] as const);
-    if (nowrap) for (const s of column) s.cell.style.whiteSpace = 'nowrap';
-    head.cell.style.width = '1px';
-    out.set(head.cell, contentWidth(head.cell));
-    column.forEach((s, i) => {
-      s.cell.style.whiteSpace = kept[i][0];
-      s.cell.style.width = kept[i][1];
-      if (!kept[i][2]) s.cell.removeAttribute('style');
-    });
+  for (const { cell } of (gridOf(table).spots[0] ?? []).filter((s) => s.span === 1)) {
+    const [width, styled] = [cell.style.width, cell.hasAttribute('style')];
+    cell.style.width = '1px';
+    out.set(cell, contentWidth(cell));
+    cell.style.width = width;
+    if (!styled) cell.removeAttribute('style');
   }
   return out;
-}
-
-const fitWidths = (t: Target) => new Map([...columnWidths(t.table, true, t.box?.c0, t.box?.c1)].map(([c, w]) => [c, Math.ceil(w - 0.01)]));
-
-function writtenHeights(app: App, t: Target): Element[] {
-  const rows = [...t.table.rows].slice(t.box?.r0 ?? 0, t.box ? t.box.r1 + 1 : undefined);
-  return rows.flatMap((tr) => [tr, ...tr.cells]).filter((el) => app.pairing?.elements.get(el)?.open && app.doc.tagState(el).style.height);
 }
 
 async function pasteCells(app: App, cell: HTMLTableCellElement, rows: string[][], asRange = false, markup = false): Promise<void> {
@@ -822,7 +699,7 @@ export function rangeText(t: Target): { plain: string; html: string } {
       const s = g.grid[r]?.[c];
       const own = s && s.row === r && s.col === c ? s.cell : null;
       const tag = s?.cell.localName === 'th' ? 'th' : 'td';
-      texts.push(own ? cellText(own, true) : '');
+      texts.push(own ? cellText(own) : '');
       row += `<${tag}>${own ? contentWithTex(own) : ''}</${tag}>`;
     }
     plain.push(texts.map(quote).join('\t'));
@@ -902,11 +779,7 @@ function cellItems(cell: HTMLTableCellElement): MenuItem[] {
     { rule: true },
     ...ids(['table.merge', 'table.unmerge']),
     { rule: true },
-    ...ids(['table.distributeRows', 'table.distributeColumns', 'table.fitRow', 'table.fitColumn']),
-    { rule: true },
-    ...ids(['table.sortAscending', 'table.sortDescending']),
-    { rule: true },
-    ...ids(['table.ruleBelow', 'table.header', 'table.numbersRight', 'table.autoAlign']),
+    ...ids(['table.header']),
     { rule: true },
     { command: 'steps.listDelivery' },
     { rule: true },
@@ -1078,13 +951,7 @@ function installBars(app: App): void {
   const addCol = round('Add Column', 'plus', (t) => app.commands.run('table.columnAfter', { cell: lastCell(t.table, 'column') }));
   const addRow = round('Add Row', 'plus', (t) => app.commands.run('table.rowBelow', { cell: lastCell(t.table, 'row') }));
   const grips = make('div', 'grips');
-  const rowGrips = make('div', 'grips rows');
-  const handle = make('div', 'fill');
-  handle.title = 'Drag to fill the cells beside the selection';
-  handle.hidden = true;
-  const spread = make('div', 'spread');
-  spread.hidden = true;
-  const corners = (['upper-left', 'upper-right', 'lower-left'] as const).map((name) => {
+  const corners = (['upper-left', 'upper-right', 'lower-left', 'lower-right'] as const).map((name) => {
     const c = make('div', 'corner');
     c.dataset.corner = name;
     c.title = 'Drag to extend or shorten the selection';
@@ -1102,7 +969,7 @@ function installBars(app: App): void {
   gapLine.hidden = true;
   const lift = make('div', 'lift');
   lift.hidden = true;
-  layer.append(cols, rows, grab, addCol, addRow, outline, rowGrips, grips, spread, ...corners, handle, ...sides, lift, gapLine);
+  layer.append(cols, rows, grab, addCol, addRow, outline, grips, ...corners, ...sides, lift, gapLine);
   document.body.append(layer);
   for (const type of ['pointerdown', 'mousedown']) layer.addEventListener(type, (ev) => ev.preventDefault());
 
@@ -1124,8 +991,8 @@ function installBars(app: App): void {
     ev.preventDefault();
     const arg = { cell: column ? anchor : focus };
     const ids = column
-      ? [['table.columnBefore', 'table.columnAfter'], ['table.moveColumnLeft', 'table.moveColumnRight'], ['table.deleteColumn'], ['table.distributeColumns', 'table.fitColumn'], ['table.sortAscending', 'table.sortDescending']]
-      : [['table.rowAbove', 'table.rowBelow'], ['table.moveRowUp', 'table.moveRowDown'], ['table.deleteRow'], ['table.distributeRows', 'table.fitRow']];
+      ? [['table.columnBefore', 'table.columnAfter'], ['table.moveColumnLeft', 'table.moveColumnRight'], ['table.deleteColumn']]
+      : [['table.rowAbove', 'table.rowBelow'], ['table.moveRowUp', 'table.moveRowDown'], ['table.deleteRow']];
     const items: MenuItem[] = ids.flatMap((group, k) => [...(k ? [{ rule: true as const }] : []), ...group.map((command) => ({ command, arg }))]);
     openMenu(app, items, { anchor: seg.getBoundingClientRect(), placement: column ? 'below' : 'beside', label: `${seg.title} menu` });
   };
@@ -1271,7 +1138,7 @@ function installBars(app: App): void {
     const cells = (gridOf(shown.table).spots[0] ?? []).map((s) => s.cell);
     const box = shown.table.getBoundingClientRect();
     const widths = cells.map(contentWidth);
-    const least = columnWidths(shown.table, false);
+    const least = columnWidths(shown.table);
     resize = {
       cells, widths, styles: cells.map((c) => c.style.width), least: cells.map((c, i) => Math.min(widths[i], Math.max(NARROWEST, least.get(c) ?? widths[i]))),
       i: Number(grip.dataset.grip), x: ev.clientX, scale: box.width / (shown.table.offsetWidth || 1) || 1, on: false,
@@ -1309,53 +1176,13 @@ function installBars(app: App): void {
   grips.addEventListener('pointercancel', () => drop(null));
   grips.addEventListener('lostpointercapture', () => drop(null));
 
-  let filling: { table: HTMLTableElement; from: Box; to: Box; x: number; y: number } | null = null;
-  handle.addEventListener('pointerdown', (ev) => {
-    if (!shown?.box || ev.button !== 0 || !rangeHeld(app)) return;
-    filling = { table: shown.table, from: shown.box, to: shown.box, x: ev.clientX, y: ev.clientY };
-    handle.setPointerCapture(ev.pointerId);
-    document.documentElement.classList.add('beeson-autofilling');
-  });
-  handle.addEventListener('pointermove', (ev) => {
-    if (!filling) return;
-    const to = reach(filling.table, filling.from, ev.clientX, ev.clientY);
-    Object.assign(filling, { x: ev.clientX, y: ev.clientY });
-    if (sameBox(to, filling.to)) return;
-    if (sameBox(filling.to, filling.from) && refusedDrag(app, 'edit.paste', filling.table)) {
-      filling = null;
-      reaching = null;
-      document.documentElement.classList.remove('beeson-autofilling');
-      app.invalidate('selection');
-      return;
-    }
-    filling.to = to;
-    reaching = { table: filling.table, box: to };
-    app.invalidate('selection');
-  });
-  const endFill = (ev: PointerEvent | null) => {
-    const f = filling;
-    if (!f) return;
-    filling = null;
-    reaching = null;
-    document.documentElement.classList.remove('beeson-autofilling');
-    const to = ev ? reach(f.table, f.from, ev.clientX, ev.clientY) : f.from;
-    if (sameBox(to, f.from) || refusedDrag(app, 'edit.paste', f.table)) return;
-    void app.history.transact('Autofill', () => autofill(app, f.table, f.from, to)).then(() => {
-      const a = cellOver(f.table, to.r0, to.c0);
-      const b = cellOver(f.table, to.r1, to.c1);
-      if (a && b) selectCells(app, a, b);
-    }).catch((e) => app.fail(e));
-  };
-  handle.addEventListener('pointerup', (ev) => endFill(ev));
-  handle.addEventListener('pointercancel', () => endFill(null));
-
   let stretching: { table: HTMLTableElement; row: number; col: number } | null = null;
   for (const c of corners) {
     c.addEventListener('pointerdown', (ev) => {
       const at = shown?.box;
       if (!at || !shown || ev.button !== 0 || !rangeHeld(app)) return;
-      const name = c.dataset.corner;
-      stretching = { table: shown.table, row: name === 'lower-left' ? at.r0 : at.r1, col: name === 'upper-right' ? at.c0 : at.c1 };
+      const name = c.dataset.corner ?? '';
+      stretching = { table: shown.table, row: name.startsWith('lower') ? at.r0 : at.r1, col: name.endsWith('right') ? at.c0 : at.c1 };
       c.setPointerCapture(ev.pointerId);
     });
     c.addEventListener('pointermove', (ev) => {
@@ -1438,50 +1265,6 @@ function installBars(app: App): void {
     g.addEventListener('lostpointercapture', () => end(null));
   }
 
-  let heightening: { tr: HTMLTableRowElement; tall: number; least: number; style: string; y: number; scale: number; on: boolean } | null = null;
-  const heightOf = (ev: PointerEvent): number | null => {
-    const r = heightening!;
-    const h = r.tall + (ev.clientY - r.y) / r.scale;
-    return h > r.least + 0.5 ? Math.round(h) : null;
-  };
-  rowGrips.addEventListener('pointerdown', (ev) => {
-    const grip = ev.target instanceof HTMLElement ? ev.target.closest<HTMLElement>('[data-row]') : null;
-    const tr = grip && shown ? shown.table.rows[Number(grip.dataset.row)] : null;
-    if (!grip || !tr || !shown || ev.button !== 0) return;
-    heightening = { tr, tall: tr.offsetHeight, least: leastHeight(tr), style: tr.style.height, y: ev.clientY, scale: shown.table.getBoundingClientRect().width / (shown.table.offsetWidth || 1) || 1, on: false };
-    grip.setPointerCapture(ev.pointerId);
-    grip.classList.add('on');
-    document.documentElement.classList.add('beeson-row-resizing');
-  });
-  rowGrips.addEventListener('pointermove', (ev) => {
-    const r = heightening;
-    if (!r || (!r.on && ev.clientY === r.y)) return;
-    if (!r.on && refusedDrag(app, 'arrange.setSize', r.tr.closest('table'))) {
-      heightening = null;
-      for (const g of rowGrips.children) g.classList.remove('on');
-      document.documentElement.classList.remove('beeson-row-resizing');
-      return;
-    }
-    r.on = true;
-    const h = heightOf(ev);
-    r.tr.style.height = h === null ? '' : `${h}px`;
-    overlay().draw();
-  });
-  const dropRow = (ev: PointerEvent | null) => {
-    const r = heightening;
-    if (!r) return;
-    const h = ev && r.on ? heightOf(ev) : undefined;
-    heightening = null;
-    for (const g of rowGrips.children) g.classList.remove('on');
-    document.documentElement.classList.remove('beeson-row-resizing');
-    r.tr.style.height = r.style;
-    if (h === undefined || (h === null ? !r.style : Math.abs(h - r.tall) < 0.5) || refusedDrag(app, 'arrange.setSize', r.tr.closest('table'))) return;
-    void app.history.transact('Resize Row', () => writeHeights(app, new Map([[r.tr, h]]), 'resize row')).catch((e) => app.fail(e));
-  };
-  rowGrips.addEventListener('pointerup', (ev) => dropRow(ev));
-  rowGrips.addEventListener('pointercancel', () => dropRow(null));
-  rowGrips.addEventListener('lostpointercapture', () => dropRow(null));
-
   const draw = () => {
     const t = shown;
     if (!t || !t.table.isConnected) return hide();
@@ -1512,21 +1295,12 @@ function installBars(app: App): void {
       }));
     }
     const coarse = coarsePointer();
-    const reach = Math.min(coarse ? 2 * GRIP : GRIP, ...rowBoxes.map((b) => b.height / 3));
+    const reach = Math.min(2 * GRIP, ...rowBoxes.map((b) => b.height / 3));
     first.forEach((s, i) => {
       const x = edges[s.col + s.span - 1][1];
       if (coarse) place(grips.children[i], x - reach / 2, top, reach, BAR);
       else place(grips.children[i], x - GRIP + 2, top, GRIP, box.bottom - top);
     });
-    if (rowGrips.children.length !== rowBoxes.length) {
-      rowGrips.replaceChildren(...rowBoxes.map((_, i) => {
-        const g = make('div', 'grip');
-        g.dataset.row = String(i);
-        g.title = 'Drag to resize the row';
-        return g;
-      }));
-    }
-    rowBoxes.forEach((b, i) => place(rowGrips.children[i], left, b.bottom - reach / 2, coarse ? BAR : box.right - left, reach));
     const gap = moving?.on && moving.table === t.table ? moving.to : null;
     gapLine.hidden = gap === null;
     if (gap !== null && moving!.kind === 'row') {
@@ -1546,7 +1320,6 @@ function installBars(app: App): void {
     outline.hidden = !at;
     const ranged = !!at && rangeHeld(app);
     outline.classList.toggle('range', ranged);
-    handle.hidden = !ranged && !filling;
     if (at) {
       const r = boxRect(t.table, at);
       const f = ranged ? FRAME_RANGE : FRAME;
@@ -1556,11 +1329,9 @@ function installBars(app: App): void {
       const out = (c: HTMLElement | undefined, side: 'Left' | 'Top' | 'Right' | 'Bottom') => !c || parseFloat(getComputedStyle(c)[`padding${side}`]) * k < f ? f : 0;
       const x0 = r.left - out(first, 'Left'), y0 = r.top - out(first, 'Top');
       place(outline, x0, y0, r.right + out(last, 'Right') - x0, r.bottom + out(last, 'Bottom') - y0);
-      if (filling) place(handle, filling.x - 5.5, filling.y - 5.5, 11, 11);
-      else if (!handle.hidden) place(handle, r.right - 5, r.bottom - 5, 11, 11);
-      const ends = { 'upper-left': [r.left, r.top], 'upper-right': [r.right, r.top], 'lower-left': [r.left, r.bottom] };
+      const ends = { 'upper-left': [r.left, r.top], 'upper-right': [r.right, r.top], 'lower-left': [r.left, r.bottom], 'lower-right': [r.right, r.bottom] };
       for (const c of corners) {
-        c.hidden = !ranged || !!filling;
+        c.hidden = !ranged;
         const [x, y] = ends[c.dataset.corner as keyof typeof ends];
         if (!c.hidden) place(c, x - 6, y - 6, 11, 11);
       }
@@ -1573,9 +1344,6 @@ function installBars(app: App): void {
       const y = h.includes('n') ? box.top : h.includes('s') ? box.bottom : (box.top + box.bottom) / 2;
       if (whole) g.style.cssText = `left:${x}px;top:${y}px`;
     }
-    const reached = filling && !sameBox(filling.to, filling.from) ? boxRect(filling.table, filling.to) : null;
-    spread.hidden = !reached;
-    if (reached) place(spread, reached.left - 2, reached.top - 2, reached.right - reached.left + 4, reached.bottom - reached.top + 4);
     if (v) layer.style.clipPath = `inset(${v.top}px ${innerWidth - v.right}px ${innerHeight - v.bottom}px ${v.left}px)`;
     frame = requestAnimationFrame(draw);
   };
@@ -1631,44 +1399,6 @@ function spotAt(table: HTMLTableElement, x: number, y: number): { row: number; c
   const row = rows.findIndex((r) => y < r.bottom);
   const col = edges.findIndex(([, r]) => x < r);
   return { row: Math.max(0, row < 0 ? rows.length - 1 : row), col: Math.max(0, col < 0 ? edges.length - 1 : col) };
-}
-
-const sameBox = (a: Box, b: Box) => a.r0 === b.r0 && a.c0 === b.c0 && a.r1 === b.r1 && a.c1 === b.c1;
-
-function reach(table: HTMLTableElement, from: Box, x: number, y: number): Box {
-  const { row, col } = spotAt(table, x, y);
-  const dr = row > from.r1 ? row - from.r1 : row < from.r0 ? from.r0 - row : 0;
-  const dc = col > from.c1 ? col - from.c1 : col < from.c0 ? from.c0 - col : 0;
-  if (dr && dr >= dc) return row > from.r1 ? { ...from, r1: row } : { ...from, r0: row };
-  if (dc) return col > from.c1 ? { ...from, c1: col } : { ...from, c0: col };
-  return from;
-}
-
-async function autofill(app: App, table: HTMLTableElement, from: Box, to: Box): Promise<void> {
-  const g = gridOf(table);
-  if (spotsIn(g, to).some((s) => s.rows > 1 || s.span > 1)) throw new Error('Autofill does not fill merged cells');
-  const content = (r: number, c: number) => {
-    const cell = g.grid[r]?.[c]?.cell;
-    return cell ? contentWithTex(cell) : '';
-  };
-  const write = async (r: number, c: number, html: string) => {
-    const cell = g.grid[r]?.[c]?.cell;
-    if (cell && contentWithTex(cell) !== html) await app.doc.setContent(cell, html, 'autofill');
-  };
-  const span = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
-  const vertical = to.r0 !== from.r0 || to.r1 !== from.r1;
-  const forward = vertical ? to.r1 > from.r1 : to.c1 > from.c1;
-  const count = vertical ? to.r1 - to.r0 - (from.r1 - from.r0) : to.c1 - to.c0 - (from.c1 - from.c0);
-  for (const across of vertical ? span(from.c0, from.c1) : span(from.r0, from.r1)) {
-    const along = vertical ? span(from.r0, from.r1) : span(from.c0, from.c1);
-    if (!forward) along.reverse();
-    const line = along.map((i) => (vertical ? content(i, across) : content(across, i)));
-    for (const [k, f] of fillLine(line, count).entries()) {
-      const i = forward ? along[along.length - 1] + 1 + k : along[along.length - 1] - 1 - k;
-      const html = 'text' in f ? f.text : line[f.copy];
-      await (vertical ? write(i, across, html) : write(across, i, html));
-    }
-  }
 }
 
 function lastCell(table: HTMLTableElement, kind: 'row' | 'column'): HTMLTableCellElement | null {
@@ -1830,15 +1560,6 @@ export function install(app: App): void {
     run: (a, arg) => deleteColumn(a, need(a, arg)),
   });
   c.define({
-    id: 'table.ruleBelow',
-    label: 'Rule Below',
-    menu: menu('options', 85.5),
-    enabled: withCell,
-    checked: (a) => ruled(targetOf(a)),
-    undoable: true,
-    run: (a, arg) => ruleBelow(a, need(a, arg)),
-  });
-  c.define({
     id: 'table.header',
     label: 'Header Row',
     menu: menu('options', 86),
@@ -1853,50 +1574,6 @@ export function install(app: App): void {
       return setHeader(a, t, !hasHeader(t.table));
     },
   });
-  c.define({
-    id: 'table.numbersRight',
-    label: 'Numbers at the Right',
-    menu: menu('options', 87),
-    enabled: (a, arg?: unknown) => {
-      const t = ready(a) ? targetOf(a, arg) : null;
-      return !!t && (numbersOf(t.table).some(Boolean) || placesOf(t.table).flat().some((p) => right(p.cell)));
-    },
-    checked: (a) => numbersRight(targetOf(a)),
-    undoable: true,
-    run: (a, arg) => {
-      const t = need(a, arg);
-      return alignNumbers(a, t, !numbersRight(t));
-    },
-  });
-  c.define({
-    id: 'table.autoAlign',
-    label: 'Auto-Align',
-    keys: { mac: ['Alt+Mod+U'], other: ['Alt+Shift+U'] },
-    in: ['text', 'canvas'],
-    menu: menu('options', 87.5),
-    enabled: (a, arg?: unknown) => {
-      const t = ready(a) ? targetOf(a, arg) : null;
-      return !!t && misaligned(t, true, alignBox(t)).length > 0;
-    },
-    undoable: true,
-    run: (a, arg) => {
-      const t = need(a, arg);
-      alignNumbers(a, t, true, alignBox(t));
-    },
-  });
-  const sortCommand = (id: string, label: string, order: number, descending: boolean) => c.define({
-    id,
-    label,
-    menu: menu('sort', order),
-    enabled: (a, arg?: unknown) => {
-      const t = ready(a) ? targetOf(a, arg) : null;
-      return !!t?.box && !!sortable(t.table);
-    },
-    undoable: true,
-    run: (a, arg) => sortRows(a, need(a, arg), descending),
-  });
-  sortCommand('table.sortAscending', 'Sort Ascending', 87.6, false);
-  sortCommand('table.sortDescending', 'Sort Descending', 87.7, true);
   for (const [kind, label] of [['rows', 'Set Row Count'], ['columns', 'Set Column Count']] as const) {
     c.define({
       id: `table.${kind}`,
@@ -1932,56 +1609,6 @@ export function install(app: App): void {
     enabled: (a, arg?: unknown) => ready(a) && unmergeable(targetOf(a, arg)),
     undoable: true,
     run: (a, arg) => unmergeCells(a, need(a, arg)),
-  });
-
-  c.define({
-    id: 'table.distributeRows',
-    label: 'Distribute Rows Evenly',
-    menu: menu('size', 79.84),
-    enabled: (a, arg?: unknown) => {
-      const t = ready(a) ? targetOf(a, arg) : null;
-      return !!t && rowsIn(t).length > 1;
-    },
-    undoable: true,
-    run: (a, arg) => distributeRows(a, need(a, arg)),
-  });
-  c.define({
-    id: 'table.distributeColumns',
-    label: 'Distribute Columns Evenly',
-    menu: menu('size', 79.85),
-    enabled: (a, arg?: unknown) => {
-      const t = ready(a) ? targetOf(a, arg) : null;
-      return !!t && firstRowIn(t).length > 1;
-    },
-    undoable: true,
-    run: (a, arg) => distributeColumns(a, need(a, arg)),
-  });
-  c.define({
-    id: 'table.fitColumn',
-    label: 'Resize Column to Fit Content',
-    menu: menu('size', 79.9),
-    enabled: (a, arg?: unknown) => {
-      const t = ready(a) ? targetOf(a, arg) : null;
-      return !!t && !!gridOf(t.table).spots[0]?.some((s) => s.span === 1 && (!t.box || (s.col >= t.box.c0 && s.col <= t.box.c1)));
-    },
-    undoable: true,
-    run: (a, arg) => {
-      const t = need(a, arg);
-      writeWidths(a, fitWidths(t), 'fit column');
-    },
-  });
-  c.define({
-    id: 'table.fitRow',
-    label: 'Resize Row to Fit Content',
-    menu: menu('size', 79.88),
-    enabled: (a, arg?: unknown) => {
-      const t = ready(a) ? targetOf(a, arg) : null;
-      return !!t && writtenHeights(a, t).length > 0;
-    },
-    undoable: true,
-    run: (a, arg) => {
-      for (const el of writtenHeights(a, need(a, arg))) a.doc.setTag(el, { style: { height: null } }, 'fit row');
-    },
   });
 
   const selectLine = (a: App, t: Target, kind: 'row' | 'column') => {

@@ -306,7 +306,6 @@ for (const platform of PLATFORMS) {
 }
 
 test('a label of the history is set in the title case of Apple, with short words in lowercase inside it', () => {
-  assert.equal(titled('resize column to fit content'), 'Resize Column to Fit Content');
   assert.equal(titled('typing'), 'Typing');
   assert.equal(titled('move to the back'), 'Move to the Back');
   assert.equal(titled('size of text and color'), 'Size of Text and Color');

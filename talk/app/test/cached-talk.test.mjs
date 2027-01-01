@@ -68,6 +68,22 @@ test('the cached talk is revealed with its History panel and is not loaded again
   assert.deepEqual(take(), ['cover', '/project/b?history', 'reveal']);
 });
 
+test('a talk whose page failed to load is loaded again by the next click', () => {
+  const { talk, take } = make();
+  talk.open('a');
+  talk.failed();
+  talk.drew('a');
+  talk.open('a');
+  assert.deepEqual(take(), ['/project/a', '/project/a']);
+  talk.drew('a');
+  assert.deepEqual(take(), ['reveal']);
+  talk.home();
+  talk.cache('b');
+  talk.failed();
+  talk.cache('b');
+  assert.deepEqual(take(), ['cover', '/project/b', '/project/b']);
+});
+
 test('the cached talk is given up when the memory runs short, and is cached again afterwards', () => {
   const { talk, take } = make();
   talk.cache('a');

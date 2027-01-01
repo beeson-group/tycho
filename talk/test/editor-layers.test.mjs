@@ -4,6 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { click, clickText, drag, frames, press, render, saveAndReopen, state } from './helpers/editor.mjs';
+import { layers, pickLayer, selectedLayers } from './helpers/layers.mjs';
 
 describe('layer commands for an element in the flow', () => {
   const DECK = 'test-deck.html';
@@ -16,8 +17,6 @@ describe('layer commands for an element in the flow', () => {
   const P = '.reveal section.present > p';
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const PLATE = [...readFileSync(LAYOUTS, 'utf8').matchAll(/<section[\s\S]*?<\/section>/g)].findIndex((m) => m[0].includes('A figure slide with a paper image'));
-  const ROW = '.beeson-edit-objects .row';
-  const LIST_KEY = { mac: 'Mod+Shift+L', other: 'Alt+F10' };
 
   let browser;
   let offline;
@@ -78,8 +77,6 @@ describe('layer commands for an element in the flow', () => {
   const hit = document.elementsFromPoint(${at.x}, ${at.y}).find((e) => e.closest('.reveal section.present'));
   return hit ? (hit.closest(${js(P)}) ? 'p' : hit.localName) : null;
 })()`);
-
-  const rows = (page) => page.evaluate(`[...document.querySelectorAll(${js(ROW)})].map((r) => r.querySelector('.name').textContent)`);
 
   const drawnInDeck = (page) => page.evaluate(`(() => {
   const slides = [...document.querySelectorAll('.reveal .slides section')].filter((x) => x.textContent.includes('Figures are first'));
@@ -144,9 +141,7 @@ describe('layer commands for an element in the flow', () => {
       await checkEdit(page, front, dragged);
       await frames(page);
       assert.equal(await drawnAt(page, at), 'p');
-      await press(page, LIST_KEY[platform]);
-      await frames(page);
-      assert.equal((await rows(page))[0], 'Text: Export your matplotlib figure with…', 'the object list does not show the paragraph in front');
+      assert.match((await layers(page))[0], /^Export your matplotlib figure with/, 'the paragraph is not in front');
 
       const file = `.r13-1-${platform}.html`;
       writeFileSync(file, front);
@@ -287,7 +282,6 @@ describe('layer commands for an element in the flow', () => {
     await frames(page);
     assert.deepEqual(await selected(page), ['p']);
   }
-  const rowOf = (page, name) => page.evaluate(`(() => { const rs = [...document.querySelectorAll(${js(ROW)})]; const r = rs.find((x) => x.querySelector('.name').textContent.startsWith(${js(name)})).getBoundingClientRect(); const all = rs.map((x) => x.getBoundingClientRect()); return { x: r.left + 60, y: r.top + r.height / 2, own: r.top, top: all[0].top, bottom: all.at(-1).bottom }; })()`);
 
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`${platform}: a paragraph that is not moved is put back to the style of the file by Send Backward and Bring Forward`, async (t) => {
@@ -319,23 +313,6 @@ describe('layer commands for an element in the flow', () => {
       assert.equal(text, page.source);
     });
 
-    if (platform === 'other') test(`${platform}: a paragraph dragged in the object list to the front and back over the heading keeps the style of the file`, async (t) => {
-      const page = await load(t, platform);
-      await press(page, LIST_KEY[platform]);
-      await frames(page);
-      const NAME = 'Text: Export your matplotlib';
-      let at = await rowOf(page, NAME);
-      await drag(page, { x: at.x, y: at.y }, { dy: at.top + 2 - at.y, steps: 8 });
-      await frames(page);
-      assert.ok((await rows(page))[0].startsWith(NAME), `the row of the paragraph is not in front: ${js(await rows(page))}`);
-      assert.match(await render(page), /<p style="position: relative; z-index: 1">Export/);
-      at = await rowOf(page, NAME);
-      const heading = await rowOf(page, 'Text: Figures are first');
-      await drag(page, { x: at.x, y: at.y }, { dy: heading.own + 2 - at.y, steps: 8 });
-      await frames(page);
-      assert.equal(await render(page), page.source, 'a drag back to the order of the file leaves a declaration on the paragraph');
-    });
-
     if (platform === 'other') test(`${platform}: Reset Slide takes off the z-index and the position written by a layer command`, async (t) => {
       const page = await load(t, platform);
       await selectP(page);
@@ -353,7 +330,7 @@ describe('layer commands for an element in the flow', () => {
   }
 });
 
-describe('layers in the order of the Object List', () => {
+describe('the order of the layers', () => {
   const DECK = 'test-deck.html';
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const slideOf = (deck, has) => [...readFileSync(deck, 'utf8').matchAll(/<section[\s\S]*?<\/section>/g)].findIndex((m) => has(m[0]));
@@ -367,9 +344,7 @@ describe('layers in the order of the Object List', () => {
   };
   const S = '.reveal section.present';
   const EL = { h2: `${S} > h2`, p: `${S} > p`, ul: `${S} > ul`, figure: `${S} > figure` };
-  const LIST_KEY = { mac: 'Mod+Shift+L', other: 'Alt+F10' };
-  const ROW = '.beeson-edit-objects .row';
-  const ROWS = { h2: 'Text: Figures are first', p: 'Text: Export your matplotlib', ul: 'Text: Dark and light mode', figure: 'Figure: Zero-velocity' };
+  const ROWS = { h2: 'Figures are first', p: 'Export your matplotlib', ul: 'Dark and light mode', figure: 'Zero-velocity' };
 
   let browser;
   let offline;
@@ -390,7 +365,7 @@ describe('layers in the order of the Object List', () => {
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const orders = async (page) => Object.fromEntries(await Promise.all(['front', 'forward', 'backward', 'back'].map(async (o) => [o, (await state(page, `arrange.order.${o}`)).enabled])));
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((e) => e.localName)`);
-  const rows = (page) => page.evaluate(`[...document.querySelectorAll(${js(ROW)})].filter((r) => r.dataset.kind !== 'Backdrop').map((r) => r.querySelector('.name').textContent)`);
+  const rows = async (page) => (await layers(page)).filter((name) => name !== 'Backdrop');
   const named = async (page) => (await rows(page)).map((r) => Object.keys(ROWS).find((k) => r.startsWith(ROWS[k])) ?? r);
 
   async function load(t, platform, { n = FIGURES, deck = DECK } = {}) {
@@ -455,8 +430,6 @@ describe('layers in the order of the Object List', () => {
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`${platform}: a figure dragged over the heading and the paragraph is sent behind both by Send to Back`, async (t) => {
       const page = await load(t, platform);
-      await press(page, LIST_KEY[platform]);
-      await frames(page);
       const scale = await page.evaluate(`document.querySelector(${js(S)}).getBoundingClientRect().width / 1920`);
       const img = await page.evaluate(`(() => { const r = [...document.querySelectorAll(${js(S + ' figure img')})].find((i) => i.getClientRects().length).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
       await clickText(page, img);
@@ -477,7 +450,7 @@ describe('layers in the order of the Object List', () => {
       await frames(page);
       assert.equal(await childAt(page, overH2), 'h2', 'Send to Back leaves the figure over the heading');
       assert.equal(await childAt(page, overP), 'p', 'Send to Back leaves the figure over the paragraph');
-      assert.equal((await named(page)).at(-1), 'figure', 'the figure is not at the back of the object list');
+      assert.equal((await named(page)).at(-1), 'figure', 'the figure is not at the back');
       assert.deepEqual(await orders(page), { front: true, forward: true, backward: false, back: false });
       const back = await render(page);
       await checkEdit(page, back, dragged);
@@ -499,10 +472,8 @@ describe('layers in the order of the Object List', () => {
       assert.equal(await inDeck(), 'h2', 'the print view draws the figure over the heading');
     });
 
-    if (platform === 'other') test(`${platform}: Send to Back and Send Backward pass the texts in the flow, one layer of the object list at a time`, async (t) => {
+    if (platform === 'other') test(`${platform}: Send to Back and Send Backward pass the texts in the flow, one layer at a time`, async (t) => {
       const page = await load(t, platform);
-      await press(page, LIST_KEY[platform]);
-      await frames(page);
       assert.deepEqual(await named(page), ['figure', 'ul', 'p', 'h2']);
       await pick(page, EL.ul, 'ul');
       assert.deepEqual(await orders(page), { front: true, forward: true, backward: true, back: true }, 'a command that passes a text in the flow is dimmed');
@@ -537,8 +508,6 @@ describe('layers in the order of the Object List', () => {
       writeFileSync(file, authored);
       t.after(() => rmSync(file, { force: true }));
       const page = await load(t, platform, { deck: file });
-      await press(page, LIST_KEY[platform]);
-      await frames(page);
       const opened = await named(page);
       assert.deepEqual(opened, ['figure', 'ul', 'p', 'h2']);
       await layer(page, platform, 'p', 'front');
@@ -561,15 +530,13 @@ describe('layers in the order of the Object List', () => {
 
     if (platform === 'other') test(`${platform}: a text of the text column of a split slide sent to the back is displayed over the panel`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS, n: SPLIT });
-      await press(page, LIST_KEY[platform]);
-      await frames(page);
       const P = `${S} .text-column > p`;
       await pick(page, P, 'p');
       assert.equal((await orders(page)).back, true, 'Send to Back is dimmed for the paragraph over the heading');
       await press(page, KEYS[platform].back);
       await frames(page);
       const first = await page.evaluate(`document.querySelector(${js(P)}).textContent.trim().split(' ')[0]`);
-      assert.ok((await rows(page)).at(-1).startsWith(`Text: ${first}`), 'the paragraph is not at the back of the object list');
+      assert.ok((await rows(page)).at(-1).startsWith(first), 'the paragraph is not at the back');
       for (const sel of [P, `${S} .text-column > h2`]) {
         const top = await page.evaluate(`(() => {
         const el = document.querySelector(${js(sel)});
@@ -585,13 +552,11 @@ describe('layers in the order of the Object List', () => {
 
     if (platform === 'other') test(`${platform}: a subtitle of the title slide sent to the back is displayed and clicked`, async (t) => {
       const page = await load(t, platform, { n: TITLE });
-      await press(page, LIST_KEY[platform]);
-      await frames(page);
       const SUB = `${S} .title-text > p.sub`;
       await pick(page, SUB, 'p');
       await press(page, KEYS[platform].back);
       await frames(page);
-      assert.ok((await rows(page)).at(-1).startsWith('Text: Template for the Beeson'), 'the subtitle is not at the back of the object list');
+      assert.ok((await rows(page)).at(-1).startsWith('Template for the Beeson'), 'the subtitle is not at the back');
       const back = await render(page);
       assert.notEqual(back, page.source);
       await press(page, 'Escape');
@@ -607,43 +572,10 @@ describe('layers in the order of the Object List', () => {
       assert.deepEqual(await selected(page), ['p']);
       await checkEdit(page, back, page.source);
     });
-
-    if (platform === 'other') test(`${platform}: a row of the list dragged to the bottom of the object list and back passes the texts in the flow`, async (t) => {
-      const page = await load(t, platform);
-      await press(page, LIST_KEY[platform]);
-      await frames(page);
-      const box = (name) => page.evaluate(`(() => { const rs = [...document.querySelectorAll(${js(ROW)})]; const r = rs.find((x) => x.querySelector('.name').textContent.startsWith(${js(ROWS[name])})).getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2, top: r.top, bottom: r.bottom }; })()`);
-      let from = await box('ul');
-      const bottom = await box('h2');
-      await drag(page, { x: from.x, y: from.y }, { dy: bottom.bottom - 2 - from.y, steps: 8 });
-      await frames(page);
-      assert.deepEqual(await named(page), ['figure', 'p', 'h2', 'ul'], 'the row of the list is not dragged behind the texts');
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Reorder');
-      const dragged = await render(page);
-      assert.notEqual(dragged, page.source);
-      await undo(page);
-      await frames(page);
-      assert.equal(await render(page), page.source, 'the undo does not give the file back byte for byte');
-      await redo(page);
-      await frames(page);
-      assert.equal(await render(page), dragged);
-      from = await box('ul');
-      const p = await box('p');
-      await drag(page, { x: from.x, y: from.y }, { dy: p.top + 2 - from.y, steps: 8 });
-      await frames(page);
-      assert.deepEqual(await named(page), ['figure', 'ul', 'p', 'h2']);
-      assert.equal(await render(page), page.source, 'a drag back to the order of the file leaves a declaration');
-      from = await box('ul');
-      const below = await box('p');
-      await drag(page, { x: from.x, y: from.y }, { dy: below.bottom - 2 - from.y, steps: 8 });
-      await frames(page);
-      assert.deepEqual(await named(page), ['figure', 'p', 'ul', 'h2']);
-      assert.deepEqual(page.errors, []);
-    });
   }
 });
 
-describe('Bring Forward and Send Backward pass one row', () => {
+describe('Bring Forward and Send Backward pass one layer', () => {
   const DECK = 'test-deck.html';
   const slideOf = (text, has) => [...text.matchAll(/<section[\s\S]*?<\/section>/g)].findIndex((m) => has(m[0]));
   const SOURCE = readFileSync(DECK, 'utf8');
@@ -655,8 +587,6 @@ describe('Bring Forward and Send Backward pass one row', () => {
   };
   const LABELS = { front: 'Bring to Front', forward: 'Bring Forward', backward: 'Send Backward', back: 'Send to Back' };
   const S = '.reveal section.present';
-  const LIST_KEY = { mac: 'Mod+Shift+L', other: 'Alt+F10' };
-  const ROW = '.beeson-edit-objects .row';
 
   const FOOT = '<div class="foot">Slides can have backdrops';
   const QR = '<div class="qr" data-qr="https://github.com/beeson-group/slides">';
@@ -664,9 +594,9 @@ describe('Bring Forward and Send Backward pass one row', () => {
     .replace(QR, '<div class="qr" data-qr="https://github.com/beeson-group/slides" style="translate: -1589px -245px">');
 
   const STEP_EL = { h2: `${S} > h2`, p: `${S} > p`, ul: `${S} > ul`, foot: `${S} > .foot` };
-  const STEP_ROWS = { h2: 'Text: Show your steps', p: 'Text: Design the complete', ul: 'Text: Each step is', foot: 'Text: Slides can have' };
+  const STEP_ROWS = { h2: 'Show your steps', p: 'Design the complete', ul: 'Each step is', foot: 'Slides can have' };
   const CLOSE_EL = { h1: `${S} .title-text > h1`, sub: `${S} .title-text > .sub`, who: `${S} .title-text > .who`, qr: `${S} > .qr` };
-  const CLOSE_ROWS = { h1: 'Text: Thank you', sub: 'Text: Questions', who: 'Text: github.com', qr: 'QR Code' };
+  const CLOSE_ROWS = { h1: 'Thank you', sub: 'Questions', who: 'github.com', qr: 'QR Code' };
 
   let browser;
   let server;
@@ -683,8 +613,7 @@ describe('Bring Forward and Send Backward pass one row', () => {
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const orders = async (page) => Object.fromEntries(await Promise.all(['front', 'forward', 'backward', 'back'].map(async (o) => [o, (await state(page, `arrange.order.${o}`)).enabled])));
-  const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((e) => e.localName)`);
-  const rows = (page) => page.evaluate(`[...document.querySelectorAll(${js(ROW)})].filter((r) => r.dataset.kind !== 'Backdrop').map((r) => r.querySelector('.name').textContent)`);
+  const rows = async (page) => (await layers(page)).filter((name) => name !== 'Backdrop');
   const named = async (page, names) => (await rows(page)).map((r) => Object.keys(names).find((k) => r.startsWith(names[k])) ?? r);
 
   async function load(t, platform, n) {
@@ -702,20 +631,12 @@ describe('Bring Forward and Send Backward pass one row', () => {
     assert.deepEqual(s.problems, []);
     await page.evaluate(`Reveal.slide(${n})`);
     await frames(page);
-    await press(page, LIST_KEY[platform]);
-    await frames(page);
     return page;
   }
 
-  async function pick(page, names, name) {
-    const at = await page.evaluate(`(() => { const r = [...document.querySelectorAll(${js(ROW)})].find((x) => x.querySelector('.name').textContent.startsWith(${js(names[name])})).getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2 }; })()`);
-    await click(page, at);
-    await frames(page);
-    assert.equal((await selected(page)).length, 1);
-  }
+  const pick = (page, names, name) => pickLayer(page, names[name]);
 
-  const rowSelected = (page, names, name) => page.evaluate(`[...document.querySelectorAll(${js(ROW)})]
-  .filter((r) => r.getAttribute('aria-selected') === 'true').map((r) => r.querySelector('.name').textContent.startsWith(${js(names[name])})).join()`);
+  const isSelected = async (page, names, name) => (await selectedLayers(page)).every((now) => now.startsWith(names[name]));
 
   async function layer(page, platform, order, names, name) {
     await pick(page, names, name);
@@ -728,11 +649,11 @@ describe('Bring Forward and Send Backward pass one row', () => {
     await undo(page);
     await frames(page);
     assert.equal(await render(page), base, `the undo of ${LABELS[order]} does not give the text back byte for byte`);
-    assert.equal(await rowSelected(page, names, name), 'true', `the undo of ${LABELS[order]} selects another row`);
+    assert.ok(await isSelected(page, names, name), `the undo of ${LABELS[order]} selects another element`);
     await redo(page);
     await frames(page);
     assert.equal(await render(page), edited);
-    assert.equal(await rowSelected(page, names, name), 'true', `the redo of ${LABELS[order]} selects another row`);
+    assert.ok(await isSelected(page, names, name), `the redo of ${LABELS[order]} selects another element`);
     return edited;
   }
 
@@ -758,7 +679,7 @@ describe('Bring Forward and Send Backward pass one row', () => {
   const listedOver = (list, a, b) => list.indexOf(a) < list.indexOf(b);
 
   for (const platform of ['other']) {
-    test(`${platform}: Bring Forward and Send Backward of the list of slide 3 pass one row of the object list, past the backdrop (G4)`, async (t) => {
+    test(`${platform}: Bring Forward and Send Backward of the list of slide 3 pass one layer, past the backdrop (G4)`, async (t) => {
       const page = await load(t, platform, STEPS);
       const pair = { foot: STEP_EL.foot, ul: STEP_EL.ul };
       const at = await overlap(page, STEP_EL.foot, STEP_EL.ul);
@@ -780,7 +701,7 @@ describe('Bring Forward and Send Backward pass one row', () => {
       assert.deepEqual(await orders(page), { front: true, forward: true, backward: true, back: true });
 
       await layer(page, platform, 'backward', STEP_ROWS, 'ul');
-      assert.deepEqual(await named(page, STEP_ROWS), ['foot', 'p', 'ul', 'h2'], 'Send Backward does not pass one row');
+      assert.deepEqual(await named(page, STEP_ROWS), ['foot', 'p', 'ul', 'h2'], 'Send Backward does not pass one layer');
       await layer(page, platform, 'back', STEP_ROWS, 'ul');
       assert.deepEqual(await named(page, STEP_ROWS), ['foot', 'p', 'h2', 'ul']);
       assert.deepEqual(await orders(page), { front: true, forward: true, backward: false, back: false });
@@ -795,7 +716,7 @@ describe('Bring Forward and Send Backward pass one row', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`${platform}: the order of the heading of the closing slide and the QR code is displayed as the object list shows it (G5)`, async (t) => {
+    test(`${platform}: the order of the heading of the closing slide and the QR code is the order in which Tab selects them (G5)`, async (t) => {
       const page = await load(t, platform, CLOSING);
       const pair = { h1: CLOSE_EL.h1, qr: CLOSE_EL.qr };
       const at = await overlap(page, CLOSE_EL.h1, CLOSE_EL.qr);
@@ -808,7 +729,7 @@ describe('Bring Forward and Send Backward pass one row', () => {
       for (const name of ['h1', 'sub', 'h1']) {
         await layer(page, platform, 'front', CLOSE_ROWS, name);
         const list = await named(page, CLOSE_ROWS);
-        assert.equal(await topAt(page, at, pair), listedOver(list, 'h1', 'qr') ? 'h1' : 'qr', `the object list ${list.join(' | ')} is not the order drawn`);
+        assert.equal(await topAt(page, at, pair), listedOver(list, 'h1', 'qr') ? 'h1' : 'qr', `${list.join(' | ')} is not the order drawn`);
       }
       await pick(page, CLOSE_ROWS, 'qr');
       const list = await named(page, CLOSE_ROWS);
@@ -825,7 +746,7 @@ describe('Bring Forward and Send Backward pass one row', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`${platform}: the layer commands and a drag of a row order the texts of the block of the closing slide among the objects of the slide (G6)`, async (t) => {
+    test(`${platform}: the layer commands order the texts of the block of the closing slide among the objects of the slide (G6)`, async (t) => {
       const page = await load(t, platform, CLOSING);
       const pair = { h1: CLOSE_EL.h1, qr: CLOSE_EL.qr };
       const subPair = { sub: CLOSE_EL.sub, qr: CLOSE_EL.qr };
@@ -852,7 +773,7 @@ describe('Bring Forward and Send Backward pass one row', () => {
       await pick(page, CLOSE_ROWS, 'h1');
       assert.deepEqual(await orders(page), { front: true, forward: true, backward: false, back: false });
       await layer(page, platform, 'forward', CLOSE_ROWS, 'h1');
-      assert.deepEqual(await named(page, CLOSE_ROWS), ['who', 'h1', 'sub', 'qr'], 'Bring Forward of the heading does not pass one row');
+      assert.deepEqual(await named(page, CLOSE_ROWS), ['who', 'h1', 'sub', 'qr'], 'Bring Forward of the heading does not pass one layer');
       assert.equal(await topAt(page, at, pair), 'h1');
       await layer(page, platform, 'front', CLOSE_ROWS, 'h1');
       assert.deepEqual(await named(page, CLOSE_ROWS), ['h1', 'who', 'sub', 'qr']);
@@ -865,22 +786,6 @@ describe('Bring Forward and Send Backward pass one row', () => {
       assert.equal(await topAt(page, at, pair), 'h1');
       assert.equal(await render(page), page.source, 'a declaration is left once the slide is in the order of the file');
 
-      const box = (name) => page.evaluate(`(() => { const r = [...document.querySelectorAll(${js(ROW)})].find((x) => x.querySelector('.name').textContent.startsWith(${js(CLOSE_ROWS[name])})).getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2, top: r.top }; })()`);
-      const from = await box('h1');
-      const top = await box('who');
-      await drag(page, from, { dy: top.top + 2 - from.y, steps: 8 });
-      await frames(page);
-      assert.deepEqual(await named(page, CLOSE_ROWS), ['h1', 'who', 'sub', 'qr'], 'the row of the heading is not dragged to the top');
-      assert.equal(await topAt(page, at, pair), 'h1');
-      assert.equal(await topAt(page, atSub, subPair), 'sub');
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Reorder');
-      const dragged = await render(page);
-      await undo(page);
-      await frames(page);
-      assert.equal(await render(page), page.source, 'the undo of the drag does not give the file back byte for byte');
-      await redo(page);
-      await frames(page);
-      assert.equal(await render(page), dragged);
       await saveAndReopen(page, `.r16-2-g6-${platform}.html`);
       assert.deepEqual(page.errors, []);
     });
@@ -902,8 +807,6 @@ describe('layers change the display order, not the steps', () => {
     other: { front: 'Mod+Shift+ArrowUp', forward: 'Mod+ArrowUp', backward: 'Mod+ArrowDown', back: 'Mod+Shift+ArrowDown', undo: 'Mod+Z', redo: 'Mod+Shift+Z' },
   };
   const S = '.reveal section.present';
-  const LIST_KEY = { mac: 'Mod+Shift+L', other: 'Alt+F10' };
-  const ROW = '.beeson-edit-objects .row';
 
   const FOOT = '<div class="foot">Slides can have backdrops';
   const MOVED_FOOT = '<div class="foot" style="translate: 0px -150px">Slides can have backdrops';
@@ -916,11 +819,11 @@ describe('layers change the display order, not the steps', () => {
   const FIGOVER = SOURCE.replace('<figure class="figure-box">', '<figure class="figure-box" style="translate: -530px -40px">');
 
   const STEP_EL = { h2: `${S} > h2`, p: `${S} > p`, ul: `${S} > ul`, foot: `${S} > .foot` };
-  const STEP_ROWS = { h2: 'Text: Show your steps', p: 'Text: Design the complete', ul: 'Text: Each step is', foot: 'Text: Slides can have' };
-  const FIG_ROWS = { h2: 'Text: Figures are first', p: 'Text: Export your', ul: 'Text: Dark and light', fig: 'Figure' };
+  const STEP_ROWS = { h2: 'Show your steps', p: 'Design the complete', ul: 'Each step is', foot: 'Slides can have' };
+  const FIG_ROWS = { h2: 'Figures are first', p: 'Export your', ul: 'Dark and light', fig: 'Zero-velocity' };
   const CAP_EL = { cap: `${S} > .caption`, bd: `${S} > .backdrop` };
-  const CAP_ROWS = { h2: 'Text: A figure slide with', cap: 'Text: A backdrop over' };
-  const CLOSE_ROWS = { h1: 'Text: Thank you', sub: 'Text: Questions', who: 'Text: github.com', qr: 'QR Code' };
+  const CAP_ROWS = { h2: 'A figure slide with', cap: 'A backdrop over' };
+  const CLOSE_ROWS = { h1: 'Thank you', sub: 'Questions', who: 'github.com', qr: 'QR Code' };
 
   let browser;
   let server;
@@ -937,7 +840,7 @@ describe('layers change the display order, not the steps', () => {
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const orders = async (page) => Object.fromEntries(await Promise.all(['front', 'forward', 'backward', 'back'].map(async (o) => [o, (await state(page, `arrange.order.${o}`)).enabled])));
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((e) => [e.localName, ...e.classList].filter((c) => !c.startsWith('beeson')).join('.'))`);
-  const rows = (page) => page.evaluate(`[...document.querySelectorAll(${js(ROW)})].filter((r) => r.dataset.kind !== 'Backdrop').map((r) => r.querySelector('.name').textContent)`);
+  const rows = async (page) => (await layers(page)).filter((name) => name !== 'Backdrop');
   const named = async (page, names) => (await rows(page)).map((r) => Object.keys(names).find((k) => r.startsWith(names[k])) ?? r);
 
   async function load(t, platform, text, n, file = `.r18-1-${platform}-${n}.html`) {
@@ -956,17 +859,10 @@ describe('layers change the display order, not the steps', () => {
     assert.deepEqual(s.problems, []);
     await page.evaluate(`Reveal.slide(${n})`);
     await frames(page);
-    await press(page, LIST_KEY[platform]);
-    await frames(page);
     return page;
   }
 
-  const rowAt = (page, names, name) => page.evaluate(`(() => { const r = [...document.querySelectorAll(${js(ROW)})].find((x) => x.querySelector('.name').textContent.startsWith(${js(names[name])})).getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2 }; })()`);
-  async function pick(page, names, name) {
-    await click(page, await rowAt(page, names, name));
-    await frames(page);
-    assert.equal((await selected(page)).length, 1);
-  }
+  const pick = (page, names, name) => pickLayer(page, names[name]);
 
   async function layer(page, platform, order) {
     const base = await render(page);
@@ -1037,11 +933,11 @@ describe('layers change the display order, not the steps', () => {
         assert.deepEqual(list, expect[i], `step ${i + 1}`);
         assert.equal(await topAt(page, at, pair), list.indexOf('foot') < list.indexOf('ul') ? 'foot' : 'ul', `the order drawn at step ${i + 1} is not the order listed`);
       }
-      assert.equal(await render(page), OVERLAPS, 'the file is not the source once the rows are in their first order');
+      assert.equal(await render(page), OVERLAPS, 'the file is not the source once the layers are in their first order');
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`${platform}: Send Backward three times, a drag of the row to the bottom, and Send to Back of the figure of slide 5 write the same bytes (C2)`, async (t) => {
+    if (platform === 'other') test(`${platform}: Send Backward three times and Send to Back of the figure of slide 5 write the same bytes (C2)`, async (t) => {
       const page = await load(t, platform, FIGOVER, FIGURES);
       assert.deepEqual(await named(page, FIG_ROWS), ['fig', 'ul', 'p', 'h2']);
       await pick(page, FIG_ROWS, 'fig');
@@ -1058,12 +954,6 @@ describe('layers change the display order, not the steps', () => {
       await undo(page);
       await frames(page);
       assert.equal(await render(page), FIGOVER);
-      const from = await rowAt(page, FIG_ROWS, 'fig');
-      const last = await page.evaluate(`[...document.querySelectorAll(${js(ROW)})].at(-1).getBoundingClientRect().bottom`);
-      await drag(page, from, { dy: last - 3 - from.y, steps: 12 });
-      await frames(page);
-      assert.deepEqual(await named(page, FIG_ROWS), ['ul', 'p', 'h2', 'fig']);
-      assert.equal(await render(page), back, 'a drag of the row and Send to Back write different bytes for the same order');
       assert.deepEqual(page.errors, []);
     });
 
@@ -1083,13 +973,13 @@ describe('layers change the display order, not the steps', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`${platform}: the object list shows a foot written before the list under it, and Bring to Front brings it over the list (C3)`, async (t) => {
+    if (platform === 'other') test(`${platform}: a foot written before the list is under it, and Bring to Front brings it over the list (C3)`, async (t) => {
       const page = await load(t, platform, FOOTFIRST, STEPS);
       const pair = { foot: STEP_EL.foot, ul: STEP_EL.ul };
       const at = await overlap(page, STEP_EL.foot, STEP_EL.ul);
       assert.ok(at, 'the foot is not over the list');
       assert.equal(await topAt(page, at, pair), 'ul');
-      assert.deepEqual(await named(page, STEP_ROWS), ['ul', 'foot', 'p', 'h2'], 'the object list shows the foot over the list drawn over it');
+      assert.deepEqual(await named(page, STEP_ROWS), ['ul', 'foot', 'p', 'h2'], 'the foot is over the list drawn over it');
       await pick(page, STEP_ROWS, 'foot');
       assert.deepEqual(await orders(page), { front: true, forward: true, backward: true, back: true });
       await layer(page, platform, 'front');

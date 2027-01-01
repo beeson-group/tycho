@@ -85,6 +85,7 @@ function Pages() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.pathname));
   const [config, setConfig] = useState<AppConfig | null>(null);
   const [user, setUser] = useState<User | null | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
   const [offline, setOffline] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [opened, setOpened] = useState<(OpenTalk & { id: string }) | null>(null);
@@ -106,8 +107,10 @@ function Pages() {
     void api.me().then(
       (me) => (me.user ? setUser(me.user) : leave()),
       (err: unknown) => {
-        if (err instanceof HttpError) setUser(null);
-        else setOffline(true);
+        if (err instanceof HttpError) {
+          setFailed(true);
+          setUser(null);
+        } else setOffline(true);
       },
     );
   }, [attempt]);
@@ -126,6 +129,11 @@ function Pages() {
   }, [userId]);
 
   useEffect(() => onUnauthorized(leave), []);
+
+  const landing = user === null && !failed && !!config?.githubEnabled && !config.devAuth && route.name !== 'login';
+  useEffect(() => {
+    if (landing) window.location.replace(`/login${window.location.search}#${window.location.pathname}`);
+  }, [landing]);
 
   const signOut = () => {
     void api
@@ -154,7 +162,7 @@ function Pages() {
     );
   }
 
-  if (user === undefined || !config) {
+  if (user === undefined || !config || landing) {
     return (
       <main className="center" aria-busy="true" />
     );

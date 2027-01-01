@@ -7,7 +7,7 @@ const loose = { fragment: true, index: null, final: false };
 const last = { fragment: true, index: null, final: true };
 const none = { fragment: false, index: null, final: false };
 
-const written = (items, plan) => itemsOf(items, plan).map((it) => (!it.fragment ? '' : it.final ? 'last' : it.index));
+const written = (items, plan, kept) => itemsOf(items, plan, kept).map((it) => (!it.fragment ? '' : it.final ? 'last' : it.index));
 
 test('a plan orders the indexes, then the fragments without an index, and keeps the finals last', () => {
   const items = [none, at(3), loose, at(1), last, at(3), loose];
@@ -72,8 +72,55 @@ test('the arrows of a row swap its step with a neighbor, or give it a step of it
 
 test('One by one gives each eligible element a step in reading order and keeps the finals', () => {
   const items = [none, at(2), none, last, loose];
-  const plan = oneByOne(planOf(items), [false, true, true, true, true]);
+  const plan = oneByOne(items, [false, true, true, true, true]);
   assert.deepEqual(written(items, plan), ['', 1, 2, 'last', 3]);
+});
+
+test('One by one leaves out the steps of locked elements', () => {
+  const given = (items, kept) => written(items, oneByOne(items, kept.map((k) => !k)), kept);
+  assert.deepEqual(given([none, none, none, at(2)], [false, false, false, true]), [1, 3, 4, 2]);
+  assert.deepEqual(given([none, at(2), at(1), none, at(2)], [false, true, true, false, true]), [3, 2, 1, 4, 2]);
+  assert.deepEqual(given([none, at(2), at(7)], [false, false, true]), [1, 2, 7]);
+  assert.deepEqual(given([at(0), none, at(1)], [false, false, true]), [0, 2, 1]);
+  assert.deepEqual(given([loose, last, none, none], [true, true, true, false]), [null, 'last', '', 1]);
+});
+
+test('a locked step keeps its number, and the other steps are numbered around it', () => {
+  const items = [at(1), at(2), at(3), at(4), none];
+  const plan = planOf(items);
+  const kept = [false, false, true, false, false];
+  const given = (p) => written(items, p, kept);
+  assert.deepEqual(given(plan), [1, 2, 3, 4, '']);
+  assert.deepEqual(given(moveTo(plan, 3, 0)), [2, 4, 3, 1, '']);
+  assert.deepEqual(given(moveTo(plan, 0, 4)), [5, 1, 3, 4, '']);
+  assert.deepEqual(given(moveTo(plan, 0, null)), ['', 1, 3, 4, '']);
+  assert.deepEqual(given(moveTo(plan, 3, 2)), [1, 2, 3, 4, '']);
+  assert.deepEqual(given(setStep(plan, 1, 2)), [1, 3, 3, 4, '']);
+  assert.deepEqual(given(setStep(plan, 4, 'last')), [1, 2, 3, 4, 5]);
+  assert.deepEqual(given({ groups: [], finals: [] }), ['', '', 3, '', '']);
+  assert.deepEqual(written([at(2), none], setStep(planOf([at(2), none]), 1, 'last'), [true, false]), [2, 3]);
+});
+
+test('a locked step without a number keeps its place before the steps after it', () => {
+  const items = [loose, loose, loose, loose];
+  const kept = [false, true, false, false];
+  const plan = planOf(items);
+  assert.deepEqual(written(items, plan, kept), [1, null, null, null]);
+  assert.deepEqual(written(items, moveTo(plan, 3, 0), kept), [2, null, null, 1]);
+  assert.deepEqual(written(items, setStep(plan, 3, 2), kept), [1, null, 2, 2]);
+});
+
+test('the arrows of a row go past a locked step', () => {
+  const items = [at(1), at(2), at(3), at(3), at(4)];
+  const plan = planOf(items);
+  const kept = [false, true, false, false, false];
+  const given = (i, by) => written(items, shift(plan, i, by, kept), kept);
+  assert.deepEqual(given(0, 1), [3, 2, 1, 1, 4]);
+  assert.deepEqual(given(4, -1), [1, 2, 4, 4, 3]);
+  const first = [at(1), at(1), at(2)];
+  assert.deepEqual(shift(planOf(first), 2, -1, [true, false, false]), planOf(first));
+  assert.deepEqual(shift(planOf(first), 1, -1, [true, false, false]), planOf(first));
+  assert.deepEqual(written(first, shift(planOf(first), 1, 1, [true, false, false]), [true, false, false]), [1, 2, 3]);
 });
 
 test('a data-keep of a number follows its step to the new index', () => {

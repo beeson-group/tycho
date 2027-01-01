@@ -17,9 +17,9 @@ export function around(text: string, slides: Slide[], between = ''): string {
 
 const bare = (text: string): string => text.replace(/\s+/g, ' ');
 
-export function deckChanges(before: string, after: string): DeckChanges {
+export function deckChanges(before: string, after: string, was?: Slide[], now?: Slide[]): DeckChanges {
   if (before === after) return { slides: [], outside: false };
-  const [x, y] = [slidesOf(before), slidesOf(after)];
+  const x = was ?? slidesOf(before), y = now ?? slidesOf(after);
   const { to, matched, past } = matchSlides(cut(before, x), cut(after, y));
   const from = new Map([...to].flatMap((j, i) => (j < 0 ? [] : [[j, i] as const])));
   const same = new Set(matched.filter((p) => p.same).map((p) => p.j));

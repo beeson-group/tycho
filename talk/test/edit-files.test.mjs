@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, w
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { startRelay } from '../scripts/relay.mjs';
+import { serveFile } from '../src/edit/http.ts';
 import { outsideLayout } from '../src/layout.mjs';
 import { DECK, post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 import { entries } from './helpers/zip.mjs';
@@ -39,6 +40,13 @@ async function session(t, { files = {}, env = {}, deck = DECK } = {}) {
 }
 
 const paths = (answer) => answer.json().files.map((f) => f.path);
+
+test('a file that is renamed after it was found is answered with 404', async (t) => {
+  const { root, talk } = talkFolder(t, DECK);
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const { status } = await serveFile(join(talk, 'figures', 'renamed.svg'), { headers: {} });
+  assert.equal(status, 404);
+});
 
 test('the edit command lists the files of the talk without the theme and without what is written from a source', async (t) => {
   const s = await session(t, {
@@ -77,7 +85,18 @@ test('the host writes, renames, moves, and deletes files and folders of the talk
 test('a plain mv in the folder of a running edit command changes the references in the deck and in the files', async (t) => {
   const names = (figure, folder) => DECK.replace('  <h2>One</h2>', `  <h2>One</h2>\n  <img src="figures/${figure}.png" alt="figures/a.png">\n  <iframe data-src="src/tycho/${folder}/h.html"></iframe>`);
   const s = await session(t, { deck: names('a', 'old'), files: { 'figures/a.png': PNG, 'figures/c.png': Buffer.from('other'), 'src/tycho/old/h.html': 'halo', 'src/look.css': 'p { background: url(../figures/a.png) }' } });
-  await new Promise((done) => setTimeout(done, 1200));
+  const css = join(s.talk, 'src/marker.css');
+  const marker = (n) => `figures/marker-${n}.png`;
+  let n = 0;
+  writeFileSync(join(s.talk, marker(n)), 'marker');
+  const looked = async () => {
+    for (let followed = false; !followed;) {
+      writeFileSync(css, `p { background: url(../${marker(n)}) }`);
+      renameSync(join(s.talk, marker(n)), join(s.talk, marker(++n)));
+      followed = await until(() => readFileSync(css, 'utf8').includes(marker(n)), 'the new name of the marker', 5000).then(() => true, () => false);
+    }
+  };
+  await looked();
   renameSync(join(s.talk, 'figures/a.png'), join(s.talk, 'figures/b.png'));
   await until(() => s.read('index.html').toString() === names('b', 'old'), 'the deck to name b.png');
   assert.equal(s.read('src/look.css').toString(), 'p { background: url(../figures/b.png) }');
@@ -85,10 +104,10 @@ test('a plain mv in the folder of a running edit command changes the references 
   await until(() => s.read('index.html').toString() === names('b', 'new'), 'the deck to name the new folder');
   renameSync(join(s.talk, 'figures/b.png'), join(s.talk, 'figures/d.png'));
   writeFileSync(join(s.talk, 'figures/d.png'), Buffer.alloc(PNG.length, 7));
-  await new Promise((done) => setTimeout(done, 1600));
+  await looked();
   assert.equal(s.read('index.html').toString(), names('b', 'new'), 'another file of the same size in the same inode is not the renamed file');
   assert.equal((await s.host.send({ op: 'rename', path: 'src/look.css', to: 'src/styles/look.css' })).status, 200);
-  await new Promise((done) => setTimeout(done, 1200));
+  await looked();
   assert.equal(s.read('src/styles/look.css').toString(), 'p { background: url(../../figures/b.png) }');
 });
 

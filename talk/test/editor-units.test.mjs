@@ -101,7 +101,7 @@ test('an element of each kind is written in the style of its file', () => {
     assert.equal(units.length, 1);
     for (const u of units) assert.match(u, /^<[a-z]/);
   }
-  assert.equal(elementText('image', style, '  ', { src: 'a "b".png' })[0], '<figure class="figure-box">\n    <img src="a &quot;b&quot;.png" alt="">\n  </figure>');
+  assert.equal(elementText('image', style, '  ', { src: 'a "b".png' })[0], '<figure class="figure-box">\n    <img src="a &quot;b&quot;.png">\n  </figure>');
   assert.match(elementText('table', style, '', { columns: 3, rows: 2 })[0], /<tr><th><\/th><th><\/th><th><\/th><\/tr>\n    <tr><td>/);
 });
 

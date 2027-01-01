@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Deck written with the removed rotation and flip</title>
+<link rel="stylesheet" href="../../theme/vendor/reveal/reset.css">
+<link rel="stylesheet" href="../../theme/vendor/reveal/reveal.css">
+<link rel="stylesheet" href="../../theme/vendor/fonts/stix-two-text.css">
+<link rel="stylesheet" href="../../theme/beeson.css">
+<script src="../../theme/mathjax-config.js"></script>
+<script src="../../theme/vendor/mathjax/tex-svg.js"></script>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<section>
+  <h2>Turned words</h2>
+  <p>A plain paragraph.</p>
+  <p class="old" style="width: 500px; translate: 300px 200px; rotate: 20deg">A turned paragraph.</p>
+</section>
+
+<section>
+  <h2>Turned picture</h2>
+  <p>A plain paragraph.</p>
+  <figure class="figure-box">
+    <img class="old" src="../../figures/figure-light.png" alt="A turned picture" style="width: 400px; rotate: 30deg">
+  </figure>
+</section>
+
+<section>
+  <h2>Turned figure with a caption</h2>
+  <p>A plain paragraph.</p>
+  <figure class="figure-box old" style="translate: -200px 0px; rotate: 340deg">
+    <img src="../../figures/figure-light.png" alt="A picture with a caption" style="width: 400px">
+    <figcaption>A turned caption.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>Turned shape</h2>
+  <p>A plain paragraph.</p>
+  <div class="shape rounded old" style="width: 500px; height: 200px; translate: 900px 500px; rotate: 30deg"><p>Card</p></div>
+</section>
+
+<section>
+  <h2>Flipped picture</h2>
+  <p>A plain paragraph.</p>
+  <figure class="figure-box">
+    <img class="old" src="../../figures/figure-light.png" alt="A flipped picture" style="width: 400px; scale: -1 1">
+  </figure>
+</section>
+
+<section>
+  <h2>Flipped shape</h2>
+  <p>A plain paragraph.</p>
+  <div class="shape brace old flip-x flip-y" style="width: 80px; height: 400px; translate: 1200px 400px"></div>
+</section>
+
+</div>
+</div>
+<script src="../../theme/vendor/reveal/reveal.js"></script>
+<script src="../../theme/vendor/reveal/notes.js"></script>
+<script src="../../theme/beeson.js"></script>
+<script>Beeson.start({});</script>
+</body>
+</html>

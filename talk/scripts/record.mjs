@@ -1,3 +1,4 @@
+import { showStep } from './chrome.mjs';
 import { mp4 } from './mp4.mjs';
 
 const DESIGN = { width: 1920, height: 1080 };
@@ -340,6 +341,7 @@ export async function recorder(browser, { fps, scale } = FULL_SIZE) {
         const transparent = { color: { r: 0, g: 0, b: 0, a: 0 } };
         const box = await page.evaluate(`__record.scrollTo(${steps[0]})`);
         await page.evaluate(`__record.show(0, 'under')`);
+        await showStep(page, box.y);
         const under = await page.screenshot(box);
         const tops = [];
         await page.send('Emulation.setDefaultBackgroundColorOverride', transparent);
@@ -347,6 +349,7 @@ export async function recorder(browser, { fps, scale } = FULL_SIZE) {
           for (const [k, i] of steps.entries()) {
             const box = await page.evaluate(`__record.scrollTo(${i})`);
             await page.evaluate(`__record.show(${k}, 'words')`);
+            await showStep(page, box.y);
             tops.push(await page.screenshot(box));
           }
         } finally {

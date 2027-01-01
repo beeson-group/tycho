@@ -101,7 +101,7 @@ export function install(app: App): void {
   });
 
   let open: { title: HTMLButtonElement; menu: OpenMenu } | null = null;
-  const empty = (name: string) => menuItems(app, name).length === 0;
+  const empty = (name: string) => !app.commands.list().some((c) => c.menu?.bar === name);
   const dim = () => titles.forEach((t) => t.setAttribute('aria-disabled', String(empty(t.textContent ?? ''))));
   const rove = (to: HTMLButtonElement) => {
     for (const t of titles) t.tabIndex = t === to ? 0 : -1;

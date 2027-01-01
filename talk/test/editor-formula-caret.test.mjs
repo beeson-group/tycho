@@ -1,18 +1,17 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckUrl, launch } from '../scripts/chrome.mjs';
 import { launch as launchDriver, serve } from '../scripts/webdriver.mjs';
 import { click, editorPage, frames, press, render, state, typeKeys, undo } from './helpers/editor.mjs';
+import { firefoxSkip } from './helpers/firefox.mjs';
 
 const DECK = 'test/pages/editor-formula-caret.html';
 const SOURCE = readFileSync(DECK, 'utf8');
 const mac = process.platform === 'darwin';
-const geckodriver = !!process.env.GECKOWEBDRIVER || !spawnSync('geckodriver', ['--version']).error;
 const SKIP = {
   chrome: false,
-  firefox: !geckodriver && 'geckodriver is not installed',
+  firefox: firefoxSkip(),
   safari: (!mac || !existsSync('/usr/bin/safaridriver')) && 'Safari runs on macOS only',
 };
 

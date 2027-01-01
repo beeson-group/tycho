@@ -62,6 +62,7 @@ const DRAWN_WHILE_HIDDEN = { show: true };
 const STOP_MS = 10_000;
 const RESTARTS = 3;
 const RESTARTS_MS = 60_000;
+const ABORTED = -3;
 const UNSAVED_MS = 200;
 const UNSAVED_TRIES = 25;
 
@@ -211,17 +212,28 @@ export async function startDesktop(system: System): Promise<Desktop> {
   if (!IS_MAC) nativeTheme.on('updated', placeButtons);
 
   let next = BLANK;
-  let loads = 0;
+  let asked = false;
   let loading = false;
-  const loadNext = async () => {
-    const load = ++loads;
-    const url = next;
+  let committed: NodeJS.Immediate | undefined;
+  const loadNext = () => {
+    if (!asked || loading || talk.isDestroyed()) return;
+    asked = false;
     loading = true;
-    await talk.loadURL(url).catch(() => {});
-    if (load !== loads || talk.isDestroyed()) return;
-    loading = false;
-    if (url !== next) void loadNext();
+    clearImmediate(committed);
+    talk.loadURL(next).catch(() => {});
   };
+  const loadEnded = () => {
+    loading = false;
+    loadNext();
+  };
+  talk.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) loading = true;
+  });
+  talk.on('did-navigate', () => (committed = setImmediate(loadEnded)));
+  talk.on('did-stop-loading', loadEnded);
+  talk.on('did-fail-load', (_event, code, _text, _url, isMainFrame) => {
+    if (isMainFrame && code !== ABORTED && !asked) cached.failed();
+  });
   let tidying: NodeJS.Timeout | undefined;
   const tidyLater = () => {
     clearTimeout(tidying);
@@ -233,7 +245,8 @@ export async function startDesktop(system: System): Promise<Desktop> {
     load: (path) => {
       next = path === null ? BLANK : `${started.origin}${path}`;
       waiting.set(talk, []);
-      if (!loading) void loadNext();
+      asked = true;
+      loadNext();
       tidyLater();
     },
     reveal: () => {
@@ -263,10 +276,17 @@ export async function startDesktop(system: System): Promise<Desktop> {
   };
 
   let unsaved = 0;
+  let retrying: NodeJS.Timeout | undefined;
   talk.on('did-navigate', () => (unsaved = 0));
   talk.on('will-prevent-unload', (event) => {
     if (++unsaved > UNSAVED_TRIES) return event.preventDefault();
-    setTimeout(() => (quitting ? app.quit() : void loadNext()), UNSAVED_MS);
+    loading = false;
+    clearTimeout(retrying);
+    retrying = setTimeout(() => {
+      if (quitting) return app.quit();
+      asked ||= unsaved > 0 && !loading;
+      loadNext();
+    }, UNSAVED_MS);
   });
 
   window.on('close', (event) => {

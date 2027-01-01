@@ -15,8 +15,8 @@ const RETRIES = 4;
 
 const STYLE = `
 html.beeson-history :is(.beeson-edit-top, .beeson-edit-menubar, .beeson-edit-pane, .beeson-edit-sorter, .beeson-edit-objects, .beeson-edit-bottom) { opacity: 0.45; }
-:is(.beeson-session-history, .beeson-session-compare, .beeson-edit-nav) { --ed-changed: #b97a08; --ed-added: #2b8a3e; }
-@media (prefers-color-scheme: dark) { :is(.beeson-session-history, .beeson-session-compare, .beeson-edit-nav) { --ed-changed: #e5a53a; --ed-added: #57c26a; } }
+:is(.beeson-session-history, .beeson-session-compare, .beeson-edit-nav .row[data-history]) { --ed-changed: #b97a08; --ed-added: #2b8a3e; }
+@media (prefers-color-scheme: dark) { :is(.beeson-session-history, .beeson-session-compare, .beeson-edit-nav .row[data-history]) { --ed-changed: #e5a53a; --ed-added: #57c26a; } }
 .beeson-session-history { flex: 1; min-height: 0; display: flex; flex-direction: column; color: var(--ed-text); font: 12px/18px var(--ed-font); }
 .beeson-session-history .scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
 .beeson-session-history button { font: inherit; color: inherit; cursor: default; }
@@ -47,6 +47,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
   let reading: Promise<void> | null = null;
   let again: { fetch: boolean } | null = null;
   let on = false;
+  let loaded = false;
   let selected: Selected | null = null;
   let start: number | undefined;
   let meeting = 0;
@@ -100,6 +101,9 @@ function install(client: Client, host: HistoryHost): HistoryPane {
         again = null;
         await Promise.all([loadVersions(), loadGit(next.fetch)]);
         await loadBase();
+        loaded = true;
+        box.linked = !!view?.linked;
+        box.count();
         render();
         next = again;
       }
@@ -238,7 +242,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
   }
 
   function render(): void {
-    if (!el || !on) return;
+    if (!el || !on || (reading && !loaded)) return;
     const versions = answer?.versions ?? [];
     points = pointsOf(versions, (view?.commits ?? []).map((c) => (view!.linked ? c : { ...c, pushed: true })), answer?.aside ?? []);
     let merged: number | null = null;
@@ -455,7 +459,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
     if (on) return;
     on = box.on = true;
     arm();
-    box.soon(0);
+    box.count();
     render();
     void load(false).then(() => (on && view?.linked ? load(true) : undefined));
   }

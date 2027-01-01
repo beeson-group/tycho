@@ -44,6 +44,11 @@ export class CachedTalk {
     if (this.opening) this.reveal();
   }
 
+  failed(): void {
+    this.id = null;
+    this.opening = false;
+  }
+
   home(): void {
     this.front = false;
     this.opening = false;

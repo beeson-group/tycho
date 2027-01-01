@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { filesPanel, type FilesPanel, type Listing, type MenuEntry, type Point } from '../../../../src/files/panel.ts';
 import { api } from '../api.ts';
-import { Menu, useLatest } from './ui.tsx';
+import { Dialog, Menu, useLatest } from './ui.tsx';
 
 type Place = { left: number; top: number; width: number; height: number; clipPath?: string };
 
@@ -36,12 +37,13 @@ export function Files(props: Props) {
   const holder = useRef<HTMLDivElement>(null);
   const panel = useRef<FilesPanel | null>(null);
   const [menu, setMenu] = useState<{ anchor: HTMLElement; items: MenuEntry[]; label: string; byKey?: boolean } | null>(null);
+  const [question, setQuestion] = useState<{ title: string; act: string; answer: (yes: boolean) => void } | null>(null);
   useLayoutEffect(() => {
     const { projectId, open } = now.current;
     const made = filesPanel(
       {
         framed: true,
-        write: (path, body, fresh) => (fresh ? api.createFile(projectId, path) : api.writeFile(projectId, path, body)),
+        write: (path, body, fresh) => (fresh ? api.createFile : api.writeFile)(projectId, path, body),
         makeFolder: (path) => api.makeFolder(projectId, path),
         async rename(path, to, folder) {
           await (folder ? api.renameFolder : api.renameFile)(projectId, path, to);
@@ -61,6 +63,17 @@ export function Files(props: Props) {
         insert: (path, at) => now.current.onInsert(path, at),
         hint: (path, at) => now.current.onHint(path, at),
         menu: (anchor, items, label, asked) => setMenu({ anchor, items, label, byKey: asked }),
+        ask: (title, act) =>
+          new Promise((done) =>
+            setQuestion({
+              title,
+              act,
+              answer(yes) {
+                flushSync(() => setQuestion(null));
+                done(yes);
+              },
+            }),
+          ),
       },
       open,
     );
@@ -91,6 +104,27 @@ export function Files(props: Props) {
       <div ref={holder} />
       {menu && <div className="menu-cover" />}
       {menu && <Menu anchor={menu.anchor} items={menu.items} label={menu.label} byKey={menu.byKey} onClose={() => setMenu(null)} />}
+      {question && (
+        <Dialog title={question.title} onClose={() => question.answer(false)}>
+          <div className="end">
+            <button type="button" className="btn" onClick={() => question.answer(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn danger"
+              onClick={() => question.answer(true)}
+              onKeyDown={(ev) => {
+                if (ev.key !== 'Enter') return;
+                ev.preventDefault();
+                question.answer(false);
+              }}
+            >
+              {question.act}
+            </button>
+          </div>
+        </Dialog>
+      )}
     </>
   );
 }

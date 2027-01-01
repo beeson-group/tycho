@@ -193,7 +193,7 @@ async function pane(page, selector) {
   await showPane(page, 'text');
 }
 const theoremSection = (page) => page.evaluate(`(() => {
-  const s = [...document.querySelectorAll('${PANEL} .ed-sec')].find((x) => x.querySelector(':scope > h5')?.textContent === 'Theorem');
+  const s = document.querySelector('${PANEL} [data-pane="text"] > :has([aria-label="Kind"])');
   if (!s) return null;
   const warning = s.querySelector('.ed-warn');
   return { kind: s.querySelector('[aria-label="Kind"]')?.textContent.trim(), name: s.querySelector('input[name="theorem-name"]')?.value, warning: getComputedStyle(warning).visibility === 'visible' ? warning.title : null };
@@ -209,7 +209,7 @@ async function setName(page, value) {
   await settle(page);
 }
 
-test('the section Theorem of the Text pane sets the kind and the name of a theorem, each undone, with the heads shown again', async (t) => {
+test('the rows Kind and Name of the Text pane sets the kind and the name of a theorem, each undone, with the heads shown again', async (t) => {
   const page = await open();
   t.after(() => page.close?.());
   await show(page, 'Theorems');

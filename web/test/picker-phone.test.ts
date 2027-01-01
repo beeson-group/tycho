@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Container } from '../src/container';
 import type { Scene } from '../src/scene';
-import { COLORS } from '../src/runtime/colors';
+import { colorCode, PALETTES } from '../src/runtime/colors';
 import { rgba } from '../src/runtime/paint';
 import { validate } from '../src/validate';
 import { Chrome, findChrome } from './chrome-driver';
@@ -175,22 +175,29 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     for (const c of opened.controls) expect(inside(c.box, opened.area) && c.topmost, `${c.name} of ${at}`).toBe(true);
   }, 60000);
 
-  it('fills the stable half of the plane with the color of a stable pole and the other half with the color of an unstable one', async () => {
-    await open(1200, 675, false);
-    const halves = await chrome.evaluate<string[]>(`(async () => {
+  it.each([
+    ['dark', 'light', 0.09],
+    ['light', 'dark', 0.08],
+  ] as const)(
+    'fills the stable half of the plane with the color of a stable pole and the other half with the color of an unstable one, after a switch to the %s theme',
+    async (theme, other, opacity) => {
+      await open(1200, 675, false);
+      const halves = await chrome.evaluate<string[]>(`(async () => {
       const filled = [];
       const { fillRect } = CanvasRenderingContext2D.prototype;
       CanvasRenderingContext2D.prototype.fillRect = function (...rect) {
         if (this.canvas.className === 'pz-canvas') filled.push(this.fillStyle);
         return fillRect.apply(this, rect);
       };
-      document.querySelector('tycho-viewer').setAttribute('theme', 'light');
-      document.querySelector('tycho-viewer').setAttribute('theme', 'dark');
+      document.querySelector('tycho-viewer').setAttribute('theme', '${other}');
+      document.querySelector('tycho-viewer').setAttribute('theme', '${theme}');
       for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
       return filled.slice(-2);
     })()`);
-    expect(halves).toEqual([rgba(COLORS.stable, 0.09), rgba(COLORS.unstable, 0.08)]);
-  }, 60000);
+      expect(halves).toEqual([rgba(colorCode('stable', PALETTES[theme]), opacity), rgba(colorCode('unstable', PALETTES[theme]), 0.08)]);
+    },
+    60000,
+  );
 
   it('keeps its look on a desktop, where it starts open at 244 px with small buttons', async () => {
     await open(1200, 675, false);

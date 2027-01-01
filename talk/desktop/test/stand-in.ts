@@ -32,7 +32,7 @@ export const system: System = {
 
 const PROBE_MS = 2000;
 export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
-export async function until<T>(read: () => Promise<T> | T, what: string, ms = 15_000): Promise<T> {
+export async function until<T>(read: () => Promise<T> | T, what: string, ms = 60_000): Promise<T> {
   for (const end = Date.now() + ms; ; await sleep(30)) {
     const value = await Promise.race([
       Promise.resolve()

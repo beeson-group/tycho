@@ -78,6 +78,17 @@ export async function editorPage(browser, { deck = 'test-deck.html', query = 'ed
   return page;
 }
 
+export async function openTurned(page, selector, tag, css) {
+  assert.equal(page.source.split(tag).length, 2, `the text does not have ${tag} once`);
+  const end = tag.indexOf('>');
+  const styled = tag.includes(' style="') ? tag : `${tag.slice(0, end)} style=""${tag.slice(end)}`;
+  page.source = page.source.replace(tag, styled.replace(/ style="([^"]*)"/, (_, own) => ` style="${own ? `${own}; ` : ''}${css}"`));
+  await page.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).forEach((el) => { el.style.cssText += '; ${css}'; })`);
+  const status = await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(page.source)})`);
+  assert.deepEqual(status.problems, []);
+  await frames(page);
+}
+
 export async function center(page, selector) {
   const point = await page.evaluate(`(() => {
     const r = [...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.getBoundingClientRect()).find((r) => r.width && r.height);

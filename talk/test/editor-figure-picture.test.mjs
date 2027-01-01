@@ -508,7 +508,7 @@ describe('the first click selects the figure', () => {
       await saved(page, edited, ['clip-dark.mp4', 'clip-dark.png']);
     });
 
-    if (platform === 'other') test(`the rotation, the flips, Edit Mask, Replace, and the Image pane act on the picture alone, and on both images of a pair (${named(combo)})`, async (t) => {
+    if (platform === 'other') test(`Edit Mask, Replace, and the Image pane act on the picture alone, and on both images of a pair (${named(combo)})`, async (t) => {
       const page = await load(t, platform, mode, n);
       const { imgs } = page.parts;
       const styled = (re) => (edited) => {
@@ -518,17 +518,6 @@ describe('the first click selects the figure', () => {
         assert.match(styles[0] ?? '', re);
         assert.ok(styles.every((s) => s === styles[0]), `the images of the pair are given the styles ${js(styles)}`);
       };
-      const picture = { froms: ['picture'] };
-      await check(page, 'a turn by the rotate handle', async () => {
-        const rest = await rectOf(page, CAPTION);
-        await drag(page, await rectOf(page, '.beeson-rotor:not([hidden])'), { dx: 160, dy: 0 });
-        await frames(page);
-        const now = await rectOf(page, CAPTION);
-        assert.ok(near(now.left, rest.left) && near(now.top, rest.top), 'the caption is moved by a turn of the picture');
-      }, styled(/^rotate: \d+deg$/), picture);
-      await check(page, 'a typed angle', () => typeField(page, 'angle', 30), styled(/^rotate: 30deg$/), picture);
-      await check(page, 'Flip Horizontal', () => exec(page, 'arrange.flipHorizontal'), styled(/^scale: -1 1$/));
-      await check(page, 'Flip Vertical', () => exec(page, 'arrange.flipVertical'), styled(/^scale: 1 -1$/));
       await check(page, 'Edit Mask', async () => {
         await exec(page, 'image.editMask');
         await page.waitFor(`!!document.querySelector('${BAR}[open]')`);
@@ -537,7 +526,7 @@ describe('the first click selects the figure', () => {
         await press(page, 'Enter');
         await frames(page);
         assert.equal(await page.evaluate(`!!document.querySelector('${BAR}[open]')`), false, 'Enter does not close Edit Mask');
-      }, styled(/clip-path: inset\(/), picture);
+      }, styled(/clip-path: inset\(/), { froms: ['picture'] });
       const shownOnly = (re) => (edited) => {
         const c = changedTags(page.source, edited);
         assert.deepEqual(Object.keys(c), [imgs[0]], `the edit changes ${js(c)}`);
@@ -557,7 +546,6 @@ describe('the first click selects the figure', () => {
 
 describe('the caption moved with its image', () => {
   const PLATFORMS = ['mac', 'other'];
-  const TABLES = 'test/pages/editor-tables.html';
   const PAIR = { deck: 'test/pages/editor-figure.html', n: 0 };
   const EQUATIONS = 3;
   const FIGURE = 4;
@@ -717,7 +705,7 @@ describe('the caption moved with its image', () => {
       await roundTrip(page);
     });
 
-    test(`the keys, the fields, and Reset Position move the caption with the image, and a rotation does not (${platform})`, async (t) => {
+    test(`the keys, the fields, and Reset Position move the caption with the image (${platform})`, async (t) => {
       const page = await load(t, platform);
       await selectPicture(page, IMG);
       const rest = await captionFromPicture(page);
@@ -744,17 +732,6 @@ describe('the caption moved with its image', () => {
       await exec(page, 'arrange.resetPosition');
       await frames(page);
       underBox(await captionFromPicture(page), 'after Reset Position');
-      await roundTrip(page);
-      await reselect(page);
-
-      const before = await captionFromPicture(page);
-      const text = await render(page);
-      await exec(page, 'arrange.setRotation', { deg: 30 });
-      await frames(page);
-      const turned = await captionFromPicture(page);
-      assert.ok(Math.abs(turned.caption.left - before.caption.left) <= 1 && Math.abs(turned.caption.top - before.caption.top) <= 1, 'the caption is moved by a rotation of the image');
-      const captionTag = (s) => s.match(/<figcaption[^>]*>/g);
-      assert.deepEqual(captionTag(await render(page)), captionTag(text));
       await roundTrip(page);
     });
 
@@ -868,33 +845,6 @@ describe('the caption moved with its image', () => {
       await byteExact(page);
     });
 
-  }
-
-  for (const platform of ['other']) {
-    test(`a table is displayed without a rotate handle, and no rotation acts on it (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: TABLES, n: 1 });
-      const rotor = () => page.evaluate(`(() => { const r = document.querySelector('.beeson-rotor'); return !!r && !r.hidden && getComputedStyle(r).display !== 'none'; })()`);
-      const cell = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;
-      const a = await centerOf(page, cell(1, 0));
-      const b = await centerOf(page, cell(2, 1));
-      await drag(page, a, { dx: b.x - a.x, dy: b.y - a.y });
-      await frames(page);
-      assert.equal(await rotor(), false, 'a rotate handle is drawn on a range of cells');
-      await click(page, cell(0, 0));
-      await press(page, 'Escape');
-      await frames(page);
-      if ((await selected(page))[0] !== 'table') await press(page, 'Escape');
-      await frames(page);
-      assert.deepEqual(await selected(page), ['table']);
-      assert.equal(await rotor(), false, 'a rotate handle is drawn on a selected table');
-      assert.equal((await state(page, 'arrange.setRotation')).enabled, false, 'Rotate is enabled on a table');
-      await exec(page, 'arrange.setRotation', { deg: 30 });
-      await byteExact(page);
-      await showTab(page, 'Arrange');
-      const angle = await page.evaluate(`[...document.querySelectorAll('${PANEL} input')].some((i) => i.closest('label, .ed-field, .ed-row')?.textContent?.includes('Angle') && !i.disabled)`);
-      assert.equal(angle, false, 'the Angle field of the Arrange pane is live for a table');
-      assert.deepEqual(page.errors, []);
-    });
   }
 
 });

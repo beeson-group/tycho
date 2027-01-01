@@ -273,13 +273,14 @@ describe('the keys after a click on a control', () => {
       await roundTrip(page);
     });
 
-    if (platform === 'other') test(`a flip of an image is written on both images of the pair, and its alt and Invert are not (${platform})`, async (t) => {
+    if (platform === 'other') test(`a width of an image is written on both images of the pair, and its alt and Invert are not (${platform})`, async (t) => {
       const page = await load(t, platform);
       await clickText(page, IMG);
       await frames(page);
-      await exec(page, 'arrange.flipHorizontal');
+      await exec(page, 'arrange.setSize', { w: 400 });
       await frames(page);
-      await byteExact(page, [[DARK_TAG, DARK_TAG.replace('>', ' style="scale: -1 1">')], [LIGHT_TAG, LIGHT_TAG.replace('>', ' style="scale: -1 1">')]]);
+      const style = 'style="object-fit: contain; width: 400px; height: 533px"';
+      await byteExact(page, [['<figure class="figure-box">', '<figure class="figure-box" style="translate: 0px 13px">'], [DARK_TAG, withAttr(DARK_TAG, style)], [LIGHT_TAG, withAttr(LIGHT_TAG, style)]]);
       await roundTrip(page);
       await page.evaluate(`Reveal.slide(${FIGURE})`);
       await clickText(page, IMG);
@@ -288,8 +289,8 @@ describe('the keys after a click on a control', () => {
       await exec(page, 'figure.invert');
       await frames(page);
       const text = await render(page);
-      assert.ok(text.includes('<img class="for-light" src="figures/figure-light.png" alt="Zero-velocity curves of the Earth–Moon system, light version" style="scale: -1 1">'), 'the alt or Invert of the dark image is written on the light image');
-      assert.ok(text.includes('<img class="for-dark invert" src="figures/figure-dark.png" alt="Curves of the dark version" style="scale: -1 1">'));
+      assert.ok(text.includes(`<img class="for-light" src="figures/figure-light.png" alt="Zero-velocity curves of the Earth–Moon system, light version" ${style}>`), 'the alt or Invert of the dark image is written on the light image');
+      assert.ok(text.includes(`<img class="for-dark invert" src="figures/figure-dark.png" alt="Curves of the dark version" ${style}>`));
       assert.deepEqual(page.errors, []);
     });
   }

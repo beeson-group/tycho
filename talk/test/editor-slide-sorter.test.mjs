@@ -176,10 +176,10 @@ describe('the close and keys of Slide Sorter', () => {
   })()`);
 
   const grips = (page) =>
-    page.evaluate(`[...document.querySelectorAll('.beeson-grip, .beeson-rotor')].map((g) => ({ g, r: g.getBoundingClientRect() })).filter(({ g, r }) => r.width && getComputedStyle(g).pointerEvents !== 'none' && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === g).map(({ g, r }) => ({ name: g.dataset.handle ?? 'rotor', x: r.left + r.width / 2, y: r.top + r.height / 2 }))`);
+    page.evaluate(`[...document.querySelectorAll('.beeson-grip')].map((g) => ({ g, r: g.getBoundingClientRect() })).filter(({ g, r }) => r.width && getComputedStyle(g).pointerEvents !== 'none' && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === g).map(({ g, r }) => ({ name: g.dataset.handle, x: r.left + r.width / 2, y: r.top + r.height / 2 }))`);
 
   for (const platform of ['other']) {
-    test(`a right-click on a grip or the rotate handle opens the menu of the object (${platform})`, async (t) => {
+    test(`a right-click on a grip opens the menu of the object (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 4 });
       for (const pick of ['figure', 'paragraph']) {
         if (pick === 'figure') await clickText(page, '.reveal .slides > section.present img');
@@ -191,8 +191,8 @@ describe('the close and keys of Slide Sorter', () => {
         const before = await page.evaluate(`window.BeesonEditor.selection().map((el) => el.tagName)`);
         assert.equal(before.length, 1, pick);
         const points = await grips(page);
-        assert.ok(points.some((p) => p.name === 'rotor') && points.length >= 3, `${pick}: ${JSON.stringify(points)}`);
-        for (const p of [points.find((q) => q.name === 'rotor'), points.find((q) => q.name !== 'rotor')]) {
+        assert.ok(points.length >= 2, `${pick}: ${JSON.stringify(points)}`);
+        for (const p of [points[0], points.at(-1)]) {
           await click(page, p, { button: 'right' });
           await sleep(100);
           const m = await menus(page);

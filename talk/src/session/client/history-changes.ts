@@ -64,10 +64,11 @@ export class ChangesBox {
   private readonly open: (c: Change) => void;
   private readonly rows = new Map<string, { el: HTMLElement; text: string; pic: HTMLElement | null }>();
   private readonly due = new Set<string>();
+  private copies: ReturnType<Client['shell']['comments']['pictures']> | null = null;
   private timer = 0;
   private read = '';
   private base: string | null = null;
-  private current: Changes = { slides: [], files: [] };
+  private readonly shown = new Map<string, Change>();
   private state: State = { label: 'Commit and Sync', line: '', run: null, typed: false };
   private busy = false;
   on = false;
@@ -157,7 +158,6 @@ export class ChangesBox {
   }
 
   render(changes: Changes, state: State): void {
-    this.current = changes;
     this.state = state;
     const some = changes.slides.length + changes.files.length > 0;
     const message = some ? messageOf(changes.slides.map((c) => c.number), changes.files.map((f) => f.path)) : 'No changes';
@@ -170,10 +170,13 @@ export class ChangesBox {
     if (this.line.textContent !== state.line) this.line.textContent = this.line.title = state.line;
     this.line.classList.toggle('error', !!state.error);
     const used = new Set<string>();
+    this.shown.clear();
     const nodes = [
       ...changes.slides.map((c) => {
-        const key = `${c.kind}:${c.number}:${c.slide < 0 ? c.title : ''}`;
+        let key = `${c.kind}:${c.number}:${c.slide < 0 ? c.title : ''}`;
+        while (used.has(key)) key += ':';
         used.add(key);
+        this.shown.set(key, c);
         return this.slideRow(key, c);
       }),
       ...changes.files.map((f) => {
@@ -209,7 +212,7 @@ export class ChangesBox {
     text.append(make('span', 'name', `Slide ${c.number}`), make('span', 'what', c.title));
     el.append(pic, text, kind);
     el.addEventListener('click', () => {
-      const now = this.current.slides.find((x) => x.kind === c.kind && x.number === c.number);
+      const now = this.shown.get(key);
       if (now) this.open(now);
     });
     this.rows.set(key, { el, text: c.text, pic });
@@ -231,13 +234,30 @@ export class ChangesBox {
   }
 
   private pictures(): void {
+    if (!this.on) return;
+    const { slides, comments } = this.client.shell;
+    const all = slides.all();
+    const hosts = new Map<Element, HTMLElement>();
+    for (const [key, c] of this.shown) {
+      const slide = all[c.slide];
+      const pic = this.rows.get(key)?.pic;
+      if (!pic || !slide || !slides.row(slide)) continue;
+      hosts.set(slide, pic);
+      this.due.delete(key);
+    }
+    this.copies ??= comments.pictures(this.list, PICTURE);
+    this.copies.setHosts(hosts);
+    this.drawRest();
+  }
+
+  private drawRest(): void {
     if (!this.on || !this.due.size) return;
     idle(() => {
       const [key] = this.due;
       if (key === undefined || !this.on) return;
       this.due.delete(key);
       const row = this.rows.get(key);
-      const change = this.current.slides.find((c) => key.startsWith(`${c.kind}:${c.number}:`));
+      const change = this.shown.get(key);
       if (row?.pic?.isConnected && change) {
         const { slides } = this.client.shell;
         let el: Element | null = change.slide >= 0 ? (slides.all()[change.slide] ?? null) : null;
@@ -247,7 +267,7 @@ export class ChangesBox {
         }
         if (el) slides.picture(row.pic, el, PICTURE);
       }
-      this.pictures();
+      this.drawRest();
     });
   }
 }

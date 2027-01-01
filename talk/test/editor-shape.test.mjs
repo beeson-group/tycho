@@ -197,20 +197,11 @@ describe('shapes made by Insert > Shape', () => {
       await undo(page);
       await undo(page);
       assert.equal(await render(page), source);
-      assert.equal((await state(page, 'arrange.flipHorizontal')).enabled, false);
       await exec(page, 'shape.kind.triangle');
-      await exec(page, 'arrange.flipHorizontal');
       await frames(page);
       [s] = await shapes(page);
-      assert.equal(s.cls, 'shape triangle flip-x');
-      assert.equal(await page.evaluate(`getComputedStyle(Reveal.getCurrentSlide().querySelector('.shape > svg')).scale`), '-1 1');
-      await exec(page, 'arrange.flipVertical');
-      await frames(page);
-      [s] = await shapes(page);
-      assert.equal(s.cls, 'shape triangle flip-x flip-y');
+      assert.equal(s.cls, 'shape triangle');
       await inScope(page);
-      await undo(page);
-      await undo(page);
       await undo(page);
       await frames(page);
       assert.equal(await render(page), source);
@@ -477,13 +468,9 @@ describe('shapes made by Insert > Shape', () => {
       assert.equal(await page.evaluate(`window.BeesonEditor.selection()[0]?.matches('.shape') ?? false`), true);
       assert.equal((await state(page, 'arrange.resetPosition')).enabled, false);
       assert.equal((await state(page, 'arrange.resetSize')).enabled, false);
-      assert.equal((await state(page, 'arrange.resetRotation')).enabled, true);
       await exec(page, 'arrange.resetPosition');
       await exec(page, 'arrange.resetSize');
       await byteExact(page);
-      await exec(page, 'arrange.resetRotation');
-      await frames(page);
-      assert.ok((await render(page)).includes('<div class="shape rounded" style="width: 500px; height: 300px; translate: 1100px 400px"><p>Card</p></div>'));
       assert.deepEqual(page.errors, []);
     });
 

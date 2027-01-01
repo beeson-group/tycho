@@ -123,12 +123,11 @@ describe('a backdrop selected, moved, and deleted', () => {
       const r = document.querySelector('${BACK}').getBoundingClientRect();
       const f = [...document.querySelectorAll('.beeson-frame.selected')].find((f) => !f.hidden).getBoundingClientRect();
       const grips = [...document.querySelectorAll('.beeson-grip')].filter((g) => !g.hidden).length;
-      return { off: Math.abs(f.left - r.left) + Math.abs(f.width - r.width), grips, handle: !document.querySelector('.beeson-handle').hidden, rotor: !document.querySelector('.beeson-rotor').hidden };
+      return { off: Math.abs(f.left - r.left) + Math.abs(f.width - r.width), grips, handle: !document.querySelector('.beeson-handle').hidden };
     })()`);
       assert.ok(shown.off < 2, `the frame is ${shown.off} px off the box`);
       assert.equal(shown.grips, 8);
       assert.equal(shown.handle, false);
-      assert.equal(shown.rotor, false);
       assert.equal((await state(page, 'element.delete')).enabled, true);
       await click(page, await at(page, -0.3, 0.95));
       assert.deepEqual(await selected(page), []);
@@ -464,15 +463,14 @@ describe('turns, Align, and fields leave a backdrop', () => {
   }
 
   const ARRANGE = [
-    'arrange.rotateLeft', 'arrange.rotateRight', 'arrange.setRotation', 'arrange.flipHorizontal', 'arrange.flipVertical',
     'arrange.align.left', 'arrange.align.center', 'arrange.align.right', 'arrange.align.top', 'arrange.align.middle', 'arrange.align.bottom',
     'arrange.distribute.horizontal', 'arrange.distribute.vertical', 'arrange.distribute.evenly',
     'arrange.setPosition', 'arrange.setSize', 'arrange.sizeAndPosition', 'arrange.resetPosition', 'arrange.resetSize',
   ];
-  const ARGS = { 'arrange.setRotation': { deg: 90 }, 'arrange.setPosition': { x: 100, y: 40 }, 'arrange.setSize': { w: 500 } };
+  const ARGS = { 'arrange.setPosition': { x: 100, y: 40 }, 'arrange.setSize': { w: 500 } };
 
   for (const platform of PLATFORMS) {
-    test(`the turns, the flips, Align, Distribute, and the fields of a position are disabled on a backdrop and leave it as it is (${platform})`, async () => {
+    test(`Align, Distribute, and the fields of a position are disabled on a backdrop and leave it as it is (${platform})`, async () => {
       const page = await backdropPage(platform, 0);
       await clickText(page, await at(page, 0.7, 0.6));
       assert.deepEqual(await selected(page), ['backdrop']);
@@ -484,7 +482,7 @@ describe('turns, Align, and fields leave a backdrop', () => {
       }
       await click(page, await at(page, 0.7, 0.6), { button: 'right' });
       const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => [i.textContent.trim(), i.getAttribute('aria-disabled') === 'true'])`);
-      for (const label of ['Rotate Left 90°', 'Rotate Right 90°', 'Align', 'Distribute', 'Size and Position…', 'Flip Horizontal', 'Flip Vertical']) {
+      for (const label of ['Align', 'Distribute', 'Size and Position…']) {
         const item = items.find(([text]) => text.startsWith(label));
         assert.ok(!item || item[1], `the element menu offers ${label}`);
       }
@@ -492,14 +490,12 @@ describe('turns, Align, and fields leave a backdrop', () => {
       await clickText(page, 'section.present p');
       await press(page, 'Escape');
       assert.deepEqual(await selected(page), ['p']);
-      for (const [id, arg] of [['arrange.setPosition', '{ x: 300, y: 600 }'], ['arrange.setRotation', '{ deg: 90 }']]) {
-        await page.evaluate(`window.BeesonEditor.exec('${id}', { ...${arg}, els: [document.querySelector('section.present p'), document.querySelector('${BACK}')] })`);
-        const text = await render(page);
-        assert.notEqual(text, page.source, `${id} did not write the paragraph`);
-        assert.equal(backTag(text), TUBES, `${id} wrote the backdrop`);
-        await undo(page);
-        assert.equal(await render(page), page.source);
-      }
+      await page.evaluate(`window.BeesonEditor.exec('arrange.setPosition', { x: 300, y: 600, els: [document.querySelector('section.present p'), document.querySelector('${BACK}')] })`);
+      const text = await render(page);
+      assert.notEqual(text, page.source, 'a position did not write the paragraph');
+      assert.equal(backTag(text), TUBES, 'a position wrote the backdrop');
+      await undo(page);
+      assert.equal(await render(page), page.source);
     });
 
     if (platform === 'other') test(`a backdrop does not join other elements in a selection, from the object list or the canvas (${platform})`, async () => {

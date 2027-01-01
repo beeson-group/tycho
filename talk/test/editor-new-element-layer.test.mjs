@@ -192,6 +192,7 @@ describe('fast layer commands and new elements in front', () => {
     return page;
   }
 
+  const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo')?.label`);
   const showList = async (page, platform) => {
     await press(page, LIST_KEY[platform]);
     await frames(page);
@@ -448,123 +449,48 @@ describe('fast layer commands and new elements in front', () => {
     });
   }
 
-  const PANEL = '#beeson-edit-panel-format';
-  async function typeField(page, id, value) {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Arrange')?.click()`);
-    await frames(page);
-    await page.evaluate(`(() => { const i = document.querySelector('#beeson-edit-num-${id}'); i.focus(); i.select(); })()`);
-    await type(page, String(value));
-    await press(page, 'Enter');
-    await frames(page);
-  }
-
-  async function dragRotor(page, deg) {
-    const o = await page.evaluate(`(() => {
-    const mid = (el) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
-    const shown = (el) => !el.hidden && el.getClientRects().length > 0;
-    return { c: mid([...document.querySelectorAll('.beeson-frame.union, .beeson-frame.selected')].find(shown)), r: mid([...document.querySelectorAll('.beeson-rotor')].find(shown)) };
-  })()`);
-    const radius = Math.hypot(o.r.x - o.c.x, o.r.y - o.c.y), from = Math.atan2(o.r.y - o.c.y, o.r.x - o.c.x);
-    await mouse(page, 'mouseMoved', o.r.x, o.r.y);
-    await mouse(page, 'mousePressed', o.r.x, o.r.y, { button: 'left', buttons: 1, clickCount: 1 });
-    let at = o.r;
-    for (let i = 1; i <= 10; i++) {
-      const a = from + ((deg * Math.PI) / 180) * (i / 10);
-      at = { x: o.c.x + radius * Math.cos(a), y: o.c.y + radius * Math.sin(a) };
-      await mouse(page, 'mouseMoved', at.x, at.y, { button: 'left', buttons: 1 });
-    }
-    await frames(page);
-    await mouse(page, 'mouseReleased', at.x, at.y, { button: 'left', buttons: 0, clickCount: 1 });
-    await frames(page);
-  }
-
-  async function groupOnFigures(page, platform, own) {
-    await clickText(page, IMG);
-    if (own) {
-      await typeField(page, 'angle', 20);
-      await clickText(page, IMG);
-    }
-    const p = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector(':scope > p').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
-    await click(page, p, { modifiers: 'Shift' });
-    await press(page, KEYS[platform].group);
-    await frames(page);
-  }
-
-  async function reselect(page) {
-    await clickText(page, { x: 8, y: 500 });
-    await frames(page);
-    await clickText(page, IMG);
-    await frames(page);
-  }
-
-  async function step(page, s) {
-    if (s.startsWith('f')) await typeField(page, 'angle', Number(s.slice(1)));
-    else if (s.startsWith('h')) await dragRotor(page, Number(s.slice(1)));
-    else if (s === 'nudge') {
-      await reselect(page);
-      await press(page, 'ArrowRight');
-      await frames(page);
-    }
-  }
-
-  const RUNS = [
-    [true, ['f30', 'f75', 'f140', 'f200', 'f260']],
-    [true, ['h40', 'f110', 'h-30']],
-    [false, ['f30', 'f75', 'f140', 'f200', 'f260']],
-    [false, ['f30', 'nudge', 'f75']],
-    [true, ['f30', 'nudge', 'f75', 'f140']],
-  ];
   for (const platform of PLATFORMS) {
-    for (const [own, steps] of RUNS) {
-      if (platform === 'other') test(`Reset Rotation of a group${own ? ' with a member turned by itself' : ''} after ${steps.join(' ')} gives the file back (${platform})`, { timeout: 60000 }, async (t) => {
-        const page = await load(t, platform, SOURCE, FIGURES, null, '&theme=light');
-        await groupOnFigures(page, platform, own);
-        assert.match(await render(page), /data-group="g1"/);
-        const nudges = steps.filter((s) => s === 'nudge');
-        for (const s of nudges) await step(page, s);
-        const expected = await render(page);
-        for (let i = 0; i < nudges.length; i++) await undo(page);
-        await reselect(page);
-        for (const s of steps) await step(page, s);
-        await exec(page, 'arrange.resetRotation');
-        await frames(page);
-        assert.equal(await render(page), expected);
-        assert.deepEqual(page.errors, []);
-      });
-    }
-
-    if (platform === 'other') test(`a move drag cancelled by Esc does not change what Reset Rotation gives back after a nudge (${platform})`, { timeout: 60000 }, async (t) => {
-      const results = [];
+    test(`Esc during a drag of a row of the Object List cancels it, and the release leaves the order and the file (${platform})`, async (t) => {
       const page = await load(t, platform, SOURCE, FIGURES, null, '&theme=light');
-      await clickText(page, IMG);
-      await typeField(page, 'angle', 30);
+      await press(page, LIST_KEY[platform]);
+      await frames(page);
+      const ROW = '.beeson-edit-objects .row';
+      const names = () => page.evaluate(`[...document.querySelectorAll(${js(ROW)})].map((r) => r.querySelector('.name')?.textContent)`);
+      const state = () => page.evaluate(`(() => { const d = document.querySelector('.beeson-edit-objects .drop'); return { drop: !!d && !d.hidden, dragged: document.querySelectorAll('.beeson-edit-objects .row.dragged').length }; })()`);
+      const rows = await names();
+      assert.ok(rows.length >= 3, `the rows are ${js(rows)}`);
+      const box = (n) => page.evaluate(`(() => { const r = document.querySelectorAll('${ROW}')[${n}].getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2, bottom: r.bottom }; })()`);
+      const a = await box(0), z = await box(rows.length - 1);
+      const label = await undoLabel(page);
+      await drag(page, a, { dy: z.bottom + 10 - a.y, steps: 8, hold: true });
+      assert.deepEqual(await state(), { drop: true, dragged: 1 }, 'the drag of the row did not start');
       await press(page, 'Escape');
       await frames(page);
-      assert.equal(await selected(page), 'figure');
-      await press(page, 'ArrowRight');
+      assert.deepEqual(await state(), { drop: false, dragged: 0 }, 'the drag after Esc');
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: a.x, y: z.bottom + 10, button: 'left', clickCount: 1 });
       await frames(page);
-      const nudged = await render(page);
-      for (const cancel of [true, false]) {
-        if (!cancel) {
-          await undo(page);
-          await frames(page);
-          assert.equal(await render(page), nudged);
-          assert.equal(await selected(page), 'figure');
-        } else {
-          const c = await page.evaluate(`(() => { const r = document.querySelector(${js(IMG)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-          await drag(page, c, { dx: 60, dy: 0, hold: true });
-          await press(page, 'Escape');
-          await mouse(page, 'mouseReleased', c.x + 60, c.y, { button: 'left', buttons: 0, clickCount: 1 });
-          await frames(page);
-          assert.equal(await render(page), nudged, 'the cancelled drag changed the file');
-        }
-        await exec(page, 'arrange.resetRotation');
-        await frames(page);
-        results.push(await render(page));
-      }
+      assert.deepEqual(await names(), rows);
+      assert.equal(await undoLabel(page), label);
+      assert.equal(await render(page), page.source);
       assert.deepEqual(page.errors, []);
-      assert.match(results[0], /<figure class="figure-box" style="translate: [^"]+">/);
-      assert.equal(results[1], results[0]);
+    });
+
+    if (platform === 'other') test(`Esc during a drag of a thumbnail of the navigator cancels it, and the release leaves the file (${platform})`, async (t) => {
+      const page = await load(t, platform, SOURCE, FIGURES, null, '&theme=light');
+      const THUMB = '.beeson-edit-nav .rows .row';
+      const n = await page.evaluate(`document.querySelectorAll(${js(THUMB)}).length`);
+      assert.ok(n >= 4, `the navigator shows ${n} thumbnails`);
+      const box = (i) => page.evaluate(`(() => { const r = document.querySelectorAll('${THUMB}')[${i}].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height }; })()`);
+      const a = await box(1), z = await box(3);
+      const label = await undoLabel(page);
+      await drag(page, a, { dy: z.y + z.h / 2 - a.y, steps: 8, hold: true });
+      await press(page, 'Escape');
+      await frames(page);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: a.x, y: z.y + z.h / 2, button: 'left', clickCount: 1 });
+      await frames(page);
+      assert.equal(await undoLabel(page), label);
+      assert.equal(await render(page), page.source);
+      assert.deepEqual(page.errors, []);
     });
 
     if (platform === 'other') test(`Esc during a drag of a line end or of a line keeps the selection of the press (${platform})`, async (t) => {

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, drag, frames, press, render, saveAndReopen } from './helpers/editor.mjs';
+import { center, click, drag, frames, openTurned, press, render, saveAndReopen } from './helpers/editor.mjs';
 import { declarationProblem } from '../src/editor/model/scope.ts';
 
 describe('a new element on a figure slide', () => {
@@ -461,7 +461,10 @@ describe('second and third new tables on a slide', () => {
     await show(page, await indexOf(page, '.closing'));
     await exec(page, 'insert.qr');
     await settle(page);
-    await exec(page, 'arrange.setRotation', { deg: 45 });
+    page.source = await render(page);
+    const tag = page.source.match(/<div class="qr"[^>]*>/g).at(-1);
+    await openTurned(page, '.reveal section.present .qr:last-of-type', tag, 'rotate: 45deg');
+    await click(page, await center(page, '.reveal section.present .qr:last-of-type'));
     await settle(page);
     const g = await heading(page);
     const c = at(g);

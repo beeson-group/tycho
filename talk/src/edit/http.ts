@@ -84,7 +84,11 @@ export function rangeOf(header: string | undefined, size: number): { start: numb
 }
 
 export async function serveFile(file: string, request: Request, maxBytes = Infinity, immutable = false): Promise<Response> {
-  const info = await stat(file);
+  const info = await stat(file).catch((e: NodeJS.ErrnoException) => {
+    if (e.code !== 'ENOENT') throw e;
+    return null;
+  });
+  if (!info) return error(404, 'not found');
   const etag = `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`;
   const headers: Record<string, string> = {
     'Content-Type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',

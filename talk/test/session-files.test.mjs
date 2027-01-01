@@ -18,6 +18,7 @@ const has = (selector) => `!!document.querySelector(${JSON.stringify(selector)})
 const SWITCH = (label) => `[...document.querySelectorAll('.beeson-session-switch button')].find((b) => b.textContent === '${label}')`;
 const PATHS = `[...document.querySelectorAll('${TREE} .row')].map((r) => r.dataset.path)`;
 const MENU = `[...document.querySelectorAll('.beeson-edit-menu [role=menuitem]')].map((b) => b.textContent.trim())`;
+const ON_SLIDES = `[...document.querySelectorAll('.reveal .slides img')].map((img) => img.getAttribute('src').split('?')[0])`;
 const NOTE = `document.querySelector('${TREE} .note')?.textContent`;
 const PLACES = `['.beeson-edit-nav', '.beeson-session-switch', '.beeson-edit-canvas', '.reveal .slides', '.beeson-edit-bottom'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, r.x, r.y, r.width, r.height].join(' '); })`;
 
@@ -176,7 +177,7 @@ test('the host manages the files of the talk in the editor, and the deck and the
 
   assert.equal(readFileSync(server.file, 'utf8'), TALK, 'the deck is changed by the File Tree');
   await pick(page, 'figures/halo.svg', 'Insert on Slide');
-  await page.waitFor(`document.querySelectorAll('.reveal .slides img[src="figures/halo.svg"]').length === 1`, 10_000);
+  await page.waitFor(`${ON_SLIDES}.filter((path) => path === 'figures/halo.svg').length === 1`, 10_000);
   await until(() => server.read().includes('figures/halo.svg'), 'the deck to name the inserted figure');
   assert.equal(server.read().replace(/\n *<figure[^>]*>\s*<img[^>]*figures\/halo\.svg[^>]*>\s*<\/figure>/, ''), TALK);
 
@@ -185,7 +186,7 @@ test('the host manages the files of the talk in the editor, and the deck and the
   await drag(page, image, { dx: slide.x - image.x, dy: slide.y + 150 - image.y, hold: true });
   await page.waitFor(`document.querySelector('.beeson-drop:not([hidden])')?.textContent === 'Add Image'`, 5000);
   await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: slide.x, y: slide.y + 150, button: 'left', clickCount: 1 });
-  await page.waitFor(`document.querySelectorAll('.reveal .slides img[src="figures/logos/princeton.svg"]').length === 1`, 10_000);
+  await page.waitFor(`${ON_SLIDES}.filter((path) => path === 'figures/logos/princeton.svg').length === 1`, 10_000);
 
   server.put('data/late.csv', 'x\n');
   await page.evaluate(`document.querySelector('${row('data')}').click(); window.dispatchEvent(new Event('focus'))`);

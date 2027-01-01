@@ -1,13 +1,11 @@
 import type { App } from '../app.ts';
 import type { TagEdit, Translate } from '../tags.ts';
 import type { Box, Handle, Targets } from './snap.ts';
-import { LAYOUT_GUIDES, anchored, fitPicture, lockedAxis, resizeBox, snapAngle, snapMove, snapResize } from './snap.ts';
-import { BOXED, BY_ITSELF, CONTAINER, RESIZABLE, STRETCHED, aspectOf, bandAt, captionsOf, constrained, containerOf, cssWidth, figureFrame, frameOf, frameRect, hasText, innerBandAt, isTextSized, linePoints, linesOf, lineTouches, mediaIn, movableOf, movablesOf, objectOf, objectsOf, onCanvas, orientedBox, pickOf, pictureOf, pictureReach, sizedOf, snapBoxOf, stackAt, toSlide, turnable, twinOf, unturnedRect, visualRect } from './hit.ts';
-import { groupFrame, overlay, turned, view, wh, xy } from './frames.ts';
-import { enterGroup, settleCopies, freshGroup, groupOf, selectIn } from '../commands/order.ts';
-import { afterMove, relink } from '../model/attach.ts';
-import { copiedGroups, groupsOf, scopeOf, within } from '../model/groups.ts';
-import { cornerBoxOf } from '../commands/align.ts';
+import { LAYOUT_GUIDES, anchored, fitPicture, lockedAxis, resizeBox, snapMove, snapResize } from './snap.ts';
+import { BOXED, BY_ITSELF, CONTAINER, RESIZABLE, STRETCHED, aspectOf, bandAt, captionsOf, constrained, containerOf, cssWidth, figureFrame, frameOf, frameRect, hasText, innerBandAt, isTextSized, linePoints, linesOf, lineTouches, mediaIn, movableOf, movablesOf, objectOf, objectsOf, onCanvas, orientedBox, pickOf, pictureOf, pictureReach, sizedOf, snapBoxOf, stackAt, toSlide, twinOf, unturnedRect, visualRect } from './hit.ts';
+import { overlay, view, wh, xy } from './frames.ts';
+import { settleCopies } from '../commands/order.ts';
+import { unturnedBoxOf } from '../commands/align.ts';
 import { backdropAt, pressBackdrop } from '../commands/backdrop.ts';
 import { selectCellOf, selectedRange } from '../commands/table.ts';
 import { placeCaretAt } from '../selection.ts';
@@ -15,24 +13,24 @@ import { injectStyle } from '../ui/dom.ts';
 import { editItem, outlineItem } from '../text/outline.ts';
 
 const CSS = `
-html.beeson-dragging.beeson-copying, html.beeson-dragging.beeson-copying * { cursor: copy !important; }
-html.beeson-sizing, html.beeson-sizing * { cursor: var(--beeson-grip-cursor) !important; user-select: none !important; }
+html.beeson-dragging.beeson-copying .beeson-cursor-shield { cursor: copy; }
+html.beeson-sizing .beeson-cursor-shield { display: block; }
 html.beeson-editing.beeson-pick .reveal .slides * { cursor: move; }
 html.beeson-editing.beeson-pick-locked .reveal .slides * { cursor: default; }
 `;
 
 function holdGrip(grip: HTMLElement): void {
   view.held = grip;
-  document.documentElement.style.setProperty('--beeson-grip-cursor', getComputedStyle(grip).cursor);
+  overlay().shield.style.cursor = getComputedStyle(grip).cursor;
   document.documentElement.classList.add('beeson-sizing');
 }
 
 const CLICK = 3;
-const ARRANGE = { move: 'arrange.setPosition', resize: 'arrange.setSize', rotate: 'arrange.setRotation' } as const;
+const ARRANGE = { move: 'arrange.setPosition', resize: 'arrange.setSize' } as const;
 const TAP = 10;
 const SNAP = 8;
 
-export type Place = { translate: Translate | null; width: number | null; height?: number | null; rotate?: number | null };
+export type Place = { translate: Translate | null; width: number | null; height?: number | null };
 
 const OVERLAYS = '.beeson-overlay, .beeson-line-layer, .beeson-table-bars';
 
@@ -47,25 +45,21 @@ export function placeOf(el: Element): Place {
   const style = (el as HTMLElement).style;
   const [x, y] = (style.translate ?? '').split(/\s+/).map((p) => px(p));
   const translate = x === null || x === undefined ? null : { x, y: y ?? 0 };
-  const rotate = px(style.rotate);
   return {
     translate: translate && (translate.x || translate.y) ? translate : null,
     width: el.matches(RESIZABLE) || isTextSized(el) ? px(style.width) : null,
     height: el.matches(STRETCHED) ? px(style.height) : null,
-    rotate: rotate ? rotate : null,
   };
 }
 
 const samePlace = (a: Place, b: Place) =>
-  (a.translate?.x ?? 0) === (b.translate?.x ?? 0) && (a.translate?.y ?? 0) === (b.translate?.y ?? 0) && a.width === b.width && (a.height ?? null) === (b.height ?? null) && (a.rotate ?? 0) === (b.rotate ?? 0);
+  (a.translate?.x ?? 0) === (b.translate?.x ?? 0) && (a.translate?.y ?? 0) === (b.translate?.y ?? 0) && a.width === b.width && (a.height ?? null) === (b.height ?? null);
 
 function declare(el: Element, edit: TagEdit & { style?: Record<string, string | null> }, name: string, value: string | null): void {
   const had = new RegExp(`(^|;)\\s*${name}\\s*:`).test(el.getAttribute('style') ?? '');
   (el as HTMLElement).style.setProperty(name, value ?? '');
   if (value !== null || had || edit.style?.[name] !== undefined) edit.style = { ...edit.style, [name]: value };
 }
-
-const unturned = new WeakSet<Element>();
 
 export function writePlace(app: App, el: Element, p: Place, force = false, twin = true): void {
   if (locked(el) && !force) return;
@@ -78,12 +72,6 @@ export function writePlace(app: App, el: Element, p: Place, force = false, twin 
   const edit: TagEdit & { style?: Record<string, string | null> } = { ...app.tagEdits.get(el), translate: t };
   if (el.matches(RESIZABLE) || isTextSized(el)) declare(el, edit, 'width', p.width === null ? null : `${Math.round(p.width)}px`);
   if (el.matches(STRETCHED) && p.height !== undefined) declare(el, edit, 'height', p.height === null ? null : `${Math.round(p.height)}px`);
-  if (p.rotate !== undefined) {
-    const r = p.rotate ? ((Math.round(p.rotate) % 360) + 360) % 360 : 0;
-    const had = unturned.delete(el) || /(^|;)\s*rotate\s*:/.test(el.getAttribute('style') ?? '');
-    style.rotate = r ? `${r}deg` : '';
-    if (r || had || edit.style?.rotate !== undefined) edit.style = { ...edit.style, rotate: r ? `${r}deg` : null };
-  }
   app.tagEdits.set(el, edit);
   app.markDirty();
 }
@@ -105,32 +93,24 @@ export function record(app: App, label: string, changes: { el: Element; from: Pl
     app.frame(kept.length ? kept : els.filter((el) => el.getClientRects().length && !els.some((o) => o !== el && o.contains(el))));
     app.invalidate('content');
   };
-  const attachment = afterMove(app, moved.map((c) => c.el));
   const touches = moved.flatMap((c) => [c.el, twinOf(app, c.el)].filter((el): el is Element => !!el));
   app.history.push({
     label,
-    undo: () => (attachment.undo(), apply('from')),
-    redo: () => (apply('to'), attachment.redo()),
-    get touches() {
-      return [...touches, ...attachment.touched];
-    },
+    undo: () => apply('from'),
+    redo: () => apply('to'),
+    touches,
   });
   return moved;
 }
 
 export type Change = { el: Element; from: Place; to: Place };
 
-export const spinOf = (el: Element): Element => (el.matches(CONTAINER) ? (captionsOf(el).length ? el : pictureOf(el)) : el);
+const rotateOf = (el: Element): number => px((el as HTMLElement).style.rotate) ?? 0;
 
 export function angleOf(el: Element): number {
   const spin = el.matches(CONTAINER) ? pictureOf(el) : el;
   const up = spin !== el ? el : spin.matches(RESIZABLE) ? spin.parentElement?.closest(CONTAINER) : null;
-  return (((placeOf(spin).rotate ?? 0) + (up ? (placeOf(up).rotate ?? 0) : 0)) % 360 + 360) % 360;
-}
-
-export function seenCenter(app: App, spin: Element): { x: number; y: number } {
-  const b = spin.matches(CONTAINER) && captionsOf(spin).length ? unturnedRect(spin).box : orientedBox(spin, frameOf(app).scale, angleOf(spin));
-  return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  return ((rotateOf(spin) + (up ? rotateOf(up) : 0)) % 360 + 360) % 360;
 }
 
 function writeLive(el: Element, p: Place): void {
@@ -139,97 +119,6 @@ function writeLive(el: Element, p: Place): void {
   style.translate = t ? `${Math.round(t.x)}px ${Math.round(t.y)}px` : '';
   if (el.matches(RESIZABLE) || isTextSized(el)) style.width = p.width === null ? '' : `${Math.round(p.width)}px`;
   if (el.matches(STRETCHED) && p.height !== undefined) style.height = p.height === null ? '' : `${Math.round(p.height)}px`;
-  if (p.rotate !== undefined) {
-    if (!p.rotate && style.rotate) unturned.add(el);
-    else if (p.rotate) unturned.delete(el);
-    style.rotate = p.rotate ? `${Math.round(p.rotate)}deg` : '';
-  }
-}
-
-export function turn(app: App, spin: Element, carrier: Element, deg: number, want: { x: number; y: number }, live = false): void {
-  const was = placeOf(carrier).translate, memo = restOf.get(carrier), at = whole(angleOf(spin));
-  const unbroken = !!memo && sameOffset(memo.at, was);
-  const moved = !!memo && !unbroken && memo.deg === at;
-  const d = { x: (was?.x ?? 0) - (memo?.at?.x ?? 0), y: (was?.y ?? 0) - (memo?.at?.y ?? 0) };
-  const shift = (r: Translate | null): Translate | null => (r?.x ?? 0) + d.x || (r?.y ?? 0) + d.y ? { x: (r?.x ?? 0) + d.x, y: (r?.y ?? 0) + d.y } : null;
-  const rests = unbroken ? memo.rests : moved ? new Map([...memo.rests].map(([a, r]) => [a, shift(r)])) : new Map<number, Translate | null>();
-  const turns = unbroken || moved ? memo.turns + 1 : 1;
-  if (!rests.has(at)) rests.set(at, was);
-  const put = (el: Element, p: Place) => {
-    if (!live) return writePlace(app, el, p);
-    writeLive(el, p);
-    const twin = twinOf(app, el);
-    if (twin) writeLive(twin, p);
-  };
-  if (carrier !== spin && placeOf(carrier).rotate) put(carrier, { ...placeOf(carrier), rotate: null });
-  const pic = spin.matches(CONTAINER) ? pictureOf(spin) : spin;
-  if (pic !== spin && placeOf(pic).rotate) put(pic, { ...placeOf(pic), rotate: null });
-  put(spin, { ...placeOf(spin), rotate: whole(deg) || null });
-  const c = seenCenter(app, spin), k = frameOf(app).scale;
-  const now = placeOf(carrier);
-  let x = (now.translate?.x ?? 0) + (want.x - c.x) / k, y = (now.translate?.y ?? 0) + (want.y - c.y) / k;
-  const e = spin.getBoundingClientRect(), a = (angleOf(spin) * Math.PI) / 180;
-  const ux = (c.x - e.left - e.width / 2) / k, uy = (c.y - e.top - e.height / 2) / k;
-  const vx = ux * Math.cos(a) + uy * Math.sin(a), vy = uy * Math.cos(a) - ux * Math.sin(a);
-  if (Math.abs(ux - vx) > 0.01 || Math.abs(uy - vy) > 0.01) [x, y] = [Math.round(x + ux - vx) - ux + vx, Math.round(y + uy - vy) - uy + vy];
-  const rest = rests.get(whole(deg)), near = 2 + turns;
-  if (rest !== undefined && Math.abs(x - (rest?.x ?? 0)) <= near && Math.abs(y - (rest?.y ?? 0)) <= near) [x, y] = [rest?.x ?? 0, rest?.y ?? 0];
-  if (Math.abs(x - (now.translate?.x ?? 0)) >= 0.5 || Math.abs(y - (now.translate?.y ?? 0)) >= 0.5) put(carrier, { ...now, translate: { x, y } });
-  restOf.set(carrier, { rests, at: placeOf(carrier).translate, deg: whole(deg), turns });
-}
-
-const restOf = new WeakMap<Element, { rests: Map<number, Translate | null>; at: Translate | null; deg: number; turns: number }>();
-const whole = (deg: number) => ((Math.round(deg) % 360) + 360) % 360;
-const sameOffset = (a: Translate | null, b: Translate | null) => (a?.x ?? 0) === (b?.x ?? 0) && (a?.y ?? 0) === (b?.y ?? 0);
-
-export type Turner = { el: Element; spin: Element; angle: number; center: { x: number; y: number }; group?: { pivot: { x: number; y: number }; angle: number } };
-
-export function turnersOf(app: App, els: Element[]): Turner[] | null {
-  const id = els.length > 1 ? groupOf(els[0]) : null;
-  if (!id || !els.every((el) => groupOf(el) === id && turnable(el))) return null;
-  const top = els.filter((el) => !els.some((o) => o !== el && o.contains(el)) && el.getClientRects().length);
-  top.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-  return top.map((el) => {
-    const spin = spinOf(el);
-    return { el, spin, angle: angleOf(el), center: seenCenter(app, spin) };
-  });
-}
-
-export function apartOf(app: App, els: Element[]): Turner[] | null {
-  const top = els.filter((el) => !els.some((o) => o !== el && o.contains(el)) && el.getClientRects().length);
-  const ids = new Set(top.map(groupOf).filter((id) => id !== null));
-  if (top.length < 2 || (ids.size === 1 && top.every(groupOf))) return null;
-  const out: Turner[] = [];
-  for (const el of top) {
-    if (groupOf(el)) continue;
-    if (!turnable(el)) return null;
-    const spin = spinOf(el);
-    out.push({ el, spin, angle: angleOf(el), center: seenCenter(app, spin) });
-  }
-  for (const id of ids) {
-    const members = turnersOf(app, top.filter((el) => groupOf(el) === id));
-    if (!members) return null;
-    const group = { pivot: pivotOf(members.map((t) => t.el), members[0].angle), angle: members[0].angle };
-    out.push(...members.map((t) => ({ ...t, group })));
-  }
-  return out.sort((a, b) => (a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
-}
-
-export const spunEls = (spin: Element): Element[] => (spin.matches(CONTAINER) ? [spin, pictureOf(spin)] : [spin]);
-
-export const withTwins = (app: App, els: Element[]): Element[] => [...new Set(els.flatMap((el) => [el, twinOf(app, el) ?? el]))];
-
-export const turnedEls = (turners: Turner[]): Element[] => [...new Set(turners.flatMap((t) => [t.el, ...spunEls(t.spin)]))];
-
-export function turnMember(app: App, t: Turner, pivot: { x: number; y: number }, deg: number, live = false): void {
-  const a = (deg * Math.PI) / 180;
-  const dx = t.center.x - pivot.x, dy = t.center.y - pivot.y;
-  turn(app, t.spin, t.el, t.angle + deg, { x: pivot.x + dx * Math.cos(a) - dy * Math.sin(a), y: pivot.y + dx * Math.sin(a) + dy * Math.cos(a) }, live);
-}
-
-export function pivotOf(els: Element[], deg = 0): { x: number; y: number } {
-  const b = groupFrame(els, deg);
-  return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
 }
 
 function cornerOf(app: App, el: Element): { x: number; y: number } {
@@ -255,7 +144,7 @@ export function withCorners(app: App, els: Element[], change: () => Change[]): C
 }
 
 type Press = {
-  kind: 'move' | 'resize' | 'rotate' | 'marquee';
+  kind: 'move' | 'resize' | 'marquee';
   x: number;
   y: number;
   moved: boolean;
@@ -276,21 +165,14 @@ type Press = {
   pic?: Element;
   followers?: Follower[];
   initial?: Element[];
-  center?: { x: number; y: number };
-  angle?: number;
   size?: { width: number; height: number };
   framed?: Element | null;
   picture?: Box;
-  group?: boolean;
-  turners?: Turner[];
-  apart?: boolean;
-  was?: number;
-  carrier?: Element;
 };
 
-type Follower = { el: Element; sized: Element[]; pic: Element; deg: number; base: Box; group?: { box: Box; deg: number } };
+type Follower = { el: Element; sized: Element[]; pic: Element; deg: number; base: Box };
 
-const angleIn = (el: Element, pic: Element): number => (placeOf(el).rotate ?? 0) + (pic === el ? 0 : (placeOf(pic).rotate ?? 0));
+const angleIn = (el: Element, pic: Element): number => rotateOf(el) + (pic === el ? 0 : rotateOf(pic));
 
 export const scrollOf = (app: App) => ({ x: app.stage?.el.scrollLeft ?? 0, y: app.stage?.el.scrollTop ?? 0 });
 
@@ -419,9 +301,8 @@ export function install(app: App): void {
 
   const start = (kind: Press['kind'], ev: PointerEvent, el: Element | null, els: Element[], click: Press['click']): Press => {
     const f = frameOf(app);
-    if (kind === 'rotate') els = withTwins(app, els);
     const p: Press = {
-      kind, x: ev.clientX, y: ev.clientY, moved: false, el, els, click, selected: app.selection.elements().slice(), corner: el && kind === 'move' ? cornerBoxOf(app, els, el) : null,
+      kind, x: ev.clientX, y: ev.clientY, moved: false, el, els, click, selected: app.selection.elements().slice(), corner: el && kind === 'move' ? unturnedBoxOf(app, el) : null,
       from: new Map(els.map((e) => [e, placeOf(e)])),
       base: els.length ? union(els.map((e) => snapBoxOf(app, e))) : { left: 0, top: 0, width: 0, height: 0 },
       scroll: scrollOf(app),
@@ -444,11 +325,8 @@ export function install(app: App): void {
     } else if (sel.elements().includes(el)) {
       const several = sel.elements().length > 1;
       const media = locked(el) ? null : mediaIn(el, target);
-      const id = groupOf(el);
-      const inGroup = several && !!id && sel.elements().every((o) => groupOf(o) === id);
       click = () => {
-        if (inGroup) enterGroup(app, el);
-        else if (several) sel.set('elements', [el]);
+        if (several) sel.set('elements', [el]);
         else if (media) sel.set('elements', [media]);
       };
     } else sel.set('elements', [el]);
@@ -462,59 +340,9 @@ export function install(app: App): void {
     if (ev.button !== 0 || (ev.ctrlKey && mac()) || press) return;
     quiet = false;
     const target = ev.target instanceof Element ? ev.target : null;
-    if (!target || target.closest('.beeson-lock, .beeson-grouping')) return;
+    if (!target || target.closest('.beeson-lock')) return;
     const sel = app.selection;
-    if (target === frames.rotor) {
-      const el = sel.only();
-      const box = frames.groupBox();
-      const turners = el ? null : box ? turnersOf(app, sel.elements()) : apartOf(app, sel.elements());
-      const spin = el ? spinOf(el) : null;
-      const carrier = spin ? objectOf(app, spin) : null;
-      if (!turners && (!el || !spin || !carrier || locked(el) || locked(spin) || locked(carrier))) return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      let center: { x: number; y: number };
-      let p: Press;
-      if (turners && box) {
-        center = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-        p = start('rotate', ev, turners[0].el, turnedEls(turners), null);
-        p.turners = turners;
-        p.was = turners[0].angle;
-        view.turn = { box, deg: frames.groupTurn() };
-      } else if (turners) {
-        center = turners[0].center;
-        p = start('rotate', ev, turners[0].el, turnedEls(turners), null);
-        Object.assign(p, { turners, apart: true, was: turners[0].angle });
-      } else {
-        center = seenCenter(app, spin as Element);
-        p = start('rotate', ev, spin, [...new Set([...spunEls(spin as Element), carrier as Element])], null);
-        p.was = angleOf(spin as Element);
-        p.carrier = carrier as Element;
-      }
-      Object.assign(p, { center, angle: Math.atan2(ev.clientY - center.y, ev.clientX - center.x) * 180 / Math.PI });
-      view.held = frames.rotor;
-      document.documentElement.classList.add('beeson-rotating');
-      return;
-    }
     const grip = target.closest('.beeson-grip');
-    if (grip && (grip as HTMLElement).dataset.group) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      const f = frameOf(app);
-      const group = frames.groupAt(grip);
-      const all = (group?.els ?? sel.elements()).filter((o) => !locked(o));
-      const followers: Follower[] = all.filter((o) => !all.some((x) => x !== o && x.contains(o))).map((o) => {
-        const pic = pictureOf(o);
-        const deg = angleIn(o, pic);
-        return { el: o, sized: sizedOf(o), pic, deg, base: toSlide(f, orientedBox(pic, f.scale, deg)) };
-      });
-      if (!followers.length) return;
-      const p = Object.assign(start('resize', ev, followers[0].el, followers.map((m) => m.el), null), { handle: (grip as HTMLElement).dataset.handle as Handle, followers, group: true, was: group?.deg ?? frames.groupTurn() });
-      for (const m of followers.flatMap((m) => m.sized)) if (!p.from.has(m)) p.from.set(m, placeOf(m));
-      p.base = toSlide(f, group?.reach ?? frames.groupBox() ?? union(followers.map((m) => visualRect(m.pic))));
-      holdGrip(grip as HTMLElement);
-      return;
-    }
     if (grip) {
       const member = frames.memberOf(grip);
       if (member?.matches('.backdrop')) return pressBackdrop(app, ev, member as HTMLElement, (grip as HTMLElement).dataset.handle as Handle);
@@ -530,23 +358,12 @@ export function install(app: App): void {
       const pic = pictureOf(el);
       const f = frameOf(app);
       const all = sel.elements();
-      const groups = new Map<string, { box: Box; deg: number }>();
-      const groupFor = (o: Element) => {
-        const id = groupOf(o);
-        const els = id ? all.filter((x) => groupOf(x) === id) : [];
-        if (!id || els.length < 2) return undefined;
-        if (!groups.has(id)) {
-          const deg = turnersOf(app, els)?.[0].angle ?? 0;
-          groups.set(id, { box: toSlide(f, groupFrame(els, deg)), deg });
-        }
-        return groups.get(id);
-      };
       const followers: Follower[] = all
-        .filter((o) => o !== el && !locked(o) && !o.contains(el) && !el.contains(o) && !all.some((x) => x !== o && x.contains(o)) && (sizedOf(o).length || groupFor(o)))
+        .filter((o) => o !== el && !locked(o) && !o.contains(el) && !el.contains(o) && !all.some((x) => x !== o && x.contains(o)) && sizedOf(o).length)
         .map((o) => {
           const pic = pictureOf(o);
           const deg = angleIn(o, pic);
-          return { el: o, sized: sizedOf(o), pic, deg, base: toSlide(f, orientedBox(pic, f.scale, deg)), group: groupFor(o) };
+          return { el: o, sized: sizedOf(o), pic, deg, base: toSlide(f, orientedBox(pic, f.scale, deg)) };
         });
       const host = ev.pointerType === 'touch' ? app.hostOf(el) : null;
       const tap = host ? () => {
@@ -574,7 +391,7 @@ export function install(app: App): void {
     if (!next) return;
     const pick = () => {
       quiet = true;
-      selectIn(app, groupsOf(next), [next]);
+      app.selection.set('elements', [next]);
       frames.draw();
     };
     const p = press as Press | null;
@@ -593,7 +410,7 @@ export function install(app: App): void {
     return stack.length > 1 ? stack[(at + 1) % stack.length] : null;
   };
 
-  const boxFirst = (el: Element): boolean => !el.matches('table') || !!groupOf(el) || (scopeOf().length > 0 && within(el));
+  const boxFirst = (el: Element): boolean => !el.matches('table');
   const editingIn = (el: Element): boolean => !!app.hostOf(document.activeElement) && el.contains(document.activeElement);
   const heldTable = (el: Element): boolean => el.matches('table') && app.selection.only() === el && !editingIn(el) && !selectedRange(app);
 
@@ -679,13 +496,9 @@ export function install(app: App): void {
     }
     let dx = (ev.clientX - f.left) / f.scale - p.at.x;
     let dy = (ev.clientY - f.top) / f.scale - p.at.y;
-    if (p.kind !== 'rotate') app.stage?.edgeScroll(ev, () => press === p && onMove(ev));
+    app.stage?.edgeScroll(ev, () => press === p && onMove(ev));
     if (p.kind === 'resize') {
       resize(p, ev, dx, dy);
-      return;
-    }
-    if (p.kind === 'rotate') {
-      rotate(p, ev);
       return;
     }
     if (!p.els.length) return;
@@ -712,25 +525,6 @@ export function install(app: App): void {
     app.invalidate('content');
   };
 
-  const rotate = (p: Press, ev: PointerEvent) => {
-    const c = p.center as { x: number; y: number };
-    const now = Math.atan2(ev.clientY - c.y, ev.clientX - c.x) * 180 / Math.PI;
-    const was = p.was ?? 0;
-    const snapped = snapAngle(was + now - (p.angle ?? 0), { steps: ev.shiftKey, free: freeMove(ev) });
-    const deg = snapped.deg;
-    view.spoke = snapped.held ? { x: c.x, y: c.y, deg, reach: Math.hypot(ev.clientX - c.x, ev.clientY - c.y) + 24 } : null;
-    if (p.turners) {
-      const by = deg - was;
-      for (const t of p.turners) turnMember(app, t, p.apart ? (t.group?.pivot ?? t.center) : c, by, true);
-      if (view.turn) view.turn.deg = deg;
-    } else turn(app, p.els[0], p.carrier ?? p.els[0], deg, c, true);
-    view.moving = p.els;
-    view.resizing = true;
-    view.readout = { text: `${deg}°`, x: ev.clientX + 14, y: ev.clientY + 18, at: 'pointer' };
-    frames.draw();
-    app.invalidate('content');
-  };
-
   const setSize = (p: Press, width: number, height: number | null) => {
     for (const m of p.sized ?? p.els) {
       (m as HTMLElement).style.width = `${Math.round(cssWidth(m, width))}px`;
@@ -750,18 +544,14 @@ export function install(app: App): void {
   };
 
   const resize = (p: Press, ev: PointerEvent, dx: number, dy: number) => {
-    if (p.group) {
-      groupResize(p, ev, dx, dy);
-      return;
-    }
     const el = p.els[0];
     const pic = p.pic ?? el;
     const f = frameOf(app);
     const mode = modeOf(p, ev);
     const o = { aspect: mode.aspect, center: aboutCenter(ev), free: mode.free };
-    const deg = (p.from.get(el)?.rotate ?? 0) + (pic === el ? 0 : (p.from.get(pic)?.rotate ?? 0));
+    const deg = angleIn(el, pic);
     const whole = !!p.framed && captionsOf(p.framed).length > 0;
-    const frameDeg = whole ? (p.from.get(el)?.rotate ?? 0) : deg;
+    const frameDeg = whole ? rotateOf(el) : deg;
     const upright = !!deg && whole && !frameDeg;
     if (frameDeg) {
       rotatedResize(p, ev, dx, dy, frameDeg, o, mode.height);
@@ -815,7 +605,6 @@ export function install(app: App): void {
     const a = (deg * Math.PI) / 180;
     const turn = (x: number, y: number, by: number) => ({ x: x * Math.cos(by) - y * Math.sin(by), y: x * Math.sin(by) + y * Math.cos(by) });
     const local = turn(dx, dy, -a);
-    const from = p.from.get(el) as Place;
     const center = () => {
       const b = toSlide(f, whole ? figureFrame(whole).box : orientedBox(pic, f.scale, deg));
       return { x: b.left + b.width / 2, y: b.top + b.height / 2, width: b.width, height: b.height };
@@ -848,49 +637,13 @@ export function install(app: App): void {
     const seen = center();
     const now = placeOf(el);
     const sx = cx + move.x - seen.x, sy = cy + move.y - seen.y;
-    writeLive(el, { ...now, translate: { x: (now.translate?.x ?? 0) + sx, y: (now.translate?.y ?? 0) + sy }, rotate: from.rotate });
+    writeLive(el, { ...now, translate: { x: (now.translate?.x ?? 0) + sx, y: (now.translate?.y ?? 0) + sy } });
     follow(p, h, box.width / p.base.width, box.height / p.base.height, o.center);
     view.moving = p.els;
     view.resizing = true;
     view.guides = [];
     view.spacing = [];
     view.readout = { text: wh(whole ? picture().width : box.width, box.height), x: ev.clientX + 14, y: ev.clientY + 18, at: 'pointer' };
-    frames.draw();
-    app.invalidate('content');
-  };
-
-  const groupResize = (p: Press, ev: PointerEvent, dx: number, dy: number) => {
-    const f = frameOf(app);
-    const h = p.handle as Handle;
-    const corner = h.length === 2;
-    const center = aboutCenter(ev);
-    const deg = p.was ?? 0, r = (deg * Math.PI) / 180;
-    const box = resizeBox(p.base, h, dx * Math.cos(r) + dy * Math.sin(r), dy * Math.cos(r) - dx * Math.sin(r), { aspect: corner && !ev.shiftKey ? p.base.width / p.base.height : null, center, free: true });
-    const sx = h.includes('w') ? -1 : h.includes('e') ? 1 : 0;
-    const sy = h.includes('n') ? -1 : h.includes('s') ? 1 : 0;
-    const k = sx ? box.width / p.base.width : box.height / p.base.height;
-    const b = p.base;
-    const { x: ax, y: ay } = turned(b, deg, center || !sx ? b.left + b.width / 2 : sx > 0 ? b.left : b.left + b.width, center || !sy ? b.top + b.height / 2 : sy > 0 ? b.top : b.top + b.height);
-    for (const m of p.followers ?? []) {
-      for (const s of m.sized) {
-        (s as HTMLElement).style.width = `${Math.round(cssWidth(s, m.base.width * k))}px`;
-        if ((p.from.get(s)?.height ?? null) !== null || s.matches(BOXED)) (s as HTMLElement).style.height = `${Math.round(m.base.height * k)}px`;
-      }
-      const seen = toSlide(f, orientedBox(m.pic, f.scale, m.deg));
-      const text = isTextSized(m.pic);
-      const cx = ax + (m.base.left + m.base.width / 2 - ax) * k;
-      const y0 = text ? m.base.top : m.base.top + m.base.height / 2;
-      const cy = ay + (y0 - ay) * k;
-      const now = placeOf(m.el);
-      const from = p.from.get(m.el) as Place;
-      writeLive(m.el, { ...now, translate: { x: (now.translate?.x ?? 0) + cx - (seen.left + seen.width / 2), y: (now.translate?.y ?? 0) + cy - (text ? seen.top : seen.top + seen.height / 2) }, rotate: from.rotate });
-    }
-    view.moving = p.els;
-    view.resizing = true;
-    view.guides = [];
-    view.spacing = [];
-    const reached = toSlide(f, groupFrame(p.els, deg));
-    view.readout = { text: wh(reached.width, reached.height), x: ev.clientX + 14, y: ev.clientY + 18, at: 'pointer' };
     frames.draw();
     app.invalidate('content');
   };
@@ -908,21 +661,11 @@ export function install(app: App): void {
       }
       const seen = toSlide(f, orientedBox(m.pic, f.scale, m.deg));
       const now = placeOf(m.el);
-      const from = p.from.get(m.el) as Place;
-      if (m.group) {
-        const b = m.group.box;
-        const { x: ax, y: ay } = turned(b, m.group.deg, center || !sx ? b.left + b.width / 2 : sx > 0 ? b.left : b.left + b.width, center || !sy ? b.top + b.height / 2 : sy > 0 ? b.top : b.top + b.height);
-        const text = isTextSized(m.pic);
-        const cx = ax + (m.base.left + m.base.width / 2 - ax) * k;
-        const cy = ay + ((text ? m.base.top : m.base.top + m.base.height / 2) - ay) * k;
-        writeLive(m.el, { ...now, translate: { x: (now.translate?.x ?? 0) + cx - (seen.left + seen.width / 2), y: (now.translate?.y ?? 0) + cy - (text ? seen.top : seen.top + seen.height / 2) }, rotate: from.rotate });
-        continue;
-      }
       const a = (m.deg * Math.PI) / 180;
       const lx = center ? 0 : (sx * (seen.width - m.base.width)) / 2, ly = center ? 0 : (sy * (seen.height - m.base.height)) / 2;
       const cx = m.base.left + m.base.width / 2 + lx * Math.cos(a) - ly * Math.sin(a);
       const cy = m.base.top + m.base.height / 2 + lx * Math.sin(a) + ly * Math.cos(a);
-      writeLive(m.el, { ...now, translate: { x: (now.translate?.x ?? 0) + cx - (seen.left + seen.width / 2), y: (now.translate?.y ?? 0) + cy - (seen.top + seen.height / 2) }, rotate: from.rotate });
+      writeLive(m.el, { ...now, translate: { x: (now.translate?.x ?? 0) + cx - (seen.left + seen.width / 2), y: (now.translate?.y ?? 0) + cy - (seen.top + seen.height / 2) } });
     }
   };
 
@@ -937,11 +680,10 @@ export function install(app: App): void {
     if (!p) return;
     press = null;
     app.stage?.edgeScroll(null);
-    document.documentElement.classList.remove('beeson-dragging', 'beeson-sizing', 'beeson-rotating');
+    document.documentElement.classList.remove('beeson-dragging', 'beeson-sizing');
+    overlay().shield.style.cursor = '';
     view.moving = null;
     view.resizing = false;
-    view.turn = null;
-    view.spoke = null;
     view.held = null;
     view.guides = [];
     view.spacing = [];
@@ -960,13 +702,11 @@ export function install(app: App): void {
           writePlace(app, el, to);
           return { el, from: p.from.get(el) as Place, to };
         });
-        record(app, p.kind === 'resize' ? 'resize' : p.kind === 'rotate' ? 'rotate' : 'move', changes, p.selected);
+        record(app, p.kind === 'resize' ? 'resize' : 'move', changes, p.selected);
       } else if (p.moved) {
         for (const el of els) {
           const from = p.from.get(el) as Place, twin = twinOf(app, el);
           writeLive(el, from);
-          const memo = restOf.get(el);
-          if (memo && p.kind === 'rotate') restOf.set(el, { ...memo, at: from.translate });
           if (twin && !els.includes(twin)) writeLive(twin, from);
         }
       } else if (ev) p.click?.();
@@ -992,10 +732,6 @@ export function install(app: App): void {
         app.doc.setTag(copy, { translate: { x: Math.round(t.x + box.left - now.left), y: Math.round(t.y + box.top - now.top) } }, 'move');
         copies.push(copy);
       }
-      copiedGroups(copies, (taken) => freshGroup(app, taken)).forEach((g, i) => {
-        if (g !== copies[i].getAttribute('data-group')) app.doc.setTag(copies[i], { attrs: { 'data-group': g } }, 'group');
-      });
-      relink(app, copies);
       keep((el, translate) => app.doc.setTag(el, { translate }, 'move'));
       app.selection.set('elements', copies);
     });
@@ -1004,7 +740,7 @@ export function install(app: App): void {
 
   const hover = (ev: PointerEvent) => {
     const target = ev.target instanceof Element ? ev.target : null;
-    if (target && (target === frames.handle || target.closest('.beeson-grip, .beeson-lock, .beeson-grouping, .beeson-table-bars'))) return;
+    if (target && (target === frames.handle || target.closest('.beeson-grip, .beeson-lock, .beeson-table-bars'))) return;
     const el = pickOf(app, target);
     const band = el ? null : onCanvas(target, app, { x: ev.clientX, y: ev.clientY }) ? bandAt(app, ev.clientX, ev.clientY) : null;
     document.documentElement.classList.toggle('beeson-band', !!band);

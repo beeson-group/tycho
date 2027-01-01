@@ -221,31 +221,13 @@ for (const platform of PLATFORMS) {
     assert.equal(await render(page), page.source);
   });
 
-  test(`Flip Horizontal and Flip Vertical write the sign of scale on an image only (${platform})`, async () => {
+  test(`Edit Mask and Reset Mask of a flipped image keep the sign of its scale (${platform})`, async () => {
     const page = await maskPage(platform, 3);
-    await click(page, 'section.present p');
-    assert.equal((await state(page, 'arrange.flipHorizontal')).enabled, false);
-    await click(page, IMG);
-    await click(page, IMG);
-    await click(page, IMG, { button: 'right' });
-    const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu')].map((m) => m.textContent).join(' ')`);
-    for (const label of ['Flip Horizontal', 'Flip Vertical', 'Edit Mask', 'Reset Mask']) assert.ok(items.includes(label), `the context menu does not have ${label}`);
-    await press(page, 'Escape');
-    if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-    await tap(page, 'Arrange');
-    await tap(page, 'Flip Horizontal');
-    let edited = await render(page);
-    assert.equal(edited, onPair(page.source, 'scale: -1 1'));
-    await checkEdit(page, edited);
+    page.source = onPair(page.source, 'scale: -1 1');
+    await page.evaluate(`document.querySelectorAll('section.present figure.figure-box > img').forEach((i) => i.setAttribute('style', 'scale: -1 1'))`);
+    assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(page.source)})`)).problems, []);
+    await frames(page);
     await selectImage(page);
-    await exec(page, 'arrange.flipVertical');
-    edited = await render(page);
-    assert.equal(edited, onPair(page.source, 'scale: -1 -1'));
-    assert.deepEqual(textProblems(edited, THEME), textProblems(page.source, THEME));
-    await exec(page, 'arrange.flipHorizontal');
-    await exec(page, 'arrange.flipVertical');
-    assert.equal(await render(page), page.source);
-    await exec(page, 'arrange.flipHorizontal');
     await exec(page, 'image.editMask');
     await zoomTo(page, 1.5);
     await press(page, 'Enter');

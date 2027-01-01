@@ -40,6 +40,10 @@ export class Sync {
     return this.replica.base;
   }
 
+  get sum(): string {
+    return this.replica.sum;
+  }
+
   get mine(): string {
     return this.replica.mine;
   }
@@ -73,8 +77,12 @@ export class Sync {
     this.replica.answer(post, answer);
   }
 
-  receive(ops: AppliedOp[], dropped?: Patch[]): string | null {
-    return this.replica.receiveAll(ops, dropped);
+  receive(ops: AppliedOp[], dropped?: Patch[], check = true): string | null {
+    return this.replica.receiveAll(ops, dropped, check);
+  }
+
+  distrust(): void {
+    this.replica.needsResync = true;
   }
 
   resync({ text, v, past }: Whole, wins?: Side): string | null {

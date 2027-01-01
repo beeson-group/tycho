@@ -122,32 +122,6 @@ export function numericColumns(rows: string[][]): boolean[] {
   });
 }
 
-export function numberOf(text: string): number | null {
-  const t = text.trim();
-  if (!isNumeric(t)) return null;
-  const negative = /^\(.*\)$/.test(t);
-  let s = t.replace(/[()$€£¥\s]/g, '').replace(/−/g, '-');
-  const scale = s.endsWith('%') ? 0.01 : s.endsWith('‰') ? 0.001 : 1;
-  s = s.replace(/[%‰]$/, '');
-  s = /,\d{3}(?!\d)/.test(s) ? s.replace(/,/g, '') : s.replace(',', '.');
-  const n = Number(s) * scale;
-  return Number.isFinite(n) ? (negative ? -Math.abs(n) : n) : null;
-}
-
-export function sortOrder(keys: string[], descending = false): number[] {
-  const words = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-  const values = keys.map((k) => ({ text: k.trim(), number: numberOf(k) }));
-  const rank = (v: { text: string; number: number | null }) => (v.number !== null ? 0 : v.text ? 1 : 2);
-  return keys.map((_, i) => i).sort((i, j) => {
-    const a = values[i];
-    const b = values[j];
-    if (rank(a) !== rank(b)) return rank(a) - rank(b);
-    if (rank(a) === 2) return 0;
-    const d = rank(a) === 0 ? a.number! - b.number! : words.compare(a.text, b.text);
-    return descending ? -d : d;
-  });
-}
-
 const escape = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export function cellHtml(tag: 'td' | 'th', text = '', right = false, markup = false): string {
@@ -169,27 +143,6 @@ export function tableHtml(rows: string[][], style: TextStyle, base: string, mark
     [0, '</table>'],
   ];
   return lines.map(([depth, text], i) => (i ? base + style.step.repeat(depth) : '') + text).join(style.eol);
-}
-
-export type Fill = { text: string } | { copy: number };
-const SERIES = /^(\D*?)(-?\d+(?:\.\d+)?)(\D*)$/;
-
-export function fillLine(line: string[], count: number): Fill[] {
-  const parts = line.map((t) => SERIES.exec(t.trim()));
-  const [p0, s0] = [parts[0]?.[1], parts[0]?.[3]];
-  if (line.length >= 2 && parts.every((m) => m && m[1] === p0 && m[3] === s0)) {
-    const values = parts.map((m) => Number(m![2]));
-    const step = values[1] - values[0];
-    const even = values.every((v, i) => !i || Math.abs(v - values[i - 1] - step) < 1e-9 * Math.max(1, Math.abs(step)));
-    if (even && step !== 0) {
-      const places = Math.max(...parts.map((m) => (m![2].split('.')[1] ?? '').length));
-      return Array.from({ length: count }, (_, k) => {
-        const v = (values[values.length - 1] + step * (k + 1)).toFixed(places);
-        return { text: `${p0}${/^-0(\.0*)?$/.test(v) ? v.slice(1) : v}${s0}` };
-      });
-    }
-  }
-  return Array.from({ length: count }, (_, k) => ({ copy: k % line.length }));
 }
 
 export const emptyRows = (rows: number, columns: number): string[][] =>
@@ -291,14 +244,4 @@ export function cellBeside(cell: HTMLTableCellElement, way: 1 | -1): HTMLTableCe
 export function hasHeader(table: HTMLTableElement): boolean {
   const first = table.rows[0];
   return !!first && first.cells.length > 0 && [...first.cells].every((c) => c.localName === 'th');
-}
-
-export function numericOf(table: HTMLTableElement, read: (cell: Element) => string = (c) => c.textContent ?? ''): boolean[] {
-  const width = columnsOf(table);
-  const rows = placesOf(table).map((r) => {
-    const out = Array<string>(width).fill('');
-    for (const p of r) out[p.col] = read(p.cell);
-    return out;
-  });
-  return numericColumns(rows);
 }

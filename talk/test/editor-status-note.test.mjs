@@ -14,7 +14,7 @@ after(() => browser?.close());
 
 const PARTS = `(() => {
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
-  const selector = '.beeson-edit-titlebar .file, button, [role=tab], [role=menuitem], input, select, .beeson-handle, .beeson-grip, .beeson-rotor, .beeson-edit-nav .row, .reveal:not(.beeson-peek)';
+  const selector = '.beeson-edit-titlebar .file, button, [role=tab], [role=menuitem], input, select, .beeson-handle, .beeson-grip, .beeson-edit-nav .row, .reveal:not(.beeson-peek)';
   return [...document.querySelectorAll(selector)].filter((el) => !el.closest('.beeson-edit-note') && shown(el)).map((el) => {
     const r = el.getBoundingClientRect();
     return { name: (el.getAttribute('aria-label') || el.textContent || el.className).trim().slice(0, 40), tab: el.matches('[role=tab], .beeson-edit-top .tb, .beeson-edit-inspector button'), box: [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * 10) / 10) };

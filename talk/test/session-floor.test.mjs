@@ -199,7 +199,7 @@ test('an undo of typing in a text element that another page types in is taken, a
   await leave(ana);
   await until(() => ben.evaluate(`${P}.holds.size === 0`), 'the hold to go when Ana leaves the paragraph');
   await select(ben, p);
-  await ben.evaluate(`${C}.app.commands.run('text.bigger')`);
+  await ben.evaluate(`${C}.app.commands.run('text.style.subheading')`);
   await converge(server, [ana, ben]);
   await ben.evaluate(`${C}.app.selection.clear()`);
   const h3 = el(1, 'h3');
@@ -210,7 +210,7 @@ test('an undo of typing in a text element that another page types in is taken, a
   await ben.evaluate(`${C}.app.commands.run('edit.undo')`);
   assert.equal(await ben.evaluate(`${h3}?.isConnected ?? false`), true, 'the undo leaves the subheading in place');
   assert.equal(await ben.evaluate(BUBBLE), REFUSED, 'edit.undo');
-  assert.equal(await ben.evaluate(`${C}.app.history.undoLabel`), 'Bigger', 'the entry of the undo is kept');
+  assert.equal(await ben.evaluate(`${C}.app.history.undoLabel`), 'Paragraph Style', 'the entry of the undo is kept');
   text = await converge(server, [ana, ben]);
   assert.match(text, /<h3>Second slide by Ana<\/h3>/);
   clean(ana);

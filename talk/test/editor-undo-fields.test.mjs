@@ -82,10 +82,10 @@ describe('Edit > Undo with a typed value', () => {
     await wait(page);
   }
 
-  const FIELDS = [['x', '300', 'Position'], ['width', '400', 'Size'], ['angle', '15', 'Rotate']];
+  const FIELDS = [['x', '300', 'Position'], ['width', '400', 'Size']];
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`Edit > Undo with a value typed into x, width, and angle enters the value and undoes it, and keeps the Move (${platform})`, async (t) => {
+    if (platform === 'other') test(`Edit > Undo with a value typed into x and width enters the value and undoes it, and keeps the Move (${platform})`, async (t) => {
       const { page, text } = await moved(t, platform);
       for (const [id, value, entry] of FIELDS) {
         if ((await render(page)) !== text) await choose(page, 'Edit', 'Redo Move');
@@ -110,17 +110,18 @@ describe('Edit > Undo with a typed value', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`the Undo of the toolbar after a step of Angle by the up arrow key keeps the focus in Angle (${platform})`, async (t) => {
+    if (platform === 'other') test(`the Undo of the toolbar after a step of X by the up arrow key keeps the focus in X (${platform})`, async (t) => {
       const { page, text } = await moved(t, platform);
-      await click(page, await center(page, '#beeson-edit-num-angle'));
+      const shown = await fieldValue(page, 'x');
+      await click(page, await center(page, '#beeson-edit-num-x'));
       await press(page, 'ArrowUp');
       await wait(page);
-      assert.notEqual(await render(page), text, 'the up arrow key did not turn the figure');
+      assert.notEqual(await render(page), text, 'the up arrow key did not move the figure');
       await click(page, await center(page, '[data-command="edit.undo"]'));
       await wait(page);
       assert.equal(await render(page), text);
-      assert.equal(await focused(page), 'input#beeson-edit-num-angle', 'the focus left the field');
-      assert.equal(await fieldValue(page, 'angle'), '0');
+      assert.equal(await focused(page), 'input#beeson-edit-num-x', 'the focus left the field');
+      assert.equal(await fieldValue(page, 'x'), shown);
       await press(page, 'Tab');
       await wait(page);
       assert.equal(await page.evaluate(`!!document.activeElement?.closest('.beeson-edit-inspector')`), true, 'Tab left the inspector');

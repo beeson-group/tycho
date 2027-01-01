@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { applyOn, sessionPage } from './helpers/apply.mjs';
-import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 let browser;
 let server;
@@ -363,21 +363,18 @@ const RANGE = `(() => {
   const bars = document.querySelector('.beeson-table-bars');
   const corners = {};
   for (const el of bars?.querySelectorAll('[data-corner]') ?? []) if (box(el)) corners[el.dataset.corner] = box(el);
-  return { frame: box(bars?.querySelector('.cell')), fill: box(bars?.querySelector('.fill')), corners };
+  return { frame: box(bars?.querySelector('.cell')), corners };
 })()`;
 
 async function handlesAtCorners(page, what) {
-  const { frame, fill, corners } = await page.evaluate(RANGE);
+  const { frame, corners } = await page.evaluate(RANGE);
   assert.ok(frame, `the range is not framed ${what}`);
-  assert.deepEqual(Object.keys(corners).sort(), ['lower-left', 'upper-left', 'upper-right'], `the frame of the range does not have its corner handles ${what}`);
-  const at = { 'upper-left': [frame.left, frame.top], 'upper-right': [frame.right, frame.top], 'lower-left': [frame.left, frame.bottom] };
+  assert.deepEqual(Object.keys(corners).sort(), ['lower-left', 'lower-right', 'upper-left', 'upper-right'], `the frame of the range does not have its corner handles ${what}`);
+  const at = { 'upper-left': [frame.left, frame.top], 'upper-right': [frame.right, frame.top], 'lower-left': [frame.left, frame.bottom], 'lower-right': [frame.right, frame.bottom] };
   for (const [name, [x, y]] of Object.entries(at)) {
     const m = middle(corners[name]);
     assert.ok(Math.abs(m.x - x) < 6 && Math.abs(m.y - y) < 6, `the ${name} handle at ${js(m)} is not at the ${name} corner ${js({ x, y })} of the frame ${what}`);
-    assert.ok(!meets(corners[name], fill), `the ${name} handle is drawn over the fill handle ${what}`);
   }
-  const f = middle(fill);
-  assert.ok(Math.abs(f.x - frame.right) < 6 && Math.abs(f.y - frame.bottom) < 6, `the fill handle is not at the lower right corner of the frame ${what}`);
   return corners;
 }
 
@@ -415,6 +412,8 @@ for (const platform of ['other']) {
       ['upper-left', 2, 1, 'B3:C4'],
       ['upper-left', 0, 0, 'A1:C4'],
       ['lower-left', 1, 0, 'A1:C2'],
+      ['lower-right', 3, 1, 'A1:B4'],
+      ['lower-right', 4, 2, 'A1:C5'],
     ]) {
       const what = `after a drag of the ${name} handle to ${'ABC'[c]}${r + 1}`;
       await dragCorner(page, name, r, c);
@@ -423,14 +422,20 @@ for (const platform of ['other']) {
       assert.equal(await render(page), source, `the file is edited ${what}`);
       assert.equal((await state(page, 'edit.undo')).label, undo, `a history entry is added ${what}`);
     }
-    const { fill } = await page.evaluate(RANGE);
-    const handle = middle(fill);
-    const end = middle(await page.evaluate(`document.querySelector(${js(cellOf(4, 2))}).getBoundingClientRect().toJSON()`));
-    await drag(page, handle, { dy: end.y - handle.y, steps: 12 });
-    await page.waitFor(`window.BeesonEditor.state('edit.undo').label === 'Undo Autofill'`);
-    await frames(page);
-    assert.match(await page.evaluate(PANE_NOTE), /cells A1:C5$/);
-    await handlesAtCorners(page, 'after an autofill');
     assert.deepEqual(page.errors, []);
   });
 }
+
+test('a thumbnail drawn during a drag is made only from typeset formulas', async (t) => {
+  const page = await load(t, 'other', { n: 4 });
+  await sleep(150);
+  await click(page, '.reveal section.present figure.figure-box > img');
+  const grip = await center(page, '.beeson-grip[data-handle="se"]:not([hidden])');
+  await drag(page, grip, { dx: -120, dy: -40, hold: true });
+  await sleep(1500);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: grip.x - 120, y: grip.y - 40, button: 'left', clickCount: 1 });
+  await sleep(800);
+  await noRawTex(page);
+  assert.ok(await page.evaluate(`!!document.querySelectorAll('.beeson-edit-nav .row .pic')[4].shadowRoot.querySelector('mjx-container')`), 'the thumbnail of slide 5 is not drawn with its typeset formulas');
+  assert.deepEqual(page.errors, []);
+});

@@ -40,16 +40,6 @@ export function install(app: App): void {
     enabled: () => !!finder.query,
     run: () => finder.step(-1, !finder.open),
   });
-  const selected = () => getSelection()?.toString().trim() ?? '';
-  c.define({
-    id: 'find.useSelection',
-    label: 'Use Selection for Find',
-    keys: { mac: ['Mod+E'], other: ['Mod+E'] },
-    in: IN,
-    menu: { bar: 'Edit', group: 'find', order: 42.5 },
-    enabled: () => !!selected() && !selected().includes('\n'),
-    run: () => finder.show('find', selected()),
-  });
   c.define({
     id: 'find.replace',
     label: 'Replace…',
@@ -91,10 +81,9 @@ export function install(app: App): void {
     c.define({ id, label, checked: () => finder.options[key], run: () => finder.toggle(key) });
   option('find.matchCase', 'Match Case', 'matchCase');
   option('find.wholeWords', 'Whole Words', 'wholeWords');
-  c.define({ id: 'find.tex', label: 'Search TeX of Formulas', enabled: () => finder.scope !== 'alt', checked: () => finder.options.tex, run: () => finder.toggle('tex') });
+  c.define({ id: 'find.tex', label: 'Search TeX of Formulas', checked: () => finder.options.tex, run: () => finder.toggle('tex') });
   const scope = (id: string, label: string, value: Scope) =>
     c.define({ id, label, checked: () => finder.scope === value, run: () => finder.setScope(value) });
   scope('find.scopeAll', 'Slides and Notes', 'all');
   scope('find.scopeNotes', 'Notes Only', 'notes');
-  scope('find.scopeAlt', 'Alt Texts', 'alt');
 }

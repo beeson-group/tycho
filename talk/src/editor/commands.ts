@@ -45,7 +45,7 @@ const VIEWS = new RegExp([
   '^play\\.(?!rehearse$|clearTimings$)',
   '^table\\.(select|extend)',
   '^file\\.(present|presentStart|print|history|save|export\\..+)$',
-  '^(edit\\.(copy|spelling|startSpeaking|stopSpeaking)|slide\\.(copy|selectAll|previewTransition)|steps\\.(preview|playFrom))$',
+  '^(edit\\.(copy|spelling)|slide\\.(copy|selectAll|previewTransition)|steps\\.(preview|playFrom))$',
   '^(preview\\.(slide|steps|backdrop|selectBackdrop)|backdrop\\.(preview|select)|insert\\.comment|picture\\.save|dialog\\.close)$',
 ].join('|'));
 

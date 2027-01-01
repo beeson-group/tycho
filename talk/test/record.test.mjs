@@ -1,6 +1,6 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deckUrl, launch, printView } from '../scripts/chrome.mjs';
+import { deckUrl, launch, printView, showStep } from '../scripts/chrome.mjs';
 import { recorder } from '../scripts/record.mjs';
 import { SMALL } from './helpers/small.mjs';
 
@@ -91,8 +91,7 @@ async function stepsOf(name, p = page) {
 
 async function shot(i, p = page) {
   const y = await p.evaluate(`window.scrollY + document.querySelectorAll('.pdf-page')[${i}].getBoundingClientRect().top`);
-  await p.evaluate(`window.scrollTo(0, ${y})`);
-  await p.waitFor(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
+  await showStep(p, y);
   return p.screenshot({ x: 0, y, width: 1920, height: 1080, scale: 1 });
 }
 
@@ -140,7 +139,7 @@ async function edgesPage() {
 }
 
 before(async () => {
-  browser = await launch({ wholeFrames: true });
+  browser = await launch();
   page = await browser.newPage({ scale });
   await printView(page, deckUrl(DECK, 'print-pdf&still&pdfPageHeightOffset=0'));
   await page.evaluate(LAB);

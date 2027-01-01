@@ -73,12 +73,11 @@ test('a toolbar button takes its label and its split from the toolbar place of i
   const undo = await page.evaluate(`(() => { const b = document.querySelector('.beeson-edit-top [data-command="edit.undo"]'); return { text: b.textContent, title: b.title }; })()`);
   assert.equal(undo.text, 'Undo');
   assert.match(undo.title, /^Undo Typing/);
-  await define(page, `{ id: 'test.lead', label: 'Long Menu Label', toolbar: { group: 'test', order: 45, icon: 'square', label: 'Short', split: 'Test Choices' }, menu: { bar: 'Insert', group: 'test', order: 90 }, run: () => {} }`);
-  await define(page, `{ id: 'test.choice', label: 'Test Choice', menu: { bar: 'Insert', group: 'test', order: 91, submenu: 'Test Choices' }, run: () => { window.chose = true; } }`);
-  await frames(page);
-  assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-top [data-command="test.lead"]').textContent`), 'Short');
-  await click(page, await centerOf(page, '.beeson-edit-top .beeson-edit-split:has([data-command="test.lead"]) .more'));
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`), ['Test Choice']);
+  const media = await page.evaluate(`document.querySelector('.beeson-edit-top [data-command="insert.image"]').textContent`);
+  assert.equal(media, 'Media');
+  assert.equal((await page.evaluate(`window.BeesonEditor.state('insert.image')`)).label, 'Image…');
+  await click(page, await centerOf(page, '.beeson-edit-top .beeson-edit-split:has([data-command="insert.image"]) .more'));
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`), ['Image…', 'Video…', 'TikZ Figure', 'Backdrop…', 'Choose File…']);
   await press(page, 'Escape');
   assert.deepEqual(page.errors, []);
 });
@@ -90,7 +89,7 @@ test('the gear menu of the find panel is a menu of the chrome', async (t) => {
   await page.evaluate(`window.BeesonEditor.exec('find.open', 'orbit')`);
   await clickText(page, await centerOf(page, '.beeson-find .gear'));
   const menu = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu.find-options .item')].map((i) => [i.querySelector('.label').textContent, i.getAttribute('aria-checked')])`);
-  assert.deepEqual(await menu(), [['Find', 'true'], ['Find & Replace', 'false'], ['Whole Words', 'false'], ['Match Case', 'false'], ['Slides and Notes', 'true'], ['Notes Only', 'false'], ['Alt Texts', 'false'], ['Search TeX of Formulas', 'false']]);
+  assert.deepEqual(await menu(), [['Find', 'true'], ['Find & Replace', 'false'], ['Whole Words', 'false'], ['Match Case', 'false'], ['Slides and Notes', 'true'], ['Notes Only', 'false'], ['Search TeX of Formulas', 'false']]);
   assert.equal(await page.evaluate(`document.querySelector('.beeson-find .gear').getAttribute('aria-expanded')`), 'true');
   await press(page, 'Escape');
   assert.deepEqual(await menu(), []);

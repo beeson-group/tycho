@@ -3,7 +3,7 @@ import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { caretAtEnd, frame, front } from './helpers/apply.mjs';
+import { caretAtEnd, frame, front, hide } from './helpers/apply.mjs';
 import { C, clean, converge, loads, ONLINE, open, sessionUrl, show, STATE, talk, TALK, TEXT } from './helpers/client.mjs';
 import { center, click, clickText, contrast, drag, GROUND, INK, press, type, typeKeys } from './helpers/editor.mjs';
 import { NET } from './helpers/net.mjs';
@@ -54,7 +54,13 @@ async function openPane(page) {
   await page.waitFor(`!!document.querySelector('${PANE}:not([hidden])')`);
 }
 
+async function pressFold(page) {
+  await page.waitFor(`!!document.querySelector('${PANE} .fold:not([hidden])')`);
+  await page.evaluate(`document.querySelector('${PANE} .fold').click()`);
+}
+
 async function openThread(page, id) {
+  await page.waitFor(`!!document.querySelector('${ARTICLE(id)} .text')?.getClientRects().length`);
   await click(page, `${ARTICLE(id)} .text`);
   await page.waitFor(`!!document.querySelector('${ARTICLE(id)} :is(.reply textarea, .text-button)')`);
 }
@@ -500,10 +506,10 @@ test('offline, Resolve, Reopen, Edit, Delete, and the send buttons are disabled,
   await a.waitFor(`/^Offline/.test(${STATE})`);
   const CONTROLS = (thread) => `[...document.querySelectorAll('${ARTICLE(thread)} :is(.resolve, .text-button, .more, .reply .actions .primary)')].map((b) => [b.getAttribute('aria-label') || b.textContent, b.disabled, b.title])`;
   await sees(a, CONTROLS(id), [['Resolve', true, OFFLINE], ['Thread actions', true, OFFLINE], ['Reply', true, OFFLINE]]);
-  await a.evaluate(`document.querySelector('${PANE} .fold').click()`);
+  await pressFold(a);
   await openThread(a, one);
   await sees(a, CONTROLS(one), [['Thread actions', true, OFFLINE], ['Reopen', true, OFFLINE]]);
-  await a.evaluate(`document.querySelector('${PANE} .fold').click()`);
+  await pressFold(a);
   await openThread(a, id);
   await a.evaluate(`document.querySelector('${ARTICLE(id)}').focus()`);
   await recordToasts(a);
@@ -513,7 +519,7 @@ test('offline, Resolve, Reopen, Edit, Delete, and the send buttons are disabled,
   await server.start(['--port', String(port)]);
   assert.deepEqual(await a.evaluate('window.__toasts'), [], 'the toasts after the key E');
   await front(a);
-  await click(a, '.beeson-session-action');
+  await a.evaluate(`document.querySelector('.beeson-session-action:not([hidden])')?.click()`);
   await a.waitFor(ONLINE);
   await sees(a, CONTROLS(id), [['Resolve', false, 'Resolve'], ['Thread actions', false, 'Thread actions'], ['Reply', false, '']]);
   await a.evaluate(`(() => {
@@ -1075,6 +1081,49 @@ test('a draft goes to its slide, and not to an element that reads the same, when
   assert.deepEqual(after, { label: 'On Slide 2', text: 'Half a draft!' }, 'the draft after a reload without the edits that moved its twins');
 });
 
+test('a draft stays on its element when the page ends without notice after later edits, which removed an element that reads the same before it and made one after it', { timeout: 300_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await talkWith(t, TWINS.replace('<li>Later</li>', '<li>TB</li>'));
+  const a = await tab(browser, sessionUrl(server.edit), { script: `for (const type of ['pagehide', 'visibilitychange']) window.addEventListener(type, (e) => window.__ended && e.stopImmediatePropagation(), true);` });
+  await show(a, 'Two');
+  const item = { label: 'On Item: TBD', text: 'Half a draft' };
+  assert.deepEqual(await drafted(a, el(1, 'li')), item);
+  const KEPT = `JSON.parse(sessionStorage.getItem('beeson-session-comment-texts:' + ${PAGE_KEY}) || 'null')?.draft?.el?.twin`;
+  await a.waitFor(`JSON.stringify(${KEPT}) === '[1,2]'`);
+  await show(a, 'One');
+  await caretAtEnd(a, el(0, 'li:nth-child(2)'));
+  await press(a, 'Backspace');
+  await show(a, 'Three');
+  await caretAtEnd(a, el(2, 'li'));
+  await type(a, 'D');
+  await converge(server, [a]);
+  await a.waitFor(`JSON.stringify(${KEPT}) === '[0,2]'`);
+  await a.evaluate('(window.__before = window.__ended = true, location.reload())').catch(() => {});
+  await until(() => a.evaluate('!window.__before && !!window.BeesonEditor').catch(() => false), 'the page to load again');
+  await a.waitFor('window.BeesonEditor.ready.then(() => true)');
+  await a.waitFor(ONLINE);
+  await converge(server, [a]);
+  await front(a);
+  await sees(a, DRAFTED, item, 'the draft after the page ended');
+  assert.deepEqual(await sentAt(a, server), [{ near: ' <ul>\n    <li>TBD</l', slide: 'Two' }], 'the comment is on the item of slide Two');
+});
+
+test('the text of a draft is kept once its page is hidden', { timeout: 300_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await talk(t);
+  const a = await tab(browser, sessionUrl(server.edit), { script: `window.addEventListener('visibilitychange', () => {
+    if (document.hidden) window.__kept = JSON.parse(sessionStorage.getItem('beeson-session-comment-texts:' + ${PAGE_KEY}) || 'null')?.draft?.text ?? 'nothing';
+  });` });
+  await show(a, 'Two');
+  await drafted(a, el(1, 'li'));
+  await typeKeys(a, '!');
+  await hide(a, await browser.newPage());
+  await a.waitFor('window.__kept');
+  assert.equal(await a.evaluate('window.__kept'), 'Half a draft!');
+});
+
 test('a mention is toasted once, also after a reload of the page, a reply, and an edit of the comment', { timeout: 300_000 }, async (t) => {
   const { pages: [a, b] } = await pair(t);
   const id = await post(b, 1, 'Look, @Ann');
@@ -1354,7 +1403,7 @@ test('the text of a comment takes the direction of its words, and a name in runn
   await act(b, id, 'resolve');
   await openPane(a);
   await sees(a, `document.querySelector('${PANE} .fold').textContent`, '1 resolved');
-  await a.evaluate(`document.querySelector('${PANE} .fold').click()`);
+  await pressFold(a);
   await sees(a, `!!document.querySelector('${ARTICLE(id)} .resolved-by')`, true);
   assert.deepEqual(await a.evaluate(`(() => {
     const t = document.querySelector('${ARTICLE(id)}');
@@ -1467,7 +1516,7 @@ for (const scheme of ['dark', 'light']) {
     await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
     await openPane(a);
     await sees(a, `!!document.querySelector('${ARTICLE(open)}')`, true);
-    await a.evaluate(`document.querySelector('${PANE} .fold').click()`);
+    await pressFold(a);
     const look = async () => {
       const out = [];
       for (const id of [open, done]) {
@@ -1832,7 +1881,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
 </section>
 `);
     const a = await open(browser, sessionUrl(server.edit), { name: 'Ann', width, height, mobile: width < 600 });
-    if (width < 600) await a.evaluate(`window.BeesonEditor.exec('view.slideOnly')`);
+    if (width < 600) await a.evaluate(`window.BeesonEditor.exec('view.navigator')`);
     await show(a, 'One');
     for (const n of [0, 1]) await postOn(a, 0, 'p', n, `On paragraph ${n + 1}`);
     await sees(a, `document.querySelectorAll('.beeson-comment-badge').length`, 2);
@@ -1856,7 +1905,7 @@ ${angles.map((deg, k) => `  <p style="position: absolute; left: ${60 + 370 * k}p
 </section>
 `);
     const a = await open(browser, sessionUrl(server.edit), { name: 'Ann', width, height, mobile: width < 600 });
-    if (width < 600) await a.evaluate(`window.BeesonEditor.exec('view.slideOnly')`);
+    if (width < 600) await a.evaluate(`window.BeesonEditor.exec('view.navigator')`);
     await show(a, 'One');
     for (const k of angles.keys()) await postOn(a, 0, 'p', k, `On paragraph ${k + 1}`);
     await sees(a, `document.querySelectorAll('.beeson-comment-badge').length`, angles.length);
@@ -1894,7 +1943,7 @@ ${places.map(([x, y], k) => `  <p style="position: absolute; left: ${x}px; top: 
 </section>
 `);
   const a = await open(browser, sessionUrl(server.edit), { name: 'Ann', width: 390, height: 844, mobile: true });
-  assert.equal(await a.evaluate(`window.BeesonEditor.state('view.slideOnly').checked`), true);
+  assert.equal(await a.evaluate(`window.BeesonEditor.state('view.navigator').checked`), false);
   await show(a, 'One');
   for (const k of places.keys()) await postOn(a, 0, 'p', k, `On paragraph ${k + 1}`);
   await post(a, 0, 'On the slide');
@@ -2039,6 +2088,31 @@ test('a later reply of another person in a thread that a person only replied to 
   await b.evaluate(`window.BeesonEditor.exec('view.comments')`);
   await act(a, id, 'reply', { text: 'A second reply of Ann', mentions: [] });
   await sees(b, COUNT, 'Comments, 1 unread');
+  clean(a);
+  clean(b);
+});
+
+test('a press on a thread or on a button of it takes effect also when a reply arrives before the release, and an edit keeps this reply in the pane', { timeout: 300_000 }, async (t) => {
+  const { pages: [a, b] } = await pair(t);
+  const id = await post(a, 0, 'A thread of Ann');
+  await openPane(a);
+  await sees(a, THREADS, [{ anchor: 'On Slide 1', texts: ['A thread of Ann'] }]);
+  const held = async (selector, text, arrived) => {
+    const { x, y } = await center(a, selector);
+    const button = (type) => a.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    await button('mousePressed');
+    await act(b, id, 'reply', { text, mentions: [] });
+    await arrived();
+    await button('mouseReleased');
+  };
+
+  await held(`${ARTICLE(id)} .text`, 'One', () => sees(a, `document.querySelector('${ARTICLE(id)} .replies')?.textContent ?? null`, '1 reply'));
+  await sees(a, THREADS, [{ anchor: 'On Slide 1', texts: ['A thread of Ann', 'One'] }]);
+
+  await held(`${ARTICLE(id)} .more`, 'Two', () => sees(a, THREADS, [{ anchor: 'On Slide 1', texts: ['A thread of Ann', 'One', 'Two'] }]));
+  await menu(a, 'Edit');
+  await sees(a, THREADS, [{ anchor: 'On Slide 1', texts: ['One', 'Two'] }]);
+  await sees(a, `document.activeElement?.matches('${ARTICLE(id)} .edit textarea') && document.activeElement.value`, 'A thread of Ann');
   clean(a);
   clean(b);
 });

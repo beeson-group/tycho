@@ -1371,3 +1371,95 @@ test('a formula is saved once when an edit of the same paragraph arrives while i
   clean(ann);
   clean(ben);
 });
+
+const SUMS = `{
+  const fetched = window.fetch;
+  window.__order = [];
+  window.fetch = async function (input, init) {
+    const url = input instanceof Request ? input.url : String(input);
+    const kind = url.split('/.session/')[1]?.split('?')[0];
+    if (kind === 'hello' || kind === 'op') window.__order.push(kind);
+    const r = await fetched.call(this, input, init);
+    if (kind !== 'events' || !r.ok || !window.__change) return r;
+    const answer = JSON.parse(await r.text());
+    if (answer.ops?.length) window.__change(answer);
+    return new Response(JSON.stringify(answer), { status: r.status, headers: r.headers });
+  };
+}`;
+const LONG = TALK.replace('</body>', `<!-- ${'The orbit is long. '.repeat(160_000)} -->\n</body>`);
+
+for (const [when, change] of [
+  ['', ''],
+  [', also when the operation arrives twice and a conflict is decided', `answer.ops.push(answer.ops[answer.ops.length - 1]); ${C}.hooks.side = () => Promise.resolve('ours');`],
+]) test(`a page whose text has another sum than the text of the edit command reads the whole text again before it sends an edit${when}`, { timeout: 180_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await talk(t, { deck: LONG });
+  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
+  const ben = await open(browser, sessionUrl(server.edit), { name: 'Ben', script: SUMS });
+  await converge(server, [ann, ben]);
+  await ben.evaluate(`(() => {
+    window.__order.length = 0;
+    window.__change = (answer) => {
+      window.__change = null;
+      answer.ops[answer.ops.length - 1].sum = '1-00000000';
+      ${change}
+      const stop = ${C}.on('ops', () => {
+        stop?.();
+        window.__order.push('wrong sum');
+        ${C}.rewrite((text) => text.replace('<p>Second slide</p>', '<p>Second slide by Ben</p>'));
+        const leave = () => {
+          document.dispatchEvent(new Event('visibilitychange'));
+          if (window.__order.length < 2) setTimeout(leave);
+        };
+        setTimeout(leave);
+      });
+    };
+    return true;
+  })()`);
+  await show(ann, 'One');
+  await caretAtEnd(ann, el(0, 'p'));
+  await type(ann, ' by Ann');
+  await ben.waitFor(`window.__order.includes('op')`);
+  assert.deepEqual((await ben.evaluate('window.__order')).slice(0, 3), ['wrong sum', 'hello', 'op']);
+  const text = await converge(server, [ann, ben]);
+  assert.equal(text, LONG.replace('<p>First slide</p>', '<p>First slide by Ann</p>').replace('<p>Second slide</p>', '<p>Second slide by Ben</p>'));
+  clean(ann);
+  clean(ben);
+});
+
+test('an operation that arrives again after later ones does not make a page read the whole text again', { timeout: 180_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await talk(t, { deck: LONG });
+  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
+  const ben = await open(browser, sessionUrl(server.edit), { name: 'Ben', script: SUMS });
+  await converge(server, [ann, ben]);
+  await ben.evaluate(`(() => {
+    window.__order.length = 0;
+    const first = [];
+    window.__again = 0;
+    window.__change = (answer) => {
+      if (first.length) window.__again++;
+      else first.push(answer.ops[0]);
+      answer.ops.push(...first);
+    };
+    return true;
+  })()`);
+  await show(ann, 'One');
+  await caretAtEnd(ann, el(0, 'p'));
+  for (let i = 1; i <= 3; i++) {
+    await type(ann, ` ${i}`);
+    await converge(server, [ann, ben]);
+  }
+  assert.ok((await ben.evaluate('window.__again')) >= 2);
+  await show(ben, 'Two');
+  await caretAtEnd(ben, el(1, 'p'));
+  await type(ben, ' by Ben');
+  await ben.waitFor(`window.__order.includes('op')`);
+  const text = await converge(server, [ann, ben]);
+  assert.match(text, /<p>First slide 1 2 3<\/p>[\s\S]*<p>Second slide by Ben<\/p>/);
+  assert.ok(!(await ben.evaluate('window.__order')).includes('hello'));
+  clean(ann);
+  clean(ben);
+});

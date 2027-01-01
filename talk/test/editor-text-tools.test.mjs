@@ -5,9 +5,8 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { mailtoHref, parseHref, telHref } from '../src/editor/text/link.ts';
-import { nextCase, recase } from '../src/editor/text/inline.ts';
 import { substitution } from '../src/editor/text/substitute.ts';
-import { byteExact, click, drag, frames, press, saveAndReopen, state, type, typeKeys, undo } from './helpers/editor.mjs';
+import { byteExact, click, frames, press, saveAndReopen, state, type, typeKeys, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -73,34 +72,6 @@ const select = (page, selector, has, start, end = start) =>
     return true;
   })()`);
 
-const pointsOf = (page, selector, has, start, end) =>
-  page.evaluate(`(() => {
-    ${pointIn(selector, has)}
-    const r = document.createRange();
-    r.setStart(...at(${start}));
-    r.setEnd(...at(${end}));
-    const rects = [...r.getClientRects()].filter((b) => b.width);
-    const a = rects[0];
-    const b = rects[rects.length - 1];
-    return { from: { x: a.left + 1, y: a.top + a.height / 2 }, to: { x: b.right - 1, y: b.top + b.height / 2 } };
-  })()`);
-
-const wordAt = (page, selector, w) =>
-  page.evaluate(`(() => {
-    const el = document.querySelector(${JSON.stringify(selector)});
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const i = n.data.indexOf(${JSON.stringify(w)});
-      if (i < 0 || n.parentElement.closest('mjx-container')) continue;
-      const r = document.createRange();
-      r.setStart(n, i);
-      r.setEnd(n, i + 1);
-      const b = r.getBoundingClientRect();
-      return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
-    }
-    return null;
-  })()`);
-
 const caretBefore = (page, selector, w) =>
   page.evaluate(`(() => {
     const el = document.querySelector(${JSON.stringify(selector)});
@@ -118,12 +89,7 @@ const caretBefore = (page, selector, w) =>
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
 
-async function raw(page, key, code, keyCode, mods = 0, text) {
-  await page.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode: keyCode, modifiers: mods, ...(text ? { text, unmodifiedText: text } : {}) });
-  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode, modifiers: mods });
-}
-
-async function tap(page, selector, count = 1) {
+async function tap(page, selector) {
   const at = await page.evaluate(`(() => {
     const b = document.querySelector('${PANEL} ' + ${JSON.stringify(selector)});
     if (!b) return null;
@@ -131,7 +97,7 @@ async function tap(page, selector, count = 1) {
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   })()`);
   assert.ok(at, `the Text pane does not have ${selector}`);
-  await click(page, at, { count });
+  await click(page, at);
   await frames(page);
 }
 
@@ -161,16 +127,6 @@ async function saved(page, edits) {
   await byteExact(page);
   assert.ok(edits.every(([, after]) => text.includes(after)));
 }
-
-test('the case of a text is changed by kind, and Shift+F3 cycles as in PowerPoint', () => {
-  assert.equal(recase('the orbit. a halo', 'sentence'), 'The orbit. A halo');
-  assert.equal(recase('HALO ORBIT', 'sentence', 'An '), 'halo orbit');
-  assert.equal(recase("don't stop-now", 'title'), "Don't Stop-Now");
-  assert.equal(recase('Halo Orbit', 'toggle'), 'hALO oRBIT');
-  assert.equal(recase('Straße', 'upper'), 'STRASSE');
-  assert.equal(recase('word', 'title', 'a'), 'word');
-  assert.deepEqual(['abc', 'ABC', 'Abc', '12'].map(nextCase), ['upper', 'title', 'lower', 'lower']);
-});
 
 test('a typed quote or hyphen is substituted after the text before it', () => {
   const on = { quotes: true, dashes: true };
@@ -210,31 +166,6 @@ test('an underlined word, written as u, is in the scope rule', () => {
 });
 
 for (const platform of PLATFORMS) {
-  const mod = platform === 'mac' ? 4 : 2;
-
-  test(`Strikethrough is set by its key and by the S of the Text pane, and taken off again on ${platform}`, async () => {
-    const page = await textPage(platform);
-    await select(page, P, 'A paragraph', 2, 11);
-    if (platform === 'mac') await press(page, 'Mod+Shift+X');
-    else await raw(page, '%', 'Digit5', 53, 1 | 8);
-    await roundTrip(page, [word('<s>paragraph</s>')], 'Strikethrough');
-    await select(page, P, 'A paragraph', 2, 11);
-    assert.equal((await state(page, 'text.strike')).checked, true);
-    await tap(page, '[data-command="text.strike"]');
-    await byteExact(page);
-    assert.equal(await page.evaluate(`document.querySelector('${PANEL} [data-command="text.strike"]').getAttribute('aria-pressed')`), 'false');
-    await select(page, P, 'A paragraph', 5);
-    await tap(page, '[data-command="text.strike"]');
-    await byteExact(page, [word('<s>paragraph</s>')]);
-    await select(page, P, 'A paragraph', 0, 11);
-    await exec(page, 'text.clear');
-    await byteExact(page);
-    await undo(page);
-    await byteExact(page, [word('<s>paragraph</s>')]);
-    await saved(page, [word('<s>paragraph</s>')]);
-    assert.deepEqual(page.errors, []);
-  });
-
   if (platform === 'other') test(`Underline is set by its key and by the U of the Text pane, displayed in the color of the text, and taken off again on ${platform}`, async () => {
     const page = await textPage(platform);
     await select(page, P, 'A paragraph', 2, 11);
@@ -264,118 +195,6 @@ for (const platform of PLATFORMS) {
     await undo(page);
     await byteExact(page, [word('<u>paragraph</u>')]);
     await saved(page, [word('<u>paragraph</u>')]);
-    assert.deepEqual(page.errors, []);
-  });
-
-  if (platform === 'other') test(`Change Case sets each kind on the words of a selection, keeping their formats, and Shift+F3 cycles on ${platform}`, async () => {
-    const page = await textPage(platform);
-    const head = (text) => [PARAGRAPH, PARAGRAPH.replace('A paragraph with <strong>bold</strong>', text)];
-    const kinds = [
-      ['upper', 'UPPERCASE', 'A PARAGRAPH WITH <strong>BOLD</strong>'],
-      ['lower', 'lowercase', 'a paragraph with <strong>bold</strong>'],
-      ['title', 'Capitalize Each Word', 'A Paragraph With <strong>Bold</strong>'],
-      ['toggle', 'tOGGLE cASE', 'a pARAGRAPH wITH <strong>bOLD</strong>'],
-      ['sentence', 'Sentence case.', 'A paragraph with <strong>bold</strong>'],
-    ];
-    let before = [];
-    for (const [kind, , text] of kinds) {
-      await select(page, P, 'inline', 0, 21);
-      await exec(page, `text.case.${kind}`);
-      const edits = text === 'A paragraph with <strong>bold</strong>' ? [] : [head(text)];
-      if (edits.length) await roundTrip(page, edits, 'Change Case', before);
-      else await byteExact(page);
-      before = edits;
-    }
-    await select(page, P, 'A paragraph', 5);
-    await press(page, 'Shift+F3');
-    await roundTrip(page, [word('PARAGRAPH')], 'Change Case');
-    await select(page, P, 'A PARAGRAPH', 5);
-    await press(page, 'Shift+F3');
-    await byteExact(page, [word('Paragraph')]);
-    await select(page, P, 'A Paragraph', 5);
-    await press(page, 'Shift+F3');
-    await byteExact(page);
-    await select(page, P, 'A paragraph', 2, 11);
-    await tap(page, '.ed-btn.case');
-    await page.waitFor(`[...document.querySelectorAll('[role="menuitem"]')].some((m) => m.textContent.includes('UPPERCASE'))`);
-    await page.evaluate(`[...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent.includes('UPPERCASE')).click()`);
-    await page.waitFor(`window.BeesonEditor.render().includes('PARAGRAPH')`);
-    await byteExact(page, [word('PARAGRAPH')]);
-    await saved(page, [word('PARAGRAPH')]);
-    assert.deepEqual(page.errors, []);
-  });
-
-  test(`Copy Style and Paste Style carry the formats, the tone, and the paragraph style by their keys on ${platform}`, async () => {
-    const page = await textPage(platform);
-    const copy = () => (platform === 'mac' ? raw(page, 'ç', 'KeyC', 67, 1 | mod) : press(page, 'Mod+Shift+C'));
-    const paste = () => (platform === 'mac' ? raw(page, '√', 'KeyV', 86, 1 | mod) : press(page, 'Mod+Shift+V'));
-    assert.equal((await state(page, 'text.pasteStyle')).enabled, false);
-    await select(page, P, 'bold', 18);
-    await copy();
-    assert.equal(await page.evaluate('window.BeesonEditor.status().undo'), false);
-    await select(page, P, 'italic', 23, 29);
-    await paste();
-    const italic = [PARAGRAPH, PARAGRAPH.replace('<em>italic</em>', '<strong>italic</strong>')];
-    await roundTrip(page, [italic], 'Paste Style');
-    await select(page, P, 'A paragraph', 2, 11);
-    await exec(page, 'text.bold');
-    await exec(page, 'text.tone.accent');
-    const toned = italic[1].replace('paragraph', '<span class="tone-accent"><strong>paragraph</strong></span>');
-    await byteExact(page, [[PARAGRAPH, toned]]);
-    await select(page, P, 'A paragraph', 5);
-    await copy();
-    await select(page, P, 'A paragraph', 0, 1);
-    await paste();
-    const both = toned.replace('<p>A ', '<p><strong><span class="tone-accent">A</span></strong> ');
-    await roundTrip(page, [[PARAGRAPH, both]], 'Paste Style', [[PARAGRAPH, toned]]);
-    await select(page, P, 'with', 13);
-    await exec(page, 'text.style.small');
-    await select(page, P, 'with', 13);
-    await copy();
-    await undo(page);
-    await byteExact(page, [[PARAGRAPH, both]]);
-    await select(page, '.reveal section.present li', 'A first item', 0, 12);
-    await paste();
-    const ITEM = '  <ul>\n    <li class="fragment" data-fragment-index="1">A first item</li>\n';
-    const item = [ITEM, '  <p class="fragment small" data-fragment-index="1">A first item</p>\n  <ul>\n'];
-    await roundTrip(page, [[PARAGRAPH, both], item], 'Paste Style', [[PARAGRAPH, both]]);
-    await undo(page);
-    await select(page, P, 'with', 0, 200);
-    await paste();
-    const small = `<p class="small">A paragraph with bold, italic, code, and \\(x^2\\) inline.</p>`;
-    await roundTrip(page, [[PARAGRAPH, small]], 'Paste Style', [[PARAGRAPH, both]]);
-    await saved(page, [[PARAGRAPH, small]]);
-    assert.deepEqual(page.errors, []);
-  });
-
-  if (platform === 'other') test(`the Format Painter paints one selection after a click, and stays armed after a double click on ${platform}`, async () => {
-    const page = await textPage(platform);
-    await select(page, P, 'bold', 18);
-    await tap(page, '.ed-btn.painter');
-    assert.equal((await state(page, 'text.formatPainter')).checked, true);
-    assert.equal(await page.evaluate(`document.documentElement.classList.contains('beeson-painting')`), true);
-    const { from, to } = await pointsOf(page, P, 'A paragraph', 2, 11);
-    await drag(page, from, { dx: to.x - from.x, dy: 0 });
-    await page.waitFor(`window.BeesonEditor.render().includes('<strong>paragraph</strong>')`);
-    await roundTrip(page, [word('<strong>paragraph</strong>')], 'Paste Style');
-    assert.equal((await state(page, 'text.formatPainter')).checked, false);
-    await select(page, P, 'italic', 27);
-    await tap(page, '.ed-btn.painter', 2);
-    assert.equal((await state(page, 'text.formatPainter')).checked, true);
-    for (const w of ['A ', 'inline']) {
-      await click(page, await wordAt(page, P, w));
-      await frames(page);
-    }
-    await page.waitFor(`window.BeesonEditor.render().includes('<em>inline</em>')`);
-    const painted = PARAGRAPH.replace('A paragraph', '<em>A</em> <strong>paragraph</strong>').replace('inline', '<em>inline</em>');
-    await byteExact(page, [[PARAGRAPH, painted]]);
-    assert.equal((await state(page, 'text.formatPainter')).checked, true);
-    await press(page, 'Escape');
-    assert.equal((await state(page, 'text.formatPainter')).checked, false);
-    assert.equal(await page.evaluate(`document.documentElement.classList.contains('beeson-painting')`), false);
-    await undo(page);
-    await byteExact(page, [[PARAGRAPH, painted.replace('<em>inline</em>', 'inline')]]);
-    await saved(page, [[PARAGRAPH, painted.replace('<em>inline</em>', 'inline')]]);
     assert.deepEqual(page.errors, []);
   });
 

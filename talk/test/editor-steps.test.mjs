@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { center, click, clickText, drag, frames, press, previewFrames, readAtPlay, recordPreview, render, saveAndReopen, selectPicture, type } from './helpers/editor.mjs';
+import { clickRow, menuLabels, pickStep, rowAt, stepRows } from './helpers/steps.mjs';
 import { editProblems, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { tokenize } from '../src/editor/tokens.ts';
 
@@ -48,36 +49,7 @@ async function slideOf(page, selector) {
 const rendered = (page) => page.evaluate('window.BeesonEditor.render()');
 const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
 
-const rows = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-side .rows .row')].map((r) => ({
-  step: r.dataset.step,
-  text: r.querySelector('.text').textContent,
-  chip: r.querySelector('.chip').textContent,
-  meta: r.querySelector('.meta').textContent,
-  selected: r.classList.contains('selected'),
-}))`);
-
-async function rowPart(page, text, part = '.grip') {
-  const at = await page.evaluate(`(() => {
-    const row = [...document.querySelectorAll('.beeson-edit-side .rows .row')].find((r) => r.querySelector('.text').textContent.startsWith(${JSON.stringify(text)}));
-    const r = (${JSON.stringify(part)} ? row.querySelector(${JSON.stringify(part)}) : row).getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-  return at;
-}
-
-async function pick(page, text, label) {
-  await click(page, await rowPart(page, text, '.chip'));
-  await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-  const item = await page.evaluate(`(() => {
-    const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === ${JSON.stringify(label)});
-    if (!item || item.getAttribute('aria-disabled') === 'true') return null;
-    const r = item.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-  assert.ok(item, `the menu of the chip does not have an enabled item ${label}`);
-  await click(page, item);
-  await page.evaluate('window.BeesonEditor.status()');
-}
+const steps = async (page) => (await stepRows(page)).map((r) => r.step);
 
 async function undoRedo(page, platform, before, after) {
   await press(page, 'Mod+Z');
@@ -90,12 +62,12 @@ for (const platform of PLATFORMS) {
   if (platform === 'other') test(`a row dragged from step 3 to step 1 writes the indexes and its data-keep on ${platform}`, async (t) => {
     const page = await open(t, platform, { text: demo() });
     await slideOf(page, 'div.math[data-keep]');
-    assert.deepEqual((await rows(page)).map((r) => r.step), ['0', '1', '2', '3', '', '']);
-    const grip = await rowPart(page, 'The Coriolis');
-    const top = await page.evaluate(`document.querySelector('.beeson-edit-side .rows .step:not(.plain)').getBoundingClientRect().top`);
+    assert.deepEqual(await steps(page), ['0', '0', '1', '2', '3', '4']);
+    const grip = await rowAt(page, 'The Coriolis');
+    const top = await page.evaluate(`document.querySelectorAll('.beeson-edit-side .step')[1].getBoundingClientRect().top`);
 
     await drag(page, grip, { dy: top - 3 - grip.y, steps: 12, hold: true });
-    const during = await page.evaluate(`({ line: !document.querySelector('.beeson-edit-side .drop-line').hidden, ghost: !!document.querySelector('.beeson-steps-ghost'), dragging: !!document.querySelector('.beeson-edit-side .row.dragging') })`);
+    const during = await page.evaluate(`({ line: !document.querySelector('.beeson-edit-side .drop-line').hidden, ghost: !!document.querySelector('.beeson-steps-ghost'), dragging: !!document.querySelector('.beeson-edit-side .row.away') })`);
     assert.deepEqual(during, { line: true, ghost: true, dragging: true });
     await press(page, 'Escape');
     await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: grip.x, y: top - 3, button: 'left', clickCount: 1 });
@@ -104,13 +76,13 @@ for (const platform of PLATFORMS) {
 
     await drag(page, grip, { dy: top - 3 - grip.y, steps: 12 });
     await page.evaluate('window.BeesonEditor.status()');
-    assert.deepEqual((await rows(page)).map((r) => [r.step, r.text.slice(0, 12)]), [
-      ['0', 'The Coriolis'],
-      ['1', '\\ddot x - \\c'],
-      ['2', 'where \\tilde'],
-      ['3', 'The effectiv'],
-      ['', 'Equations ar'],
-      ['', 'You can type'],
+    assert.deepEqual((await stepRows(page)).map((r) => [r.step, r.text.slice(0, 12)]), [
+      ['0', 'Equations ar'],
+      ['0', 'You can type'],
+      ['1', 'The Coriolis'],
+      ['2', '\\ddot x - \\c'],
+      ['3', 'where \\tilde'],
+      ['4', 'The effectiv'],
     ]);
     const edited = page.source
       .replace(KEEP_AFTER, '<div class="math fragment" data-fragment-index="2" data-keep="1">')
@@ -124,7 +96,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`the menu of a chip sets the step, the start, the effect, and Show Last on ${platform}`, async (t) => {
+  if (platform === 'other') test(`the menu of a row sets the step, the effect, and Show Last, and the commands set the start on ${platform}`, async (t) => {
     const page = await open(t, platform);
     await slideOf(page, 'div.math[data-keep]');
     const source = page.source;
@@ -132,41 +104,40 @@ for (const platform of PLATFORMS) {
     const coriolis = '<p class="fragment" data-fragment-index="3" data-highlight="coriolis">';
     const effective = '<p class="fragment" data-fragment-index="4" data-highlight="potential" data-tone="violet">';
 
-    await pick(page, 'where', 'Step 1');
+    await pickStep(page, 'where', 'Step', 'Step 1');
     const joined = source
       .replace(where, '<p class="fragment" data-fragment-index="1">where')
       .replace(coriolis, '<p class="fragment" data-fragment-index="2" data-highlight="coriolis">')
       .replace(effective, '<p class="fragment" data-fragment-index="3" data-highlight="potential" data-tone="violet">');
     assert.equal(await rendered(page), joined);
-    let r = await rows(page);
-    assert.deepEqual(r.map((x) => x.step), ['0', '0', '1', '2', '', '']);
-    assert.match(r[1].meta, /With Previous/);
-    assert.equal(r[1].selected, true, 'the row of the chip is not selected');
+    let r = await stepRows(page);
+    assert.deepEqual(r.map((x) => x.step), ['0', '0', '1', '1', '2', '3']);
+    assert.equal(r[3].selected, true, 'the row of the menu is not selected');
     await undoRedo(page, platform, source, joined);
 
-    await pick(page, 'where', 'On Click');
+    await page.evaluate(`window.BeesonEditor.exec('steps.start', { start: 'click' })`);
     assert.equal(await rendered(page), source);
     await undoRedo(page, platform, joined, source);
 
-    await pick(page, 'The Coriolis', 'Fade Out');
+    await pickStep(page, 'The Coriolis', 'Fade Out');
     const faded = source.replace(coriolis, '<p class="fragment fade-out" data-fragment-index="3" data-highlight="coriolis">');
     assert.equal(await rendered(page), faded);
-    assert.match((await rows(page))[2].meta, /Fade Out/);
+    assert.equal((await stepRows(page))[4].mark, 'Fade Out');
     await undoRedo(page, platform, source, faded);
 
-    await pick(page, 'The Coriolis', 'Only at Its Step');
+    await page.evaluate(`window.BeesonEditor.exec('steps.effect', { effect: 'only' })`);
     const only = source.replace(coriolis, '<p class="fragment current-visible" data-fragment-index="3" data-highlight="coriolis">');
     assert.equal(await rendered(page), only);
     await undoRedo(page, platform, faded, only);
 
-    await pick(page, 'The effective', 'Show Last');
+    await pickStep(page, 'The effective', 'Show Last');
     const last = only.replace(effective, '<p class="fragment" data-highlight="potential" data-tone="violet" data-final>');
     assert.equal(await rendered(page), last);
-    r = await rows(page);
-    assert.equal(r[3].chip, 'Last');
+    r = await stepRows(page);
+    assert.equal(r[5].mark, 'Show Last');
     await undoRedo(page, platform, only, last);
 
-    await pick(page, 'The Coriolis', 'With the Slide');
+    await pickStep(page, 'The Coriolis', 'Step', 'With the Slide');
     const plain = last.replace('<p class="fragment current-visible" data-fragment-index="3" data-highlight="coriolis">', '<p data-highlight="coriolis">');
     assert.equal(await rendered(page), plain);
     await undoRedo(page, platform, last, plain);
@@ -179,13 +150,13 @@ for (const platform of PLATFORMS) {
     await slideOf(page, '.reveal .slides section .figure-box > img');
     await click(page, '.reveal section.present .figure-box > img');
     await page.evaluate('window.BeesonEditor.status()');
-    let r = await rows(page);
-    assert.deepEqual(r.filter((x) => x.selected).map((x) => x.meta.split(' · ')[0]), ['Figure']);
+    let r = await stepRows(page);
+    assert.deepEqual(r.filter((x) => x.selected).map((x) => x.kind), ['Figure']);
     assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-badge.on').length`), 0);
 
-    await click(page, await rowPart(page, 'You might', '.body'));
+    await clickRow(page, 'You might');
     await page.evaluate('window.BeesonEditor.status()');
-    r = await rows(page);
+    r = await stepRows(page);
     assert.deepEqual(r.filter((x) => x.selected).map((x) => x.text.slice(0, 9)), ['You might']);
     assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-badge.on')].map((b) => b.textContent)`), ['2']);
     assert.equal(await page.evaluate(`document.activeElement.classList.contains('row')`), true);
@@ -196,7 +167,7 @@ for (const platform of PLATFORMS) {
     assert.equal(framed, true, 'a click on a row does not select its element');
 
     await press(page, 'ArrowDown');
-    r = await rows(page);
+    r = await stepRows(page);
     assert.deepEqual(r.filter((x) => x.selected).map((x) => x.text.slice(0, 8)), ['You shou']);
     const source = page.source;
     await press(page, 'Alt+ArrowUp');
@@ -214,13 +185,13 @@ for (const platform of PLATFORMS) {
     const page = await open(t, platform, { deck: 'test/pages/layers.html' });
     const layers = () => page.evaluate(`[...document.querySelectorAll('.beeson-step-tabs button[aria-pressed]')].map((b) => (b.getAttribute('aria-pressed') === 'true' ? '*' : '') + b.textContent)`);
     assert.deepEqual(await layers(), ['Up to step 2', '*From step 3']);
-    assert.deepEqual((await rows(page)).filter((r) => r.step).map((r) => [r.step, r.text.slice(0, 12)]), [['0', 'The old step'], ['1', 'The old span'], ['2', 'The old lead'], ['2', 'The new lead'], ['3', 'The new step']]);
-    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-side .row.locked .chip')].map((c) => c.disabled)`), [true]);
+    assert.deepEqual((await stepRows(page)).filter((r) => r.step !== '0').map((r) => [r.step, r.text.slice(0, 12)]), [['1', 'The old step'], ['2', 'The old span'], ['3', 'The old lead'], ['3', 'The new lead'], ['4', 'The new step']]);
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-side .row.fixed')].map((r) => !!r.querySelector('.more'))`), [false]);
     await recordPreview(page, `({
       shown: ['old-lead', 'old-step', 'old-span', 'new-lead', 'new-step'].filter((id) => { const el = document.getElementById(id); return getComputedStyle(el).visibility === 'visible' && !el.closest('.beeson-pv-off'); }),
-      label: document.querySelector('.beeson-edit-side .head .play').textContent,
+      label: document.querySelector('.beeson-edit-side .play').title,
     })`);
-    await click(page, '.beeson-edit-side .head .play');
+    await click(page, '.beeson-edit-side .play');
     const played = await previewFrames(page);
     const at = (step) => played.find((f) => f.step === step);
     assert.deepEqual(played[0], { step: '0', playing: true, read: { shown: ['old-lead'], label: 'Stop' } });
@@ -228,10 +199,10 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(at('4')?.read.shown, ['new-lead', 'new-step']);
     assert.deepEqual(await layers(), ['Up to step 2', '*From step 3']);
     assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-pv-off, .beeson-pv-dim').length`), 0);
-    assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-side .head .play').textContent`), 'Preview Steps');
+    assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-side .play').title`), 'Preview Steps');
 
     await page.evaluate(`[...document.querySelectorAll('.beeson-step-tabs button[aria-pressed]')][0].click()`);
-    await click(page, '.beeson-edit-side .head .play');
+    await click(page, '.beeson-edit-side .play');
     await page.waitFor(`document.documentElement.classList.contains('beeson-previewing')`);
     await press(page, 'Escape');
     assert.equal(await page.evaluate(`document.documentElement.classList.contains('beeson-previewing')`), false);
@@ -243,16 +214,18 @@ for (const platform of PLATFORMS) {
   if (platform === 'other') test(`a preview after an edit plays the steps of the edit on ${platform}`, async (t) => {
     const page = await open(t, platform);
     await slideOf(page, 'div.math[data-keep]');
-    await pick(page, 'where', 'With Previous');
-    assert.deepEqual((await rows(page)).map((r) => r.step), ['0', '0', '1', '2', '', '']);
+    await clickRow(page, 'where');
+    await page.evaluate(`window.BeesonEditor.exec('steps.start', { start: 'with' })`);
+    await frames(page);
+    assert.deepEqual(await steps(page), ['0', '0', '1', '1', '2', '3']);
     await recordPreview(page, `[...document.querySelectorAll('.reveal section.present .fragment')].filter((f) => f.classList.contains('beeson-pv-off')).map((f) => f.textContent.slice(0, 12))`);
-    await click(page, '.beeson-edit-side .head .play');
+    await click(page, '.beeson-edit-side .play');
     const played = await previewFrames(page);
     assert.deepEqual(played.find((f) => f.step === '2')?.read, ['The effectiv']);
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`each row shows its text, or at least 24 characters of it with an ellipsis and a tooltip, at 1440 by 900 on ${platform}`, async (t) => {
+  if (platform === 'other') test(`each row shows its text, or at least 24 characters of it (18 beside a picture) with an ellipsis and a tooltip, at 1440 by 900 on ${platform}`, async (t) => {
     const page = await open(t, platform, { width: 1440, height: 900 });
     const slides = await page.evaluate('Reveal.getTotalSlides()');
     let checked = 0;
@@ -264,14 +237,15 @@ for (const platform of PLATFORMS) {
         return [...document.querySelectorAll('.beeson-edit-side .rows .text')].filter((el) => el.scrollWidth > el.clientWidth).map((el) => {
           const s = getComputedStyle(el);
           ctx.font = s.fontWeight + ' ' + s.fontSize + ' ' + s.fontFamily;
-          return { text: el.textContent, need: ctx.measureText(el.textContent.slice(0, 24) + '…').width, has: el.clientWidth, overflow: s.textOverflow, tip: el.title };
+          const formula = [...el.childNodes].findIndex((n) => n.localName === 'svg');
+          return { text: [...el.childNodes].slice(0, formula < 0 ? undefined : formula).map((n) => n.textContent).join(''), need: ctx.measureText(el.textContent.trim().slice(0, el.previousElementSibling ? 18 : 24) + '…').width, has: el.clientWidth, overflow: s.textOverflow, tip: el.parentElement.title };
         });
       })()`);
       checked += short.length;
       for (const row of short) {
         assert.ok(row.need <= row.has, `only ${row.has} px of the ${Math.ceil(row.need)} px of "${row.text.slice(0, 24)}" are shown`);
         assert.equal(row.overflow, 'ellipsis', row.text);
-        assert.equal(row.tip, row.text, `the cut text "${row.text.slice(0, 24)}…" is not shown whole in a tooltip`);
+        assert.ok(row.tip.startsWith(row.text.trim().slice(0, 24)), `the cut text "${row.text.slice(0, 24)}…" is not shown in a tooltip, which is "${row.tip}"`);
       }
     }
     assert.ok(checked > 5, `only ${checked} rows are cut`);
@@ -405,87 +379,25 @@ describe('Play From, code line steps, and Delay', () => {
   const LI1 = '<li class="fragment" data-fragment-index="1">Each step';
   const LI2 = '<li class="fragment" data-fragment-index="2">Two elements';
 
-  const rows = (page) =>
-    page.evaluate(`[...document.querySelectorAll('${SIDE} .rows .row')].map((r) => ({
-    step: r.dataset.step,
-    text: r.querySelector('.text').textContent,
-    chip: r.querySelector('.chip').textContent,
-    meta: r.querySelector('.meta').textContent,
-    selected: r.classList.contains('selected'),
-  }))`);
-
-  const rowPart = (page, text, part = '.text') =>
-    page.evaluate(`(() => {
-    const row = [...document.querySelectorAll('${SIDE} .rows .row')].find((r) => r.querySelector('.text').textContent.startsWith(${js(text)}));
-    const r = row.querySelector(${js(part)}).getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-
-  const menuLabels = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => (i.getAttribute('aria-disabled') === 'true' ? '-' : '') + i.querySelector('.label').textContent)`);
-
-  async function choose(page, label) {
-    const at = await page.evaluate(`(() => {
-    const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === ${js(label)});
-    if (!item || item.getAttribute('aria-disabled') === 'true') return null;
-    const r = item.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-    assert.ok(at, `the open menu does not have an enabled item ${label}`);
-    await clickText(page, at);
-    await frames(page);
-  }
-
-  const DELAY = `${SIDE} .detail input.delay`;
-
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`the Delay field of a step After Previous is typed, and its arrow keys change it in steps of 0.1 s, on ${platform}`, async (t) => {
+    if (platform === 'other') test(`the commands After Previous and Set Delay write the delay on the step before on ${platform}`, async (t) => {
       const page = await open(t, platform, { at: 'li.fragment', tab: 'steps' });
       const source = page.source;
-      await clickText(page, await rowPart(page, 'Two elements', '.chip'));
-      await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-      await choose(page, 'After Previous');
-      const half = source.replace(LI1, LI1.replace('>', ' data-autoslide="500">'));
-      assert.equal(await rendered(page), half);
-      const field = () => page.evaluate(`(() => {
-      const box = document.querySelector('${SIDE} .detail .ed-num');
-      return { value: box.querySelector('input').value, unit: box.querySelector('.unit').textContent, buttons: box.querySelectorAll('button').length, disabled: box.querySelector('input').disabled };
-    })()`);
-      assert.deepEqual(await field(), { value: '0.5', unit: 's', buttons: 0, disabled: false });
-      await clickText(page, DELAY);
-      await page.evaluate(`document.querySelector(${js(DELAY)}).select()`);
-      await type(page, '0,6');
-      await press(page, 'Enter');
-      await frames(page);
-      const more = source.replace(LI1, LI1.replace('>', ' data-autoslide="600">'));
-      assert.equal(await rendered(page), more);
-      assert.equal((await field()).value, '0.6');
-      assert.match((await rows(page)).find((r) => r.text.startsWith('Two elements')).meta, /After Previous, 0\.6 s/);
+      const delayed = (ms) => source.replace(LI1, LI1.replace(/^<li[^>]*/, `$& data-autoslide="${ms}"`));
+      const exec = async (id, arg) => {
+        await page.evaluate(`window.BeesonEditor.exec(${js(id)}, ${js(arg)})`);
+        await frames(page);
+        return rendered(page);
+      };
+      await clickRow(page, 'Two elements');
+      assert.equal(await exec('steps.start', { start: 'after' }), delayed(500));
+      assert.equal(await exec('steps.delay', { delay: 0.6 }), delayed(600));
       assert.equal(await undoLabel(page), 'Undo Set Delay of Step');
-      await undoRedo(page, platform, half, more);
-      await clickText(page, DELAY);
-      await press(page, 'ArrowDown');
-      await frames(page);
-      assert.equal(await rendered(page), half);
-      await press(page, 'Shift+ArrowUp');
-      await frames(page);
-      assert.equal(await rendered(page), source.replace(LI1, LI1.replace('>', ' data-autoslide="1500">')));
-      await press(page, 'ArrowDown');
-      await frames(page);
-      const typed = source.replace(LI1, LI1.replace('>', ' data-autoslide="1400">'));
-      assert.equal(await rendered(page), typed);
-      assert.equal((await field()).value, '1.4');
-      await page.evaluate(`document.querySelector(${js(DELAY)}).select()`);
-      await type(page, '0');
-      await press(page, 'Enter');
-      await frames(page);
-      const least = source.replace(LI1, LI1.replace('>', ' data-autoslide="100">'));
-      assert.equal(await rendered(page), least);
-      assert.equal((await field()).value, '0.1');
-      await press(page, 'Escape');
-      await undoRedo(page, platform, typed, least);
-      await clickText(page, await rowPart(page, 'When exporting'));
-      await frames(page);
-      assert.deepEqual(await field(), { value: '', unit: 's', buttons: 0, disabled: true });
+      await undoRedo(page, platform, delayed(500), delayed(600));
+      assert.equal(await exec('steps.delay', { delay: 1.4 }), delayed(1400));
+      const least = delayed(100);
+      assert.equal(await exec('steps.delay', { delay: 0 }), least);
+      await undoRedo(page, platform, delayed(1400), least);
       assert.deepEqual(newProblems(page, least), []);
       await saved(page, least);
       assert.deepEqual(page.errors, []);
@@ -529,7 +441,7 @@ describe('Play From, code line steps, and Delay', () => {
   const PARA = '<p>Copy-paste the code';
   const LINES = 'data-line-numbers="1-3|4|5-7|8-9"';
 
-  const lineRows = async (page) => (await rows(page)).filter((r) => r.meta.startsWith('Line')).map((r) => `${r.step} ${r.meta.split(' · ')[0]}`);
+  const lineRows = async (page) => (await stepRows(page)).filter((r) => /^Lines? \d/.test(r.kind)).map((r) => `${r.step} ${r.kind}`);
 
   const DIMMED = `(CSS.highlights.get('beeson-code-dim')?.size ?? 0)`;
   const dimmed = (page) => page.evaluate(DIMMED);
@@ -540,18 +452,17 @@ describe('Play From, code line steps, and Delay', () => {
       const source = page.source;
       await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
       await frames(page);
-      assert.deepEqual(await lineRows(page), ['0 Line 4', '1 Lines 5–7', '2 Lines 8–9']);
-      const four = (await rows(page)).find((r) => r.meta.startsWith('Line 4'));
-      assert.deepEqual([four.chip, four.text, four.meta], ['1', 'for z0 in np.linspace(Z_START, Z_END, STEPS + 1) / DU:', 'Line 4 · On Click · Highlight']);
+      assert.deepEqual(await lineRows(page), ['1 Line 4', '2 Lines 5–7', '3 Lines 8–9']);
+      assert.deepEqual((await stepRows(page)).find((r) => r.kind === 'Line 4'), { step: '1', kind: 'Line 4', text: 'for z0 in np.linspace(Z_START, Z_END, STEPS + 1) / DU:', mark: null, selected: false });
       assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-badge')].map((b) => b.textContent)`), ['1', '2', '3']);
-      const at = await rowPart(page, 'if len(members)');
+      const at = await rowAt(page, 'if len(members)');
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
       await frames(page);
       assert.equal(await dimmed(page), 6);
       await clickText(page, at);
       await frames(page);
       assert.equal(await page.evaluate(`window.BeesonEditor.state('steps.playFrom').label`), 'Play From Selected Step');
-      assert.deepEqual((await rows(page)).filter((r) => r.selected).map((r) => r.meta.split(' · ')[0]), ['Lines 5–7']);
+      assert.deepEqual((await stepRows(page)).filter((r) => r.selected).map((r) => r.kind), ['Lines 5–7']);
       assert.equal(await page.evaluate(`window.BeesonEditor.state('code.small').enabled`), true);
       await press(page, 'Delete');
       await frames(page);
@@ -572,29 +483,29 @@ describe('Play From, code line steps, and Delay', () => {
       await undoRedo(page, platform, source, fewer);
       await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
       await frames(page);
-      assert.deepEqual(await lineRows(page), ['0 Line 4', '1 Lines 5–9']);
+      assert.deepEqual(await lineRows(page), ['1 Line 4', '2 Lines 5–9']);
       await press(page, 'Mod+Z');
       await frames(page);
-      assert.deepEqual(await lineRows(page), ['0 Line 4', '1 Lines 5–7', '2 Lines 8–9']);
+      assert.deepEqual(await lineRows(page), ['1 Line 4', '2 Lines 5–7', '3 Lines 8–9']);
       assert.deepEqual(page.errors, []);
     });
 
     if (platform === 'other') test(`the line steps of a code box move with the other steps, and are not split on ${platform}`, async (t) => {
       const text = readFileSync('test-deck.html', 'utf8').replace(PARA, '<p class="fragment">Copy-paste the code');
       const page = await open(t, platform, { text, tab: 'steps' });
-      assert.deepEqual(await lineRows(page), ['1 Line 4', '2 Lines 5–7', '3 Lines 8–9']);
-      assert.equal((await rows(page)).find((r) => r.text.startsWith('Copy-paste')).step, '0');
-      const from = await rowPart(page, 'Copy-paste', '.body');
-      const to = await page.evaluate(`(() => { const c = [...document.querySelectorAll('${SIDE} .rows .step:not(.plain)')].at(-1).getBoundingClientRect(); return c.bottom + 2; })()`);
+      assert.deepEqual(await lineRows(page), ['2 Line 4', '3 Lines 5–7', '4 Lines 8–9']);
+      assert.equal((await stepRows(page)).find((r) => r.text.startsWith('Copy-paste')).step, '1');
+      const from = await rowAt(page, 'Copy-paste');
+      const to = await page.evaluate(`(() => { const c = [...document.querySelectorAll('${SIDE} .rows .step')].at(-1).getBoundingClientRect(); return c.bottom + 2; })()`);
       await drag(page, from, { dy: to - from.y, steps: 12 });
       await frames(page);
       const moved = await rendered(page);
       assert.equal(moved, text.replace('<p class="fragment">', '<p class="fragment" data-fragment-index="4">').replace(LINES, `${LINES} data-fragment-index="1"`));
-      assert.deepEqual(await lineRows(page), ['0 Line 4', '1 Lines 5–7', '2 Lines 8–9']);
-      assert.equal((await rows(page)).find((r) => r.text.startsWith('Copy-paste')).step, '3');
+      assert.deepEqual(await lineRows(page), ['1 Line 4', '2 Lines 5–7', '3 Lines 8–9']);
+      assert.equal((await stepRows(page)).find((r) => r.text.startsWith('Copy-paste')).step, '4');
       assert.deepEqual(newProblems(page, moved), []);
       await undoRedo(page, platform, text, moved);
-      await clickText(page, await rowPart(page, 'Copy-paste'));
+      await clickRow(page, 'Copy-paste');
       await press(page, 'Alt+ArrowUp');
       await frames(page);
       assert.equal(await rendered(page), moved);
@@ -603,7 +514,7 @@ describe('Play From, code line steps, and Delay', () => {
       await frames(page);
       const once = await rendered(page);
       assert.equal(once, text.replace('<p class="fragment">', '<p>').replace(LINES, `${LINES} data-fragment-index="1"`));
-      assert.deepEqual(await lineRows(page), ['0 Line 4', '1 Lines 5–7', '2 Lines 8–9']);
+      assert.deepEqual(await lineRows(page), ['1 Line 4', '2 Lines 5–7', '3 Lines 8–9']);
       await undoRedo(page, platform, moved, once);
       await saved(page, once);
       assert.deepEqual(page.errors, []);
@@ -615,39 +526,40 @@ describe('Play From, code line steps, and Delay', () => {
       writeFileSync(deck, text);
       t.after(() => rmSync(deck, { force: true }));
       const page = await open(t, platform, { deck, tab: 'steps' });
-      const play = `${SIDE} .head .play`;
-      const label = () => page.evaluate(`document.querySelector(${js(play)}).textContent`);
+      const play = `${SIDE} .play`;
+      const label = () => page.evaluate(`document.querySelector(${js(play)}).title`);
       assert.equal(await label(), 'Preview Steps');
-      await clickText(page, await rowPart(page, 'if len(members)'));
+      await clickRow(page, 'if len(members)');
       await frames(page);
-      assert.equal(await label(), 'Play From');
-      const state = `({ para: !document.querySelector('.reveal section.present p.fragment').classList.contains('beeson-pv-off'), dimmed: ${DIMMED}, label: document.querySelector(${js(play)}).textContent })`;
+      assert.equal(await label(), 'Play From Step 3');
+      const state = `({ para: !document.querySelector('.reveal section.present p.fragment').classList.contains('beeson-pv-off'), dimmed: ${DIMMED}, label: document.querySelector(${js(play)}).title })`;
       await recordPreview(page, state);
       await clickText(page, play);
       const played = await previewFrames(page);
       assert.deepEqual(played[0], { step: '2', playing: true, read: { para: true, dimmed: 8, label: 'Stop' } });
       assert.deepEqual(played.map((f) => [f.step, f.playing, f.read.dimmed]), [['2', true, 8], ['3', true, 6], ['4', true, 7], ['4', true, 0]]);
       assert.equal(await dimmed(page), 0);
-      assert.equal(await label(), 'Play From');
-      await clickText(page, await rowPart(page, 'Copy-paste', '.chip'));
-      await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-      assert.equal((await menuLabels(page)).at(-1), 'Play From Step 1');
-      await press(page, 'Escape');
-      await clickText(page, await rowPart(page, 'members.append', '.chip'));
-      await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-      assert.deepEqual(await menuLabels(page), ['Play From Step 4']);
+      assert.equal(await label(), 'Play From Step 3');
+      await clickRow(page, 'Copy-paste');
+      await frames(page);
+      assert.equal(await label(), 'Play From Step 1');
+      await clickRow(page, 'members.append', { button: 'right' });
+      await frames(page);
+      assert.deepEqual(await menuLabels(page), []);
+      await clickRow(page, 'members.append');
+      await frames(page);
+      assert.equal(await label(), 'Play From Step 4');
       await recordPreview(page, state);
-      await choose(page, 'Play From Step 4');
+      await click(page, play);
       await page.waitFor('window.__preview.length > 0');
       assert.deepEqual(await page.evaluate('window.__preview[0]'), { step: '3', playing: true, read: { para: true, dimmed: 6, label: 'Stop' } });
       await press(page, 'Escape');
       await frames(page);
       assert.equal(await page.evaluate(`document.documentElement.classList.contains('beeson-previewing')`), false);
       assert.equal(await dimmed(page), 0);
-      await clickText(page, await rowPart(page, 'Code boxes', '.chip'));
-      await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-      assert.equal((await menuLabels(page)).at(-1), '-Play From Step');
-      await press(page, 'Escape');
+      await clickRow(page, 'Code boxes');
+      await frames(page);
+      assert.equal(await label(), 'Preview Steps');
       assert.equal(await rendered(page), text);
       assert.deepEqual(page.errors, []);
     });
@@ -658,7 +570,6 @@ describe('the selected row through undo and redo', () => {
   const PLATFORMS = ['mac', 'other'];
   const SIDE = '.beeson-edit-side';
   const REDO = { mac: 'Mod+Shift+Z', other: 'Mod+Y' };
-  const DELAY = `${SIDE} .detail input.delay`;
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   const js = (v) => JSON.stringify(v);
   const rendered = (page) => page.evaluate('window.BeesonEditor.render()');
@@ -690,26 +601,12 @@ describe('the selected row through undo and redo', () => {
   }
 
   const selectedRows = (page) =>
-    page.evaluate(`[...document.querySelectorAll('${SIDE} .rows .row.selected')].map((r) => r.querySelector('.text').textContent.slice(0, 12))`);
+    page.evaluate(`[...document.querySelectorAll('${SIDE} .rows .row.selected')].map((r) => r.title.slice(0, 12))`);
 
-  const chipOf = (page, text) =>
-    page.evaluate(`(() => {
-    const row = [...document.querySelectorAll('${SIDE} .rows .row')].find((r) => r.querySelector('.text').textContent.startsWith(${js(text)}));
-    const r = row.querySelector('.chip').getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-
-  async function afterPrevious(page, text) {
-    await click(page, await chipOf(page, text));
-    await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-    const at = await page.evaluate(`(() => {
-    const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === 'After Previous');
-    const r = item.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-    await click(page, at);
+  const exec = async (page, id, arg) => {
+    await page.evaluate(`window.BeesonEditor.exec(${js(id)}, ${js(arg)})`);
     await frames(page);
-  }
+  };
 
   const CASES = [
     { name: 'an item of a list', at: 'li.fragment', row: 'Two elements', before: '<li class="fragment" data-fragment-index="1">Each step' },
@@ -723,13 +620,12 @@ describe('the selected row through undo and redo', () => {
         const source = page.source;
         assert.ok(source.includes(c.before));
         const delayed = (ms) => source.replace(c.before, c.before.replace('>', ` data-autoslide="${ms}">`));
-        await afterPrevious(page, c.row);
+        await clickRow(page, c.row);
+        await exec(page, 'steps.start', { start: 'after' });
         assert.equal(await rendered(page), delayed(500));
         const one = [c.row.slice(0, 12)];
         assert.deepEqual(await selectedRows(page), one);
-        await click(page, DELAY);
-        await press(page, 'ArrowUp');
-        await frames(page);
+        await exec(page, 'steps.delay', { delay: 0.6 });
         assert.equal(await rendered(page), delayed(600));
         await press(page, 'Mod+Z');
         await frames(page);
@@ -739,9 +635,7 @@ describe('the selected row through undo and redo', () => {
         await frames(page);
         assert.equal(await rendered(page), delayed(600));
         assert.deepEqual(await selectedRows(page), one, 'the selected rows after the redo');
-        await click(page, DELAY);
-        await press(page, 'ArrowDown');
-        await frames(page);
+        await exec(page, 'steps.delay', { delay: 0.5 });
         assert.equal(await rendered(page), delayed(500));
         assert.deepEqual(page.errors, []);
       });
@@ -902,7 +796,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the Text pane shows Left and Center, and the Format Painter carries the alignment (${platform})`, async (t) => {
+    test(`the Text pane shows Left and Center (${platform})`, async (t) => {
       const page = await load(t, platform);
       await caretIn(page, 'p');
       await showPane(page, 'Text');
@@ -911,12 +805,6 @@ describe('center, ghost, Dim, and lines as steps', () => {
       await frames(page);
       assert.equal(await render(page), edited([['<p>Alpha', '<p class="center">Alpha']]));
       assert.equal(await page.evaluate(`document.querySelector('${PANEL} [data-command="text.align.center"]').getAttribute('aria-pressed')`), 'true');
-      await caretIn(page, 'p');
-      await exec(page, 'text.copyStyle');
-      await caretIn(page, 'p.small');
-      await exec(page, 'text.pasteStyle');
-      await frames(page);
-      assert.equal(await render(page), edited([['<p>Alpha', '<p class="center">Alpha'], ['<p class="small">Beta', '<p class="small center">Beta']]));
       assert.deepEqual(page.errors, []);
     });
 
@@ -980,7 +868,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       assert.equal(await render(page), expected);
       if (!(await state(page, 'view.steps')).checked) await exec(page, 'view.steps');
       await frames(page);
-      const kinds = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-side .rows .row .kind')].map((k) => k.textContent)`);
+      const kinds = (await stepRows(page)).map((r) => r.kind);
       assert.ok(kinds.includes('Line'), `the rows are ${kinds}`);
       await roundTrip(page, expected);
       assert.deepEqual(page.errors, []);
@@ -997,7 +885,9 @@ describe('center, ghost, Dim, and lines as steps', () => {
       const checked = [];
       for (const k of ['none', 'fade', 'magic', 'push']) if ((await state(page, `slide.transition.${k}`)).checked) checked.push(k);
       assert.deepEqual(checked, ['push']);
-      assert.equal(await page.evaluate(`!!document.querySelector('.beeson-edit-transition [data-command="slide.transition.push"]')`), true);
+      if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
+      await frames(page);
+      assert.equal(await page.evaluate(`document.querySelector('${PANEL} [aria-label="Transition"]').textContent`), 'Push');
       await roundTrip(page, expected, 'Undo Transition');
       const kind = await readAtPlay(page, `(() => { const l = document.querySelector('.beeson-edit-preview'); return [l.dataset.kind, [...l.querySelectorAll('.shot')].map((s) => s.getAnimations().length)]; })()`, () => exec(page, 'slide.previewTransition'));
       assert.deepEqual(kind, ['push', [1, 1]]);

@@ -53,6 +53,7 @@ const DRAWN_WHILE_HIDDEN = { show: true };
 const STOP_MS = 10_000;
 const RESTARTS = 3;
 const RESTARTS_MS = 60_000;
+const ABORTED = -3;
 const UNSAVED_MS = 200;
 const UNSAVED_TRIES = 25;
 
@@ -195,6 +196,9 @@ export async function startDesktop(system: System): Promise<Desktop> {
   });
   talk.on('did-navigate', () => (committed = setImmediate(loadEnded)));
   talk.on('did-stop-loading', loadEnded);
+  talk.on('did-fail-load', (_event, code, _text, _url, isMainFrame) => {
+    if (isMainFrame && code !== ABORTED && !asked) cached.failed();
+  });
   let tidying: NodeJS.Timeout | undefined;
   const tidyLater = () => {
     clearTimeout(tidying);

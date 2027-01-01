@@ -74,7 +74,7 @@ export function install(app: App): void {
     in: IN,
     menu: { bar: 'Edit', group: 'history', order: 10 },
     toolbar: { group: 'history', order: 10, icon: 'undo', label: 'Undo' },
-    enabled: (a) => a.history.canUndo,
+    enabled: (a) => a.history.canUndo || (!!a.history.transaction && a.doc.busy),
     run: (a) => entered(() => a.history.undo(), true),
   });
   c.define({

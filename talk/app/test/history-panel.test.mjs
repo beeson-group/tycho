@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { GLYPHS, REPOSITORY } from '../../../web/src/runtime/icons.ts';
+import { GLYPHS, ICON_GRID, OCTICONS } from '../../../web/src/runtime/icons.ts';
 import { launch } from '../../scripts/chrome.mjs';
 import { BOT_EMAIL, BOT_NAME } from '../server/git.ts';
 import { contrast, GROUND, INK } from '../../test/helpers/editor.mjs';
@@ -315,6 +315,12 @@ const PICK = `function (name) { [...document.querySelectorAll('.connect-dialog [
 const PLACES_IN = (found) => `JSON.stringify([${CONNECT}, ...${CONNECT}.querySelectorAll('*')].filter((e) => ${found}).map((e) => { const r = e.getBoundingClientRect(); return [e.localName, r.left, r.top, r.width, r.height].join(' '); }))`;
 const PARTS = PLACES_IN(`!e.closest('.repositories > *')`);
 const IN_ROWS = PLACES_IN(`e.closest('.repositories > *')`);
+const BOXES = PLACES_IN(`!e.closest('svg *')`);
+const ICONS = `[...${CONNECT}.querySelectorAll('svg')].map((e) => { const r = e.getBoundingClientRect(), [p] = e.children; return [e.getAttribute('viewBox'), e.childElementCount, p.getAttribute('d'), r.width, r.height, getComputedStyle(p).fill, getComputedStyle(p).stroke]; })`;
+const octicon = (name, size, ink) => {
+  const { filled, grid = ICON_GRID } = OCTICONS[`octicon-${name}`];
+  return [`0 0 ${grid} ${grid}`, 1, ...filled, size, size, ink, 'none'];
+};
 const LINK = `${CONNECT}.querySelector('.end a')`;
 const CREATE = (name) => `https://github.com/new?owner=beeson-group&name=${name}&visibility=private`;
 const BACK = `window.dispatchEvent(new Event('focus'))`;
@@ -428,8 +434,8 @@ for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], 
 }
 
 for (const [width, height, mobile, theme, colors] of [
-  [1440, 900, false, 'light', { link: 'rgb(9, 105, 218)', chosenLink: 'rgb(9, 105, 218)', chosen: 'rgb(221, 244, 255)' }],
-  [390, 844, true, 'dark', { link: 'rgb(68, 147, 248)', chosenLink: 'rgb(88, 166, 255)', chosen: 'rgba(56, 139, 253, 0.16)' }],
+  [1440, 900, false, 'light', { link: 'rgb(9, 105, 218)', chosenLink: 'rgb(9, 105, 218)', chosen: 'rgb(221, 244, 255)', text: 'rgb(29, 29, 31)', muted: 'rgb(99, 99, 104)', gray: 'rgb(89, 99, 110)' }],
+  [390, 844, true, 'dark', { link: 'rgb(68, 147, 248)', chosenLink: 'rgb(88, 166, 255)', chosen: 'rgba(56, 139, 253, 0.16)', text: 'rgb(236, 236, 238)', muted: 'rgb(166, 166, 171)', gray: 'rgb(145, 152, 161)' }],
 ]) {
   test(`at ${width} px, no part of the window Connect to GitHub is moved while the list and the picture are loaded or by a chosen row, and it has the look of GitHub`, TIME, async (t) => {
     const { talk, calls, hold } = await onGithub(t);
@@ -459,8 +465,10 @@ for (const [width, height, mobile, theme, colors] of [
     })()`);
     assert.deepEqual(heading, Array(6).fill(true), 'the logo is not left of the title, or the account is not at the top right');
 
-    const paths = `[...${CONNECT}.querySelectorAll('[role=option]')].map((e) => [...e.querySelectorAll('svg path')].map((p) => p.getAttribute('d')))`;
-    assert.deepEqual(await page.evaluate(paths), [GLYPHS.lock.d, GLYPHS.lock.d, REPOSITORY.d]);
+    const icons = [octicon('mark-github', 22, colors.text), octicon('search', 16, colors.muted), ...['lock', 'lock', 'repo'].map((name) => octicon(name, 16, colors.gray))];
+    assert.deepEqual(await page.evaluate(ICONS), icons, 'an icon of the window is not the one of GitHub');
+    const license = `fetch(document.querySelector('script[type=module]').src).then((r) => r.text()).then((text) => /@license [^@]*Octicons[^@]*MIT License[^@]*GitHub Inc\\./.test(text))`;
+    assert.equal(await page.evaluate(license), true, 'the license of the Octicons is not in the script of the web app');
     const rows = await page.evaluate(IN_ROWS);
     for (const name of ['scitech-2027', 'group-meetings']) {
       await callIn(page, PICK, name);
@@ -476,6 +484,10 @@ for (const [width, height, mobile, theme, colors] of [
     const look = await page.evaluate(`[...${CONNECT}.querySelectorAll('[role=option]')].map((e) => [getComputedStyle(e.querySelector('.name')).color, getComputedStyle(e).backgroundColor, getComputedStyle(e).boxShadow])`);
     const plain = [colors.link, 'rgba(0, 0, 0, 0)', 'none'];
     assert.deepEqual(look, [plain, plain, [colors.chosenLink, colors.chosen, `${colors.chosenLink} 3px 0px 0px 0px inset`]]);
+    const boxes = await page.evaluate(BOXES);
+    await page.evaluate(`for (const e of ${CONNECT}.querySelectorAll('svg')) { e.setAttribute('viewBox', '0 0 ${ICON_GRID} ${ICON_GRID}'); e.firstElementChild.setAttribute('d', '${GLYPHS.lock.d.join(' ')}'); }`);
+    await painted();
+    assert.equal(await page.evaluate(BOXES), boxes, 'a part of the window has another place with the icons of the app');
     assert.deepEqual(page.errors, []);
     await page.close();
   });

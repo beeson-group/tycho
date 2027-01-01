@@ -927,80 +927,15 @@ function toolbarButton(id: string): DOMRect | null {
 
 const refusedDrag = (app: App, id: string, table: Element | null): boolean => !!table && app.commands.refused(id, { cell: table, els: [table] });
 
-function installBars(app: App): void {
-  const layer = make('div', 'beeson-table-bars');
-  layer.hidden = true;
-  const cols = make('div', 'bar cols');
-  const rows = make('div', 'bar rows');
-  const outline = make('div', 'cell');
-  let shown: Target | null = null;
-  let frame = 0;
-  let signature = '';
-  const round = (title: string, name: string, run: (t: Target) => unknown) => {
-    const b = make('button', 'round');
-    b.type = 'button';
-    b.title = title;
-    b.setAttribute('aria-label', title);
-    b.append(icon(name, 12));
-    b.addEventListener('click', () => {
-      if (shown) void Promise.resolve(run(shown)).catch((e) => app.fail(e));
-    });
-    return b;
-  };
-  const grab = round('Select Table', 'table', (t) => selectTable(app, t.table));
-  const addCol = round('Add Column', 'plus', (t) => app.commands.run('table.columnAfter', { cell: lastCell(t.table, 'column') }));
-  const addRow = round('Add Row', 'plus', (t) => app.commands.run('table.rowBelow', { cell: lastCell(t.table, 'row') }));
-  const grips = make('div', 'grips');
-  const corners = (['upper-left', 'upper-right', 'lower-left', 'lower-right'] as const).map((name) => {
-    const c = make('div', 'corner');
-    c.dataset.corner = name;
-    c.title = 'Drag to extend or shorten the selection';
-    c.hidden = true;
-    return c;
-  });
-  const sides = (['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const).map((h) => {
-    const g = make('div', app.platform === 'mac' ? 'beeson-grip square' : 'beeson-grip');
-    g.dataset.handle = h;
-    g.title = 'Drag to resize the table';
-    g.hidden = true;
-    return g;
-  });
+const place = (el: Element, left: number, top: number, width: number, height: number) => {
+  (el as HTMLElement).style.cssText = `left:${left}px;top:${top}px;width:${width}px;height:${height}px`;
+};
+
+function installLineDrag(app: App, cols: HTMLElement, rows: HTMLElement, shown: () => Target | null) {
   const gapLine = make('div', 'drop');
   gapLine.hidden = true;
   const lift = make('div', 'lift');
   lift.hidden = true;
-  layer.append(cols, rows, grab, addCol, addRow, outline, grips, ...corners, ...sides, lift, gapLine);
-  document.body.append(layer);
-  for (const type of ['pointerdown', 'mousedown']) layer.addEventListener(type, (ev) => ev.preventDefault());
-
-  const pick = (ev: MouseEvent, column: boolean) => {
-    const seg = ev.target instanceof Element ? ev.target.closest<HTMLElement>('[data-index]') : null;
-    if (!seg || !shown || (ev.type === 'click' && dragged)) return;
-    const table = shown.table;
-    const g = gridOf(table);
-    const i = Number(seg.dataset.index);
-    const b = ev.shiftKey ? shown.box : null;
-    const from = b ? Math.min(i, column ? b.c0 : b.r0) : i;
-    const to = b ? Math.max(i, column ? b.c1 : b.r1) : i;
-    const at = (r: number, c: number) => g.grid[r]?.[c]?.cell;
-    const anchor = column ? at(0, from) : at(from, 0);
-    const focus = column ? at(g.grid.length - 1, to) : at(to, g.width - 1);
-    if (!anchor || !focus) return;
-    if (!b || !rangeHeld(app) || cellRange?.anchor !== anchor || cellRange.focus !== focus) selectCells(app, anchor, focus);
-    if (ev.type === 'click' && !(ev.target as Element).closest('.more')) return;
-    ev.preventDefault();
-    const arg = { cell: column ? anchor : focus };
-    const ids = column
-      ? [['table.columnBefore', 'table.columnAfter'], ['table.moveColumnLeft', 'table.moveColumnRight'], ['table.deleteColumn']]
-      : [['table.rowAbove', 'table.rowBelow'], ['table.moveRowUp', 'table.moveRowDown'], ['table.deleteRow']];
-    const items: MenuItem[] = ids.flatMap((group, k) => [...(k ? [{ rule: true as const }] : []), ...group.map((command) => ({ command, arg }))]);
-    openMenu(app, items, { anchor: seg.getBoundingClientRect(), placement: column ? 'below' : 'beside', label: `${seg.title} menu` });
-  };
-  for (const [bar, column] of [[cols, true], [rows, false]] as const) {
-    bar.addEventListener('click', (ev) => pick(ev, column));
-    bar.addEventListener('contextmenu', (ev) => pick(ev, column));
-  }
-
   let moving: { kind: Line; table: HTMLTableElement; lo: number; hi: number; x: number; y: number; to: number | null; on: boolean; at: [number, number]; from: [number, number]; grab: [number, number] } | null = null;
   let dragged = false;
   const lifted = (m: NonNullable<typeof moving>) => {
@@ -1063,14 +998,15 @@ function installBars(app: App): void {
     bar.addEventListener('pointerdown', (ev) => {
       dragged = false;
       const seg = ev.target instanceof Element && !ev.target.closest('.more') ? ev.target.closest<HTMLElement>('[data-index]') : null;
-      const b = shown?.box;
-      if (!seg || !shown || !b || ev.button !== 0 || ev.shiftKey || !rangeHeld(app)) return;
-      const g = gridOf(shown.table);
+      const t = shown();
+      const b = t?.box;
+      if (!seg || !t || !b || ev.button !== 0 || ev.shiftKey || !rangeHeld(app)) return;
+      const g = gridOf(t.table);
       const whole = column ? b.r0 === 0 && b.r1 === g.grid.length - 1 : b.c0 === 0 && b.c1 === g.width - 1;
       const [lo, hi] = column ? [b.c0, b.c1] : [b.r0, b.r1];
       const i = Number(seg.dataset.index);
       if (!whole || i < lo || i > hi) return;
-      moving = { kind: column ? 'column' : 'row', table: shown.table, lo, hi, x: ev.clientX, y: ev.clientY, to: null, on: false, at: [ev.clientX, ev.clientY], from: [0, 0], grab: [0, 0] };
+      moving = { kind: column ? 'column' : 'row', table: t.table, lo, hi, x: ev.clientX, y: ev.clientY, to: null, on: false, at: [ev.clientX, ev.clientY], from: [0, 0], grab: [0, 0] };
       bar.setPointerCapture(ev.pointerId);
     });
     bar.addEventListener('pointermove', (ev) => {
@@ -1101,22 +1037,29 @@ function installBars(app: App): void {
     if (cancel) stopMove();
     return true;
   };
-
-  const place = (el: Element, left: number, top: number, width: number, height: number) => {
-    (el as HTMLElement).style.cssText = `left:${left}px;top:${top}px;width:${width}px;height:${height}px`;
+  return {
+    parts: [lift, gapLine],
+    dragged: () => dragged,
+    check: () => {
+      if (moving && !app.current()?.contains(moving.table)) stopMove();
+    },
+    draw: (table: HTMLTableElement, box: DOMRect, edges: number[][], rowBoxes: DOMRect[]) => {
+      const gap = moving?.on && moving.table === table ? moving.to : null;
+      gapLine.hidden = gap === null;
+      if (gap !== null && moving!.kind === 'row') {
+        const y = gap < rowBoxes.length ? rowBoxes[gap].top : rowBoxes[rowBoxes.length - 1].bottom;
+        place(gapLine, box.left, y - 1.5, box.width, 3);
+      } else if (gap !== null) {
+        const x = gap < edges.length ? edges[gap][0] : edges[edges.length - 1][1];
+        place(gapLine, x - 1.5, box.top, 3, box.height);
+      }
+      if (moving?.on && moving.table === table) follow(moving, box);
+    },
   };
-  const segments = (bar: HTMLElement, names: string[], on: (i: number) => boolean, word: string) =>
-    bar.replaceChildren(...names.map((name, i) => {
-      const d = make('div', on(i) ? 'on' : '', name);
-      d.dataset.index = String(i);
-      d.title = `${word} ${name}`;
-      const more = make('span', 'more');
-      more.title = `${word} ${name} Menu`;
-      more.append(icon('chevron-down', 14));
-      d.append(more);
-      return d;
-    }));
+}
 
+function installColumnDrag(app: App, shown: () => Target | null): HTMLElement {
+  const grips = make('div', 'grips');
   let resize: { cells: HTMLTableCellElement[]; widths: number[]; styles: string[]; least: number[]; i: number; x: number; scale: number; on: boolean } | null = null;
   const sized = (ev: PointerEvent): Map<HTMLTableCellElement, number> => {
     const r = resize!;
@@ -1134,14 +1077,15 @@ function installBars(app: App): void {
   };
   grips.addEventListener('pointerdown', (ev) => {
     const grip = ev.target instanceof HTMLElement ? ev.target.closest<HTMLElement>('[data-grip]') : null;
-    if (!grip || !shown || ev.button !== 0) return;
-    const cells = (gridOf(shown.table).spots[0] ?? []).map((s) => s.cell);
-    const box = shown.table.getBoundingClientRect();
+    const table = shown()?.table;
+    if (!grip || !table || ev.button !== 0) return;
+    const cells = (gridOf(table).spots[0] ?? []).map((s) => s.cell);
+    const box = table.getBoundingClientRect();
     const widths = cells.map(contentWidth);
-    const least = columnWidths(shown.table);
+    const least = columnWidths(table);
     resize = {
       cells, widths, styles: cells.map((c) => c.style.width), least: cells.map((c, i) => Math.min(widths[i], Math.max(NARROWEST, least.get(c) ?? widths[i]))),
-      i: Number(grip.dataset.grip), x: ev.clientX, scale: box.width / (shown.table.offsetWidth || 1) || 1, on: false,
+      i: Number(grip.dataset.grip), x: ev.clientX, scale: box.width / (table.offsetWidth || 1) || 1, on: false,
     };
     grip.setPointerCapture(ev.pointerId);
     grip.classList.add('on');
@@ -1175,14 +1119,25 @@ function installBars(app: App): void {
   grips.addEventListener('pointerup', (ev) => drop(ev));
   grips.addEventListener('pointercancel', () => drop(null));
   grips.addEventListener('lostpointercapture', () => drop(null));
+  return grips;
+}
 
+function installRangeDrag(app: App, shown: () => Target | null): HTMLElement[] {
+  const corners = (['upper-left', 'upper-right', 'lower-left', 'lower-right'] as const).map((name) => {
+    const c = make('div', 'corner');
+    c.dataset.corner = name;
+    c.title = 'Drag to extend or shorten the selection';
+    c.hidden = true;
+    return c;
+  });
   let stretching: { table: HTMLTableElement; row: number; col: number } | null = null;
   for (const c of corners) {
     c.addEventListener('pointerdown', (ev) => {
-      const at = shown?.box;
-      if (!at || !shown || ev.button !== 0 || !rangeHeld(app)) return;
+      const t = shown();
+      const at = t?.box;
+      if (!t || !at || ev.button !== 0 || !rangeHeld(app)) return;
       const name = c.dataset.corner ?? '';
-      stretching = { table: shown.table, row: name.startsWith('lower') ? at.r0 : at.r1, col: name.endsWith('right') ? at.c0 : at.c1 };
+      stretching = { table: t.table, row: name.startsWith('lower') ? at.r0 : at.r1, col: name.endsWith('right') ? at.c0 : at.c1 };
       c.setPointerCapture(ev.pointerId);
     });
     c.addEventListener('pointermove', (ev) => {
@@ -1195,7 +1150,17 @@ function installBars(app: App): void {
     });
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) c.addEventListener(type, () => (stretching = null));
   }
+  return corners;
+}
 
+function installSizeDrag(app: App, shown: () => Target | null) {
+  const sides = (['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const).map((h) => {
+    const g = make('div', app.platform === 'mac' ? 'beeson-grip square' : 'beeson-grip');
+    g.dataset.handle = h;
+    g.title = 'Drag to resize the table';
+    g.hidden = true;
+    return g;
+  });
   let widening: {
     table: HTMLTableElement; cells: HTMLTableCellElement[]; outer: number[]; content: number[]; styles: string[]; rows: HTMLTableRowElement[]; tall: number[]; least: number[]; heights: string[];
     at: number[]; moved: string; handle: string; x: number; y: number; scale: number; width: number; height: number; on: boolean;
@@ -1217,8 +1182,8 @@ function installBars(app: App): void {
   };
   for (const g of sides) {
     g.addEventListener('pointerdown', (ev) => {
-      if (!shown || ev.button !== 0 || !asObject(app, shown.table)) return;
-      const table = shown.table;
+      const table = shown()?.table;
+      if (!table || ev.button !== 0 || !asObject(app, table)) return;
       const cells = (gridOf(table).spots[0] ?? []).map((s) => s.cell);
       const rows = [...table.rows];
       const at = (table.style.translate || '0 0').split(/\s+/).map((v) => parseFloat(v) || 0);
@@ -1264,6 +1229,79 @@ function installBars(app: App): void {
     g.addEventListener('pointercancel', () => end(null));
     g.addEventListener('lostpointercapture', () => end(null));
   }
+  return { sides, active: () => !!widening };
+}
+
+function installBars(app: App): void {
+  const layer = make('div', 'beeson-table-bars');
+  layer.hidden = true;
+  const cols = make('div', 'bar cols');
+  const rows = make('div', 'bar rows');
+  const outline = make('div', 'cell');
+  let shown: Target | null = null;
+  let frame = 0;
+  let signature = '';
+  const round = (title: string, name: string, run: (t: Target) => unknown) => {
+    const b = make('button', 'round');
+    b.type = 'button';
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.append(icon(name, 12));
+    b.addEventListener('click', () => {
+      if (shown) void Promise.resolve(run(shown)).catch((e) => app.fail(e));
+    });
+    return b;
+  };
+  const grab = round('Select Table', 'table', (t) => selectTable(app, t.table));
+  const addCol = round('Add Column', 'plus', (t) => app.commands.run('table.columnAfter', { cell: lastCell(t.table, 'column') }));
+  const addRow = round('Add Row', 'plus', (t) => app.commands.run('table.rowBelow', { cell: lastCell(t.table, 'row') }));
+  const lines = installLineDrag(app, cols, rows, () => shown);
+  const grips = installColumnDrag(app, () => shown);
+  const corners = installRangeDrag(app, () => shown);
+  const { sides, active } = installSizeDrag(app, () => shown);
+  layer.append(cols, rows, grab, addCol, addRow, outline, grips, ...corners, ...sides, ...lines.parts);
+  document.body.append(layer);
+  for (const type of ['pointerdown', 'mousedown']) layer.addEventListener(type, (ev) => ev.preventDefault());
+
+  const pick = (ev: MouseEvent, column: boolean) => {
+    const seg = ev.target instanceof Element ? ev.target.closest<HTMLElement>('[data-index]') : null;
+    if (!seg || !shown || (ev.type === 'click' && lines.dragged())) return;
+    const table = shown.table;
+    const g = gridOf(table);
+    const i = Number(seg.dataset.index);
+    const b = ev.shiftKey ? shown.box : null;
+    const from = b ? Math.min(i, column ? b.c0 : b.r0) : i;
+    const to = b ? Math.max(i, column ? b.c1 : b.r1) : i;
+    const at = (r: number, c: number) => g.grid[r]?.[c]?.cell;
+    const anchor = column ? at(0, from) : at(from, 0);
+    const focus = column ? at(g.grid.length - 1, to) : at(to, g.width - 1);
+    if (!anchor || !focus) return;
+    if (!b || !rangeHeld(app) || cellRange?.anchor !== anchor || cellRange.focus !== focus) selectCells(app, anchor, focus);
+    if (ev.type === 'click' && !(ev.target as Element).closest('.more')) return;
+    ev.preventDefault();
+    const arg = { cell: column ? anchor : focus };
+    const ids = column
+      ? [['table.columnBefore', 'table.columnAfter'], ['table.moveColumnLeft', 'table.moveColumnRight'], ['table.deleteColumn']]
+      : [['table.rowAbove', 'table.rowBelow'], ['table.moveRowUp', 'table.moveRowDown'], ['table.deleteRow']];
+    const items: MenuItem[] = ids.flatMap((group, k) => [...(k ? [{ rule: true as const }] : []), ...group.map((command) => ({ command, arg }))]);
+    openMenu(app, items, { anchor: seg.getBoundingClientRect(), placement: column ? 'below' : 'beside', label: `${seg.title} menu` });
+  };
+  for (const [bar, column] of [[cols, true], [rows, false]] as const) {
+    bar.addEventListener('click', (ev) => pick(ev, column));
+    bar.addEventListener('contextmenu', (ev) => pick(ev, column));
+  }
+
+  const segments = (bar: HTMLElement, names: string[], on: (i: number) => boolean, word: string) =>
+    bar.replaceChildren(...names.map((name, i) => {
+      const d = make('div', on(i) ? 'on' : '', name);
+      d.dataset.index = String(i);
+      d.title = `${word} ${name}`;
+      const more = make('span', 'more');
+      more.title = `${word} ${name} Menu`;
+      more.append(icon('chevron-down', 14));
+      d.append(more);
+      return d;
+    }));
 
   const draw = () => {
     const t = shown;
@@ -1301,16 +1339,7 @@ function installBars(app: App): void {
       if (coarse) place(grips.children[i], x - reach / 2, top, reach, BAR);
       else place(grips.children[i], x - GRIP + 2, top, GRIP, box.bottom - top);
     });
-    const gap = moving?.on && moving.table === t.table ? moving.to : null;
-    gapLine.hidden = gap === null;
-    if (gap !== null && moving!.kind === 'row') {
-      const y = gap < rowBoxes.length ? rowBoxes[gap].top : rowBoxes[rowBoxes.length - 1].bottom;
-      place(gapLine, box.left, y - 1.5, box.width, 3);
-    } else if (gap !== null) {
-      const x = gap < edges.length ? edges[gap][0] : edges[edges.length - 1][1];
-      place(gapLine, x - 1.5, box.top, 3, box.height);
-    }
-    if (moving?.on && moving.table === t.table) follow(moving, box);
+    lines.draw(t.table, box, edges, rowBoxes);
     const v = app.stage?.viewport;
     const inX = (x: number) => (v ? Math.max(v.left + 2, Math.min(x, v.right - BAR - 2)) : x);
     const inY = (y: number) => (v ? Math.max(v.top + 2, Math.min(y, v.bottom - BAR - 2)) : y);
@@ -1336,7 +1365,7 @@ function installBars(app: App): void {
         if (!c.hidden) place(c, x - 6, y - 6, 11, 11);
       }
     } else for (const c of corners) c.hidden = true;
-    const whole = !!widening || (asObject(app, t.table) && !t.table.hasAttribute('data-locked'));
+    const whole = active() || (asObject(app, t.table) && !t.table.hasAttribute('data-locked'));
     for (const g of sides) {
       g.hidden = !whole;
       const h = g.dataset.handle ?? '';
@@ -1357,7 +1386,7 @@ function installBars(app: App): void {
 
   const refresh = () => {
     const t = targetOf(app);
-    if (moving && !app.current()?.contains(moving.table)) stopMove();
+    lines.check();
     if (!t || !app.current()?.contains(t.table)) return hide();
     if (shown?.table !== t.table) signature = '';
     shown = t;

@@ -2386,10 +2386,11 @@ export async function startAppServer(
       const stopped = Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
       const force = setTimeout(() => servers.forEach((server) => server.closeAllConnections()), 300);
       force.unref();
+      const exported = exportsQueue.drain({ stop: device !== null });
       await gitAutoBackup.stop();
       await purging.catch(() => {});
       await verifier.close();
-      await exportsQueue.drain({ stop: device !== null });
+      await exported;
       await pool.closeAll();
       await stopped;
       clearTimeout(force);

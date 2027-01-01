@@ -78,6 +78,9 @@ locateEditor((document.currentScript as HTMLScriptElement | null)?.src ?? '');
 reserve();
 
 const app = new App();
+const TYPES = /^(.|Backspace|Delete|Shift|CapsLock|Dead|Process|Unidentified)$/u;
+window.addEventListener('pointerdown', () => app.settle(), true);
+window.addEventListener('keydown', (ev) => (ev.metaKey || ev.ctrlKey || !TYPES.test(ev.key)) && app.settle(), true);
 
 const doc = new Doc({
   source: () => app.source,

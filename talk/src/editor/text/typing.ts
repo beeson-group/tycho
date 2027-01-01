@@ -838,10 +838,10 @@ export function install(app: App): void {
     if (deletion && type.startsWith('delete')) dropNewBreaks(host, deletion.breaks);
     deletion = null;
     if (cut) smartCut();
-    history.afterTyping(host);
+    const more = history.afterTyping(host);
     if (cut) history.break();
     app.markDirty();
-    app.invalidate('content');
+    app.invalidate(more ? 'live' : 'content');
   });
   let composed: [Node, number] | null = null;
   document.addEventListener('compositionstart', () => {

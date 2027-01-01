@@ -317,29 +317,32 @@ export class History {
     refreshHeads(host);
   }
 
-  afterTyping(host: Element): void {
-    if (this.busy) return;
+  afterTyping(host: Element): boolean {
+    if (this.busy) return false;
     const now = performance.now();
     if (!this.typing || this.typing.host !== host || now - this.typing.at >= PAUSE) {
       const before = this.known.get(host);
       if (before === undefined) {
         this.known.set(host, this.snapshot(host));
-        return;
+        return false;
       }
       this.start(host, before, now);
     }
     const typing = this.typing as NonNullable<typeof this.typing>;
+    const last = this.last;
     typing.state.after = this.snapshot(host);
     typing.carets.redo = { content: typing.state.after, place: this.place(host) };
     typing.at = now;
     this.known.set(host, typing.state.after);
     const same = typing.state.after === typing.state.before;
-    if (same && !this.recorded(typing.entry)) return;
+    if (same && !this.recorded(typing.entry)) return false;
     if (!this.recorded(typing.entry)) this.record(typing.entry);
     if (!this.open) for (const fn of this.typers) fn(typing.entry);
     if (same && !typing.entry.touches?.length) this.unrecord(typing.entry);
     refreshHeads(host);
-    this.onChange();
+    const more = last === typing.entry && last === this.last;
+    if (!more) this.onChange();
+    return more;
   }
 
   break(): void {

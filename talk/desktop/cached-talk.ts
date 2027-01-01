@@ -1,7 +1,10 @@
+type Part = 'update-theme' | 'history';
+
 export type TalkPage = {
   load: (path: string | null) => void;
   reveal: () => void;
   cover: () => void;
+  showHistory: () => void;
 };
 
 export class CachedTalk {
@@ -27,11 +30,12 @@ export class CachedTalk {
     if (id !== this.id && !this.short) this.load(id);
   }
 
-  open(id: string, updateTheme = false): void {
+  open(id: string, part?: Part): void {
     this.wanted = id;
     this.opening = true;
-    if (id !== this.id || updateTheme) this.load(id, updateTheme);
-    else if (this.drawn) this.reveal();
+    if (id !== this.id || part === 'update-theme') return this.load(id, part);
+    if (part === 'history') this.page.showHistory();
+    if (this.drawn) this.reveal();
   }
 
   drew(id: string): void {
@@ -64,9 +68,9 @@ export class CachedTalk {
     this.page.reveal();
   }
 
-  private load(id: string | null, updateTheme = false): void {
+  private load(id: string | null, part?: Part): void {
     this.id = id;
     this.drawn = false;
-    this.page.load(id === null ? null : `/project/${encodeURIComponent(id)}${updateTheme ? '?update-theme' : ''}`);
+    this.page.load(id === null ? null : `/project/${encodeURIComponent(id)}${part ? `?${part}` : ''}`);
   }
 }

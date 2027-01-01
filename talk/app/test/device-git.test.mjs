@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
@@ -450,6 +450,49 @@ test('the error of a backup is displayed until a backup succeeds or the person h
   assert.equal(await shown(), null);
   on.write('notes.txt', 'three\n');
   assert.equal(await shown(), null);
+});
+
+test('the listing says which talks are on GitHub without running git, and each talk says whether its changes are saved there', TIME, async (t) => {
+  const on = await connected(t);
+  const other = await on.create('Other');
+  const theirs = folder(t);
+  cpSync(on.dir, theirs, { recursive: true });
+  const opened = await on.open(theirs);
+  const listed = async () => Object.fromEntries((await on.app.get('/api/projects')).data.projects.map((p) => [p.id, p.githubRepo ?? null]));
+  const saved = async () => (await on.good('git/saved')).saved;
+  on.forget();
+  assert.deepEqual([await listed(), on.calls()], [{ [on.id]: 'ann/talk', [other.id]: null, [opened.id]: null }, []]);
+  assert.equal((await opened.api('git/saved')).status, 404);
+  assert.equal(await saved(), 'saved');
+  on.write('notes.txt', 'one\n');
+  assert.equal(await saved(), 'waiting');
+  on.git('switch', '-qc', 'topic');
+  on.git('add', '-A');
+  on.git('commit', '-qm', 'By hand');
+  assert.equal(await saved(), 'waiting');
+  on.git('push', '-q', '-u', 'origin', 'topic');
+  assert.equal(await saved(), 'saved');
+  const hook = refuse(on);
+  on.write('notes.txt', 'two\n');
+  await on.tick();
+  assert.equal(await saved(), 'failed');
+  rmSync(hook);
+  await on.tick(15);
+  assert.equal(await saved(), 'saved');
+  const peer = on.peer();
+  on.gitOn(peer, 'switch', '-q', 'topic');
+  writeFileSync(join(peer, 'notes.txt'), 'of Ben\n');
+  on.gitOn(peer, 'commit', '-qam', 'Of Ben');
+  on.gitOn(peer, 'push', '-q');
+  on.write('notes.txt', 'of Ann\n');
+  await on.tick(30);
+  assert.equal(await saved(), 'failed');
+  on.git('remote', 'set-url', 'origin', 'https://example.com/ann/talk.git');
+  assert.equal((await listed())[on.id], null);
+  on.git('remote', 'set-url', 'origin', 'git@github.com:ann/talk.git');
+  assert.equal((await listed())[on.id], 'ann/talk');
+  on.git('remote', 'remove', 'origin');
+  assert.equal((await listed())[on.id], null);
 });
 
 test('the error of a backup belongs to its repository', TIME, async (t) => {

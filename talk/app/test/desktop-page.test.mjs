@@ -3,13 +3,14 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
 import { menuTemplate } from '../../desktop/menu.ts';
 import { launch } from '../../scripts/chrome.mjs';
 import { press as pressKeys } from '../../test/helpers/editor.mjs';
 import { every, MINUTES } from '../../src/session/client/history-types.ts';
 import { startDeviceServer } from '../server/device-server.ts';
 import { LABELS, SHOW_PLACE, SYSTEM_LABELS, UPDATE_LABELS } from '../web/src/desktop-labels.ts';
-import { computer } from './helpers/computer.mjs';
+import { computer, program } from './helpers/computer.mjs';
 import { deckFrame } from './helpers/deck-frame.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -47,7 +48,7 @@ const STAND_IN = `(() => {
     openAtLogin: async () => at.login,
     setOpenAtLogin: async (on) => (at.calls.push(['login', on]), (at.login = on)),
     cacheTalk: (id) => void at.calls.push(['cache', id]),
-    openTalk: (id, updateTheme) => void at.calls.push(['open', id, updateTheme]),
+    openTalk: (id, part) => void at.calls.push(['open', id, part ?? null]),
     talkDrawn: (id) => void at.calls.push(['drawn', id]),
     showHome: () => void at.calls.push(['home']),
     run: (entry) => void at.calls.push(['run', entry]),
@@ -245,7 +246,7 @@ test('Settings are saved, and Open Folder… opens the talk of the folder', { ti
   await command(page, { name: 'open', folder: join(place, 'empty') });
   await page.waitFor(`window.standIn.calls.at(-1)[0] === 'open'`);
   const { projects } = await page.evaluate(`fetch('/api/projects').then((r) => r.json())`);
-  assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['open', projects.find((p) => p.title === 'Opened').id, false]);
+  assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['open', projects.find((p) => p.title === 'Opened').id, null]);
 });
 
 test('the home page names the talk that was opened last, and is brought up to date when it is displayed again', { timeout: 60_000 }, async (t) => {
@@ -258,7 +259,7 @@ test('the home page names the talk that was opened last, and is brought up to da
   await page.waitFor(`document.querySelectorAll('.tile').length === 2`);
   assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['cache', second]);
   await page.evaluate(`document.querySelector('[aria-label="Open First"]').click()`);
-  assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['open', first, false]);
+  assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['open', first, null]);
   assert.equal(await page.evaluate(`location.pathname`), '/');
   await page.evaluate(`window.standIn.run({ name: 'home' })`);
   await page.waitFor(`window.standIn.calls.at(-1)[0] === 'cache'`);
@@ -438,7 +439,10 @@ function published(machine, repo) {
   const remote = machine.remote(repo);
   const made = join(machine.root, 'made', repo);
   mkdirSync(made, { recursive: true });
-  writeFileSync(join(made, 'index.html'), '<!doctype html><title>Orbits</title><div class="reveal"><div class="slides"><section><h2>One</h2></section></div></div>');
+  writeFileSync(
+    join(made, 'index.html'),
+    '<!doctype html><title>Orbits</title><div class="reveal"><div class="slides"><section><h2>One</h2></section></div></div>',
+  );
   machine.git(made, 'init', '-q', '-b', 'main');
   machine.git(made, 'add', '-A');
   machine.git(made, 'commit', '-q', '-m', 'First');
@@ -450,58 +454,77 @@ for (const [width, scheme] of [
   [1440, 'light'],
   [390, 'dark'],
 ])
-  test(`at ${width} px, Clone Repository… clones into the chosen place and opens the talk, and no part of its window is moved`, { timeout: 90_000 }, async (t) => {
-    const { open, place, machine } = await boot(t);
-    published(machine, 'ann/orbits');
-    const page = await open({ width, scheme });
-    const { location } = await page.evaluate(`fetch('/api/device').then((r) => r.json())`);
-    await command(page, { name: 'clone' });
-    await page.waitFor(`${CLONE}?.querySelector('.repositories').ariaBusy === 'false'`);
-    assert.equal(await page.evaluate(`${CLONE}.querySelector('h3').textContent`), LABELS.cloneWindow);
-    assert.deepEqual(await page.evaluate(`[${CLONE}.querySelector('.account').textContent, ${CLONE}.querySelector('input').placeholder, ${CLONE}.querySelectorAll('[title]').length]`), ['', 'Search', 0]);
-    assert.deepEqual(await page.evaluate(CLONE_BUTTONS), [
-      ['Cancel', false, null],
-      [LABELS.clone, true, null],
-    ]);
-    const parts = await page.evaluate(CLONE_PARTS);
-    assert.equal(await page.evaluate(`(() => { const r = ${CLONE}.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()`), true);
-    const rows = { 'ann/orbits': 'ann/orbits', 'https://github.com/ann/orbits': 'ann/orbits', 'https://github.com/ann/orbits.git': 'ann/orbits', 'git@github.com:ann/missing.git': 'ann/missing' };
-    for (const [typed, repo] of Object.entries(rows)) {
-      await search(page, '');
-      await page.waitFor(`${CLONE_ROWS}.length === 0`);
-      await search(page, typed);
-      await page.waitFor(`${CLONE_ROWS}[0]?.[0] === '${repo}' && !${CLONE}.querySelector('.primary').disabled`);
-      assert.equal(await page.evaluate(CLONE_PARTS), parts, typed);
-    }
+  test(
+    `at ${width} px, Clone Repository… clones into the chosen place and opens the talk, and no part of its window is moved`,
+    { timeout: 90_000 },
+    async (t) => {
+      const { open, place, machine } = await boot(t);
+      published(machine, 'ann/orbits');
+      const page = await open({ width, scheme });
+      const { location } = await page.evaluate(`fetch('/api/device').then((r) => r.json())`);
+      await command(page, { name: 'clone' });
+      await page.waitFor(`${CLONE}?.querySelector('.repositories').ariaBusy === 'false'`);
+      assert.equal(await page.evaluate(`${CLONE}.querySelector('h3').textContent`), LABELS.cloneWindow);
+      assert.deepEqual(
+        await page.evaluate(
+          `[${CLONE}.querySelector('.account').textContent, ${CLONE}.querySelector('input').placeholder, ${CLONE}.querySelectorAll('[title]').length]`,
+        ),
+        ['', 'Search', 0],
+      );
+      assert.deepEqual(await page.evaluate(CLONE_BUTTONS), [
+        ['Cancel', false, null],
+        [LABELS.clone, true, null],
+      ]);
+      const parts = await page.evaluate(CLONE_PARTS);
+      assert.equal(
+        await page.evaluate(
+          `(() => { const r = ${CLONE}.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()`,
+        ),
+        true,
+      );
+      const rows = {
+        'ann/orbits': 'ann/orbits',
+        'https://github.com/ann/orbits': 'ann/orbits',
+        'https://github.com/ann/orbits.git': 'ann/orbits',
+        'git@github.com:ann/missing.git': 'ann/missing',
+      };
+      for (const [typed, repo] of Object.entries(rows)) {
+        await search(page, '');
+        await page.waitFor(`${CLONE_ROWS}.length === 0`);
+        await search(page, typed);
+        await page.waitFor(`${CLONE_ROWS}[0]?.[0] === '${repo}' && !${CLONE}.querySelector('.primary').disabled`);
+        assert.equal(await page.evaluate(CLONE_PARTS), parts, typed);
+      }
 
-    await page.evaluate(`sessionStorage.removeItem('place')`);
-    await press(page, '.connect-dialog .primary');
-    await page.waitFor(`window.standIn.calls.at(-1)?.[0] === 'choose' && !${CLONE}.querySelector('.primary').ariaBusy`);
-    assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['choose', location]);
-    await call(page, (chosen) => sessionStorage.setItem('place', chosen), place);
-    await press(page, '.connect-dialog .primary');
-    await page.waitFor(`/ann\\/missing/.test(document.querySelector('.toast.error')?.textContent) && !${CLONE}.querySelector('.primary').ariaBusy`, 20_000);
-    assert.equal(await page.evaluate(CLONE_PARTS), parts, 'a part of the window was moved by an error');
-    assert.deepEqual(readdirSync(place), []);
+      await page.evaluate(`sessionStorage.removeItem('place')`);
+      await press(page, '.connect-dialog .primary');
+      await page.waitFor(`window.standIn.calls.at(-1)?.[0] === 'choose' && !${CLONE}.querySelector('.primary').ariaBusy`);
+      assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['choose', location]);
+      await call(page, (chosen) => sessionStorage.setItem('place', chosen), place);
+      await press(page, '.connect-dialog .primary');
+      await page.waitFor(`/ann\\/missing/.test(document.querySelector('.toast.error')?.textContent) && !${CLONE}.querySelector('.primary').ariaBusy`, 20_000);
+      assert.equal(await page.evaluate(CLONE_PARTS), parts, 'a part of the window was moved by an error');
+      assert.deepEqual(readdirSync(place), []);
 
-    await search(page, 'ann/orbits');
-    await page.waitFor(`${CLONE_ROWS}[0]?.[0] === 'ann/orbits' && !${CLONE}.querySelector('.primary').disabled`);
-    const going = join(machine.root, 'going');
-    machine.justBefore('clone', `touch '${going}'`, `while [ -e '${going}' ]; do /bin/sleep 0.05; done`);
-    await press(page, '.connect-dialog .primary');
-    await page.waitFor(`${CLONE}.querySelector('.primary').ariaBusy === 'true' && !document.querySelector('.toast.error')`);
-    for (const end = Date.now() + 20_000; !existsSync(going) && Date.now() < end; ) await new Promise((done) => setTimeout(done, 50));
-    assert.deepEqual(await page.evaluate(CLONE_BUTTONS), [
-      ['Cancel', false, null],
-      [LABELS.clone, false, 'true'],
-    ]);
-    assert.equal(await page.evaluate(CLONE_PARTS), parts, 'a part of the window was moved while the repository is cloned');
-    rmSync(going);
-    await page.waitFor(`window.standIn.calls.at(-1)[0] === 'open' && !${CLONE}`, 20_000);
-    const [talk] = (await page.ask('/api/projects', undefined, 'GET')).projects;
-    assert.deepEqual([await page.evaluate(`window.standIn.calls.at(-1)`), talk.folder], [['open', talk.id, false], join(place, 'orbits')]);
-    await page.close();
-  });
+      await search(page, 'ann/orbits');
+      await page.waitFor(`${CLONE_ROWS}[0]?.[0] === 'ann/orbits' && !${CLONE}.querySelector('.primary').disabled`);
+      const going = join(machine.root, 'going');
+      machine.justBefore('clone', `touch '${going}'`, `while [ -e '${going}' ]; do /bin/sleep 0.05; done`);
+      await press(page, '.connect-dialog .primary');
+      await page.waitFor(`${CLONE}.querySelector('.primary').ariaBusy === 'true' && !document.querySelector('.toast.error')`);
+      for (const end = Date.now() + 20_000; !existsSync(going) && Date.now() < end;) await new Promise((done) => setTimeout(done, 50));
+      assert.deepEqual(await page.evaluate(CLONE_BUTTONS), [
+        ['Cancel', false, null],
+        [LABELS.clone, false, 'true'],
+      ]);
+      assert.equal(await page.evaluate(CLONE_PARTS), parts, 'a part of the window was moved while the repository is cloned');
+      rmSync(going);
+      await page.waitFor(`window.standIn.calls.at(-1)[0] === 'open' && !${CLONE}`, 20_000);
+      const [talk] = (await page.ask('/api/projects', undefined, 'GET')).projects;
+      assert.deepEqual([await page.evaluate(`window.standIn.calls.at(-1)`), talk.folder], [['open', talk.id, null], join(place, 'orbits')]);
+      await page.close();
+    },
+  );
 
 test('Cancel ends a clone, and the repositories of the person are listed after a sign-in', { timeout: 90_000 }, async (t) => {
   const ago = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
@@ -510,7 +533,9 @@ test('Cancel ends a clone, and the repositories of the person are listed after a
     { full_name: 'group/halos', pushed_at: ago(100), private: false, permissions: { push: false } },
   ];
   const real = globalThis.fetch;
-  t.mock.method(globalThis, 'fetch', async (url, init) => (String(url).startsWith('https://api.github.com/user/repos?') ? Response.json(repositories) : real(url, init)));
+  t.mock.method(globalThis, 'fetch', async (url, init) =>
+    String(url).startsWith('https://api.github.com/user/repos?') ? Response.json(repositories) : real(url, init),
+  );
   const { open, place, machine } = await boot(t, { github: async () => ({ login: 'ann', name: 'Ann Lee', email: 'ann@example.com', token: 'none' }) });
   published(machine, 'ann/orbits');
   const page = await open();
@@ -522,23 +547,29 @@ test('Cancel ends a clone, and the repositories of the person are listed after a
     ['orbits', 'Private', '2 hours ago'],
     ['group/halos', 'Public', '4 days ago'],
   ]);
-  assert.deepEqual(await page.evaluate(`[${CLONE}.querySelector('.account > :last-child').textContent, ${CLONE}.querySelector('input').placeholder]`), ['ann', 'Search in ann']);
+  assert.deepEqual(await page.evaluate(`[${CLONE}.querySelector('.account > :last-child').textContent, ${CLONE}.querySelector('input').placeholder]`), [
+    'ann',
+    'Search in ann',
+  ]);
   assert.equal(await page.evaluate(CLONE_PARTS), parts, 'a part of the window was moved when the list was loaded');
   await press(page, '.connect-dialog [role=option]');
   const going = join(machine.root, 'going');
   machine.justBefore('clone', `touch '${going}'`, `while [ -e '${going}' ]; do /bin/sleep 0.05; done`);
   await page.waitFor(`!${CLONE}.querySelector('.primary').disabled`);
   await press(page, '.connect-dialog .primary');
-  for (const end = Date.now() + 20_000; !existsSync(going) && Date.now() < end; ) await new Promise((done) => setTimeout(done, 50));
+  for (const end = Date.now() + 20_000; !existsSync(going) && Date.now() < end;) await new Promise((done) => setTimeout(done, 50));
   await command(page, { name: 'settings' });
   assert.equal(await page.evaluate(`document.querySelectorAll('.dialog').length === 1 && !!${CLONE}`), true);
   assert.deepEqual(readdirSync(place), ['orbits']);
   await press(page, '.connect-dialog button', 'Cancel');
   await page.waitFor(`!${CLONE}`);
   rmSync(going);
-  for (const end = Date.now() + 20_000; readdirSync(place).length && Date.now() < end; ) await new Promise((done) => setTimeout(done, 50));
+  for (const end = Date.now() + 20_000; readdirSync(place).length && Date.now() < end;) await new Promise((done) => setTimeout(done, 50));
   assert.deepEqual(readdirSync(place), []);
-  assert.deepEqual(await page.evaluate(`[document.querySelectorAll('.toast').length, window.standIn.calls.filter(([name]) => name === 'open').length]`), [0, 0]);
+  assert.deepEqual(
+    await page.evaluate(`[document.querySelectorAll('.toast').length, window.standIn.calls.filter(([name]) => name === 'open').length]`),
+    [0, 0],
+  );
   assert.deepEqual((await page.ask('/api/projects', undefined, 'GET')).projects, []);
 });
 
@@ -866,4 +897,132 @@ test('without a git the History panel of the desktop app has the versions only',
   assert.deepEqual(await page.evaluate(`new Promise((done) => setTimeout(() => done(window.found), 300))`), { git: false });
   assert.equal(await inDeck(`document.querySelector('.beeson-session-github')`), null);
   assert.equal(await inDeck(PARTS), places);
+});
+
+const MARK = `document.querySelector('.cap .mark')`;
+const SAVED = `[${MARK}?.title, ${MARK}?.getAttribute('aria-label'), ${MARK}?.querySelectorAll('path[fill]').length]`;
+const CARDS = `JSON.stringify([...document.querySelectorAll('.tool, .tool *, .content, .me, .me *, .tile, .tile *:not(.mark *)')].map((e) => { const r = e.getBoundingClientRect(); return [e.className, r.x, r.y, r.width, r.height]; }))`;
+const TIMES = `[...document.querySelectorAll('.tile')].map((e) => { const range = document.createRange(); range.selectNode(e.querySelector('.meta').lastChild); const [time, name] = [range, e.querySelector('.title')].map((at) => at.getBoundingClientRect()); return [time.x - name.x, time.height, time.y - name.y]; })`;
+const HELD = `{ const send = window.fetch; window.fetch = async (...args) => { if (String(args[0]).endsWith('/git/saved')) await new Promise((done) => (window.letGo = done)); return send(...args); }; }`;
+const ON_THE_CLOCK = `{ const [send, later] = [window.fetch, window.setTimeout]; window.asked = 0; window.fetch = (...args) => { if (String(args[0]).endsWith('/git/saved')) window.asked++; return send(...args); }; window.setTimeout = (run, ms, ...more) => later(run, ms === 60_000 ? 50 : ms, ...more); }`;
+const COVERS = `[...document.querySelectorAll('.tile')].filter((e) => e.querySelector('.thumb img')?.complete).length === 2`;
+const markedOf = async (t, options, source) => {
+  const { open, machine, running } = await boot(t);
+  const page = await open(options);
+  await page.ask('/api/projects', { title: 'Group Meeting' });
+  const talk = (await page.ask('/api/projects', { title: 'Low Energy' })).project;
+  const home = await page.evaluate('location.href');
+  await page.goto(home);
+  await page.waitFor(COVERS);
+  const without = [await page.evaluate(CARDS), await page.evaluate(TIMES), await page.evaluate(`!!${MARK}`)];
+  await prepare(machine, (path, body) => page.ask(`/api/projects/${talk.id}/${path}`, body));
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source });
+  await page.goto(home);
+  await page.waitFor(`!!${MARK} && ${COVERS}`);
+  const { folder: dir } = (await page.ask('/api/projects', undefined, 'GET')).projects.find((p) => p.id === talk.id);
+  return { page, machine, talk, dir, without, backup: (hours) => running.gitAutoBackup.tick(Date.now() + hours * 60 * 60_000) };
+};
+
+for (const [width, scheme] of [
+  [1440, 'dark'],
+  [1440, 'light'],
+  [390, 'dark'],
+  [390, 'light'],
+])
+  test(`the GitHub mark of a card has one place in each state and moves no other part (${width} px, ${scheme})`, { timeout: 90_000 }, async (t) => {
+    const { page, machine, talk, dir, without, backup } = await markedOf(t, { width, scheme }, HELD);
+    const shows = (text, paths) => page.waitFor(`JSON.stringify(${SAVED}) === ${JSON.stringify(JSON.stringify([text, text, paths]))}`);
+    const dot = `(() => { const at = getComputedStyle(${MARK}, '::after'); return at.content === 'none' ? null : [at.width, at.height].join(' '); })()`;
+    const again = async () => {
+      await page.evaluate(`window.letGo = null`);
+      await command(page, { name: 'home' });
+      await page.waitFor(`!!window.letGo`);
+      await page.evaluate(`window.letGo()`);
+    };
+    await shows('GitHub', 1);
+    const [cards, times, marks] = [await page.evaluate(CARDS), await page.evaluate(TIMES), await page.evaluate(`document.querySelectorAll('.mark').length`)];
+    const plain = JSON.parse(cards).filter(([name]) => name !== 'mark');
+    assert.deepEqual([JSON.stringify(plain), without[2], marks], [without[0], false, 1]);
+    assert.deepEqual([without[1].map(([x]) => x), times], [[0, 0], times.map(([, ...rest], i) => [i ? 0 : 20, ...rest])]);
+    assert.deepEqual(
+      times.map((time) => time.slice(1)),
+      without[1].map((time) => time.slice(1)),
+    );
+    const stays = async (what) =>
+      assert.deepEqual([await page.evaluate(CARDS).then((now) => now.replace(/"mark [a-z]+"/, '"mark"')), await page.evaluate(TIMES)], [cards, times], what);
+    await page.evaluate(`window.letGo()`);
+    await shows('Saved to GitHub', 1);
+    assert.equal(await page.evaluate(dot), null);
+    await stays('saved');
+    writeFileSync(join(dir, 'notes.txt'), 'one\n');
+    await again();
+    await shows('Saving…', 1);
+    assert.equal(await page.evaluate(dot), '7px 7px');
+    await stays('waiting');
+    const hook = program(join(machine.remotes, 'ann', 'low-energy.git', 'hooks', 'pre-receive'), 'exit 1');
+    await backup(1);
+    await again();
+    await shows('Could not save to GitHub', 0);
+    assert.equal(await page.evaluate(dot), null);
+    await stays('failed');
+    rmSync(hook);
+    await backup(2);
+    await again();
+    await shows('Saved to GitHub', 1);
+    await stays('saved again');
+    assert.equal(
+      await page.evaluate(
+        `(() => { const r = ${MARK}.querySelector('.icon').getBoundingClientRect(); return ${MARK}.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) && [r.width, r.height].join(' '); })()`,
+      ),
+      '14 14',
+    );
+    await press(page, '.cap .mark');
+    assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['open', talk.id, 'history']);
+  });
+
+test('a mark that is not saved is asked for again about once a minute until it is, and a saved one is not', { timeout: 60_000 }, async (t) => {
+  const { page, machine, dir } = await markedOf(t, {}, ON_THE_CLOCK);
+  await page.waitFor(`${MARK}.title === 'Saved to GitHub'`);
+  await wait(300);
+  assert.equal(await page.evaluate('window.asked'), 1);
+  writeFileSync(join(dir, 'notes.txt'), 'one\n');
+  await command(page, { name: 'home' });
+  await page.waitFor(`${MARK}.title === 'Saving…' && window.asked > 4`);
+  for (const args of [
+    ['add', '-A'],
+    ['commit', '-qm', 'By hand'],
+    ['push', '-q', '-u', 'origin', 'HEAD'],
+  ])
+    machine.git(dir, ...args);
+  await page.waitFor(`${MARK}.title === 'Saved to GitHub'`);
+  const asked = await page.evaluate('window.asked');
+  await wait(300);
+  assert.equal(await page.evaluate('window.asked'), asked);
+});
+
+test('a talk is opened with its History panel by the mark, also when it is already loaded', { timeout: 60_000 }, async (t) => {
+  const { open } = await boot(t);
+  const page = await open();
+  const { project } = await page.ask('/api/projects', { title: 'Low Energy' });
+  const at = new URL(`/project/${project.id}`, await page.evaluate('location.href')).href;
+  const { deckOrigin } = await page.ask(`/api/projects/${project.id}`, undefined, 'GET');
+  const inDeck = deckFrame(page, deckOrigin);
+  const pressed = `document.querySelector('.beeson-session-clock')?.getAttribute('aria-pressed')`;
+  const until = async (value) => {
+    for (const end = Date.now() + 20_000; (await inDeck(pressed)) !== value; await wait(50)) assert.ok(Date.now() < end, `History, ${value}`);
+  };
+  await page.goto(`${at}?history`);
+  await until('true');
+  await inDeck(`document.querySelector('.beeson-session-clock').click()`);
+  await until('false');
+  await page.goto(at);
+  await until('false');
+  await wait(500);
+  assert.equal(await inDeck(pressed), 'false');
+  for (let i = 0; i < 2; i++) {
+    await command(page, { name: 'history' });
+    await until('true');
+    await wait(200);
+    assert.equal(await inDeck(pressed), 'true');
+  }
 });

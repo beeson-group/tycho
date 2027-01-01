@@ -58,7 +58,7 @@ import {
   writeProjectFile,
 } from './files.ts';
 import { findGit } from './device-git.ts';
-import { authorizeRepoLink, cloneRepo, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitInProgress, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, leavesCommits, linkGitRepo, linkTarget, listRepositories, mayRunGit, ownRepositories, redact, resolveFile, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, versionsOfFile, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult, type SignedIn } from './git.ts';
+import { authorizeRepoLink, cloneRepo, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitInProgress, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, leavesCommits, linkGitRepo, linkTarget, listRepositories, mayRunGit, ownRepositories, redact, repositoryIn, resolveFile, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, versionsOfFile, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult, type SignedIn } from './git.ts';
 import { APP_KEY_HEADER } from './key.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { pictured } from './picture.ts';
@@ -707,13 +707,18 @@ export async function startAppServer(
     return (template = dir);
   }
 
+  async function onDevice(on: Device, id: string): Promise<{ folder: string; githubRepo?: string }> {
+    const folder = on.dirOf(id);
+    return { folder, githubRepo: on.repositories.has(folder) ? await repositoryIn(folder) : undefined };
+  }
+
   async function cardOf({ people, ...project }: Dashboard['projects'][number]) {
     const pictures = new Map(people.map((p) => [personIdOf(p.id), p.avatarUrl]));
     const owner = people.find((p) => p.id === project.ownerId);
     const cover = thumbs.cover(await talkAt(project.id, project.themeVersion));
     return {
       ...forRole(project),
-      ...(device && { folder: device.dirOf(project.id) }),
+      ...(device && (await onDevice(device, project.id))),
       thumbRev: cover?.at ?? null,
       thumbOld: cover?.old,
       owner: { name: owner?.name ?? '', avatarUrl: owner?.avatarUrl },
@@ -1668,6 +1673,14 @@ export async function startAppServer(
             githubAppEnabled: !!(config.githubAppId && config.githubAppPrivateKey),
           });
         });
+        return;
+      }
+
+      if (device && sub === 'git/saved' && method === 'GET') {
+        const status = await gitStatus(dir);
+        const { branch, dirty, ahead, behind } = status;
+        const failed = gitAutoBackup.errorOf(project.id, status) || (ahead && behind && (await gitConflicts(dir, branch, undefined)));
+        writeJson(res, 200, { saved: failed ? 'failed' : dirty || ahead ? 'waiting' : 'saved' });
         return;
       }
 

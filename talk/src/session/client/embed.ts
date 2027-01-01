@@ -1,7 +1,7 @@
 import type { Client } from './client.ts';
 import { Column } from './column.ts';
 import { make, style } from './dom.ts';
-import { connectGit } from './history.ts';
+import { connectGit, openHistory } from './history.ts';
 import { keepRename } from './renames.ts';
 import { SCRIPT } from './script.ts';
 
@@ -145,6 +145,7 @@ export function install(client: Client): void {
       return void keepRename(client.app, (from, to, folder) => call('rename', { path: from, to, folder }), String(path), String(to), folder === true);
     }
     if (ev.data?.type === 'slides:history') return void client.app.commands.run(ev.data.redo === true ? 'edit.redo' : 'edit.undo').catch((e: unknown) => client.app.fail(e));
+    if (ev.data?.type === 'slides:open-history') return openHistory();
     if (ev.data?.type === 'slides:insert-hint') return client.shell.tree.hint(String(ev.data.path), pointOf(ev.data.at));
     if (ev.data?.type === 'slides:insert') {
       const { id, path, near } = ev.data as { id?: unknown; path?: unknown; near?: unknown };

@@ -104,6 +104,11 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       await press(home, '.tile .thumb');
       await until(() => inFront(desktop) === 'talk', 'the talk in front');
       assert.equal(await inDeck(window, `window.kept`), true);
+      desktop.cached.home();
+      await inPage(home, `window.tychoDesktop.openTalk(${JSON.stringify(window.webContents.getURL().split('/').at(-1))}, 'history')`);
+      await until(() => inFront(desktop) === 'talk', 'the talk in front');
+      await until(() => inDeck(window, `document.querySelector('.beeson-session-clock').getAttribute('aria-pressed') === 'true'`), 'the History panel');
+      assert.equal(await inDeck(window, `window.kept`), true);
       const other = await makeTalk(home, 'Other');
       desktop.cached.home();
       await press(home, '[aria-label="Open Other"]');

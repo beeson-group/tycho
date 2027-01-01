@@ -232,6 +232,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
   const cached = new CachedTalk({
     load: (path) => {
       next = path === null ? BLANK : `${started.origin}${path}`;
+      waiting.set(talk, []);
       if (!loading) void loadNext();
       tidyLater();
     },
@@ -247,6 +248,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
       home.webContents.focus();
       tidyLater();
     },
+    showHistory: () => sendTo(talk, { name: 'history' }),
   });
   talk.on('render-process-gone', () => {
     loading = false;
@@ -277,12 +279,14 @@ export async function startDesktop(system: System): Promise<Desktop> {
 
   const waiting = new Map<WebContents, DesktopCommand[] | null>([talk, home.webContents].map((contents) => [contents, []]));
   for (const contents of waiting.keys()) contents.on('did-navigate', () => waiting.set(contents, waiting.get(contents) ?? []));
-  const command = (given: DesktopCommand) => {
-    show();
-    const contents = cached.inFront ? talk : home.webContents;
+  const sendTo = (contents: WebContents, given: DesktopCommand) => {
     const before = waiting.get(contents);
     if (before) before.push(given);
     else contents.send('command', given);
+  };
+  const command = (given: DesktopCommand) => {
+    show();
+    sendTo(cached.inFront ? talk : home.webContents, given);
   };
 
   const fromApp = ({ sender, senderFrame }: { sender: WebContents; senderFrame: IpcMainInvokeEvent['senderFrame'] }) =>
@@ -302,7 +306,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
     for (const given of before) sender.send('command', given);
   });
   listen('cache-talk', (_event, id) => cached.cache(typeof id === 'string' ? id : null));
-  listen('open-talk', (_event, id, updateTheme) => cached.open(String(id), updateTheme === true));
+  listen('open-talk', (_event, id, part) => cached.open(String(id), part === 'update-theme' || part === 'history' ? part : undefined));
   listen('talk-drawn', (_event, id) => cached.drew(String(id)));
   listen('show-home', () => cached.home());
   handle('choose-folder', (from) => system.chooseFolder(window, String(from)));

@@ -132,6 +132,8 @@ export type GitConflicts = {
   files: string[];
 };
 
+export type Saved = 'saved' | 'waiting' | 'failed';
+
 export type FileVersion = { size: number; text: string | null };
 
 export type GitPullResult = {
@@ -344,6 +346,7 @@ export const api = {
       autoBackupMinutes: number;
       githubAppEnabled: boolean;
     }>(`/api/projects/${encodeURIComponent(projectId)}/git/status${fetch ? '?fetch=1' : ''}`),
+  gitSaved: (projectId: string) => request<{ saved: Saved }>(`/api/projects/${encodeURIComponent(projectId)}/git/saved`),
   gitDiff: (projectId: string) => request<{ diff: string; truncated: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/git/diff`),
   gitLog: (projectId: string) => request<{ commits: GitCommitEntry[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/log?limit=100`),
   gitBranches: (projectId: string) => request<{ branches: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/branches`),

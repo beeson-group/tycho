@@ -27,7 +27,7 @@ function exposeApp() {
     openAtLogin: () => ipcRenderer.invoke('open-at-login'),
     setOpenAtLogin: (on) => ipcRenderer.invoke('set-open-at-login', on),
     cacheTalk: (id) => ipcRenderer.send('cache-talk', id),
-    openTalk: (id, updateTheme) => ipcRenderer.send('open-talk', id, updateTheme),
+    openTalk: (id, part) => ipcRenderer.send('open-talk', id, part),
     talkDrawn: (id) => ipcRenderer.send('talk-drawn', id),
     showHome: () => ipcRenderer.send('show-home'),
     run: (entry) => ipcRenderer.send('run', entry),

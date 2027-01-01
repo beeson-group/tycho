@@ -12,6 +12,10 @@ export const LABELS = {
   clone: 'Clone…',
   choose: 'Choose…',
   browse: 'Browse…',
+  gitHub: 'GitHub',
+  saved: 'Saved to GitHub',
+  saving: 'Saving…',
+  notSaved: 'Could not save to GitHub',
 } as const;
 
 export const SHOW_PLACE = 'window';

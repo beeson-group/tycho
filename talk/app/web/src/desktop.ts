@@ -1,7 +1,9 @@
 export type Offer = { version: string; date: string; titles: string[] };
 export type Update = { status: 'none' } | ({ status: 'newer' | 'ready' | 'failed' } & Offer) | ({ status: 'downloading'; fraction: number } & Offer);
-export type DesktopCommand = { name: 'settings' } | { name: 'clone' } | { name: 'open'; folder: string } | { name: 'home' } | { name: 'checked'; update: Update | null };
+export type DesktopCommand = { name: 'settings' } | { name: 'clone' } | { name: 'open'; folder: string } | { name: 'home' } | { name: 'history' } | { name: 'checked'; update: Update | null };
 export type DesktopEntry = 'settings' | 'openFolder' | 'cloneRepository' | 'checkForUpdates' | 'quit';
+
+export type TalkPart = 'update-theme' | 'history';
 
 export type Desktop = {
   platform: string;
@@ -10,7 +12,7 @@ export type Desktop = {
   openAtLogin: () => Promise<boolean>;
   setOpenAtLogin: (on: boolean) => Promise<boolean>;
   cacheTalk: (id: string | null) => void;
-  openTalk: (id: string, updateTheme: boolean) => void;
+  openTalk: (id: string, part?: TalkPart) => void;
   talkDrawn: (id: string) => void;
   showHome: () => void;
   run: (entry: DesktopEntry) => void;
@@ -28,9 +30,9 @@ export const desktop: Desktop | null = globalThis.tychoDesktop ?? null;
 
 const LAST_TALK = 'tycho-talk-last-talk';
 
-export function openTalk(on: Desktop, id: string, updateTheme = false): void {
+export function openTalk(on: Desktop, id: string, part?: TalkPart): void {
   localStorage.setItem(LAST_TALK, id);
-  on.openTalk(id, updateTheme);
+  on.openTalk(id, part);
 }
 
 export function cacheTalk(on: Desktop, talks: { id: string; updatedAt: number }[]): void {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { desktop } from '../desktop.ts';
+import { desktop, type TalkPart } from '../desktop.ts';
 import { SHOW_PLACE } from '../desktop-labels.ts';
 import { api, HttpError, type ExportJob, type FileEntry, type GitPullResult, type PreloadedProject, type Project, type User } from '../api.ts';
 import type { Move } from '../../../../src/references.ts';
@@ -19,7 +19,7 @@ type Props = {
   user: User;
   projectId: string;
   preloaded?: PreloadedProject;
-  updateTheme?: boolean;
+  part?: TalkPart;
   onBack: () => void;
 };
 
@@ -137,7 +137,7 @@ function ExportRow({ job, href, onAgain }: { job: ExportJob; href: string; onAga
 
 const KEEPS_BAR = /^0\.([0-8]\.|9\.0-beta\.[12]\b)/;
 
-export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack }: Props) {
+export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Props) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const slidesRequest = useRef(0);
   const initialLaunch = useRef<string | null | undefined>(undefined);
@@ -183,6 +183,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const [ready, setReady] = useState(false);
   const [hasGit, setHasGit] = useState(!desktop);
   const [waited, setWaited] = useState(false);
+  const [historyAsked, askHistory] = useState(part === 'history');
   const fromDeck = useRef<(data: FromDeck) => void>(() => {});
   const inserts = useRef({ asked: 0, waiting: new Map<number, { done(): void; fail(e: Error): void }>() });
 
@@ -279,7 +280,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
 
   const asked = useRef(false);
   useEffect(() => {
-    if (!updateTheme || !upgradeAvailable || !canEdit || asked.current) return;
+    if (part !== 'update-theme' || !upgradeAvailable || !canEdit || asked.current) return;
     asked.current = true;
     void openUpgrade();
   }, [upgradeAvailable, canEdit]);
@@ -453,6 +454,12 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   useEffect(() => {
     if (ready) tellDeck();
   }, [ready, project, upgradeAvailable, phone, hasGit]);
+  useEffect(() => desktop?.onCommand(({ name }) => name === 'history' && askHistory(true)), []);
+  useEffect(() => {
+    if (!ready || !historyAsked) return;
+    toDeck({ type: 'slides:open-history' });
+    askHistory(false);
+  }, [ready, historyAsked]);
   useEffect(() => {
     if (ready && desktop) void api.hasGit(projectId).then((found) => setHasGit(found.git), () => {});
   }, [ready]);

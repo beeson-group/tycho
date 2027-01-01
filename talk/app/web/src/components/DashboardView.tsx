@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { inkOf, toneOf } from '../../../../src/session/protocol.ts';
 import { api, copyText, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch, type User } from '../api.ts';
-import { cacheTalk, desktop, type Desktop } from '../desktop.ts';
+import { cacheTalk, desktop, type Desktop, type TalkPart } from '../desktop.ts';
 import { LABELS } from '../desktop-labels.ts';
 import { CoverDialog, useCovers } from './CoverDialog.tsx';
+import { GitHubMark } from './GitHubMark.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
 import { Shell, type Section } from './Shell.tsx';
 import { Action, ago, Avatar, Dialog, Dropdown, failure, Icon, type MenuEntry, Picture, Segmented, Toast, useLatest } from './ui.tsx';
 
-export type OpenTalk = { preloaded?: PreloadedProject; updateTheme?: boolean };
+export type OpenTalk = { preloaded?: PreloadedProject; part?: TalkPart };
 
 type Props = {
   user: User;
@@ -125,9 +126,9 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
     if (await attempt(() => api.restoreProject(id), 'The talk could not be restored')) await restored();
   };
 
-  const openProject = (p: Project, updateTheme = false) => {
+  const openProject = (p: Project, part?: TalkPart) => {
     const entry = launches[p.id];
-    onOpenProject(p.id, { preloaded: entry && { project: p, ...entry.launch, issuedAt: entry.issuedAt }, updateTheme });
+    onOpenProject(p.id, { preloaded: entry && { project: p, ...entry.launch, issuedAt: entry.issuedAt }, part });
   };
 
   const menuItems = (p: Project): MenuEntry[] => [
@@ -219,7 +220,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
                     {p.ownerId !== user.id ? p.owner.name && <Avatar name={p.owner.name} url={p.owner.avatarUrl} /> : p.shared && <Icon name="people" label="Shared" />}
                     {p.role === 'viewer' && <Icon name="eye" label="View only" />}
                     {currentThemeVersion && p.themeVersion !== currentThemeVersion && p.role !== 'viewer' && (
-                      <button type="button" className="update" aria-label="Update Theme" onClick={() => openProject(p, true)}>
+                      <button type="button" className="update" aria-label="Update Theme" onClick={() => openProject(p, 'update-theme')}>
                         <Icon name="update" />
                       </button>
                     )}
@@ -230,7 +231,10 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
                       Duplicating…
                     </span>
                   ) : (
-                    <span className="meta">{ago(p.updatedAt)}</span>
+                    <span className="meta">
+                      {desktop && p.githubRepo && <GitHubMark id={p.id} listed={projects} onOpen={() => openProject(p, 'history')} />}
+                      {ago(p.updatedAt)}
+                    </span>
                   )}
                 </div>
                 <Dropdown label={`Actions on ${p.title}`} items={menuItems(p)} onOpen={(open) => p.role !== 'viewer' && setMenuOf((id) => (open ? p.id : id === p.id ? null : id))} />

@@ -3,7 +3,7 @@ import { isUtf8 } from 'node:buffer';
 import { execFile } from 'node:child_process';
 import { createHash, createSign, randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
-import { rm, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -531,6 +531,14 @@ const GITHUB = /^(?:https?:\/\/(?:[^@/]*@)?github\.com\/|(?:ssh:\/\/)?(?:[^@/]*@
 
 const nameOfRemote = (url: string): string => GITHUB.exec(url)?.[1] ?? url.replace(/^(\w+:\/\/)[^@/]*@/, '$1');
 
+const ORIGIN = /^\[remote "origin"\]\n(?:[ \t].*\n)*?[ \t]+url = (.+)$/m;
+
+export const repositoryIn = (dir: string): Promise<string | undefined> =>
+  readFile(join(dir, '.git', 'config'), 'utf8').then(
+    (config) => GITHUB.exec(ORIGIN.exec(config)?.[1] ?? '')?.[1],
+    () => undefined,
+  );
+
 export async function gitBinding(dir: string, lastBranch = 'main'): Promise<{ githubRepo: string | undefined; githubBranch: string }> {
   const [url, branch] = hasRepository(dir) ? await Promise.all([originUrl(dir), headBranch(dir)]) : [null, null];
   return { githubRepo: url === null ? undefined : nameOfRemote(url), githubBranch: branch ?? lastBranch };
@@ -634,12 +642,12 @@ export async function withRemoteRollback<T>(dir: string, work: () => Promise<T>)
 const STAGED = /^(?:u|[12] [^.])/;
 const PATH_FIELD: Record<string, number> = { 1: 8, 2: 9, u: 10 };
 
-export async function gitStatus(dir: string, linkedBranch = 'main'): Promise<GitStatusInfo> {
+export async function gitStatus(dir: string, linkedBranch?: string): Promise<GitStatusInfo> {
   if (!hasRepository(dir)) {
-    return { initialized: false, branch: linkedBranch, remote: null, dirty: false, ahead: 0, behind: 0, staged: false, files: [] };
+    return { initialized: false, branch: linkedBranch ?? 'main', remote: null, dirty: false, ahead: 0, behind: 0, staged: false, files: [] };
   }
   const [remote, porcelain] = await Promise.all([originUrl(dir), runGit(dir, ['status', '--porcelain=v2', '--branch', '-z', '-uall']).then((r) => r.stdout)]);
-  let branch = linkedBranch;
+  let branch = linkedBranch ?? 'main';
   let born = true;
   let upstream = '';
   let counts: { ahead: number; behind: number } | null = null;
@@ -662,7 +670,8 @@ export async function gitStatus(dir: string, linkedBranch = 'main'): Promise<Git
     }
   }
   const shown = files.filter((f) => !reserved(f.path));
-  const { ahead, behind } = !born ? { ahead: 0, behind: 0 } : counts && upstream === `origin/${linkedBranch}` ? counts : await aheadBehind(dir, linkedBranch);
+  const compared = linkedBranch ?? branch;
+  const { ahead, behind } = !born ? { ahead: 0, behind: 0 } : counts && upstream === `origin/${compared}` ? counts : await aheadBehind(dir, compared);
   return { initialized: true, branch, remote, dirty: shown.length > 0, ahead, behind, staged, files: shown };
 }
 

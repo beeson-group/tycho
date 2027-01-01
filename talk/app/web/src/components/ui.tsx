@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { BAN, CHECK, CIRCLE_ARROW_UP, EYE, GLOBE, type Glyph, GLYPHS, HOUSE, ICON_GRID, ICON_LINE_WIDTH, OCTICONS, PEOPLE } from '../../../../../web/src/runtime/icons.ts';
+import { BAN, CHECK, CIRCLE_ARROW_UP, CLOUD_ALERT, EYE, GLOBE, type Glyph, GLYPHS, HOUSE, ICON_GRID, ICON_LINE_WIDTH, OCTICONS, PEOPLE } from '../../../../../web/src/runtime/icons.ts';
 
 export const NOTE_MS = 4000;
 const UNDO_MS = 8000;
@@ -340,6 +340,7 @@ const ICONS = {
   download: GLYPHS.download,
   external: GLYPHS.externalLink,
   restart: RESTART,
+  'cloud-alert': CLOUD_ALERT,
   ...OCTICONS,
 };
 

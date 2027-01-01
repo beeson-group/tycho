@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, HttpError, onUnauthorized, type AppConfig, type User } from './api.ts';
-import { desktop, openTalk, type Desktop, type DesktopCommand } from './desktop.ts';
+import { desktop, openTalk, type Desktop, type DesktopCommand, type TalkPart } from './desktop.ts';
 import { AdminView } from './components/AdminView.tsx';
 import { CloneDialog } from './components/CloneDialog.tsx';
 import { DashboardView, type OpenTalk } from './components/DashboardView.tsx';
@@ -44,7 +44,7 @@ function DesktopWindows({ desktop }: { desktop: Desktop }) {
   const [shown, setShown] = useState<'settings' | 'clone' | null>(null);
   const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const run = useLatest(async (command: DesktopCommand) => {
-    if (command.name === 'home') return;
+    if (command.name === 'home' || command.name === 'history') return;
     if (command.name === 'settings' || command.name === 'clone') return setShown((now) => now ?? command.name);
     if (command.name === 'checked') return setMessage({ text: updateText(command.update) });
     try {
@@ -78,7 +78,7 @@ function DesktopTalk({ desktop, user, id }: { desktop: Desktop; user: User; id: 
     const withoutFrames = setTimeout(drawn, 1000);
     return stop;
   }, [id]);
-  return <WorkspaceView user={user} projectId={id} updateTheme={new URLSearchParams(window.location.search).has('update-theme')} onBack={() => desktop.showHome()} />;
+  return <WorkspaceView user={user} projectId={id} part={window.location.search.slice(1) as TalkPart} onBack={() => desktop.showHome()} />;
 }
 
 function Pages() {
@@ -181,8 +181,8 @@ function Pages() {
 
   if (route.name === 'project') {
     if (desktop) return <DesktopTalk desktop={desktop} user={user} id={route.id} />;
-    const { preloaded, updateTheme } = opened?.id === route.id ? opened : {};
-    return <WorkspaceView user={user} projectId={route.id} preloaded={preloaded} updateTheme={updateTheme} onBack={() => { setOpened(null); navigate('/'); }} />;
+    const { preloaded, part } = opened?.id === route.id ? opened : {};
+    return <WorkspaceView user={user} projectId={route.id} preloaded={preloaded} part={part} onBack={() => { setOpened(null); navigate('/'); }} />;
   }
 
   return (
@@ -191,7 +191,7 @@ function Pages() {
       first={askedDashboard}
       onGo={go}
       onOpenProject={(id, talk) => {
-        if (desktop) return openTalk(desktop, id, talk?.updateTheme);
+        if (desktop) return openTalk(desktop, id, talk?.part);
         setOpened({ id, ...talk });
         navigate(`/project/${encodeURIComponent(id)}`);
       }}

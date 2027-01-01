@@ -1784,8 +1784,45 @@ button:focus-visible > .home-logo .home {
   color: var(--guide);
 }
 
+.cap .mark {
+  position: relative;
+  flex: none;
+  margin: -4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+  pointer-events: auto;
+}
+
+.cap .mark .icon {
+  width: 14px;
+  height: 14px;
+  color: inherit;
+}
+
+.cap .mark.failed {
+  color: var(--guide);
+}
+
+.cap .mark.waiting::after {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--guide);
+  box-shadow: 0 0 0 1.5px var(--deck-bg);
+  content: '';
+}
+
 .cap .meta {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   height: 20px;
   color: var(--muted);
   font-size: 13px;

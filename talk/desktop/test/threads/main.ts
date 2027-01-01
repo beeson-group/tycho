@@ -1,7 +1,6 @@
-import { app } from 'electron';
 import assert from 'node:assert/strict';
-import { startDesktop, type Desktop } from '../../app.ts';
-import { calls, deckFrame, editorOf, inDeck, inFront, inPage, press, sleep, system, traced, until } from '../stand-in.ts';
+import type { Desktop } from '../../app.ts';
+import { calls, deckFrame, editorOf, inDeck, inFront, inPage, press, runIn, sleep, traced, until } from '../stand-in.ts';
 
 const LETTER_MS = 100;
 const ALONE_MS = 8000;
@@ -73,47 +72,41 @@ async function measured(desktop: Desktop, name: string, work: () => Promise<unkn
   console.log(`  tasks of the main process: ${spread(main)}, longer than 8 ms ${main.filter((ms) => ms > 8).length}`);
 }
 
-startDesktop(system)
-  .then(async (desktop) => {
-    const { window, home } = desktop;
-    await press(home, '.me');
-    await press(home, '.menu [role=menuitem]', 'Sign In…');
-    const asks = await until(() => calls.find(([name]) => name === 'external'), 'the page of GitHub');
-    await (await fetch(String(asks![1]))).text();
-    await until(() => inPage(home, `document.querySelectorAll('.tile .title').length === 1`), 'the talk to arrive');
-    await press(home, '.tile .thumb');
-    await until(() => inFront(desktop) === 'talk', 'the talk in front');
-    await editorOf(window);
-    await sleep(6000);
-    const slide = await inDeck<number>(
-      window,
-      `(() => { const all = [...document.querySelectorAll('.reveal .slides > section')]; Reveal.slide(all.findIndex((s) => s.querySelector('h2')?.textContent === 'Slide 0')); return all.length; })()`,
+void runIn(async (desktop) => {
+  const { window, home } = desktop;
+  await press(home, '.me');
+  await press(home, '.menu [role=menuitem]', 'Sign In…');
+  const asks = await until(() => calls.find(([name]) => name === 'external'), 'the page of GitHub');
+  await (await fetch(String(asks![1]))).text();
+  await until(() => inPage(home, `document.querySelectorAll('.tile .title').length === 1`), 'the talk to arrive');
+  await press(home, '.tile .thumb');
+  await until(() => inFront(desktop) === 'talk', 'the talk in front');
+  await editorOf(window);
+  await sleep(6000);
+  const slide = await inDeck<number>(
+    window,
+    `(() => { const all = [...document.querySelectorAll('.reveal .slides > section')]; Reveal.slide(all.findIndex((s) => s.querySelector('h2')?.textContent === 'Slide 0')); return all.length; })()`,
+  );
+  await sleep(1000);
+  assert.ok(await inDeck(window, CARET), 'no text can be typed in');
+  console.log(`${slide} slides, ${(await asked<number>('size')) / 1e6} MB`);
+  const words = () => inDeck<number>(window, `new Set(document.querySelector('.reveal .slides').textContent.match(/ word\\d+/g)).size`);
+  const there = (all: number) => until(async () => (await words()) === all, 'the changes');
+  await measured(desktop, 'typing alone', () => sleep(ALONE_MS));
+  await measured(desktop, 'typing while a second window without sync edits 99 slides at once', async () => {
+    await sleep(AROUND_MS);
+    await inDeck(window, SECOND_WINDOW);
+    await until(
+      async () => (await inDeck<number>(window, `document.querySelector('.reveal .slides').textContent.split(' second').length`)) === 100,
+      'the edit',
     );
-    await sleep(1000);
-    assert.ok(await inDeck(window, CARET), 'no text can be typed in');
-    console.log(`${slide} slides, ${(await asked<number>('size')) / 1e6} MB`);
-    const words = () => inDeck<number>(window, `new Set(document.querySelector('.reveal .slides').textContent.match(/ word\\d+/g)).size`);
-    const there = (all: number) => until(async () => (await words()) === all, 'the changes');
-    await measured(desktop, 'typing alone', () => sleep(ALONE_MS));
-    await measured(desktop, 'typing while a second window without sync edits 99 slides at once', async () => {
-      await sleep(AROUND_MS);
-      await inDeck(window, SECOND_WINDOW);
-      await until(
-        async () => (await inDeck<number>(window, `document.querySelector('.reveal .slides').textContent.split(' second').length`)) === 100,
-        'the edit',
-      );
-      await sleep(AROUND_MS);
-    });
-    await measured(desktop, 'typing while 300 changes arrive one by one', async () => there(await asked<number>('changes')));
-    await asked('shut');
-    await asked('changes');
-    await measured(desktop, 'typing while 300 changes arrive at once', async () => {
-      await there(await asked<number>('open'));
-      await sleep(AROUND_MS);
-    });
-  })
-  .catch((e: Error) => {
-    console.log(e.stack);
-    process.exitCode = 1;
-  })
-  .finally(() => app.quit());
+    await sleep(AROUND_MS);
+  });
+  await measured(desktop, 'typing while 300 changes arrive one by one', async () => there(await asked<number>('changes')));
+  await asked('shut');
+  await asked('changes');
+  await measured(desktop, 'typing while 300 changes arrive at once', async () => {
+    await there(await asked<number>('open'));
+    await sleep(AROUND_MS);
+  });
+});

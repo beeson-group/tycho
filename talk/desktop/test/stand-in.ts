@@ -2,7 +2,7 @@ import { app } from 'electron';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Desktop, System } from '../app.ts';
+import { startDesktop, type Desktop, type System } from '../app.ts';
 
 app.setActivationPolicy?.('accessory');
 export const dir = process.env.TYCHO_DESKTOP_TEST_DIR!;
@@ -89,6 +89,18 @@ export const editorOf = async (window: Page) => {
   await until(() => deckFrame(window) && inDeck(window, `!!document.querySelector('.beeson-edit-top') && !!window.Reveal?.isReady()`), 'the editor');
 };
 export const makeTalk = (home: Page, title: string, template = 'blank') => call<string>(home, MAKE_TALK, { title, template });
+
+export const runIn = (work: (desktop: Desktop) => Promise<void>) =>
+  startDesktop(system)
+    .then(work)
+    .then(
+      () => 0,
+      (e: Error) => (process.stderr.write(`${e.stack}\n`), 1),
+    )
+    .then((code) => {
+      app.on('quit', () => app.exit(code));
+      app.quit();
+    });
 
 export type TraceEvent = { name: string; ph: string; pid: number; tid: number; ts: number; dur?: number; args: Record<string, unknown> };
 export async function traced<Event extends TraceEvent>({ webContents }: Page, includedCategories: string[], work: () => Promise<unknown>): Promise<Event[]> {

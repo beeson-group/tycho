@@ -1,6 +1,5 @@
-import { app } from 'electron';
-import { startDesktop, type Desktop } from '../../app.ts';
-import { editorOf, inDeck, inFront, inPage, makeTalk, sleep, system, until } from '../stand-in.ts';
+import type { Desktop } from '../../app.ts';
+import { editorOf, inDeck, inFront, inPage, makeTalk, runIn, sleep, until } from '../stand-in.ts';
 
 const WORDS = 40;
 const LETTERS = 6;
@@ -55,10 +54,4 @@ async function read(desktop: Desktop): Promise<void> {
   say({ text: await inDeck<string>(window, `${TYPED}.textContent`) });
 }
 
-startDesktop(system)
-  .then(process.env.TYCHO_DESKTOP_TEST_KILL === 'type' ? type : read)
-  .catch((e: Error) => {
-    process.stderr.write(`${e.stack}\n`);
-    process.exitCode = 1;
-  })
-  .finally(() => app.quit());
+void runIn(process.env.TYCHO_DESKTOP_TEST_KILL === 'type' ? type : read);

@@ -3,8 +3,8 @@ import { execFile, execFileSync } from 'node:child_process';
 import { cpSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { startDesktop, type Desktop } from '../../app.ts';
-import { call, deckFrame, editorOf, inDeck, inFront, inPage, place, press, sleep, system, traced, until, type Page, type TraceEvent } from '../stand-in.ts';
+import type { Desktop } from '../../app.ts';
+import { call, deckFrame, editorOf, inDeck, inFront, inPage, place, press, runIn, sleep, traced, until, type Page, type TraceEvent } from '../stand-in.ts';
 
 const REVEALS = 20;
 const SETTLED_MS = 11_500;
@@ -192,79 +192,73 @@ async function typing(desktop: Desktop, index: string, interval: number): Promis
 const parts = process.argv.filter((arg) => arg.startsWith('--only=')).map((arg) => arg.slice('--only='.length));
 const measured = (part: string) => !parts.length || parts.includes(part);
 
-startDesktop(system)
-  .then(async (desktop) => {
-    const { window, home, cached } = desktop;
-    const display = screen.getAllDisplays().sort((a, b) => b.displayFrequency - a.displayFrequency)[0]!;
-    window.setBounds({ x: display.bounds.x + 40, y: display.bounds.y + 40, width: 1440, height: 900 });
-    const folder = join(place, 'talk');
-    cpSync(process.env.TYCHO_DESKTOP_TEST_TALK!, folder, { recursive: true });
-    const id = await call<string>(
-      home,
-      `function (folder) {
+void runIn(async (desktop) => {
+  const { window, home, cached } = desktop;
+  const display = screen.getAllDisplays().sort((a, b) => b.displayFrequency - a.displayFrequency)[0]!;
+  window.setBounds({ x: display.bounds.x + 40, y: display.bounds.y + 40, width: 1440, height: 900 });
+  const folder = join(place, 'talk');
+  cpSync(process.env.TYCHO_DESKTOP_TEST_TALK!, folder, { recursive: true });
+  const id = await call<string>(
+    home,
+    `function (folder) {
         return fetch('/api/device/open', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ folder }) }).then((r) => r.json()).then((d) => d.id);
       }`,
-      folder,
-    );
-    await home.webContents.loadURL(`${desktop.origin()}/`);
-    await until(() => inPage(home, `!!document.querySelector('.tile .thumb img')`), 'the cover', 40_000).catch(() => console.log('no cover'));
-    const asked = performance.now();
-    cached.cache(id);
-    await editorOf(window);
-    console.log(`editor ready after ${(performance.now() - asked).toFixed(0)} ms`);
-    console.log(`slides ${await inDeck(window, `document.querySelectorAll('.reveal .slides > section').length`)}`);
-    await sleep(SETTLED_MS);
-    const rate = async (page: Page) =>
-      (
-        await inPage<number[]>(
-          page,
-          `new Promise((done) => { const at = []; const next = (t) => (at.push(t), at.length > 120 ? done(at) : requestAnimationFrame(next)); requestAnimationFrame(next); })`,
-        )
-      ).reduce((sum, t, i, at) => sum + (i ? t - at[i - 1]! : 0), 0) / 120;
-    const interval = await rate(home);
+    folder,
+  );
+  await home.webContents.loadURL(`${desktop.origin()}/`);
+  await until(() => inPage(home, `!!document.querySelector('.tile .thumb img')`), 'the cover', 40_000).catch(() => console.log('no cover'));
+  const asked = performance.now();
+  cached.cache(id);
+  await editorOf(window);
+  console.log(`editor ready after ${(performance.now() - asked).toFixed(0)} ms`);
+  console.log(`slides ${await inDeck(window, `document.querySelectorAll('.reveal .slides > section').length`)}`);
+  await sleep(SETTLED_MS);
+  const rate = async (page: Page) =>
+    (
+      await inPage<number[]>(
+        page,
+        `new Promise((done) => { const at = []; const next = (t) => (at.push(t), at.length > 120 ? done(at) : requestAnimationFrame(next)); requestAnimationFrame(next); })`,
+      )
+    ).reduce((sum, t, i, at) => sum + (i ? t - at[i - 1]! : 0), 0) / 120;
+  const interval = await rate(home);
+  console.log(
+    `display ${display.displayFrequency} Hz, a frame of the home page every ${interval.toFixed(2)} ms, of the talk every ${(await rate(window)).toFixed(2)} ms`,
+  );
+  if (measured('typing')) {
+    cached.open(id);
+    await until(() => inFront(desktop) === 'talk', 'the talk in front');
+    await typing(desktop, join(folder, 'index.html'), interval);
+    await inDeck(window, `document.querySelector('.beeson-session-back').click()`);
+    await sleep(400);
+  }
+  if (!measured('reveals')) return;
+  console.log(`memory [MB] ${JSON.stringify(memory(desktop))}`);
+  console.log(`busy with the home page in front: ${await busy()}`);
+  await inPage(home, `document.addEventListener('mouseup', (e) => performance.mark('talk-clicked', { startTime: e.timeStamp }), true)`);
+  for (const times of [1, 4]) {
+    await slow(home, times);
+    await slow(window, times);
+    const got = shownAfterClicks(await reveals(desktop));
+    const ok = got.filter((g) => Number.isFinite(g.ms));
     console.log(
-      `display ${display.displayFrequency} Hz, a frame of the home page every ${interval.toFixed(2)} ms, of the talk every ${(await rate(window)).toFixed(2)} ms`,
+      `slowed ${times} times: ${ok.length} of ${got.length} reveals, on the screen after ${spread(ok.map((g) => g.ms))} ms, whole in its first frame ${ok.filter((g) => g.whole).length}, no earlier refresh ${ok.filter((g) => g.alone).length}`,
     );
-    if (measured('typing')) {
-      cached.open(id);
-      await until(() => inFront(desktop) === 'talk', 'the talk in front');
-      await typing(desktop, join(folder, 'index.html'), interval);
-      await inDeck(window, `document.querySelector('.beeson-session-back').click()`);
-      await sleep(400);
-    }
-    if (!measured('reveals')) return;
-    console.log(`memory [MB] ${JSON.stringify(memory(desktop))}`);
-    console.log(`busy with the home page in front: ${await busy()}`);
-    await inPage(home, `document.addEventListener('mouseup', (e) => performance.mark('talk-clicked', { startTime: e.timeStamp }), true)`);
-    for (const times of [1, 4]) {
-      await slow(home, times);
-      await slow(window, times);
-      const got = shownAfterClicks(await reveals(desktop));
-      const ok = got.filter((g) => Number.isFinite(g.ms));
-      console.log(
-        `slowed ${times} times: ${ok.length} of ${got.length} reveals, on the screen after ${spread(ok.map((g) => g.ms))} ms, whole in its first frame ${ok.filter((g) => g.whole).length}, no earlier refresh ${ok.filter((g) => g.alone).length}`,
-      );
-      if (ok.length < got.length) console.log(JSON.stringify(got.map((g) => g.layers).slice(0, 4)));
-      const menu = async () => {
-        for (let n = 0; n < 6; n++) {
-          await press(home, '.tile .more');
-          await sleep(120);
-        }
-      };
-      console.log(`  home page, menu opened and closed: ${await frames(menu, (code) => inPage(home, code), interval)}`);
-      cached.open(id);
-      await sleep(400);
-      const through = () =>
-        inDeck(window, `(async () => { for (let n = 0; n < 20; n++) { Reveal.next(); await new Promise((done) => setTimeout(done, 100)); } })()`);
-      console.log(`  editor, 20 slides or steps forward: ${await frames(through, (code) => inDeck(window, code), interval)}`);
-      await inDeck(window, `document.querySelector('.beeson-session-back').click()`);
-      await sleep(400);
-    }
-    await sleep(SETTLED_MS);
-    console.log(`memory after the reveals [MB] ${JSON.stringify(memory(desktop))}`);
-  })
-  .catch((e: Error) => {
-    console.log(e.stack);
-    process.exitCode = 1;
-  })
-  .finally(() => app.quit());
+    if (ok.length < got.length) console.log(JSON.stringify(got.map((g) => g.layers).slice(0, 4)));
+    const menu = async () => {
+      for (let n = 0; n < 6; n++) {
+        await press(home, '.tile .more');
+        await sleep(120);
+      }
+    };
+    console.log(`  home page, menu opened and closed: ${await frames(menu, (code) => inPage(home, code), interval)}`);
+    cached.open(id);
+    await sleep(400);
+    const through = () =>
+      inDeck(window, `(async () => { for (let n = 0; n < 20; n++) { Reveal.next(); await new Promise((done) => setTimeout(done, 100)); } })()`);
+    console.log(`  editor, 20 slides or steps forward: ${await frames(through, (code) => inDeck(window, code), interval)}`);
+    await inDeck(window, `document.querySelector('.beeson-session-back').click()`);
+    await sleep(400);
+  }
+  await sleep(SETTLED_MS);
+  console.log(`memory after the reveals [MB] ${JSON.stringify(memory(desktop))}`);
+});

@@ -353,10 +353,10 @@ startDesktop(system).then(
     );
     const server = desktop.server();
     app.on('quit', () => {
-      console.log(server.pid === undefined ? 'ok   the server ends with the app' : 'FAIL the server is still running');
-      process.exitCode = failed ? 1 : 0;
+      const ended = server.pid === undefined;
+      console.log(ended ? 'ok   the server ends with the app' : 'FAIL the server is still running');
+      app.exit(failed || !ended ? 1 : 0);
     });
-    process.exitCode = failed ? 1 : 0;
     app.quit();
   },
   (e: Error) => {

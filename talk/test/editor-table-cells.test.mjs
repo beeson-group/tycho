@@ -397,7 +397,7 @@ describe('popovers, the fill handle, and cell frames', () => {
     });
   }
 
-  const TEXT_PANE = ['text.style.body', 'text.formatPainter', 'text.bold', 'text.italic', 'text.strike', 'text.code', 'text.superscript', 'text.subscript', 'text.smaller', 'text.case.upper', 'text.tone.accent', 'text.link', 'text.clear'];
+  const TEXT_PANE = ['text.style.body', 'text.formatPainter', 'text.bold', 'text.italic', 'text.strike', 'text.code', 'text.case.upper', 'text.tone.accent', 'text.link', 'text.clear'];
   const dimmed = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} button:disabled')].map((b) => [b.dataset.command || b.textContent, b.title])`);
   const UNUSED = /^text\.(indent|outdent|removeLink|list\.start)$|^(Remove Link|Increase Indent Level|Decrease Indent Level)$/;
 
@@ -418,14 +418,12 @@ describe('popovers, the fill handle, and cell frames', () => {
       const off = [];
       for (const id of TEXT_PANE) if (!(await state(page, id)).enabled) off.push(id);
       assert.deepEqual(off, [], 'a command of the Text pane is dimmed for the list selected as a block');
-      for (const [id, title] of (await dimmed(page)).filter(([id]) => !UNUSED.test(id))) {
-        assert.ok(id === 'text.bigger' && / (because|since|not|only) /.test(title), `the control ${id} is dimmed for the list selected as a block with the tooltip ${js(title)}`);
-      }
+      assert.deepEqual((await dimmed(page)).filter(([id]) => !UNUSED.test(id)), [], 'a control is dimmed for the list selected as a block');
       await click(page, `${PANEL} [data-command="text.bold"]`);
       await frames(page);
       await click(page, `${PANEL} .ed-swatches [data-command="text.tone.accent"]`);
       await frames(page);
-      await click(page, `${PANEL} [data-command="text.smaller"]`);
+      await exec(page, 'text.style.small');
       await frames(page);
       const text = await roundTrip(page, 4);
       assert.match(text, /<ul>\s*<li class="small">(<span class="tone-accent"><strong>|<strong><span class="tone-accent">)Export your matplotlib figure with the styles of the template\. It will show frameless\.(<\/strong><\/span>|<\/span><\/strong>)<\/li>\s*<\/ul>/);

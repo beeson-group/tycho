@@ -1,6 +1,7 @@
 import { placeable } from '../layout.mjs';
 import { glyph } from './glyphs.ts';
-import { dropped, iconOf, made, moved, renamed, treeOf, type Outcome, type TreeNode } from './tree.ts';
+import { contentOf, droppedOf, type Dropped } from './dropped.ts';
+import { dropped, droppedFolder, iconOf, made, moved, renamed, treeOf, type Outcome, type TreeNode } from './tree.ts';
 
 export type Point = { x: number; y: number };
 export type MenuEntry = { label: string; onSelect: () => void; danger?: boolean } | null;
@@ -350,17 +351,40 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
     );
   };
 
-  const upload = (files: File[], folder: string | null) => {
-    if (!shown.canEdit || !files.length) return;
+  const placesOf = async (from: Dropped, folder: string | null) => {
     const placed: { file: File; path: string }[] = [];
-    for (const file of files) {
-      const o = dropped(file.name, folder);
-      if (refused(o)) return;
-      placed.push({ file, path: o.path });
-    }
-    const what = placed.length === 1 ? placed[0].path : `${placed.length} files`;
+    const empty: string[] = [];
+    const problems = new Set<string>();
+    const walk = async (here: Dropped, into: string | null) => {
+      for (const inner of here.folders) {
+        const o = droppedFolder(inner.name, into);
+        if (o.error !== undefined) {
+          problems.add(o.error);
+          continue;
+        }
+        const content = await contentOf(inner);
+        if (!content.files.length && !content.folders.length && !known.has(o.path)) empty.push(o.path);
+        await walk(content, o.path);
+      }
+      for (const file of here.files) {
+        const o = dropped(file.name, into);
+        if (o.error !== undefined) problems.add(o.error);
+        else placed.push({ file, path: o.path });
+      }
+    };
+    await walk(from, folder);
+    return { placed, empty, problems: [...problems].join('. ') };
+  };
+
+  const upload = async (from: Dropped, folder: string | null) => {
+    if (!shown.canEdit || !(from.files.length || from.folders.length)) return;
+    const { placed, empty, problems } = await placesOf(from, folder);
+    if (!placed.length && !empty.length) return say(problems, true);
+    const paths = [...placed.map((p) => p.path), ...empty];
+    const what = placed.length > 1 ? `${placed.length} files` : paths[0];
     say(`Uploading ${what}…`);
     void act(async () => {
+      for (const path of empty) await host.makeFolder(path);
       let next = 0;
       let failed = false;
       const worker = async () => {
@@ -376,8 +400,10 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
         }
       };
       await Promise.all(Array.from({ length: Math.min(4, placed.length) }, worker));
-      for (const { path } of placed) expand(parentOf(path));
-      return `Uploaded ${what}`;
+      for (const path of paths) expand(folder ?? parentOf(path));
+      if (!problems) return `Uploaded ${what}`;
+      say(problems, true);
+      return null;
     });
   };
 
@@ -568,12 +594,12 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
     const folder = dropAt(ev.clientX, ev.clientY);
     over = null;
     mark();
-    upload([...ev.dataTransfer!.files], folder || null);
+    void upload(droppedOf(ev.dataTransfer!), folder || null).catch((e: unknown) => say(messageOf(e), true));
   });
   picker.addEventListener('change', () => {
     const chosen = [...(picker.files ?? [])];
     picker.value = '';
-    upload(chosen, target() || null);
+    void upload({ files: chosen, folders: [] }, target() || null);
   });
   note.addEventListener('click', () => say(null));
 

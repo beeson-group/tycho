@@ -6,7 +6,8 @@ import { NAV_KEY, navShown } from '../shell/places.ts';
 import { injectStyle, store } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { cloneElementForThumb, drawBackdrops, drawInto, stillViewers, type Thumbs } from './thumbs.ts';
-import { insertFiles } from '../media/actions.ts';
+import { draggedTypes, droppedOf } from '../../files/dropped.ts';
+import { addFiles, notMedia, refusal, report } from '../media/actions.ts';
 import { kindOf } from '../media/store.ts';
 
 const LAYOUTS = ['title', 'section', 'closing', 'figure', 'split'];
@@ -600,27 +601,29 @@ export class Navigator implements Pane {
   private onFileOver(ev: DragEvent): void {
     const dt = ev.dataTransfer;
     if (this.drag || !dt || !this.app.pairing?.root || this.app.readOnly || !dt.types.includes('Files')) return;
-    if (![...dt.items].every((i) => i.kind !== 'file' || /^(image|video)\//.test(i.type))) return;
+    const types = draggedTypes(dt);
+    if (types.length && !types.some((type) => kindOf({ type, name: '' }))) return;
     ev.preventDefault();
     dt.dropEffect = 'copy';
     this.drawDrop(this.fileGap(ev.clientY));
   }
 
   private onFileDrop(ev: DragEvent): void {
-    if (this.drag || !(ev.target instanceof Node) || !this.list.contains(ev.target)) return;
+    if (this.drag || !ev.dataTransfer || !(ev.target instanceof Node) || !this.list.contains(ev.target)) return;
     this.drop.hidden = true;
-    const dropped = [...(ev.dataTransfer?.files ?? [])];
-    if (!dropped.length || !this.app.pairing?.root) return;
+    const { files, folders } = droppedOf(ev.dataTransfer);
+    if (!(files.length || folders.length) || !this.app.pairing?.root) return;
     ev.preventDefault();
     const before = this.slides()[this.fileGap(ev.clientY)] ?? null;
     const run = async () => {
-      const files = dropped.filter((f) => kindOf(f));
-      if (!files.length) return;
-      await this.app.history.transact(files.length > 1 ? 'Media' : 'New Slide', () => this.keeping('New Slide', async () => {
+      const taken = files.filter((f) => !refusal(f));
+      const problems = [...folders.map((f) => notMedia(f.name)), ...files.map(refusal)];
+      if (taken.length) await this.app.history.transact(taken.length > 1 ? 'Media' : 'New Slide', () => this.keeping('New Slide', async () => {
         const slide = await this.app.doc.insertSlide('figure', before);
         this.select([slide], slide);
-        await insertFiles(this.app, files, slide.querySelector('.plate'));
+        problems.push(...(await addFiles(this.app, taken, slide.querySelector('.plate'))));
       }));
+      report(this.app, problems);
     };
     run().catch((e) => this.app.fail(e));
   }

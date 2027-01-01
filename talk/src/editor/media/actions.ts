@@ -4,6 +4,7 @@ import { make } from '../ui/dom.ts';
 import { firstFrame } from './poster.ts';
 import { REVEAL_CLASSES } from '../model/scope.ts';
 import { centerAt, placeNew, type Point } from '../commands/place.ts';
+import { sentences } from '../text/sentences.ts';
 import { checkOverlaps } from '../overflow.ts';
 import { overShapes } from '../commands/order.ts';
 import { twinOf } from '../canvas/hit.ts';
@@ -94,15 +95,18 @@ export async function preparePdf(app: App, bytes: Uint8Array, page: number, mode
 
 export const BOTH: Mode[] = ['dark', 'light'];
 
+export const notMedia = (name: string): string => `${name} is not an image, a PDF, or a video`;
+
+export const refusal = (file: File): string | null => (kindOf(file) ? (media.refuse?.(file) ?? null) : notMedia(file.name));
+
+const check = (file: File): void => {
+  const refused = refusal(file);
+  if (refused) throw new Error(refused);
+};
+
 async function prepare(app: App, files: File[]): Promise<Ready[]> {
-  const usable = files.filter((f) => kindOf(f));
-  if (!usable.length && files.length) throw new Error(`${files[0].name} is not an image, a PDF, or a video`);
-  for (const f of usable) {
-    const refused = media.refuse?.(f);
-    if (refused) throw new Error(refused);
-  }
   const out: Ready[] = [];
-  for (const blob of usable) {
+  for (const blob of files) {
     const kind = kindOf(blob)!;
     if (isPdf(blob)) {
       const pdf = await preparePdf(app, new Uint8Array(await blob.arrayBuffer()), 1, BOTH, { name: blob.name });
@@ -167,10 +171,9 @@ function watch(app: App, root: Element): void {
   }
 }
 
-export async function pictureText(app: App, file: File): Promise<string | null> {
+export async function pictureText(app: App, file: File): Promise<string> {
+  check(file);
   const [r] = await prepare(app, [file]);
-  if (!r || r.kind !== 'image' || r.pdf) return null;
-  report(app, [r]);
   return `<img src="${attr(r.file.path)}">`;
 }
 
@@ -208,14 +211,21 @@ const sized = (el: Element): Promise<void> => new Promise((done) => {
   setTimeout(done, 3000);
 });
 
-const report = (app: App, ready: Ready[]) => {
-  const problems = ready.map((r) => r.problem).filter(Boolean);
-  if (problems.length) app.fail(new Error(problems.join('. ')));
-};
+export function report(app: App, problems: (string | null)[]): void {
+  const said = sentences(problems);
+  if (said) app.fail(new Error(said));
+}
 
-export async function insertFiles(app: App, files: File[], into: Element | null = null): Promise<Element[]> {
-  if (!app.current() || !app.pairing?.root || !files.length) return [];
-  return insertReady(app, await prepare(app, files), into);
+export async function addFiles(app: App, files: File[], into: Element | null = null, at: Point | null = null): Promise<(string | null)[]> {
+  if (!app.current() || !app.pairing?.root) return [];
+  const refused = files.map(refusal);
+  const ready = await prepare(app, files.filter((_, i) => !refused[i]));
+  await insertReady(app, ready, into, at);
+  return [...refused, ...ready.map((r) => r.problem)];
+}
+
+export async function insertFiles(app: App, files: File[], into: Element | null = null): Promise<void> {
+  report(app, await addFiles(app, files, into));
 }
 
 export async function insertReady(app: App, ready: Ready[], into: Element | null = null, at: Point | null = null): Promise<Element[]> {
@@ -230,6 +240,7 @@ export async function insertReady(app: App, ready: Ready[], into: Element | null
       else {
         const box = await addFigureBox(app, slide, r);
         if (at) centerAt(app, box, at);
+        at = null;
         nodes.push(box);
       }
     }
@@ -237,7 +248,6 @@ export async function insertReady(app: App, ready: Ready[], into: Element | null
     for (const node of nodes) checkOverlaps(app, slide, node);
     app.selection.set('elements', nodes);
   });
-  report(app, ready);
   return nodes;
 }
 
@@ -283,12 +293,8 @@ export async function rerenderPdf(app: App, el: HTMLImageElement, change: { page
 }
 
 export async function replaceFile(app: App, el: HTMLImageElement | HTMLVideoElement, file: File): Promise<void> {
-  if (!kindOf(file)) throw new Error(`${file.name} is not an image, a PDF, or a video`);
-  if (isPdf(file) && el instanceof HTMLImageElement) {
-    const refused = media.refuse?.(file);
-    if (refused) throw new Error(refused);
-    return replacePdf(app, el, new Uint8Array(await file.arrayBuffer()), { name: file.name });
-  }
+  check(file);
+  if (isPdf(file) && el instanceof HTMLImageElement) return replacePdf(app, el, new Uint8Array(await file.arrayBuffer()), { name: file.name });
   const [r] = await prepare(app, [file]);
   await replaceReady(app, el, r);
 }
@@ -343,7 +349,7 @@ export async function replaceReady(app: App, el: HTMLImageElement | HTMLVideoEle
     select(node);
   });
   app.invalidate('content');
-  report(app, [r]);
+  report(app, [r.problem]);
 }
 
 const chosen = new Map<string, string>();

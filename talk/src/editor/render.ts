@@ -71,11 +71,66 @@ export type Pairing = {
   root: Element | null;
 };
 
+type Tracker = {
+  dirty: Set<Element>;
+  all: boolean;
+  drain(): void;
+};
+
+const trackers = new WeakMap<Pairing, Tracker>();
+const rootObservers = new WeakMap<Element, MutationObserver>();
+
+const WATCH_QUIET = new Set(['contenteditable', 'tabindex', 'aria-hidden', 'hidden', 'inert', 'role', 'aria-label']);
+
+export function watchPairing(pairing: Pairing, liveSlides: Element): void {
+  if (typeof MutationObserver !== 'function' || typeof Node === 'undefined' || !(liveSlides instanceof Node)) return;
+  rootObservers.get(liveSlides)?.disconnect();
+  const tracker: Tracker = {
+    dirty: new Set(),
+    all: true,
+    drain() {
+      note(observer.takeRecords());
+    },
+  };
+  const keptClasses = (v: string | null) => (v ?? '').split(/\s+/).filter((c) => c && !isRuntimeClass(c)).sort().join(' ');
+  const note = (records: MutationRecord[]) => {
+    if (tracker.all) return;
+    for (const m of records) {
+      if (m.target === liveSlides) {
+        if (m.type === 'childList') {
+          tracker.all = true;
+          return;
+        }
+        continue;
+      }
+      if (m.type === 'attributes') {
+        const name = m.attributeName ?? '';
+        const target = m.target as Element;
+        if (WATCH_QUIET.has(name) || isRuntimeAttr(target, name)) continue;
+        if (name === 'style' && target.localName === 'section') continue;
+        if (name === 'class' && keptClasses(m.oldValue) === keptClasses(target.getAttribute('class'))) continue;
+      }
+      const el = m.target instanceof Element ? m.target : m.target.parentElement;
+      const sec = el?.closest('section');
+      if (sec && sec.parentElement === liveSlides) tracker.dirty.add(sec);
+      else {
+        tracker.all = true;
+        return;
+      }
+    }
+  };
+  const observer = new MutationObserver(note);
+  observer.observe(liveSlides, { subtree: true, childList: true, characterData: true, attributes: true, attributeOldValue: true });
+  rootObservers.set(liveSlides, observer);
+  trackers.set(pairing, tracker);
+}
+
 export function pair(source: Source, liveSlides: Element, math: MathLookup): Pairing {
   const out: Pairing = { texts: [], byLive: new Map(), elements: new Map(), inner: new Map(), sections: [], problems: [], root: liveSlides };
   out.elements.set(liveSlides, source.slides);
   if (source.body) out.elements.set(document.body, source.body);
   pairChildren(source.slides, liveSlides, null, math, out);
+  watchPairing(out, liveSlides);
   return out;
 }
 
@@ -734,11 +789,83 @@ class Renderer {
   }
 }
 
+function fastDeck(source: Source, pairing: Pairing, math: MathLookup, tags: Map<Element, TagEdit>): Rendered | null {
+  const tracker = trackers.get(pairing);
+  const root = pairing.root;
+  if (!tracker || !root || tags.has(root)) return null;
+  tracker.drain();
+  if (tracker.all) return null;
+  for (const el of tags.keys()) {
+    if (el === document.body) continue;
+    const sec: Element | null = el.closest('section');
+    if (sec && sec.parentElement === root) tracker.dirty.add(sec);
+    else {
+      tracker.all = true;
+      return null;
+    }
+  }
+  const items: { c: Element; m: SrcEl; range: Range }[] = [];
+  for (const c of tracker.dirty) {
+    if (c.parentElement !== root) return null;
+    const m = pairing.elements.get(c);
+    if (!m || m.source !== source || m.parent !== source.slides) return null;
+    const range = elementRange(m);
+    if (!range) return null;
+    items.push({ c, m, range });
+  }
+  items.sort((a, b) => a.range.start - b.range.start);
+  const r = new Renderer(source, pairing, math, tags);
+  const slices: { start: number; end: number; html: string }[] = [];
+  let delta = 0;
+  for (const { c, m, range } of items) {
+    const beforeEdits = r.edits.length, beforeWarnings = r.warnings.length;
+    const html = r.element(m, c, range.start + delta);
+    if (r.edits.length !== beforeEdits) {
+      slices.push({ start: range.start, end: range.end, html });
+      delta += html.length - (range.end - range.start);
+    } else if (r.warnings.length === beforeWarnings) tracker.dirty.delete(c);
+  }
+  const parts: string[] = [];
+  let at = 0;
+  for (const s of slices) {
+    parts.push(source.text.slice(at, s.start), s.html);
+    at = s.end;
+  }
+  const text = parts.join('') + source.text.slice(at);
+  const body = source.body;
+  const edit = body && tags.get(document.body);
+  const tag = edit ? renderTag(source.text, body.open!, body.attrs, edit) : null;
+  if (tag === null) return { text, edits: r.edits, changed: r.changed, warnings: r.warnings, places: r.places };
+  const { start, end } = body!.open!;
+  const grown = tag.length - (end - start);
+  return { text: text.slice(0, start) + tag + text.slice(end), edits: [...r.edits, { start, end, text: tag }], changed: r.changed, warnings: r.warnings, places: r.places.map((p) => p + grown) };
+}
+
+function watchFrom(source: Source, pairing: Pairing, r: Renderer): void {
+  const tracker = trackers.get(pairing), root = pairing.root;
+  if (!tracker || !root || r.warnings.length) return;
+  const live = [...root.children].filter((c) => c.localName === 'section' && !generated(c));
+  const inFile = source.slides.children.filter((s): s is SrcEl => s.kind === 'element' && s.tag === 'section');
+  if (live.length !== inFile.length || live.some((c, i) => pairing.elements.get(c) !== inFile[i])) return;
+  const ranges = inFile.map(elementRange);
+  const dirty = new Set<Element>();
+  for (const e of r.edits) {
+    const i = ranges.findIndex((range) => range && range.start <= e.start && e.end <= range.end);
+    if (i < 0) return;
+    dirty.add(live[i]);
+  }
+  tracker.dirty = dirty;
+  tracker.all = false;
+}
+
 export function renderDeck(source: Source, pairing: Pairing, math: MathLookup, tags: Map<Element, TagEdit> = new Map()): Rendered {
+  const fast = fastDeck(source, pairing, math, tags);
+  if (fast) return fast;
   const r = new Renderer(source, pairing, math, tags);
   const range = elementRange(source.slides);
   let text = source.text;
   if (range && pairing.root) text = text.slice(0, range.start) + r.element(source.slides, pairing.root, range.start) + text.slice(range.end);
+  watchFrom(source, pairing, r);
   const body = source.body;
   const edit = body && pairing.root && tags.get(document.body);
   const tag = edit ? renderTag(source.text, body.open!, body.attrs, edit) : null;

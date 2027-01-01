@@ -8,6 +8,7 @@ type Flight = {
   client: string;
   seq: number;
   patches: Patch[] | null;
+  text: string | null;
   answered: boolean;
   accepted: number | null;
 };
@@ -18,6 +19,7 @@ export class Replica {
   mine: string;
   epoch: string;
   n: number;
+  sum = '';
   past: Version[] = [];
   needsResync = false;
   blocked = false;
@@ -105,14 +107,16 @@ export class Replica {
 
   outgoing(held?: (text: string) => string[]): OpRequest | null {
     if (this.flight || this.needsResync || this.blocked || this.n < this.waitFor || this.mine === this.base) return null;
-    let patches = this.ours(this.base);
+    const all = this.ours(this.base);
+    let patches = all;
     if (held) {
       const paths = held(this.mine);
-      patches = patches.filter((p) => !paths.some((path) => p.text.includes(path)));
+      patches = all.filter((p) => !paths.some((path) => p.text.includes(path)));
       if (patches.length && held(apply(this.base, patches)).length) return null;
     }
     if (patches.length === 0) return null;
-    this.flight = { client: this.id, seq: ++this.seq, patches, answered: false, accepted: null };
+    const text = patches.length === all.length ? this.mine : null;
+    this.flight = { client: this.id, seq: ++this.seq, patches, text, answered: false, accepted: null };
     return { client: this.id, seq: this.seq, base: this.version, patches };
   }
 
@@ -146,9 +150,9 @@ export class Replica {
     return this.mine === before ? null : this.mine;
   }
 
-  receiveAll(ops: AppliedOp[], dropped: Patch[] = []): string | null {
+  receiveAll(ops: AppliedOp[], dropped: Patch[] = [], check = true): string | null {
     const before = this.mine;
-    ops.forEach((op, i) => this.take(op, 'ours', dropped, i === ops.length - 1, false));
+    ops.forEach((op, i) => this.take(op, 'ours', dropped, check && i === ops.length - 1, false));
     return this.mine === before ? null : this.mine;
   }
 
@@ -205,8 +209,9 @@ export class Replica {
       this.needsResync = true;
       return;
     }
-    const next = apply(this.base, op.patches);
-    if (op.client === this.flight?.client && op.seq === this.flight.seq) {
+    const own = op.client === this.flight?.client && op.seq === this.flight.seq ? this.flight : null;
+    const next = own?.text && own.patches && samePatches(own.patches, op.patches) ? own.text : apply(this.base, op.patches);
+    if (own) {
       this.flight = null;
     } else if (this.mine === this.base && !this.flight) {
       this.others = [...moveOffsets(this.others, this.mine, next), ...starts(this.base, op.patches)];
@@ -214,6 +219,7 @@ export class Replica {
       this.places = [];
     } else {
       const theirs = op.patches;
+      if (this.flight) this.flight.text = null;
       const flown = this.flight?.patches ? shift(this.flight.patches, theirs, true) : null;
       if (this.flight?.patches && flown) {
         const mid = apply(this.base, this.flight.patches);
@@ -229,6 +235,7 @@ export class Replica {
     }
     this.base = next;
     this.n = at.n;
+    this.sum = op.sum;
     this.settle();
     if (check && checksum(this.base) !== op.sum) this.needsResync = true;
   }
@@ -243,6 +250,8 @@ export class Replica {
     this.others = [...moveOffsets(this.others, was, this.mine), ...added];
   }
 }
+
+const samePatches = (a: Patch[], b: Patch[]): boolean => a.length === b.length && a.every((p, i) => p.start === b[i].start && p.end === b[i].end && p.text === b[i].text);
 
 function starts(text: string, patches: Patch[], own?: Set<Patch>): number[] {
   const out: number[] = [];

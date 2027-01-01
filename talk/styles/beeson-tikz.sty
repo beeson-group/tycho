@@ -1,5 +1,5 @@
 \NeedsTeXFormat{LaTeX2e}
-\ProvidesPackage{beeson-tikz}[2026/11/12 TikZ and pgfplots style of the Beeson slides]
+\ProvidesPackage{beeson-tikz}[2027/01/01 TikZ and pgfplots style of the Beeson slides]
 \newif\ifbeeson@dark
 \DeclareOption{dark}{\beeson@darktrue}
 \DeclareOption{light}{\beeson@darkfalse}
@@ -9,14 +9,14 @@
 \RequirePackage{pgfplots}
 \pgfplotsset{compat=1.18}
 
+\definecolor{muted}{HTML}{999999}
 \ifbeeson@dark
   \definecolor{bg}{HTML}{050505}
   \definecolor{ink}{HTML}{F2F2EF}
-  \definecolor{subtle}{HTML}{A6A6A0}
-  \definecolor{muted}{HTML}{7C7C76}
+  \definecolor{subtle}{HTML}{C8C8C8}
   \definecolor{line}{HTML}{232320}
-  \definecolor{accent}{HTML}{F08050}
-  \definecolor{violet}{HTML}{C94FE6}
+  \definecolor{accent}{HTML}{FF7A3D}
+  \definecolor{violet}{HTML}{A970FF}
   \definecolor{blue}{HTML}{4F9DF5}
   \definecolor{red}{HTML}{FF4D4D}
   \definecolor{data1}{HTML}{E69F00}
@@ -30,11 +30,10 @@
 \else
   \definecolor{bg}{HTML}{FAF8F3}
   \definecolor{ink}{HTML}{141413}
-  \definecolor{subtle}{HTML}{55554F}
-  \definecolor{muted}{HTML}{8A8A84}
+  \definecolor{subtle}{HTML}{555555}
   \definecolor{line}{HTML}{E3E0D8}
-  \definecolor{accent}{HTML}{C8571E}
-  \definecolor{violet}{HTML}{8A2BE2}
+  \definecolor{accent}{HTML}{DC4C12}
+  \definecolor{violet}{HTML}{7433DD}
   \definecolor{blue}{HTML}{1F5FD0}
   \definecolor{red}{HTML}{C41E1E}
   \definecolor{data1}{HTML}{E69F00}

@@ -5,7 +5,7 @@ import { injectStyle, paintRanges } from '../ui/dom.ts';
 export type Place = [Element, number];
 type Way = 'left' | 'right' | 'up' | 'down';
 
-const STYLE = 'html.has-beeson-span .reveal ::highlight(beeson-span) { background-color: #1b334d; } html.has-beeson-span[data-theme="light"] .reveal ::highlight(beeson-span) { background-color: #d3dced; }';
+const STYLE = 'html.has-beeson-span .reveal ::highlight(beeson-span) { background-color: #1b334d; } html.has-beeson-span[data-theme="light"] .reveal ::highlight(beeson-span) { background-color: #d6dff0; }';
 
 let span: { anchor: Place; focus: Place } | null = null;
 let drag: { from: Element; anchor: Place | null } | null = null;

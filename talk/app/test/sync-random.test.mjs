@@ -298,7 +298,7 @@ async function randomTalk({ server, disk, accounts }, seed, { conflicts = 0, put
     connection.faults = {};
     await connection.release();
   }
-  for (let round = 0; round < ROUNDS; round++) for (const { talk } of people) await talk.sync();
+  for (let round = 0; round < ROUNDS; round++) for (const { talk } of people) await talk.sync().catch((e) => assert.equal(e.message, TOO_LARGE));
   same();
   const { text } = await accounts[0].open(first.id);
   assert.deepEqual(

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { build } from 'esbuild';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 
 const SEED = 20261110;
 const EDITS = 200;
 
-const run = (seed, edits) => `(async () => {
+const run = (seed, edits, before = '', after = '') => `(async () => {
   const E = window.BeesonEditor;
   const doc = E.doc;
   let s = ${seed} >>> 0;
@@ -64,9 +65,11 @@ const run = (seed, edits) => `(async () => {
       return 'retag ' + el.localName;
     },
   ];
+  ${before}
   for (let i = 0; i < ${edits}; i++) {
     const what = await pick(ops)();
     log.push(what);
+    ${after}
     if (i % 25 === 24) {
       const text = E.render();
       const status = E.open(text, false);
@@ -103,6 +106,56 @@ test('a seeded run of 200 edits with saves is the file again after every edit is
     while (i < text.length && result.text[i] === text[i]) i++;
     assert.fail(`the text after the undos differs at ${i}: ${JSON.stringify(result.text.slice(i - 80, i + 120))}\nexpected: ${JSON.stringify(text.slice(i - 80, i + 120))}`);
   }
+  assert.deepEqual(page.errors, []);
+});
+
+const TYPED = `
+  const typed = async () => {
+    const el = pick([...root.querySelectorAll('h2, h3, p, li')].filter((e) => !e.closest('[data-generated]') && [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())));
+    if (!el) return 'none';
+    const text = pick([...el.childNodes].filter((n) => n.nodeType === 3 && n.data.trim()));
+    const at = Math.floor(random() * (text.length + 1));
+    text.replaceData(at, Math.floor(random() * 3), pick(['a', ' orbit', 'é', '&', '<', '']));
+    return 'type in ' + el.localName;
+  };
+  ops.push(typed, typed, typed, typed, typed, typed);
+  const host = doc.host;
+  const unlike = [];
+  let watched = null, parts = 0;
+  const compare = (what) => {
+    const pairing = host.pairing();
+    if (pairing !== watched) Renders.watchPairing((watched = pairing), root);
+    const read = (p) => {
+      const { text, edits, changed, warnings, places } = Renders.renderDeck(host.source(), p, host.math(), host.tags);
+      return { text, edits: JSON.stringify(edits), changed: changed.length, elements: changed, warnings: JSON.stringify(warnings), places: JSON.stringify(places) };
+    };
+    const part = read(pairing), whole = read({ ...pairing });
+    for (const key of ['text', 'edits', 'changed', 'warnings', 'places']) if (part[key] !== whole[key]) unlike.push(what + ': ' + key);
+    if (part.elements.some((e, i) => e !== whole.elements[i])) unlike.push(what + ': the changed elements');
+    if (part.text !== host.source().text) parts++;
+  };
+  const shown = (what) => {
+    const text = E.render(), mark = document.createComment('');
+    root.append(mark);
+    mark.remove();
+    if (E.render() !== text) unlike.push(what + ': the text of the editor');
+  };
+`;
+
+test('over a seeded run of 300 edits, the slides that changed are rendered as in a render of the whole deck', async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const { outputFiles } = await build({ entryPoints: ['src/editor/render.ts'], bundle: true, write: false, format: 'iife', globalName: 'Renders', target: 'es2022' });
+  const text = readFileSync('test-deck.html', 'utf8');
+  const page = await browser.newPage();
+  await page.goto(deckUrl('test-deck.html', 'edit&still'));
+  await page.waitFor(deckSettled);
+  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
+  await page.evaluate(`(window.BeesonEditor.open(${JSON.stringify(text)}), true)`);
+  await page.evaluate(`(() => { ${outputFiles[0].text}; window.Renders = Renders; return true; })()`);
+  const result = await page.evaluate(run(SEED + 1, 300, TYPED, 'compare(i + \', \' + what); if (i % 10 === 9) shown(i + \', \' + what);').replace('return { log,', 'return { unlike, parts, log,'));
+  assert.deepEqual(result.unlike, []);
+  assert.ok(result.parts > 150, `${result.parts} renders of a changed deck`);
   assert.deepEqual(page.errors, []);
 });
 

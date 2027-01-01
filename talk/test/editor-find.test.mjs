@@ -16,10 +16,27 @@ const KEYS = {
 
 const found = (text, query, options = {}) => spans(text, pattern(query, { matchCase: false, wholeWords: false, ...options })).map((s) => text.slice(s.start, s.end));
 
-test('a highlight is displayed in every element that can contain text', () => {
-  const tags = new Set(highlightSelector('x').split(', ').map((rule) => rule.replace('::highlight(x)', '')));
-  const missing = [...TEXT_TAGS, ...INLINE_TAGS].filter((tag) => !['br', 'img', 'wbr'].includes(tag) && !tags.has(tag));
-  assert.deepEqual(missing, []);
+test('a highlight is painted in every element that can contain text', async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto('data:text/html,<body></body>');
+  const tags = [...new Set([...TEXT_TAGS, ...INLINE_TAGS, 'section', 'div', 'del', 'ins'])].filter((tag) => !['br', 'img', 'wbr'].includes(tag));
+  const plain = await page.evaluate(`(() => {
+    document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(`${highlightSelector('found')} { background-color: rgb(1, 2, 3); }`)} }));
+    const shown = new Highlight();
+    CSS.highlights.set('found', shown);
+    return ${JSON.stringify(tags)}.filter((tag) => {
+      const el = document.createElement(tag);
+      el.textContent = 'orbit';
+      document.body.append(el);
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      shown.add(range);
+      return getComputedStyle(el, '::highlight(found)').backgroundColor !== 'rgb(1, 2, 3)';
+    });
+  })()`);
+  assert.deepEqual(plain, []);
 });
 
 test('a query matches case, whole words, and white space as asked', () => {

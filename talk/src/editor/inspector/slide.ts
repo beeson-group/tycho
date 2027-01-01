@@ -3,7 +3,7 @@ import type { Command } from '../commands.ts';
 import { contentWithTex } from '../math.ts';
 import { showText, untypeset } from '../typeset.ts';
 import { icon } from '../ui/icons.ts';
-import { button, chooserButton, checkbox, note, row, section, segmented, textField, type Control, type Run } from './controls.ts';
+import { button, chooserButton, checkbox, note, row, section, segmented, type Control, type Run } from './controls.ts';
 import { drawingName, slideBackdrop } from '../commands/backdrop.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -32,10 +32,8 @@ const nameOf = (s: Element | null) => {
 };
 const isHidden = (s: Element) => s.getAttribute('data-visibility') === 'hidden';
 
-const footOf = (slide: Element | null) => slide?.querySelector('.foot:not([data-generated])') ?? null;
-
 export function commands(): Command[] {
-  const list: Command[] = WIDTHS.map((w, i) => ({
+  return WIDTHS.map((w, i) => ({
     id: `slide.width.${w}`,
     label: w === 'narrow' ? 'Narrow' : w === 'wide' ? 'Wide' : 'Normal',
     menu: { bar: 'Slide', group: 'width', order: 60 + i, submenu: 'Text Column' },
@@ -57,32 +55,6 @@ export function commands(): Command[] {
       app.relayout();
     },
   }));
-  list.push({
-    id: 'slide.runningHead',
-    label: 'Running Head',
-    undoable: true,
-    enabled: (app) => layoutOf(app.current()) === 'section' && slidesOf(app).length > 0,
-    run: (app, arg) => {
-      const a = (arg ?? {}) as { value?: string; el?: Element };
-      const slide = a.el?.isConnected ? a.el : app.current();
-      if (!slide || typeof a.value !== 'string') return;
-      const value = a.value.trim() ? a.value : null;
-      if (slide.getAttribute('data-run') !== value) app.doc.setTag(slide, { attrs: { 'data-run': value } }, 'running head');
-    },
-  });
-  list.push({
-    id: 'slide.footnote',
-    label: 'Footnote',
-    undoable: true,
-    enabled: (app) => !!app.pairing && (!!footOf(app.current()) || !!app.commands.get('insert.footnote')),
-    checked: (app) => !!footOf(app.current()),
-    run: async (app) => {
-      const foot = footOf(app.current());
-      if (foot && app.pairing?.elements.get(foot)?.open) await app.doc.remove(foot, 'remove footnote');
-      else if (!foot) await app.commands.run('insert.footnote');
-    },
-  });
-  return list;
 }
 
 function sketch(layout: string, width: Width): SVGSVGElement {
@@ -204,22 +176,8 @@ export function slidePane(app: App, run: Run): Control[] {
   parts.push(section('Appearance', [
     hidden,
     checkbox(app, run, 'slide.draft', 'Draft'),
-    checkbox(app, run, 'slide.footnote', 'Footnote'),
   ]));
-  if (layout === 'section') {
-    parts.push(section(null, [textField(app, {
-      label: 'Running Head',
-      name: 'running-head',
-      placeholder: () => {
-        const h = app.current()?.querySelector('h2');
-        return h ? sourceText(h) : '';
-      },
-      value: () => app.current()?.getAttribute('data-run') ?? '',
-      enabled: () => app.commands.enabled('slide.runningHead'),
-      commit: (value) => run('slide.runningHead', { value, el: slide }),
-      hint: () => ({ text: 'Shown at the top of the slides of this section. Leave it empty to show the heading.', warn: false }),
-    })]));
-  } else if (!['title', 'closing', 'mixed'].includes(layout)) {
+  if (!['title', 'section', 'closing', 'mixed'].includes(layout)) {
     parts.push(section('Running Head', [typesetNote(() => {
       const el = app.current()?.querySelector(':scope > .run[data-generated]');
       const run = el ? sourceText(el) : '';

@@ -6,4 +6,4 @@ export const SWITCH = '--export-browser';
 export const launchWith =
   (program: Program): LaunchExport =>
   ({ proxy }) =>
-    (launch as LaunchExport)({ proxy, program });
+    (launch as LaunchExport)({ proxy, program, low: true });

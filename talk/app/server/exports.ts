@@ -221,7 +221,7 @@ async function writePieces(path: string, size: number, piece: (at: number, lengt
 
 type Browser = Awaited<ReturnType<typeof launch>>;
 export type Program = { command: string; args: string[] };
-export type LaunchExport = (options: { wholeFrames?: boolean; proxy: string; program?: Program }) => Promise<Browser>;
+export type LaunchExport = (options: { wholeFrames?: boolean; proxy: string; program?: Program; low?: boolean }) => Promise<Browser>;
 
 type Progress = (progress: number, message: string) => Promise<unknown>;
 
@@ -277,6 +277,10 @@ export class ExportQueue {
     this.pool = pool;
     this.log = log;
     this.launchExport = launchExport;
+  }
+
+  get busy(): boolean {
+    return this.running > 0;
   }
 
   artifactPath(jobId: string, fileName: string): string {

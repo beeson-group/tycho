@@ -1,6 +1,5 @@
 import { app, BrowserWindow, session, type BrowserWindowConstructorOptions, type PrintToPDFOptions, type WebContents } from 'electron';
 import { Socket } from 'node:net';
-import { constants, setPriority } from 'node:os';
 import { messageReader } from '../scripts/chrome.mjs';
 import { SWITCH } from './launch-export.ts';
 
@@ -17,7 +16,6 @@ export const exportProgram = () => ({ command: process.execPath, args: [...(app.
 
 export function startExportBrowser(): void {
   app.setActivationPolicy?.('accessory');
-  setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
   app.commandLine.appendSwitch('disable-lcd-text');
   app.commandLine.appendSwitch('force-device-scale-factor', '1');
   if (IS_WINDOWS) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');

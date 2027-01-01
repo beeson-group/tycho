@@ -299,54 +299,15 @@ describe('pictures displayed at the size written', () => {
   };
 
   const gripsAt = (page) => page.evaluate(`Object.fromEntries([...document.querySelectorAll('.beeson-grip[data-member="0"]')].filter((g) => !g.hidden).map((g) => { const r = g.getBoundingClientRect(); return [g.dataset.handle, { x: r.left + r.width / 2, y: r.top + r.height / 2 }]; }))`);
-  const constrainSwitch = (page) => page.evaluate(`(() => {
-  const l = [...document.querySelectorAll('${PANEL} label.ed-check')].find((l) => l.textContent.trim() === 'Constrain Proportions');
-  const i = l?.querySelector('input');
-  return i ? { checked: i.checked, disabled: i.disabled } : null;
-})()`);
-  const toggleConstrain = async (page) => {
-    const at = await page.evaluate(`(() => { const l = [...document.querySelectorAll('${PANEL} label.ed-check')].find((l) => l.textContent.trim() === 'Constrain Proportions'); const r = l.querySelector('input').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    await clickText(page, at);
-    await frames(page);
-  };
   const scaleOf = async (page) => (await screen(page, 1, 0)).x - (await screen(page, 0, 0)).x;
   const fitOf = (page, selector) => page.evaluate(`getComputedStyle([...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.getBoundingClientRect().width)).objectFit`);
   const SPLIT = SECTIONS.findIndex((s) => s.includes('<h2>A split slide</h2>'));
   const IMG_STYLE = (style) => new RegExp(`<img class="for-dark"[^>]* style="${style}">`);
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`${platform}: with Constrain Proportions off, a side grip and the field H stretch an image, whose height is written`, async () => {
+    if (platform === 'other') test(`${platform}: a corner grip and W and H keep the aspect of an image, also with a value that an earlier editor stored, and Shift on a corner frees it`, async () => {
       const page = await editor(platform);
-      await selectFigureBoxFigure(page);
-      await arrange(page);
-      assert.deepEqual(await constrainSwitch(page), { checked: true, disabled: false }, 'the switch of an image is not on and free');
-      await toggleConstrain(page);
-      assert.deepEqual(await constrainSwitch(page), { checked: false, disabled: false }, 'a click does not turn the switch off');
-      assert.equal(await render(page), page.source, 'the switch writes into the file');
-      const k = await scaleOf(page);
-      await drag(page, (await gripsAt(page)).e, { dx: -100 * k });
-      await frames(page);
-      let box = await slideBox(page, FIGURE_BOX_IMG);
-      assert.ok(near(box.width, 500) && near(box.height, 720), `the image stretched by its grip e is drawn at ${Math.round(box.width)} by ${Math.round(box.height)}`);
-      assert.equal(await fitOf(page, FIGURE_BOX_IMG), 'fill', 'the stretched picture is fitted in its box, not stretched to it');
-      assert.match(await render(page), IMG_STYLE('width: 500px; height: 720px(; translate: [^"]+)?'), 'the width and the height are not written on the image');
-      assert.deepEqual(await sizeFields(page), { w: '500', h: String(Math.round(720 + (await captionBand(page)))), wOff: false, hOff: false });
-      await undo(page);
-      await frames(page);
-      await byteExact(page);
-
-      await setField(page, 'height', 400);
-      box = await slideBox(page, FIGURE_BOX_IMG);
-      const band = await captionBand(page);
-      assert.ok(near(box.width, 600) && near(box.height + band, 400), `the image of a figure of height 400 is drawn at ${Math.round(box.width)} by ${Math.round(box.height)} over a caption of ${Math.round(band)}`);
-      const edited = await render(page);
-      assert.match(edited, IMG_STYLE('width: 600px; height: \\d+px(; translate: [^"]+)?'));
-      await roundTrip(page, edited);
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`${platform}: with Constrain Proportions on, a corner grip and W and H keep the aspect, and Shift on a corner frees it`, async () => {
-      const page = await editor(platform);
+      await page.evaluate(`localStorage.setItem('beeson-edit-constrain-image', 'off')`);
       await selectFigureBoxFigure(page);
       await arrange(page);
       const k = await scaleOf(page);
@@ -364,6 +325,7 @@ describe('pictures displayed at the size written', () => {
       box = await slideBox(page, FIGURE_BOX_IMG);
       assert.ok(near(box.width, 500, 3) && near(box.height, 640, 3), `the corner grip with Shift draws the image at ${Math.round(box.width)} by ${Math.round(box.height)}, not at 500 by 640`);
       assert.match(await render(page), IMG_STYLE('width: \\d+px; height: \\d+px'), 'the height of an image stretched with Shift is not written');
+      assert.equal(await fitOf(page, FIGURE_BOX_IMG), 'fill', 'the stretched picture is fitted in its box, not stretched to it');
       const aspect = box.width / box.height;
       await drag(page, (await gripsAt(page)).e, { dx: -100 * k });
       await frames(page);
@@ -391,30 +353,35 @@ describe('pictures displayed at the size written', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`${platform}: a video is stretched with its switch off, and a QR code keeps its square with its switch forced on`, async () => {
+    if (platform === 'other') test(`${platform}: a video keeps its aspect until a corner is dragged with Shift, and a QR code keeps its square`, async () => {
       const page = await editor(platform, SPLIT);
       const VIDEO = '.reveal section.present .figure-box > video';
       await clickText(page, VIDEO);
       await clickText(page, VIDEO);
       await frames(page);
       await arrange(page);
-      assert.deepEqual(await constrainSwitch(page), { checked: true, disabled: false }, 'the switch of a video is not on and free');
-      await toggleConstrain(page);
+      await page.waitFor(`document.querySelector(${JSON.stringify(VIDEO)}).videoWidth > 0`);
       const before = await pictureBox(page, VIDEO);
       await setField(page, 'height', 300);
+      const small = await pictureBox(page, VIDEO);
+      assert.ok(near(small.width / small.height, before.width / before.height, 0.01) && near(small.height, 300), `the video of height 300 is drawn at ${Math.round(small.width)} by ${Math.round(small.height)}`);
+      await undo(page);
+      await frames(page);
+      await byteExact(page);
+      const k = await scaleOf(page);
+      await drag(page, (await gripsAt(page)).se, { dx: -100 * k, dy: -300 * k, modifiers: 'Shift' });
+      await frames(page);
       const box = await slideBox(page, VIDEO);
-      assert.ok(near(box.width, before.width) && near(box.height, 300), `the video of height 300 is drawn at ${Math.round(box.width)} by ${Math.round(box.height)}`);
+      assert.ok(near(box.width, before.width - 100, 3) && near(box.height, before.height - 300, 3), `the corner grip with Shift draws the video at ${Math.round(box.width)} by ${Math.round(box.height)}, not at ${before.width - 100} by ${before.height - 300}`);
       assert.equal(await fitOf(page, VIDEO), 'fill', 'the stretched video is letterboxed');
       const edited = await render(page);
-      assert.match(edited, /<video src="..\/..\/videos\/clip-dark.mp4" [^>]*style="width: \d+px; height: 300px(; translate: [^"]+)?">/);
+      assert.match(edited, /<video src="..\/..\/videos\/clip-dark.mp4" [^>]*style="width: \d+px; height: \d+px(; translate: [^"]+)?">/);
       await roundTrip(page, edited);
 
       await page.evaluate('Reveal.slide(0)');
       await frames(page);
-      await page.evaluate(`localStorage.setItem('beeson-edit-constrain-qr', 'off')`);
       await clickText(page, '.reveal section.present .qr');
       await arrange(page);
-      assert.deepEqual(await constrainSwitch(page), { checked: true, disabled: true }, 'the switch of a QR code is not held on');
       await setField(page, 'height', 260);
       const qr = await slideBox(page, '.reveal section.present .qr');
       assert.ok(near(qr.width, 260) && near(qr.height, 260), `the QR code of height 260 is drawn at ${Math.round(qr.width)} by ${Math.round(qr.height)}`);

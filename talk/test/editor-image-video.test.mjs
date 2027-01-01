@@ -291,11 +291,12 @@ for (const platform of PLATFORMS) {
   });
 }
 
-async function choose(page, id, paths) {
+async function choose(page, id, paths, { ended = true } = {}) {
   await page.evaluate(`window.__done = window.BeesonEditor.exec(${js(id)}).then(() => true); 0`);
   await page.waitFor(`!!document.querySelector('input.beeson-media-input')`);
   const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector('input.beeson-media-input')` });
   await page.send('DOM.setFileInputFiles', { files: paths, objectId: result.objectId });
+  if (!ended) return;
   await page.waitFor('window.__done', 20000);
   await frames(page);
 }
@@ -338,6 +339,46 @@ for (const platform of ['other']) {
     await redoSelects(page2, 'Insert Image');
     await roundTrip(page2, 3);
   });
+}
+
+const HELD = {
+  typeset: `(() => {
+    const { typesetPromise } = MathJax;
+    const held = new Promise((done) => (window.__release = done));
+    MathJax.typesetPromise = (els) => held.then(() => typesetPromise.call(MathJax, els));
+  })()`,
+  loaded: `(() => {
+    const complete = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'complete');
+    const hold = (ev) => ev.stopImmediatePropagation();
+    Object.defineProperty(HTMLImageElement.prototype, 'complete', { configurable: true, get: () => false });
+    document.addEventListener('load', hold, true);
+    window.__release = () => {
+      Object.defineProperty(HTMLImageElement.prototype, 'complete', complete);
+      document.removeEventListener('load', hold, true);
+      for (const img of document.images) img.dispatchEvent(new Event('load'));
+    };
+  })()`,
+};
+
+for (const platform of ['other']) {
+  for (const [step, hold] of Object.entries(HELD)) {
+    test(`${platform}: Undo pressed before a new image on the slide is ${step} removes the image in one step`, async (t) => {
+      const page = await load(t, platform, { n: 5 });
+      assert.equal((await state(page, 'edit.undo')).enabled, false);
+      await page.evaluate(hold);
+      await choose(page, 'insert.image', [resolve('figures/figure-light.png')], { ended: false });
+      await page.waitFor(`!!document.querySelector(${js(shownImage)})`);
+      assert.equal((await state(page, 'edit.undo')).enabled, true, 'Undo is off while the image is on the slide');
+      await press(page, 'Mod+Z');
+      await page.evaluate('window.__release()');
+      await page.waitFor('window.__done', 20000);
+      await page.waitFor(`!document.querySelector(${js(shownImage)})`, 3000);
+      assert.equal(await render(page), page.source);
+      await page.evaluate('window.BeesonEditor.redo()');
+      assert.equal(await page.evaluate(`document.querySelectorAll(${js(shownImage)}).length`), 1, 'the redo does not put the image back');
+      await roundTrip(page);
+    });
+  }
 }
 
 for (const platform of ['other']) {

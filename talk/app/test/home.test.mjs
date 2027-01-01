@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../../scripts/chrome.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
-import { coverOf, Thumbs, withCover } from '../server/verify.ts';
+import { coverOf, withCover } from '../server/verify.ts';
 import { suggest } from '../web/src/suggest.ts';
 import { dropper, stays } from './helpers/drop.mjs';
 
@@ -146,8 +146,9 @@ test('only the owner deletes and restores a talk, and a request without a sign-i
   await share(owner, talk, editor, 'ann', 'editor');
   await share(owner, talk, viewer, 'vic', 'viewer');
   const codes = async (run) => Promise.all([editor, viewer, stranger, admin, person(base)].map(async (who) => (await run(who)).status));
+  const { slide } = (await owner.get(`${api}/slides`)).data.slides[1];
   assert.deepEqual(await codes((who) => who.remove(api)), [403, 403, 404, 404, 401]);
-  assert.deepEqual(await codes((who) => who.put(`${api}/cover`, { slide: 2 })), [200, 403, 404, 404, 401]);
+  assert.deepEqual(await codes((who) => who.put(`${api}/cover`, { slide })), [200, 403, 404, 404, 401]);
   assert.deepEqual(await codes((who) => who.patch(api, { title: 'Guarded' })), [200, 403, 404, 404, 401]);
   assert.deepEqual(await codes((who) => who.get(`${api}/slides`)), [200, 200, 404, 404, 401]);
   assert.equal((await owner.post(`${api}/restore`)).status, 404, 'a talk that is not deleted');
@@ -212,57 +213,28 @@ test('the cover is the slide with the attribute data-cover, else the first slide
   assert.throws(() => withCover(plain, 5), /slide not found/);
 });
 
-test('a slide is made the cover with the edits of an open session kept, and a duplicate keeps the cover', { timeout: 60_000 }, async (t) => {
+test('the slide that was chosen is made the cover, also after a slide is inserted before it, with the edits of an open session kept', { timeout: 60_000 }, async (t) => {
   const { running } = await boot(t);
   const owner = await signIn(running.url, 'claudio');
   const talk = await create(owner, 'Covered');
   const api = `/api/projects/${talk.id}`;
   const slides = async (id = talk.id) => (await owner.get(`/api/projects/${id}/slides`)).data;
-  assert.deepEqual([(await slides()).count, (await slides()).cover], [2, 1]);
+  const before = await slides();
+  assert.deepEqual([before.slides.length, before.cover], [2, 1]);
   const session = await running.pool.get(talk.id, talk.slug, talk.themeVersion);
-  const at = session.authority.text.indexOf('First slide');
-  session.authority.enter([{ start: at, end: at + 5, text: 'Other' }], 'p');
-  const set = await owner.put(`${api}/cover`, { slide: 2 });
-  assert.equal(set.status, 200);
-  assert.match(session.authority.text, /<section data-cover>\s*<h2>Other slide/);
-  assert.match(readFileSync(join(running.pool.projectDir(talk.id), 'index.html'), 'utf8'), /<section data-cover>\s*<h2>Other slide/);
-  assert.equal((await slides()).cover, 2);
-  for (const slide of [0, 3, 1.5, '2', null]) assert.equal((await owner.put(`${api}/cover`, { slide })).status, 400);
+  const at = session.authority.text.search(/<section>\s*<h2>First slide/);
+  const equal = '<section><h2>Equal</h2></section>';
+  session.authority.enter([{ start: at, end: at, text: equal + equal }], 'p');
+  assert.equal((await owner.put(`${api}/cover`, { slide: before.slides[1].slide })).status, 200);
+  const file = () => readFileSync(join(running.pool.projectDir(talk.id), 'index.html'), 'utf8');
+  for (const html of [session.authority.text, file()]) assert.match(html, /<h2>Equal<[^]*<section data-cover>\s*<h2>First slide/);
+  const now = await slides();
+  assert.equal(now.cover, 4);
+  for (const slide of [0, 2, '2', null, undefined, before.slides[1].at]) assert.equal((await owner.put(`${api}/cover`, { slide })).status, 404);
+  assert.equal((await owner.put(`${api}/cover`, { slide: now.slides[2].slide })).status, 200);
+  assert.equal((await slides()).cover, 3, 'another slide with the same content is made the cover');
   const copy = (await owner.post(`${api}/duplicate`)).data.project;
-  assert.equal((await slides(copy.id)).cover, 2);
-});
-
-test('the pictures of all slides are drawn in one run, and only the slides without a fresh picture', async (t) => {
-  const base = mkdtempSync(join(tmpdir(), 'slides-covers-'));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
-  const root = join(base, 'talk');
-  mkdirSync(root);
-  writeFileSync(join(root, 'index.html'), deck('<section>a</section>', '<section>b</section>', '<section>c</section>'));
-  const runs = [];
-  const thumbs = new Thumbs(join(base, 'thumbs'), async () => Buffer.from('cover'), () => {}, 0, async (_root, _theme, _mode, _poster, slides, keep) => {
-    runs.push(slides);
-    await null;
-    for (const slide of slides.slice(0, 2)) keep(slide, Buffer.from(`slide ${slide}`));
-    if (runs.length === 1) throw new Error('stopped');
-  });
-  const settle = () => new Promise((done) => setTimeout(done, 20));
-  const get = (slide) => thumbs.get('p1', root, '1', 'dark', false, slide);
-  assert.equal(get(3), null);
-  assert.equal(get(1), null);
-  await settle();
-  assert.equal(String(get(1).image), 'slide 1');
-  assert.equal(get(3), null);
-  await settle();
-  assert.equal(String(get(3).image), 'slide 3');
-  assert.deepEqual(runs, [[1, 2, 3], [3]]);
-  assert.equal(get(4), null);
-  await settle();
-  assert.equal(runs.length, 2, 'a slide that is not in the deck starts no run');
-  assert.equal(thumbs.get('p1', root, '1', 'dark'), null);
-  await settle();
-  assert.equal(String(thumbs.get('p1', root, '1', 'dark').image), 'cover');
-  thumbs.remove('p1');
-  assert.deepEqual(readdirSync(join(base, 'thumbs')), []);
+  assert.equal((await slides(copy.id)).cover, 3, 'a duplicate loses the cover');
 });
 
 test('the picture of a slide is taken after its steps are shown, with nothing left of the slide before', { timeout: 60_000 }, async (t) => {
@@ -501,6 +473,289 @@ test('Set Cover… shows every slide with its number, and a click on one makes i
   assert.equal((await alice.get(`/api/projects/${talk.id}/slides`)).data.cover, 2);
 });
 
+async function covered(t, count) {
+  const { running, dataDir } = await boot(t);
+  const alice = await signIn(running.url, 'alice', 'Alice');
+  const talk = await create(alice, 'Many slides');
+  const file = join(running.pool.projectDir(talk.id), 'index.html');
+  const write = (...texts) =>
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/<div class="slides">[^]*<\/section>/, () => `<div class="slides">\n${texts.map((text) => `<section><h2>${text}</h2></section>`).join('\n')}`));
+  const names = Array.from({ length: count }, (_, i) => `Slide ${i + 1}`);
+  write(...names);
+  const slides = async (mode = 'dark') => (await alice.get(`/api/projects/${talk.id}/slides?mode=${mode}`)).data.slides;
+  const ready = async () => {
+    for (const mode of ['dark', 'light']) for (const end = Date.now() + 60_000; (await slides(mode)).some((slide) => 'old' in slide); await new Promise((done) => setTimeout(done, 100))) assert.ok(Date.now() < end, 'the pictures were not rendered');
+  };
+  const asked = [];
+  running.server.on('request', (req) => asked.push(new URL(req.url, running.url)));
+  const pictures = () => asked.filter((url) => url.pathname.endsWith('/thumb') && url.searchParams.has('slide')).map((url) => url.searchParams.get('slide'));
+  const covers = () => asked.filter((url) => url.pathname.endsWith(`${talk.id}/thumb`) && !url.searchParams.has('slide')).length;
+  const lists = () => asked.filter((url) => url.pathname.endsWith('/slides')).length;
+  return { running, alice, talk, write, names, slides, ready, pictures, covers, lists, clear: () => asked.splice(0) };
+}
+
+const TILES = `[...document.querySelectorAll('.dialog .covers img')]`;
+const inView = `${TILES}.filter((image) => { const [a, b] = [image, image.closest('.dialog')].map((e) => e.getBoundingClientRect()); return a.top < Math.min(b.bottom, innerHeight) && a.bottom > Math.max(b.top, 0); })`;
+const DISPLAYED = `(() => { const tiles = ${inView}; return tiles.length > 0 && tiles.every((image) => image.complete && image.naturalWidth > 0); })()`;
+
+const answered = async (page, pictures) => {
+  for (let before = -1; before !== pictures().length; ) {
+    before = pictures().length;
+    await page.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))).then(() => fetch('/api/projects')).then(() => {})`);
+  }
+};
+
+test('the pictures are fetched when the menu of a talk is opened, the tiles in view first, and Set Cover asks for none again', { timeout: 120_000 }, async (t) => {
+  const { running, alice, slides, ready, pictures, lists, clear } = await covered(t, 40);
+  await ready();
+  const keys = (await slides()).map(({ at }) => at);
+  const open = await browse(t);
+  const page = await open(alice, running.url);
+  await page.press(tile('Many slides', '.more'));
+  await page.until(() => pictures().length === 40, 'the pictures');
+  assert.deepEqual(pictures().slice(0, 24).sort(), keys.slice(0, 24).sort());
+  await page.waitFor(`performance.getEntriesByType('resource').filter((e) => e.name.includes('/thumb?slide=')).length === 40`);
+  for (const visit of ['the first', 'a second']) {
+    clear();
+    if (visit === 'a second') {
+      await page.goto(`${running.url}/`);
+      await page.press(tile('Many slides', '.more'));
+    }
+    await page.press(item('Set Cover…'));
+    await page.waitFor(DISPLAYED);
+    await page.evaluate(`${TILES}.at(-1).scrollIntoView()`);
+    await page.waitFor(DISPLAYED);
+    assert.deepEqual(pictures(), [], `${visit} opening asks for a picture that is in the browser`);
+    assert.ok(lists() <= 2);
+  }
+});
+
+test('nothing is fetched before Set Cover on a phone or while data is saved, and then only the tiles near the view', { timeout: 120_000 }, async (t) => {
+  const { running, alice, ready, pictures, lists, clear } = await covered(t, 60);
+  await ready();
+  const open = await browse(t);
+  for (const [size, saving] of [[{ width: 390, height: 844 }, false], [{ width: 1440, height: 844 }, true]]) {
+    const page = await open(alice, running.url, size);
+    if (saving) await page.send('Emulation.setDataSaverOverride', { dataSaverEnabled: true });
+    clear();
+    await page.press(tile('Many slides', '.more'));
+    await page.shown(item('Set Cover…'));
+    await answered(page, pictures);
+    assert.deepEqual([pictures().length, lists()], [0, 0], 'fetched before the click');
+    await page.press(item('Set Cover…'));
+    await page.waitFor(DISPLAYED);
+    await answered(page, pictures);
+    assert.ok(pictures().length < 60, `${pictures().length} pictures were fetched for the tiles in view`);
+  }
+});
+
+test('the old picture of a changed slide is displayed until the new one is rendered, and the late one is cached', { timeout: 120_000 }, async (t) => {
+  const { running, alice, write, names, slides, ready, pictures, covers, clear } = await covered(t, 6);
+  await ready();
+  const old = (await slides()).map(({ at }) => at);
+  const draw = running.verifier.thumbnails.bind(running.verifier);
+  let release;
+  const held = new Promise((done) => (release = done));
+  running.verifier.thumbnails = async (...args) => (await held, draw(...args));
+  write('Another first', 'Another second', ...names.slice(2));
+  const open = await browse(t);
+  const page = await open(alice, running.url);
+  const COVER = `document.querySelector('.tile .thumb img')`;
+  await page.waitFor(`${COVER}?.naturalWidth > 0`);
+  assert.equal(await page.evaluate(`new URL(${COVER}.src).searchParams.get('at')`), old[0]);
+  await page.choose('Many slides', 'Set Cover…');
+  await page.waitFor(DISPLAYED);
+  const KEYS = `${TILES}.map((image) => new URL(image.src).searchParams.get('slide'))`;
+  assert.deepEqual(await page.evaluate(KEYS), old);
+  const places = `[...document.querySelectorAll('.dialog, .dialog *')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(' '); })`;
+  const rest = await page.evaluate(places);
+  await page.evaluate(`window.blank = 0; window.tiles = ${TILES}; (function look() { if (window.tiles.some((image) => !image.isConnected || (image.complete && !image.naturalWidth))) window.blank++; requestAnimationFrame(look); })()`);
+  release();
+  await page.until(async () => (await page.evaluate(KEYS)).every((key, i) => (key === old[i]) === i > 1), 'the new pictures', 30_000);
+  await page.waitFor(DISPLAYED);
+  assert.equal(await page.evaluate('window.blank'), 0, 'a tile is blank');
+  assert.deepEqual(await page.evaluate(places), rest);
+  const now = await page.evaluate(KEYS);
+  await page.until(async () => (await page.evaluate(`new URL(${COVER}.src).searchParams.get('at')`)) === now[0], 'the new cover', 30_000);
+  clear();
+  await page.goto(`${running.url}/`);
+  await page.waitFor(`${COVER}?.naturalWidth > 0`);
+  await page.choose('Many slides', 'Set Cover…');
+  await page.waitFor(DISPLAYED);
+  assert.deepEqual(await page.evaluate(KEYS), now);
+  assert.deepEqual([pictures(), covers()], [[], 0], 'a picture that came late is fetched again');
+});
+
+const COVERS = `[...document.querySelectorAll('.dialog .covers button')]`;
+
+test('Set Cover shows no list of an earlier opening, keeps its tiles in place, and sets the slide that is displayed', { timeout: 120_000 }, async (t) => {
+  const open = await browse(t);
+  for (const width of WIDTHS) {
+    const { running, alice, talk, write, names, ready, lists, clear } = await covered(t, 4);
+    await ready();
+    const page = await open(alice, running.url, { width });
+    await page.choose('Many slides', 'Set Cover…');
+    await page.waitFor(`${COVERS}.length === 4`);
+    await page.key('Escape');
+    await page.waitFor(`!document.querySelector('.dialog')`);
+    await page.evaluate(`(() => { const ask = window.fetch; window.held = new Promise((done) => (window.release = done)); window.fetch = async (...args) => (String(args[0]).includes('/slides') && (await window.held), ask(...args)); })()`);
+    const draw = running.verifier.thumbnails;
+    let go;
+    const held = new Promise((done) => (go = done));
+    running.verifier.thumbnails = async (...args) => (await held, draw.apply(running.verifier, args));
+    write('Before', ...names);
+    await page.choose('Many slides', 'Set Cover…');
+    await page.waitFor(`!!document.querySelector('.dialog .covers')`);
+    assert.equal(await page.evaluate(`${COVERS}.length`), 0, 'the list of the last opening is displayed');
+    await page.evaluate('window.release()');
+    await page.waitFor(`${COVERS}.length === 5`);
+    const tiles = `${COVERS}.map((b) => { const r = b.getBoundingClientRect(); return [b.textContent, b.querySelector('img')?.src, r.x, r.y, r.width, r.height].join(' '); })`;
+    const rest = await page.evaluate(tiles);
+    write('First', 'Second', 'Before', ...names);
+    clear();
+    await page.until(() => lists() > 2, 'the list to be asked for again');
+    assert.deepEqual(await page.evaluate(tiles), rest, 'the tiles are moved while the dialog is open');
+    await page.press(['.dialog .covers button', '4']);
+    const html = () => readFileSync(join(running.pool.projectDir(talk.id), 'index.html'), 'utf8');
+    await page.until(() => html().includes('data-cover'), 'the cover');
+    assert.match(html(), /<section data-cover><h2>Slide 3</, 'another slide than the one displayed is the cover');
+    go();
+  }
+});
+
+test('a list or a picture whose request failed is asked for again while Set Cover is open, and the error is told once', { timeout: 120_000 }, async (t) => {
+  const { running, alice, ready } = await covered(t, 4);
+  await ready();
+  const open = await browse(t);
+  for (const width of WIDTHS) {
+    const page = await open(alice, running.url, { width });
+    const failing = async (...urls) => {
+      await page.send('Network.enable');
+      await page.send('Network.setBlockedURLs', { urls });
+      await page.evaluate(`window.failed = 0`);
+    };
+    await page.evaluate(`(() => { const ask = window.fetch; window.fetch = (...args) => ask(...args).catch((e) => { window.failed++; throw e; }); addEventListener('error', () => window.failed++, true); })()`);
+    await page.evaluate(`window.notes = 0; new MutationObserver((all) => { for (const { addedNodes } of all) for (const node of addedNodes) if (node.matches?.('.toast.error')) window.notes++; }).observe(document.body, { childList: true, subtree: true })`);
+    await failing('*/slides?*');
+    await page.choose('Many slides', 'Set Cover…');
+    await page.waitFor('window.failed > 1');
+    assert.equal(await page.evaluate(`${COVERS}.length`), 0);
+    assert.equal(await page.evaluate('window.notes'), 1);
+    await failing('*/thumb?slide=*');
+    await page.waitFor(`${COVERS}.length === 4`);
+    await page.waitFor('window.failed > 4');
+    assert.equal(await page.evaluate(`${TILES}.filter((image) => image.naturalWidth).length`), 0);
+    await failing();
+    await page.waitFor(`${TILES}.length === 4 && ${DISPLAYED}`);
+  }
+});
+
+test('the address of a picture keeps its picture, and a changed cover has another address', { timeout: 120_000 }, async (t) => {
+  const { running, alice, talk, ready, slides } = await covered(t, 2);
+  await ready();
+  const at = async () => (await alice.get('/api/projects')).data.projects[0].thumbRev;
+  const thumb = async (key) => {
+    const res = await fetch(`${running.url}/api/projects/${talk.id}/thumb?mode=dark&at=${key}`, { headers: { cookie: alice.cookie } });
+    return { cache: res.headers.get('cache-control'), picture: createHash('sha256').update(Buffer.from(await res.arrayBuffer())).digest('hex') };
+  };
+  const first = await at();
+  const before = await thumb(first);
+  assert.match(before.cache, /immutable/);
+  await alice.put(`/api/projects/${talk.id}/cover`, { slide: (await slides())[1].slide });
+  const second = await at();
+  assert.notEqual(second, first);
+  assert.deepEqual(await thumb(first), before);
+  const after = await thumb(second);
+  assert.match(after.cache, /immutable/);
+  assert.notEqual(after.picture, before.picture);
+  assert.deepEqual(await thumb('unknown'), { cache: 'private, no-cache', picture: after.picture });
+});
+
+test('a home page that was left open while the cover changed shows the new cover once it is seen again', { timeout: 120_000 }, async (t) => {
+  const { running, alice, talk, ready, slides } = await covered(t, 3);
+  await ready();
+  const open = await browse(t);
+  const page = await open(alice, running.url);
+  const COVER = `document.querySelector('.tile .thumb img')`;
+  const shown = () => page.evaluate(`${COVER}?.naturalWidth > 0 && new URL(${COVER}.src).searchParams.get('at')`);
+  const all = await slides();
+  for (const { slide, at } of [all[0], all[1], all[2], all[0]]) {
+    assert.equal((await alice.put(`/api/projects/${talk.id}/cover`, { slide })).status, 200);
+    await page.evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
+    await page.until(async () => (await shown()) === at, 'the new cover');
+  }
+});
+
+test('a cover has another address with a theme of other content under the same version', { timeout: 60_000 }, async (t) => {
+  let talk;
+  const covers = [];
+  for (const css of ['h2 {}', 'h2 {}', 'h2 { color: red; }']) {
+    const { running, dataDir } = await boot(t);
+    mkdirSync(join(dataDir, 'themes', '0.0.1', 'theme'), { recursive: true });
+    writeFileSync(join(dataDir, 'themes', '0.0.1', 'theme', 'beeson.css'), css);
+    const alice = await signIn(running.url, 'alice', 'Alice');
+    const { id } = await create(alice, 'Themed');
+    const dir = running.pool.projectDir(id);
+    if (talk) cpSync(talk, dir, { recursive: true });
+    talk ??= dir;
+    for (const name of readdirSync(dir, { recursive: true })) utimesSync(join(dir, name), 1, 1);
+    running.store.state.projects.find((p) => p.id === id).themeVersion = '0.0.1';
+    covers.push((await alice.get('/api/projects')).data.projects[0].thumbRev);
+  }
+  assert.equal(covers[0], covers[1]);
+  assert.notEqual(covers[0], covers[2]);
+});
+
+test('the pictures of a talk are rendered once, also when the store and project.json name another kind', { timeout: 60_000 }, async (t) => {
+  const { running, alice, talk, ready } = await covered(t, 2);
+  running.store.state.projects.find((p) => p.id === talk.id).kind = 'poster';
+  let rendered = 0;
+  running.verifier.thumbnails = async (_root, _theme, _mode, _poster, slides, keep) => {
+    for (const slide of slides) await keep(slide, Buffer.from(`picture ${rendered++}`));
+  };
+  await ready();
+  for (let visit = 0; visit < 3; visit++) {
+    const [card] = (await alice.get('/api/projects')).data.projects;
+    assert.equal(card.thumbOld, undefined, 'the cover on the home page is not among the pictures of Set Cover');
+    for (const mode of ['dark', 'light']) assert.equal((await alice.get(`/api/projects/${talk.id}/thumb?mode=${mode}&at=${card.thumbRev}`)).status, 200);
+    await ready();
+  }
+  assert.equal(rendered, 4);
+});
+
+test('no answer without a picture is stored by a browser, and a server that closes stops its pictures first and starts none', { timeout: 120_000 }, async (t) => {
+  const { running, alice, talk, slides } = await covered(t, 2);
+  const bob = await signIn(running.url, 'bob', 'Bob');
+  const answer = async (path, cookie) => {
+    const res = await fetch(`${running.url}/api/projects/${path}`, { headers: cookie ? { cookie } : {} });
+    return [res.status, res.headers.get('cache-control')];
+  };
+  const runs = [];
+  running.verifier.thumbnails = (...args) => new Promise((done) => {
+    const signal = args.at(-1);
+    runs.push(signal);
+    signal.addEventListener('abort', done);
+  });
+  const path = `${talk.id}/thumb?mode=dark`;
+  assert.deepEqual(await answer(`${path}&at=0`, alice.cookie), [204, 'no-store']);
+  assert.deepEqual(await answer(`${path}&slide=${(await slides())[0].at}`, alice.cookie), [204, 'no-store']);
+  assert.deepEqual(await answer(`${path}&at=0`), [401, 'no-store']);
+  assert.deepEqual(await answer(`${path}&at=0`, bob.cookie), [404, 'no-store']);
+  assert.deepEqual(await answer('unknown/thumb?mode=dark&at=0', alice.cookie), [404, 'no-store']);
+  assert.equal(runs.length, 1);
+  const stop = running.gitAutoBackup.stop.bind(running.gitAutoBackup);
+  const seen = {};
+  running.gitAutoBackup.stop = async () => {
+    seen.stopped = runs[0].aborted;
+    seen.answer = await answer(`${path}&at=0`, alice.cookie).catch(() => null);
+    await stop();
+  };
+  await running.close();
+  assert.equal(seen.stopped, true, 'a picture is still rendered while the server closes');
+  assert.deepEqual(seen.answer, null);
+  assert.equal(runs.length, 1);
+});
+
 test('Delete shows Undo, and Recently Deleted restores the talk later', { timeout: 90_000 }, async (t) => {
   const { running } = await boot(t);
   const alice = await signIn(running.url, 'alice', 'Alice');
@@ -601,7 +856,7 @@ test('New Talk asks for the name and offers Blank, Template, and Poster in one r
     await page.waitFor(`location.pathname.startsWith('/project/')`, 20_000);
     const made = (await alice.get('/api/projects')).data.projects.find((p) => p.title === `My ${choice}`);
     assert.equal(made.kind, kind);
-    if (choice === 'Template') assert.equal((await alice.get(`/api/projects/${made.id}/slides`)).data.count > 5, true);
+    if (choice === 'Template') assert.equal((await alice.get(`/api/projects/${made.id}/slides`)).data.slides.length > 5, true);
   }
 });
 

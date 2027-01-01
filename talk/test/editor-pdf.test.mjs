@@ -6,7 +6,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { hashOf, renderHash, tonesOf } from '../src/pdffigure.ts';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { click, editorPage, frames, render, state, undo } from './helpers/editor.mjs';
+import { click, editorPage, frames, press, render, state, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
@@ -164,6 +164,8 @@ test('the page of a PDF figure and Match the Mode render the PDF again', async (
 });
 
 const DECK = 'test/pages/pdf-figures.tmp.html';
+const ONE_PAGE = 'test/pages/pdf-one-page.tmp';
+after(() => rmSync(ONE_PAGE, { recursive: true, force: true }));
 const STEP = '<img class="fragment fade-up" src="../../figures/figure-light.png" style="width: 600px; rotate: 5deg" data-fragment-index="2" alt="A plot">';
 const VIDEOS = '<video class="for-dark fragment" src="../../videos/clip-dark.mp4" muted loop data-autoplay></video>\n  <video class="for-light fragment" src="../../videos/clip-light.mp4" muted loop data-autoplay></video>';
 const WRITTEN = '<img class="for-dark" src="../../figures/figure-dark.png" data-pdf="figure.pdf" alt="A plot">\n  <img class="for-light" src="../../figures/figure-light.png" data-pdf="figure.pdf" alt="A plot">';
@@ -172,11 +174,17 @@ function writeDeck() {
   const head = layouts.slice(0, layouts.indexOf('<div class="slides">') + '<div class="slides">'.length);
   const tail = layouts.slice(layouts.lastIndexOf('</div>\n</div>'));
   const slide = (title, body) => `<section>\n  <h2>${title}</h2>\n  <figure class="figure-box">\n  ${body}\n  </figure>\n</section>\n`;
-  writeFileSync(DECK, `${head}\n${slide('A step', STEP)}${slide('A video pair', VIDEOS)}${slide('A PDF figure', WRITTEN)}${tail}`);
+  writeFileSync(DECK, `${head}\n${slide('A step', STEP)}${slide('A video pair', VIDEOS)}${slide('A PDF figure', WRITTEN)}${slide('A PDF of one page', WRITTEN.replaceAll('data-pdf="figure.pdf"', `data-pdf="${ONE_PAGE.slice(ONE_PAGE.lastIndexOf('/') + 1)}/figure.pdf"`))}${tail}`);
+  mkdirSync(ONE_PAGE, { recursive: true });
+  writeFileSync(`${ONE_PAGE}/figure.pdf`, readFileSync(PDF, 'latin1').replace('/Kids [3 0 R 5 0 R] /Count 2', '/Kids [3 0 R      ] /Count 1'), 'latin1');
 }
 
-async function deckPage(title) {
+const PAGE_FIELD = '#beeson-edit-num-page';
+const PAGE_SHOWN = `!!document.querySelector('${PAGE_FIELD}')?.checkVisibility({ visibilityProperty: true })`;
+
+async function deckPage(title, script) {
   const page = await browser.newPage();
+  if (script) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: script });
   await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
   await page.goto(`${server.origin}/${DECK}?edit&still&edit-platform=mac`);
   await page.waitFor(deckSettled);
@@ -241,6 +249,63 @@ test('a video of a pair replaced with a PDF is a pair of renders that keeps the 
   }
 });
 
+const COUNTED = `{
+  window.__counted = [];
+  const fetched = window.fetch, opened = new Promise((open) => { window.__open = open; });
+  window.fetch = async function (input, init) {
+    if (String(input instanceof Request ? input.url : input).endsWith('.pdf')) await opened;
+    return fetched.call(this, input, init);
+  };
+  let pdf;
+  Object.defineProperty(window, 'BeesonPdf', { get: () => pdf, set: (v) => {
+    pdf = { ...v, pages: async (bytes) => { const n = await v.pages(bytes); window.__counted.push(n); return n; } };
+  } });
+}`;
+const places = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector *')]
+  .filter((el) => !el.closest('.ed-num') && !el.closest('svg') && el.getClientRects().length)
+  .map((el) => { const r = el.getBoundingClientRect(); return [el.localName + '.' + el.className, r.left, r.top, r.width, r.height].join(' '); })`);
+
+test('the field Page is shown only for a PDF of more than one page, and the other parts of the Image pane are at the same places for a PDF of one page and of two pages', async () => {
+  writeDeck();
+  const page = await deckPage('A PDF figure', COUNTED);
+  try {
+    const select = async (title) => {
+      await showSlide(page, title);
+      await click(page, await centerOf(page, '.reveal section.present figure img'));
+      await frames(page);
+    };
+    await select('A PDF figure');
+    assert.equal(await page.evaluate(PAGE_SHOWN), false, 'the field is shown before the pages are counted');
+    const counting = await places(page);
+    assert.ok(counting.length > 30, `only ${counting.length} parts are compared`);
+    await page.evaluate('window.__open()');
+    await page.waitFor(PAGE_SHOWN, 30000);
+    assert.deepEqual(await places(page), counting, 'a part is moved when the field is shown');
+
+    await select('A PDF of one page');
+    await page.waitFor('window.__counted.length === 2', 30000);
+    await frames(page);
+    assert.deepEqual(await page.evaluate('window.__counted'), [2, 1]);
+    assert.equal(await page.evaluate(PAGE_SHOWN), false, 'the field is shown for a PDF of one page');
+    assert.equal(await page.evaluate(`(() => { const f = document.querySelector('${PAGE_FIELD}'); f.focus(); return document.activeElement === f; })()`), false, 'the hidden field takes the focus');
+    assert.deepEqual(await places(page), counting, 'a part is at another place for a PDF of one page');
+    assert.equal((await state(page, 'media.matchMode')).checked, true);
+
+    await select('A PDF figure');
+    assert.equal(await page.evaluate(PAGE_SHOWN), true, 'the field is not shown at once for a PDF whose pages were counted');
+    await click(page, PAGE_FIELD, { count: 3 });
+    await press(page, '2');
+    await press(page, 'Enter');
+    await waitText(page, 'data-page="2"');
+    await frames(page);
+    assert.equal(await page.evaluate(PAGE_SHOWN), true);
+    assert.deepEqual(await page.evaluate('window.__counted'), [2, 1], 'the pages of a PDF are counted again');
+    assert.deepEqual(page.errors, []);
+  } finally {
+    await page.close();
+  }
+});
+
 test('in a deck opened from a file, the PDF of a figure is chosen once and read again for the next render', async () => {
   writeDeck();
   const page = await editorPage(browser, { deck: DECK, query: 'edit&still&edit-platform=mac', page: { width: 1440, height: 900 }, clear: true });
@@ -251,6 +316,8 @@ test('in a deck opened from a file, the PDF of a figure is chosen once and read 
     await click(page, await centerOf(page, '.reveal section.present figure img'));
     await frames(page);
     const ASK = 'dialog.beeson-edit-dialog.beeson-poster-ask[open]';
+    assert.equal(await page.evaluate(PAGE_SHOWN), true, 'the field Page is not shown for a PDF that is not chosen yet');
+    assert.equal(await page.evaluate(`!!document.querySelector(${JSON.stringify(ASK)})`), false, 'a click on the figure asks for its PDF');
     const second = exec(page, 'media.pdfPage', { page: 2 });
     await page.waitFor(`!!document.querySelector(${JSON.stringify(ASK)})`, 10000);
     await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
@@ -285,6 +352,7 @@ async function refused(status, answer = `Promise.resolve(new Response('', { stat
     await showSlide(page, 'A PDF figure');
     await click(page, await centerOf(page, '.reveal section.present figure img'));
     await frames(page);
+    await page.waitFor(PAGE_SHOWN);
     const message = (id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''}).then(() => 'taken', (e) => e.message)`);
     return [await message('media.pdfPage', { page: 2 }), await message('media.matchMode')];
   } finally {

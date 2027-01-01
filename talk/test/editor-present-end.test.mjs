@@ -162,6 +162,31 @@ describe('the end of Present past its last slide', () => {
       assert.deepEqual(page.errors, []);
     });
 
+    if (platform === 'other') test(`after a show, a menu that opens does not compute the style of the whole editor again (${platform})`, async (t) => {
+      const page = await present(t, platform, 0);
+      await press(page, 'Escape');
+      await page.waitFor(`!document.querySelector('.beeson-edit-show')`);
+      await frames(page);
+      await page.send('Tracing.start', { transferMode: 'ReturnAsStream', traceConfig: { includedCategories: ['devtools.timeline'] } });
+      await page.evaluate(`document.querySelector('.beeson-edit-menubar [role="menuitem"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`);
+      await page.waitFor(`!!document.querySelector('[role="menu"]')`);
+      await frames(page);
+      const ended = page.next('Tracing.tracingComplete');
+      await page.send('Tracing.end');
+      const { stream } = await ended;
+      let text = '';
+      for (let eof = false; !eof;) {
+        const part = await page.send('IO.read', { handle: stream, size: 1 << 20 });
+        text += part.base64Encoded ? Buffer.from(part.data, 'base64').toString('utf8') : part.data;
+        eof = part.eof;
+      }
+      const styled = JSON.parse(text).traceEvents.filter((e) => e.name === 'UpdateLayoutTree').map((e) => e.args.elementCount);
+      assert.ok(styled.length, 'the trace has no computation of a style');
+      const whole = await page.evaluate(`document.querySelectorAll('body *').length`);
+      assert.ok(Math.max(...styled) < whole / 4, `of ${whole} elements the style of ${Math.max(...styled)} elements is computed`);
+      assert.deepEqual(page.errors, []);
+    });
+
     if (platform === 'other') test(`the show played by Present goes through the steps of its last slides before it ends (${platform})`, async (t) => {
       const page = await present(t, platform, 11);
       const steps = await page.evaluate(`${SHOW}.Reveal.availableFragments().next`);

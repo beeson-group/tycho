@@ -96,7 +96,7 @@ const steps = new Steps({
   slide: () => app.current(),
   edits: app.tagEdits,
   markDirty: () => app.markDirty(),
-  layout: () => app.relayout(),
+  layout: () => app.stage.place(),
   show: (el) => app.showSlide(el),
   record: (e) => app.history.push(e),
   tex: (el) => mathLookup()(el)?.tex ?? null,

@@ -258,6 +258,35 @@ test('a rule of a talk reads the scale of its slides in the editor, also after t
   }
 });
 
+test('each part that reads a size of the layout that is not inherited has this size', async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await editorPage(browser);
+  const missing = () => page.evaluate(`(() => {
+    const own = new Set(), rules = [];
+    const walk = (list) => {
+      for (const rule of list) {
+        if (rule instanceof CSSPropertyRule && !rule.inherits) own.add(rule.name);
+        if (rule.selectorText) rules.push(rule);
+        if (rule.cssRules) walk(rule.cssRules);
+      }
+    };
+    for (const style of document.querySelectorAll('style')) walk(style.sheet.cssRules);
+    const readers = rules.map((rule) => [rule.selectorText.replace(/::[a-z-]+/g, ''), [...own].filter((name) => rule.cssText.includes('var(' + name))]).filter(([, names]) => names.length);
+    const empty = readers.flatMap(([at, names]) => [...document.querySelectorAll(at)].flatMap((part) => names.filter((name) => !getComputedStyle(part).getPropertyValue(name)).map((name) => part.className + ' ' + name)));
+    return { own: own.size, readers: readers.length, empty: [...new Set(empty)] };
+  })()`);
+  await page.evaluate(`document.body.append(Object.assign(document.createElement('div'), { className: 'beeson-badges added-later' }))`);
+  assert.deepEqual((await missing()).empty, [], 'with a part that is added later');
+  for (const command of ['shell.format', 'view.notes', 'find.open', 'shell.format']) {
+    await page.evaluate(`window.BeesonEditor.exec('${command}')`);
+    await frames(page);
+    const { own, readers, empty } = await missing();
+    assert.ok(own > 0 && readers > 0, `${own} sizes, ${readers} rules`);
+    assert.deepEqual(empty, [], `after ${command}`);
+  }
+});
+
 test('a return to the tab of the editor keeps the focus in a dialog and in a field of the Format pane', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());

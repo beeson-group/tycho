@@ -118,6 +118,30 @@ for (const [from, key, most, focus] of [['the slide', 'PageDown', 3, ''], ['the 
   });
 }
 
+test('when Format is opened or closed, the visibility is read only for the backdrops and the plots of the current slide', async (t) => {
+  const { page, go } = await open(t, '#/2');
+  await go();
+  await page.waitFor(deckSettled);
+  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
+  assert.ok(await page.evaluate(`document.querySelectorAll('.reveal .slides section:not(.present) [data-backdrop], .reveal .slides section:not(.present) canvas').length`) > 5);
+  await page.evaluate(`(() => {
+    const visible = Element.prototype.checkVisibility;
+    window.asked = [];
+    Element.prototype.checkVisibility = function (...options) {
+      if (this.closest('.reveal .slides') && !Reveal.getCurrentSlide().contains(this)) window.asked.push(this.className || this.localName);
+      return visible.apply(this, options);
+    };
+  })()`);
+  for (let i = 0; i < 2; i++) {
+    const scale = await page.evaluate('Reveal.getScale()');
+    await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
+    await frames(page);
+    assert.notEqual(await page.evaluate('Reveal.getScale()'), scale);
+  }
+  assert.deepEqual(await page.evaluate('window.asked'), []);
+  assert.deepEqual(page.errors, []);
+});
+
 test('when Format is opened or closed, no style is computed in the pictures of the Navigator', async (t) => {
   const { page, go } = await open(t, '#/2');
   await go();
@@ -128,14 +152,18 @@ test('when Format is opened or closed, no style is computed in the pictures of t
     await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
     await frames(page);
   };
-  await toggle();
-  await toggle();
-  const drawn = await page.evaluate(`[...document.querySelectorAll('${PICS}')].reduce((n, pic) => n + (pic.shadowRoot?.querySelectorAll('*').length ?? 0), 0)`);
-  for (const change of ['opened', 'closed']) {
+  const counts = async () => {
+    await toggle();
+    await toggle();
     const scale = await page.evaluate('Reveal.getScale()');
-    const styled = await styledIn(page, toggle);
+    const first = await styledIn(page, toggle);
     assert.notEqual(await page.evaluate('Reveal.getScale()'), scale);
-    assert.ok(styled < drawn, `when Format is ${change}, ${styled} styles are computed, and the pictures have ${drawn} elements`);
-  }
+    return [first, await styledIn(page, toggle)];
+  };
+  const drawn = await page.evaluate(`[...document.querySelectorAll('${PICS}')].reduce((n, pic) => n + (pic.shadowRoot?.querySelectorAll('*').length ?? 0), 0)`);
+  const shown = await counts();
+  await page.evaluate(`(document.head.append(Object.assign(document.createElement('style'), { textContent: '${PICS} { content-visibility: hidden !important; }' })), true)`);
+  const skipped = await counts();
+  for (const [i, n] of shown.entries()) assert.ok(n - skipped[i] < drawn / 2, `${n} styles are computed, ${skipped[i]} without the pictures, which have ${drawn} elements`);
   assert.deepEqual(page.errors, []);
 });

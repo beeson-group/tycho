@@ -102,7 +102,8 @@ function placeSlide(size: Size): void {
   const w = Math.ceil(size.w * s);
   const h = Math.ceil(size.h * s);
   const box = boxOf(v.left + (v.width - w) / 2, v.top + (v.height - h) / 2, w, h);
-  injectStyle('canvas-box', '').textContent = `.reveal:not(.beeson-peek) { ${Object.entries(box).map(([k, x]) => `${k}: ${x};`).join(' ')} }`;
+  const reveal = document.querySelector<HTMLElement>('.reveal:not(.beeson-peek)');
+  for (const [name, value] of Object.entries(box)) reveal?.style.setProperty(name, value);
 }
 
 export function reserveSlide(size: Size): void {

@@ -35,6 +35,7 @@ export const MAX_ZOOM = 4;
 const BOX = ['--ed-slide-x', '--ed-slide-y', '--ed-slide-w', '--ed-slide-h', '--ed-slide-shown', '--ed-clip'];
 const CELL = '--ed-cell-clip';
 const SCALE = '--slide-scale';
+const PLACED: [string, string[]][] = [['.reveal:not(.beeson-peek), .beeson-presence', [...BOX, SCALE]], ['.beeson-badges, .beeson-presence-cell', [CELL]]];
 const CSS = `
 ${[...BOX, CELL].map((p) => `@property ${p} { syntax: '*'; inherits: false; }`).join('\n')}
 html.beeson-editor .beeson-edit-canvas { grid-area: canvas; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--ed-canvas); color-scheme: inherit; }
@@ -69,12 +70,18 @@ export function install(app: App): void {
   let reach = { left: 0, top: 0, right: 0, bottom: 0 };
   let added = { x: 0, y: 0 };
   const vars: Record<string, string> = {};
-  const sheet = injectStyle('canvas-box', '');
+  const put = () => {
+    for (const [at, names] of PLACED) {
+      for (const part of document.querySelectorAll<HTMLElement>(at)) {
+        for (const name of names) if (vars[name] && part.style.getPropertyValue(name) !== vars[name]) part.style.setProperty(name, vars[name]);
+      }
+    }
+  };
   const write = (next: Record<string, string>) => {
     Object.assign(vars, next);
-    const text = `.reveal:not(.beeson-peek), .beeson-presence { ${[...BOX, SCALE].filter((p) => vars[p]).map((p) => `${p}: ${vars[p]};`).join(' ')} }\n.beeson-badges, .beeson-presence-cell { ${CELL}: ${vars[CELL] ?? 'none'}; }`;
-    if (sheet.textContent !== text) sheet.textContent = text;
+    put();
   };
+  new MutationObserver(put).observe(document.body, { childList: true });
 
   const reveal = () => document.querySelector<HTMLElement>('.reveal:not(.beeson-peek)');
   const viewport = (): DOMRect => {

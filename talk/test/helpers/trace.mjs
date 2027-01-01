@@ -1,6 +1,7 @@
 export async function traced(page, run, includedCategories = ['devtools.timeline']) {
   await page.send('Tracing.start', { transferMode: 'ReturnAsStream', traceConfig: { includedCategories } });
   await run();
+  await page.evaluate('true');
   const ended = page.next('Tracing.tracingComplete');
   await page.send('Tracing.end');
   const { stream } = await ended;

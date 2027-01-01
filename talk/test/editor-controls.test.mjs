@@ -112,7 +112,7 @@ test('the pressed part of a segmented control is told apart from the others in b
 test('each choice of a dropdown is displayed in its row, and the other parts stay in place', async (t) => {
   const page = await open(t);
   for (const [selector, name, labels] of [
-    [null, 'Transition', ['None', 'Magic Move', 'Push', 'Fade']],
+    [null, 'Transition', ['None', 'Magic Move', 'Push ←', 'Push ↑', 'Fade']],
     ['.reveal .theorem', 'Kind', ['Lemma', 'Proposition', 'Theorem']],
     ['.reveal pre', 'Language', ['Automatic', 'Plain Text', 'Python']],
     ['.reveal .shape.loose', 'Shape', ['Ellipse', 'Double Block Arrow', 'Rounded Rectangle']],

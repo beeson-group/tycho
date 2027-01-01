@@ -45,13 +45,13 @@ test('the account is displayed from the first request after a restart, before th
   const first = await desktopOf(t, server);
   await signIn(first);
   await first.close();
-  let open;
+  const answers = Promise.withResolvers();
   const again = await desktopOf(t, server, {
     dataDir: first.dataDir,
-    keychain: { ...keychain, open: (sealed) => new Promise((done) => (open = () => done(keychain.open(sealed)))) },
+    keychain: { ...keychain, open: (sealed) => answers.promise.then(() => keychain.open(sealed)) },
   });
   assert.deepEqual([(await again.me()).signedIn, (await again.me()).user.name, (await again.list()).arriving], [true, 'ann Example', true]);
-  open();
+  answers.resolve();
   await until(async () => !(await again.list()).arriving, 'the end of the arrival');
   await again.close();
 

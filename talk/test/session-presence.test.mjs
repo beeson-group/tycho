@@ -652,6 +652,49 @@ test('a pointer move and a scroll over three frames read no layout for presence'
   clean(ben);
 });
 
+test('when Format is opened or closed, the slide is laid out once, and only the parts that depend on its place are refreshed', { timeout: 240_000 }, async (t) => {
+  const { pages: [ana] } = await session(t, ['Ana']);
+  await show(ana, 'Two');
+  await ana.evaluate(`(() => {
+    const app = ${C}.app, deck = app.deck(), layout = deck.layout;
+    window.laidOut = 0;
+    window.refreshed = [];
+    deck.layout = (...args) => {
+      window.laidOut++;
+      return layout.apply(deck, args);
+    };
+    app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], (flags) => window.refreshed.push(...flags));
+  })()`);
+  for (const change of ['the first toggle', 'the second toggle']) {
+    const scale = await ana.evaluate(`${C}.app.deck().getScale()`);
+    await ana.evaluate(`(window.laidOut = 0, window.refreshed = [], window.BeesonEditor.exec('shell.format'))`);
+    await frame(ana);
+    await frame(ana);
+    assert.notEqual(await ana.evaluate(`${C}.app.deck().getScale()`), scale);
+    assert.deepEqual(await ana.evaluate('[window.laidOut, ...new Set(window.refreshed)]'), [1, 'layout'], change);
+  }
+  clean(ana);
+});
+
+test('a flag that is displayed inside its frame in a zoomed slide is displayed above the frame again in the fitted slide', { timeout: 240_000 }, async (t) => {
+  const { pages: [ana, ben] } = await session(t);
+  await show(ana, 'Two');
+  await show(ben, 'Two');
+  await front(ben);
+  await ben.evaluate(`${C}.app.stage.setZoom(2)`);
+  await frame(ben);
+  await ben.evaluate(`(() => { const el = ${C}.app.stage.el; el.scrollTop += ${el(1, 'h2')}.getBoundingClientRect().top - el.getBoundingClientRect().top; })()`);
+  await frame(ben);
+  await select(ana, el(1, 'h2'));
+  await front(ben);
+  await until(() => ben.evaluate(`!!document.querySelector('.flags.inside')`), 'the flag of Ana inside her frame');
+  await ben.evaluate(`${C}.app.stage.setZoom(null)`);
+  for (let i = 0; i < 3; i++) await frame(ben);
+  assert.equal(await ben.evaluate(`document.querySelectorAll('.flags.inside').length`), 0, 'the flag of Ana is still inside her frame three frames after the zoom');
+  clean(ana);
+  clean(ben);
+});
+
 test('a page that reads its source again keeps a remote edit that waits for its history', { timeout: 300_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t);
   await show(ana, 'Two');

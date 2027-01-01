@@ -189,7 +189,7 @@ export function install(app: App): void {
     else if (pane === to) pane = null;
     if (on && app.steps.shown) app.steps.toggle();
     syncInspector();
-    app.relayout();
+    app.stage.place();
   };
   const setFormat = (on: boolean) => setPane('format', on);
   function syncInspector(): void {

@@ -69,7 +69,6 @@ Name things after the Term column, and do not use a word of the Avoid column. A 
 | Speaker notes | The notes of a slide in its `aside.notes`, never shown on the slide. | `presenter notes` |
 | Slide Sorter | The editor's grid of slide thumbnails, grouped by section. | `Chapters Table` |
 | Navigator | The column at the left of the editor with the slide thumbnails. | `slide list` |
-| Object List | The list of the elements of the current slide, from front to back. | `Objects pane` |
 | Version | A state of the deck kept by the edit command during a session. | `revision`, `snapshot`, `checkpoint` |
 
 ## Changes to tycho.talk

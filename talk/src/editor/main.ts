@@ -64,7 +64,6 @@ import { install as installShapeCommands } from './commands/shape.ts';
 import { install as installMaskCommands } from './commands/mask.ts';
 import { install as installSession, loadEngine } from './session/port.ts';
 import { load as loadSession } from './session/load.ts';
-import { install as installObjects } from './navigator/objects.ts';
 import { Doc } from './model/doc.ts';
 import { locateEditor } from './ui/script.ts';
 import { showOver } from './show.ts';
@@ -117,7 +116,6 @@ app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], (flags) 
 
 installTrusted();
 installCanvas(app);
-installToolbar(app);
 installNotes(app);
 installStatusbar(app);
 installFiles(app);
@@ -171,7 +169,7 @@ installSurfaceCommands(app);
 installLineCommands(app);
 installShapeCommands(app);
 installMaskCommands(app);
-installObjects(app);
+installToolbar(app);
 const session = installSession(app);
 if (/[?&]session(=|&|$)/.test(location.search) && /[?&]edit(=|&|$)/.test(location.search)) session.begin();
 const startSession = loadSession(app, session);

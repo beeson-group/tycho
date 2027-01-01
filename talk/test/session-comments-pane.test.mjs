@@ -1881,7 +1881,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
 </section>
 `);
     const a = await open(browser, sessionUrl(server.edit), { name: 'Ann', width, height, mobile: width < 600 });
-    if (width < 600) await a.evaluate(`window.BeesonEditor.exec('view.slideOnly')`);
+    if (width < 600) await a.evaluate(`window.BeesonEditor.exec('view.navigator')`);
     await show(a, 'One');
     for (const n of [0, 1]) await postOn(a, 0, 'p', n, `On paragraph ${n + 1}`);
     await sees(a, `document.querySelectorAll('.beeson-comment-badge').length`, 2);
@@ -1905,7 +1905,7 @@ ${angles.map((deg, k) => `  <p style="position: absolute; left: ${60 + 370 * k}p
 </section>
 `);
     const a = await open(browser, sessionUrl(server.edit), { name: 'Ann', width, height, mobile: width < 600 });
-    if (width < 600) await a.evaluate(`window.BeesonEditor.exec('view.slideOnly')`);
+    if (width < 600) await a.evaluate(`window.BeesonEditor.exec('view.navigator')`);
     await show(a, 'One');
     for (const k of angles.keys()) await postOn(a, 0, 'p', k, `On paragraph ${k + 1}`);
     await sees(a, `document.querySelectorAll('.beeson-comment-badge').length`, angles.length);
@@ -1943,7 +1943,7 @@ ${places.map(([x, y], k) => `  <p style="position: absolute; left: ${x}px; top: 
 </section>
 `);
   const a = await open(browser, sessionUrl(server.edit), { name: 'Ann', width: 390, height: 844, mobile: true });
-  assert.equal(await a.evaluate(`window.BeesonEditor.state('view.slideOnly').checked`), true);
+  assert.equal(await a.evaluate(`window.BeesonEditor.state('view.navigator').checked`), false);
   await show(a, 'One');
   for (const k of places.keys()) await postOn(a, 0, 'p', k, `On paragraph ${k + 1}`);
   await post(a, 0, 'On the slide');

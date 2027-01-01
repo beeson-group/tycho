@@ -1,4 +1,4 @@
-import { app, dialog, type SaveDialogOptions } from 'electron';
+import { app, dialog, utilityProcess, type SaveDialogOptions } from 'electron';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -8,6 +8,12 @@ import { chooseFile } from '../choose-file.ts';
 import { updateSession } from '../update.ts';
 
 app.setActivationPolicy?.('accessory');
+const fork = utilityProcess.fork.bind(utilityProcess);
+utilityProcess.fork = (path, args, options) => {
+  const child = fork(path, args, { ...options, stdio: 'pipe' });
+  for (const output of [child.stdout, child.stderr]) output?.on('data', (text: Buffer) => process.stderr.write(text));
+  return child;
+};
 export const dir = process.env.TYCHO_DESKTOP_TEST_DIR!;
 export const pictures = process.env.TYCHO_DESKTOP_TEST_PICTURES;
 app.setPath('userData', join(dir, 'data'));

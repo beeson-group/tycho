@@ -1,7 +1,7 @@
 import { deckChanges } from '../decks.ts';
 import { slidesOf } from '../slides.ts';
 import type { Client } from './client.ts';
-import { make } from './dom.ts';
+import { arrange, make } from './dom.ts';
 import { messageOf, type GitConflicts } from './history-types.ts';
 
 export const CHANGES_CSS = `
@@ -186,11 +186,7 @@ export class ChangesBox {
       }),
     ];
     for (const key of this.rows.keys()) if (!used.has(key)) this.rows.delete(key);
-    if (nodes.length !== this.list.children.length || nodes.some((n, i) => this.list.children[i] !== n)) {
-      const focused = document.activeElement instanceof HTMLElement && this.list.contains(document.activeElement) ? document.activeElement : null;
-      this.list.replaceChildren(...nodes);
-      focused?.focus();
-    }
+    arrange(this.list, nodes);
     this.pictures();
   }
 

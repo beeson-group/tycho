@@ -185,8 +185,9 @@ export function install(app: App): void {
     toolbar: preview(39.02),
     enabled: (a) => (a.steps as Steps).previewing || playable(a),
     run: (a, arg) => {
-      const step = (arg as { step?: unknown } | undefined)?.step;
-      return typeof step === 'number' ? (a.steps as Steps).preview(step) : start(a, ['steps']);
+      const steps = a.steps as Steps;
+      const step = (arg as { step?: number } | undefined)?.step;
+      return steps.previewing || step !== undefined ? steps.preview(step) : start(a, ['steps']);
     },
   });
   c.define({

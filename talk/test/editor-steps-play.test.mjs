@@ -235,6 +235,13 @@ for (const platform of PLATFORMS) {
     await saved(page, `r37-1-${++saves}.html`);
   });
 
+  if (platform === 'other') test(`${platform}: Play Steps of the menu bar stops a preview that the Steps column started`, async (t) => {
+    const page = await open(t, platform, { deck: 'test-deck.html', slide: CLICK_SLIDE });
+    await startPreview(page);
+    await exec(page, 'preview.steps');
+    assert.deepEqual(await page.evaluate(`[document.documentElement.classList.contains('beeson-previewing'), document.querySelectorAll('.beeson-edit-play').length]`), [false, 0]);
+  });
+
   if (platform === 'other') test(`${platform}: a preview of the steps of slide 12 plays its video at its step and rewinds it at its end`, async (t) => {
     const page = await open(t, platform, { deck: 'test-deck.html', slide: CLICK_SLIDE });
     const VIDEO = `[...document.querySelectorAll('.reveal section.present video')].find((v) => v.getClientRects().length)`;

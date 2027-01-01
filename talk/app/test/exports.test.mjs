@@ -11,6 +11,7 @@ import { deckUrl, launch } from '../../scripts/chrome.mjs';
 import { findTools } from '../../scripts/figures.mjs';
 import { loadConfig } from '../server/config.ts';
 import { ExportQueue, STEPS_MAX, VIDEOS_MAX, localVideoFile, offline, pageSteps, readyMessage } from '../server/exports.ts';
+import { LEFT_OUT } from '../../src/left-out.ts';
 import { stage, stageProxy } from '../server/stage.ts';
 import { hashToken } from '../server/store.ts';
 import { startAppServer } from '../server/http.ts';
@@ -469,7 +470,7 @@ test('nothing else in the export history moves when an export expires, is made a
     const places = () =>
       page.evaluate(`JSON.stringify([...document.querySelectorAll('.dialog, .dialog > *, .dialog .list > *, .dialog .list .grow, .dialog .end button')].map((el) => {
         const r = el.getBoundingClientRect();
-        return [el.className, r.x, r.y, el.matches('.export .grow') ? 0 : r.width, r.height];
+        return el.matches('.export .grow') ? [el.className, r.x] : [el.className, r.x, r.y, r.width, r.height];
       }))`);
     const shoot = async (state) => {
       if (!shots) return;
@@ -482,6 +483,12 @@ test('nothing else in the export history moves when an export expires, is made a
     await show('Download');
     const before = await places();
     await shoot('done');
+    await srv.store.updateExportJob(job.id, { status: 'done', progress: 100, message: `Ready to download. ${LEFT_OUT}` });
+    await show(LEFT_OUT);
+    assert.equal(await places(), before);
+    assert.ok(await page.evaluate(`(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)(${row}.querySelector('.grow'))`));
+    await shoot('left-out');
+    await srv.store.updateExportJob(job.id, { status: 'done', progress: 100, message: 'Ready to download.' });
     rmSync(path);
     await show('Expired');
     assert.equal(await places(), before);

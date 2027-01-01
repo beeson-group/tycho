@@ -165,11 +165,12 @@ export function install(client: Client): void {
       return;
     }
     if (ev.data?.type !== 'slides:app') return;
-    const { title, shown, sheet, share, showPlace } = ev.data as { title?: unknown; shown?: unknown; sheet?: unknown; share?: unknown; showPlace?: unknown };
+    const { title, shown, sheet, share, showPlace, exportTo } = ev.data as { title?: unknown; shown?: unknown; sheet?: unknown; share?: unknown; showPlace?: unknown; exportTo?: unknown };
     if (typeof showPlace === 'string') {
       client.app.showPlace = showPlace;
       client.app.secondScreen = () => (screen as Screen & { isExtended?: boolean }).isExtended === true;
     }
+    if (exportTo === true) client.app.exportTo = (format, mode) => post({ type: 'slides:export', format, mode });
     state.title = typeof title === 'string' ? title : '';
     column.sheet = sheet === true;
     state.shown = strings(shown);

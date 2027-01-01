@@ -2,5 +2,5 @@
   "name": "tycho-talk-desktop-test",
   "private": true,
   "type": "module",
-  "main": "main.ts"
+  "main": "start.ts"
 }

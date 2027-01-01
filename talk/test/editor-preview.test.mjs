@@ -7,6 +7,8 @@ import { click, clickText, frames, press, render, state } from './helpers/editor
 import { DRAWN, shapePath } from '../src/shapes.ts';
 import { GLYPHS, ICON_LINE_WIDTH } from '../../web/src/runtime/icons.ts';
 
+const FROM_STEP = 'preview.steps from a step';
+
 describe('the Preview button of the toolbar', () => {
   const DECK = 'test/pages/editor-r22-2.html';
   const MAIN = '.beeson-edit-top [data-command="preview.slide"]';
@@ -597,7 +599,7 @@ describe('a preview runs until the backdrop is traced', () => {
 describe('no selection frame displayed during a preview', () => {
   const DECK = 'test/pages/editor-r32-3.html';
   const MAIN = '.beeson-edit-top [data-command="preview.slide"]';
-  const PREVIEWS = ['preview.backdrop', 'preview.slide', 'preview.steps', 'steps.preview', 'slide.previewTransition'];
+  const PREVIEWS = ['preview.backdrop', 'preview.slide', 'preview.steps', FROM_STEP, 'slide.previewTransition'];
 
   let browser;
   let server;
@@ -684,12 +686,11 @@ describe('no selection frame displayed during a preview', () => {
     },
   };
 
-  const playingOf = (id) => (id.startsWith('preview.')
-    ? `document.querySelector('${MAIN}').getAttribute('aria-pressed') === 'true'`
-    : id === 'steps.preview' ? `document.documentElement.classList.contains('beeson-previewing')` : `!!document.querySelector('.beeson-edit-preview')`);
+  const playingOf = (id) => (id === FROM_STEP ? `document.documentElement.classList.contains('beeson-previewing')`
+    : id.startsWith('preview.') ? `document.querySelector('${MAIN}').getAttribute('aria-pressed') === 'true'` : `!!document.querySelector('.beeson-edit-preview')`);
 
   async function start(page, id) {
-    await page.evaluate(`(() => { void window.BeesonEditor.exec(${JSON.stringify(id)}); return true; })()`);
+    await page.evaluate(`(() => { void window.BeesonEditor.exec(${id === FROM_STEP ? `'preview.steps', { step: 0 }` : JSON.stringify(id)}); return true; })()`);
     await page.waitFor(playingOf(id), 3000);
     await frames(page);
   }
@@ -761,7 +762,7 @@ describe('no selection frame displayed during a preview', () => {
     test(`a preview started with the Preview button or the Play button of the Steps pane hides the caret and gives it back at Esc (${platform})`, async () => {
       const page = await previewPage(platform);
       if (!(await page.evaluate(`window.BeesonEditor.state('view.steps').checked`))) await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
-      for (const [button, id] of [[MAIN, 'preview.slide'], ['.beeson-edit-side button.play', 'steps.preview']]) {
+      for (const [button, id] of [[MAIN, 'preview.slide'], ['.beeson-edit-side button.play', FROM_STEP]]) {
         const before = await select(page, 'caret');
         assert.equal(before.drawn.caret, 1);
         await clickText(page, button);
@@ -814,7 +815,7 @@ describe('no selection frame displayed during a preview', () => {
       }).observe(document.querySelector('.reveal .slides'), { childList: true, subtree: true });
       return true;
     })()`);
-      for (const id of ['steps.preview', 'preview.slide', 'slide.previewTransition']) {
+      for (const id of [FROM_STEP, 'preview.slide', 'slide.previewTransition']) {
         for (const key of ['q', 'Backspace', 'Enter']) {
           await page.evaluate('Reveal.slide(0)');
           await frames(page);
@@ -824,7 +825,7 @@ describe('no selection frame displayed during a preview', () => {
           const text = await page.evaluate(`document.querySelector('section.present p.fragment').textContent`);
           const count = () => page.evaluate(`document.querySelectorAll('section.present p').length`);
           const paragraphs = await count();
-          if (id === 'steps.preview') {
+          if (id === FROM_STEP) {
             await click(page, '.beeson-edit-side button.play');
             await page.waitFor(playingOf(id), 3000);
             await frames(page);
@@ -856,7 +857,7 @@ describe('table bars and zoom keys during a preview', () => {
   const DECK = 'test/pages/editor-r32-4.html';
   const PLATFORMS = ['mac', 'other'];
   const MAIN = '.beeson-edit-top [data-command="preview.slide"]';
-  const PREVIEWS = ['preview.backdrop', 'preview.slide', 'preview.steps', 'steps.preview', 'slide.previewTransition'];
+  const PREVIEWS = ['preview.backdrop', 'preview.slide', 'preview.steps', FROM_STEP, 'slide.previewTransition'];
 
   let browser;
   let server;
@@ -934,12 +935,11 @@ describe('table bars and zoom keys during a preview', () => {
     },
   };
 
-  const playingOf = (id) => (id.startsWith('preview.')
-    ? `document.querySelector('${MAIN}').getAttribute('aria-pressed') === 'true'`
-    : id === 'steps.preview' ? `document.documentElement.classList.contains('beeson-previewing')` : `!!document.querySelector('.beeson-edit-preview')`);
+  const playingOf = (id) => (id === FROM_STEP ? `document.documentElement.classList.contains('beeson-previewing')`
+    : id.startsWith('preview.') ? `document.querySelector('${MAIN}').getAttribute('aria-pressed') === 'true'` : `!!document.querySelector('.beeson-edit-preview')`);
 
   async function start(page, id) {
-    await page.evaluate(`(() => { void window.BeesonEditor.exec(${JSON.stringify(id)}); return true; })()`);
+    await page.evaluate(`(() => { void window.BeesonEditor.exec(${id === FROM_STEP ? `'preview.steps', { step: 0 }` : JSON.stringify(id)}); return true; })()`);
     await page.waitFor(playingOf(id), 3000);
     await frames(page);
   }

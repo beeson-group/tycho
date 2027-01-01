@@ -207,7 +207,7 @@ export function install(app: App): void {
   app.commands.define({
     id: 'format.tikzSource',
     label: 'Edit Source…',
-    menu: { bar: 'Format', group: 'mask', order: 97 },
+    menu: { bar: 'Format', group: 'objects', order: 12 },
     enabled: (a) => !!figureOf(a) && a.region() !== 'dialog',
     run: (a) => {
       const no = why(a);

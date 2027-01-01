@@ -23,6 +23,7 @@ function exposeApp() {
   contextBridge.exposeInMainWorld('tychoDesktop', {
     platform: process.platform,
     chooseFolder: (from) => ipcRenderer.invoke('choose-folder', from),
+    chooseFile: (name, from) => ipcRenderer.invoke('choose-file', { name, from }),
     showInFinder: (folder) => ipcRenderer.invoke('show-in-finder', folder),
     openAtLogin: () => ipcRenderer.invoke('open-at-login'),
     setOpenAtLogin: (on) => ipcRenderer.invoke('set-open-at-login', on),

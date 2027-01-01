@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { userInfo } from 'node:os';
+import { totalmem, userInfo } from 'node:os';
 import { startDeviceServer, type DeviceServer } from '../app/server/device-server.ts';
+import { exportSizeFor } from './export-size.ts';
+import { launchWith } from './launch-export.ts';
 import { watchMemory } from './memory.ts';
 import { launchPages } from './page.ts';
 import type { PageCall, ServerMessage, ServerRequest } from './protocol.ts';
@@ -29,7 +31,8 @@ let started: Promise<DeviceServer> | null = null;
 
 port.on('message', ({ data }) => {
   if (data.name === 'start') {
-    started = startDeviceServer({ dataDir: data.dataDir, repoRoot: data.repoRoot, userName: userName(), launchBrowser: launchPages(callPage) });
+    const { dataDir, repoRoot, exportProgram: program } = data;
+    started = startDeviceServer({ dataDir, repoRoot, userName: userName(), launchBrowser: launchPages(callPage), launchExport: launchWith(program), exportSize: exportSizeFor(totalmem()) });
     watchMemory((short) => port.postMessage({ name: 'memory', short }));
     started.then(
       ({ origin, key, session, ports }) => port.postMessage({ name: 'started', origin, key, session, ports }),

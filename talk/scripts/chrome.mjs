@@ -64,18 +64,17 @@ function leaveProfile(profile, error) {
 
 export const sandboxRefused = (text) => /No usable sandbox|Running as root without --no-sandbox|SUID sandbox helper binary was found, but is not configured correctly/.test(text);
 
-export function chromeArgs({ profile, offline = true, proxy = null, trust = null, sandbox = true, platform = process.platform, ci = Boolean(process.env.CI) } = {}) {
+export function chromeArgs({ profile, offline = true, proxy = null, trust = null, sandbox = true, headless = true, platform = process.platform, ci = Boolean(process.env.CI) } = {}) {
   return [
-    '--headless=new',
-    '--remote-debugging-pipe',
+    ...(headless ? ['--headless=new', '--remote-debugging-pipe'] : []),
     `--user-data-dir=${profile}`,
     '--no-first-run',
     '--no-default-browser-check',
     '--hide-scrollbars',
     '--mute-audio',
     '--enable-unsafe-swiftshader',
-    ...(ci && platform === 'darwin' ? ['--use-angle=swiftshader'] : []),
-    ...(ci && platform === 'win32' ? ['--use-angle=d3d11-warp', '--disable-gpu-compositing'] : []),
+    ...(ci && headless && platform === 'darwin' ? ['--use-angle=swiftshader'] : []),
+    ...(ci && headless && platform === 'win32' ? ['--use-angle=d3d11-warp', '--disable-gpu-compositing'] : []),
     ...(sandbox ? [] : ['--no-sandbox']),
     ...(platform === 'darwin' ? ['--disable-features=MacAppCodeSignClone', '--use-mock-keychain'] : []),
     ...(platform === 'win32' ? ['--disable-features=TcpPortRandomizationWin'] : []),
@@ -152,10 +151,10 @@ export async function launch({ probe = 10000, ...options } = {}) {
 
 const WITHOUT_CORE_DUMP = 'ulimit -c 0; exec "$0" "$@"';
 
-async function start({ offline = true, timeout = 120000, setup = 15000, proxy = null, trust = null, sandbox = true, low = false } = {}) {
-  const chrome = findChrome();
+async function start({ offline = true, timeout = 120000, setup = 15000, proxy = null, trust = null, sandbox = true, low = false, program = null } = {}) {
+  const chrome = program?.command ?? findChrome();
   const profile = mkdtempSync(join(tmpdir(), 'beeson-chrome-'));
-  const args = chromeArgs({ profile, offline, proxy, trust, sandbox });
+  const args = [...(program?.args ?? []), ...chromeArgs({ profile, offline, proxy, trust, sandbox, headless: !program })];
   const [command, ...rest] = process.platform === 'linux' ? ['/bin/sh', '-c', WITHOUT_CORE_DUMP, chrome, ...args] : [chrome, ...args];
   const child = spawn(command, rest, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   if (low && child.pid) setPriority(child.pid, constants.priority.PRIORITY_LOW);

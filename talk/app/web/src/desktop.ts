@@ -9,6 +9,7 @@ export type TalkPart = 'update-theme' | 'history';
 export type Desktop = {
   platform: string;
   chooseFolder: (from: string) => Promise<string | null>;
+  chooseFile: (name: string, from: string | null) => Promise<string | null>;
   showInFinder: (folder: string) => Promise<void>;
   openAtLogin: () => Promise<boolean>;
   setOpenAtLogin: (on: boolean) => Promise<boolean>;
@@ -40,4 +41,12 @@ export function cacheTalk(on: Desktop, talks: { id: string; updatedAt: number }[
   const last = localStorage.getItem(LAST_TALK);
   const talk = talks.find((t) => t.id === last) ?? [...talks].sort((a, b) => b.updatedAt - a.updatedAt)[0];
   on.cacheTalk(talk?.id ?? null);
+}
+
+const LAST_EXPORT = 'tycho-talk-last-export';
+
+export async function chooseExport(on: Desktop, name: string): Promise<string | null> {
+  const file = await on.chooseFile(name, localStorage.getItem(LAST_EXPORT));
+  if (file) localStorage.setItem(LAST_EXPORT, file);
+  return file;
 }

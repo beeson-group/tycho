@@ -273,6 +273,10 @@ export class ExportQueue {
     this.log = log;
   }
 
+  get busy(): boolean {
+    return this.running > 0;
+  }
+
   artifactPath(jobId: string, fileName: string): string {
     return join(this.config.dataDir, 'exports', basename(jobId), basename(fileName));
   }

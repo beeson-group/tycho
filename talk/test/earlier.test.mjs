@@ -7,7 +7,7 @@ import { deckSettled, deckUrl, launch, openDeck } from '../scripts/chrome.mjs';
 import { decodePng, encodePng } from './helpers/png.mjs';
 
 const TALKS = join(import.meta.dirname, 'earlier');
-const SCREEN = { width: 960, height: 540 };
+const SCREEN = { width: 960, height: 540, scale: 3 };
 const [WIDTH, HEIGHT, COLUMNS] = [240, 135, 3];
 const PART = 5;
 const DIFFERENCE = 8;
@@ -27,7 +27,9 @@ async function picturesOf(browser, deck, mode) {
   const page = await browser.newPage(SCREEN);
   await openDeck(page, deckUrl(deck, `theme=${mode}&still`));
   await page.waitFor(deckSettled, 60000);
-  await page.evaluate(`document.head.insertAdjacentHTML('beforeend', '<style>.theme-switch { display: none !important; }</style>')`);
+  await page.evaluate(
+    `document.head.insertAdjacentHTML('beforeend', '<style>.theme-switch { display: none !important; } * { -webkit-font-smoothing: antialiased !important; }</style>')`,
+  );
   const slides = await page.evaluate(`document.querySelectorAll('.reveal .slides > section').length`);
   const pictures = [];
   for (let n = 0; n < slides; n++) {
@@ -39,7 +41,7 @@ async function picturesOf(browser, deck, mode) {
       [before, now] = [now, await page.screenshot()];
     }
     assert.ok(before.equals(now), `slide ${n + 1} does not come to rest`);
-    pictures.push(reduced(decodePng(now), SCREEN.width / WIDTH));
+    pictures.push(reduced(decodePng(now), (SCREEN.width * SCREEN.scale) / WIDTH));
   }
   assert.deepEqual(page.errors, []);
   return pictures;
@@ -73,18 +75,17 @@ for (const version of readdirSync(TALKS)) {
     });
     cpSync(join(TALKS, version), dir, { recursive: true });
     for (const part of ['theme', 'brand']) symlinkSync(resolve(part), join(dir, part), 'junction');
-    const differences = await Promise.all(
-      ['dark', 'light'].map(async (mode) => {
-        const pictures = await picturesOf(browser, join(dir, 'index.html'), mode);
-        const sheet = join(TALKS, version, `slides-${mode}.png`);
-        if (!existsSync(sheet)) writeFileSync(sheet, sheetOf(pictures));
-        const then = decodePng(readFileSync(sheet));
-        return pictures.map((picture, n) => [`${mode} ${n + 1}`, differing(picture, cut(then, n))]);
-      }),
-    );
-    for (const [name, most] of differences.flat()) t.diagnostic(`${name}: ${most.toFixed(1)}`);
+    const differences = [];
+    for (const mode of ['dark', 'light']) {
+      const pictures = await picturesOf(browser, join(dir, 'index.html'), mode);
+      const sheet = join(TALKS, version, `slides-${mode}.png`);
+      if (!existsSync(sheet)) writeFileSync(sheet, sheetOf(pictures));
+      const then = decodePng(readFileSync(sheet));
+      differences.push(...pictures.map((picture, n) => [`${mode} ${n + 1}`, differing(picture, cut(then, n))]));
+    }
+    for (const [name, most] of differences) t.diagnostic(`${name}: ${most.toFixed(1)}`);
     assert.deepEqual(
-      differences.flat().filter(([, most]) => most > DIFFERENCE),
+      differences.filter(([, most]) => most > DIFFERENCE),
       [],
     );
   });

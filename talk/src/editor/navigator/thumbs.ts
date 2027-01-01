@@ -843,7 +843,7 @@ export class Thumbs extends Pictures {
   }
 
   private expected(slide: Element): boolean {
-    return slide === this.app.current() && this.app.nav.shown && !this.hosts.get(slide)?.hasAttribute('data-away');
+    return slide === this.app.current() && !this.picture(slide) && this.app.nav.shown && !this.hosts.get(slide)?.hasAttribute('data-away');
   }
 
   private turn(slide: Element): number {

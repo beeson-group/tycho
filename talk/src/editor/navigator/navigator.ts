@@ -140,7 +140,6 @@ export class Navigator implements Pane {
   private thumbs: Thumbs | null = null;
   private on = true;
   private timer = 0;
-  private scroll = 0;
   private listed: Element[] = [];
   private anchor: Element | null = null;
   private drag: Drag | null = null;
@@ -257,7 +256,7 @@ export class Navigator implements Pane {
     this.app.selection.set('slides', slides);
     this.anchor = anchor;
     if (current) this.app.showSlide(current);
-    this.follow();
+    this.follow(false);
   }
 
   private selectOnly(slide: Element | null): void {
@@ -347,10 +346,10 @@ export class Navigator implements Pane {
     return { el, no, pic, dots, trans, draft, num, title, kind };
   }
 
-  follow(): void {
+  follow(scroll = true): void {
     const slides = this.slides();
     if (slides.length !== this.listed.length || slides.some((slide, i) => slide !== this.listed[i])) return this.refresh();
-    this.paint();
+    this.paint(undefined, scroll);
     this.refreshed?.();
   }
 
@@ -409,7 +408,7 @@ export class Navigator implements Pane {
     this.refreshed?.();
   }
 
-  private paint(focusIn = this.list.contains(document.activeElement)): void {
+  private paint(focusIn = this.list.contains(document.activeElement), scroll = true): void {
     const current = this.app.current();
     if (current !== this.last) {
       if (this.last) this.changed.delete(this.last);
@@ -424,8 +423,7 @@ export class Navigator implements Pane {
       }
       if (row.el.tabIndex !== (here ? 0 : -1)) row.el.tabIndex = here ? 0 : -1;
       if (here && !this.drag) {
-        cancelAnimationFrame(this.scroll);
-        if (this.on) this.scroll = requestAnimationFrame(() => row.el.scrollIntoView({ block: 'nearest' }));
+        if (this.on && scroll) row.el.scrollIntoView({ block: 'nearest' });
         if (focusIn && document.activeElement !== row.el) row.el.focus({ preventScroll: true });
       }
     }
@@ -697,7 +695,7 @@ export class Navigator implements Pane {
 
 export function install(app: App): void {
   const nav = app.nav as Navigator;
-  app.selection.listen(() => nav.follow());
+  app.selection.listen(() => nav.follow(false));
   app.listen('slide', () => {
     const current = app.current();
     if (current && app.selection.kind === 'slides' && !app.selection.items.includes(current)) nav.select([current], current);

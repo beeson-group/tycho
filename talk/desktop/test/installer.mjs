@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFile, execFileSync, spawn } from 'node:child_process';
-import { cpSync, existsSync, globSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+import { appendFileSync, cpSync, existsSync, globSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -63,10 +63,22 @@ describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
       assert.equal(plist.ElectronSquirrelPreventDowngrades, true);
       const names = kind === 'universal' ? ['arm64', 'x86_64'] : [process.arch === 'x64' ? 'x86_64' : process.arch];
       const inApp = filesIn(app);
-      assert.deepEqual(read('/usr/bin/lipo', '-archs', programOf(app)).split(' ').toSorted(), names);
+      const git = ['git', 'git-remote-https'].map((name) => join(app, 'Contents', 'Helpers', name));
+      for (const program of [programOf(app), ...git]) assert.deepEqual(read('/usr/bin/lipo', '-archs', program).split(' ').toSorted(), names, program);
+      assert.match(readFileSync(join(app, 'Contents', 'Resources', 'git', 'LICENSE'), 'utf8'), /GNU GENERAL PUBLIC LICENSE\s+Version 2/);
       assert.deepEqual(inApp.flatMap((file) => /v8_context_snapshot\.(.+)\.bin$/.exec(file)?.[1] ?? []).toSorted(), names);
       const forOne = inApp.filter((file) => readFileSync(file).subarray(0, 4).equals(ONE_PROCESSOR));
       assert.equal(forOne.length === 0, kind === 'universal', forOne.join());
+    }
+  });
+
+  test('each program of the git inside the app is part of the signature of the app', () => {
+    const verify = (app) => spawnSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app], { encoding: 'utf8' });
+    for (const name of ['git', 'git-remote-https']) {
+      const app = packageApp(join(dir, 'changed'));
+      assert.equal(verify(app).status, 0);
+      appendFileSync(join(app, 'Contents', 'Helpers', name), ' ');
+      assert.match(verify(app).stderr, new RegExp(`/Contents/Helpers/${name}\n`));
     }
   });
 
@@ -140,6 +152,10 @@ describe('on Windows', { skip: process.platform !== 'win32' || !process.env.CI }
     assert.equal(icon(), program);
     const about = JSON.parse(powershell(`(Get-Item '${program}').VersionInfo | Select-Object ProductName, ProductVersion, CompanyName | ConvertTo-Json`));
     assert.deepEqual(about, { ProductName: NAME, ProductVersion: version, CompanyName: author });
+    const git = join(program, '..', 'resources', 'git');
+    assert.match(readFileSync(join(git, 'LICENSE'), 'utf8'), /GNU GENERAL PUBLIC LICENSE\s+Version 2/);
+    for (const library of ['brotli', 'curl', 'gettext-runtime', 'libiconv', 'libidn2', 'libpsl', 'libssh2', 'libunistring', 'pcre2', 'zlib', 'zstd'])
+      assert.ok(readdirSync(join(git, 'licenses', library)).length, library);
     app = spawn(program, { stdio: 'inherit' });
     await until(() => powershell(`(Get-Process -Id ${app.pid}).MainWindowTitle`) === NAME, 'the window of the app');
     app.kill();

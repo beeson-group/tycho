@@ -63,7 +63,6 @@ export async function findGit({
   apple = '/usr/bin/git',
   xcodeSelect = '/usr/bin/xcode-select',
   limit = LIMIT_MS,
-  inside = join((process as { resourcesPath?: string }).resourcesPath ?? '', 'git'),
 } = {}): Promise<DeviceGit | null> {
   const env = await shellEnv(platform, limit);
   const program = platform === 'win32' ? 'git.exe' : 'git';
@@ -83,6 +82,8 @@ export async function findGit({
         .map(Number) ?? [];
     if (major > OLDEST[0]! || (major === OLDEST[0] && minor >= OLDEST[1]!)) return { file, env };
   }
+  const { resourcesPath: resources = '' } = process as { resourcesPath?: string };
+  const inside = platform === 'darwin' ? join(resources, '..', 'Helpers') : join(resources, 'git');
   const file = join(inside, program);
-  return existsSync(file) ? { file, env: { ...env, GIT_EXEC_PATH: inside, GIT_TEMPLATE_DIR: join(inside, 'templates') }, inside: true } : null;
+  return existsSync(file) ? { file, env: { ...env, GIT_EXEC_PATH: inside, GIT_TEMPLATE_DIR: '' }, inside: true } : null;
 }

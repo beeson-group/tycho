@@ -4,7 +4,7 @@ import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-function makeCertificate() {
+export function makeCertificate() {
   const dir = mkdtempSync(join(tmpdir(), 'tycho-certificate-'));
   const [key, cert] = ['key.pem', 'cert.pem'].map((name) => join(dir, name));
   try {

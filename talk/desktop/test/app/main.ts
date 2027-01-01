@@ -1,6 +1,7 @@
 import { app, BrowserWindow, Menu, nativeTheme, screen, webContents } from 'electron';
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { SHOW_PLACE } from '../../../app/web/src/desktop-labels.ts';
@@ -35,6 +36,12 @@ const listensOn = (host: string, port: number) =>
     socket.once('connect', () => (socket.destroy(), done(true)));
     socket.once('error', () => done(false));
   });
+
+const fromMenu = (label: string) =>
+  Menu.getApplicationMenu()!
+    .items.find((i) => i.label === 'File')!
+    .submenu!.items.find((i) => i.label === label)!
+    .click();
 
 const checks: [string, (desktop: Desktop) => Promise<void>][] = [
   [
@@ -79,7 +86,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
-    'the History panel has the button GitHub, since the login shell has a git',
+    'the History panel has the button GitHub, since the computer or the app has a git',
     async ({ window }) => {
       await inDeck(window, `document.querySelector('.beeson-session-clock').click()`);
       await until(() => inDeck(window, `document.querySelector('.beeson-session-github')?.checkVisibility()`), 'the button GitHub');
@@ -218,10 +225,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       answers.folder = other;
       const items = Menu.getApplicationMenu()!.items;
       const before = window.webContents.getURL();
-      items
-        .find((i) => i.label === 'File')!
-        .submenu!.items.find((i) => i.label === 'Open Folder…')!
-        .click();
+      fromMenu('Open Folder…');
       await until(() => window.webContents.getURL() !== before && window.webContents.getURL().includes('/project/'), 'the opened talk');
       await until(() => inFront(desktop) === 'talk', 'the opened talk in front');
       desktop.cached.home();
@@ -247,14 +251,49 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
         if (page === home) cached.home();
         else if (inFront(desktop) === 'home') await press(home, '.tile .thumb');
         await until(() => inFront(desktop) === (page === home ? 'home' : 'talk'), 'the page in front');
-        Menu.getApplicationMenu()!
-          .items.find((i) => i.label === 'File')!
-          .submenu!.items.find((i) => i.label === 'Clone Repository…')!
-          .click();
+        fromMenu('Clone Repository…');
         await until(() => inPage(page, `document.querySelector('.connect-dialog h3')?.textContent === 'Clone Repository'`), 'the window Clone Repository');
         await press(page, '.connect-dialog button', 'Cancel');
         await until(() => inPage(page, `!document.querySelector('.dialog')`), 'the end of the window');
       }
+    },
+  ],
+  [
+    'Clone Repository… clones a repository, and its talk is committed, fetched, and pushed, by the git inside the packaged app',
+    async (desktop) => {
+      const { cached, home, window } = desktop;
+      const [elsewhere, cloned] = ['elsewhere', 'cloned'].map((name) => join(dir, name)) as [string, string];
+      const git = (cwd: string, ...args: string[]) => execFileSync(process.env.TYCHO_DESKTOP_TEST_GIT!, args, { cwd, encoding: 'utf8' }).trim();
+      const commit = (message: string) => ['add -A', `commit -q -m ${message}`, 'push -q origin main'].forEach((line) => git(elsewhere, ...line.split(' ')));
+      for (const folder of [elsewhere, cloned]) mkdirSync(folder);
+      cpSync(join(import.meta.dirname, '..', '..', '..', 'index.html'), join(elsewhere, 'index.html'));
+      git(elsewhere, 'init', '-q', '-b', 'main');
+      git(elsewhere, 'remote', 'add', 'origin', process.env.TYCHO_DESKTOP_TEST_REMOTE!);
+      commit('First');
+      cached.home();
+      answers.folder = cloned;
+      const before = window.webContents.getURL();
+      fromMenu('Clone Repository…');
+      await until(() => inPage(home, `document.activeElement?.matches('.connect-dialog input')`), 'the search box');
+      await home.webContents.insertText('ann/orbits');
+      await until(() => inPage(home, `!document.querySelector('.connect-dialog .primary').disabled`), 'the repository');
+      await press(home, '.connect-dialog .primary');
+      await until(() => window.webContents.getURL() !== before && window.webContents.getURL().includes('/project/'), 'the cloned talk');
+      await until(() => inFront(desktop) === 'talk', 'the cloned talk in front');
+      await editorOf(window);
+      writeFileSync(join(elsewhere, 'elsewhere.txt'), 'Elsewhere');
+      commit('Elsewhere');
+      writeFileSync(join(cloned, 'orbits', 'here.txt'), 'Here');
+      const go = `document.querySelector('.beeson-session-history button.go')`;
+      await inDeck(window, `document.querySelector('.beeson-session-clock').click()`);
+      await until(() => inDeck(window, `${go}?.textContent === 'Commit and Sync' && !${go}.disabled`), 'Commit and Sync');
+      await inDeck(window, `${go}.click()`);
+      await until(() => existsSync(join(cloned, 'orbits', 'elsewhere.txt')), 'the commit from elsewhere');
+      await until(() => git(elsewhere, 'ls-remote', 'origin', 'main') !== `${git(elsewhere, 'rev-parse', 'HEAD')}\trefs/heads/main`, 'the push');
+      git(elsewhere, 'pull', '-q', 'origin', 'main');
+      assert.equal(readFileSync(join(elsewhere, 'here.txt'), 'utf8'), 'Here');
+      await inDeck(window, `document.querySelector('.beeson-session-clock').click()`);
+      cached.home();
     },
   ],
   [

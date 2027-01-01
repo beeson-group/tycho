@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import 'electron';
@@ -9,6 +9,7 @@ export const NAME = 'tycho.talk';
 const HERE = import.meta.dirname;
 const TALK = resolve(HERE, '..');
 const ELECTRON = join(HERE, 'node_modules', 'electron', 'dist');
+const DUGITE = join(HERE, 'node_modules', 'dugite');
 const RCEDIT = join(HERE, 'node_modules', 'electron-winstaller', 'vendor', 'rcedit.exe');
 export const TALK_PACKAGE = JSON.parse(readFileSync(join(TALK, 'package.json'), 'utf8'));
 export const DIST = join(HERE, 'dist');
@@ -24,6 +25,12 @@ const ICON_SIZES = [16, 32, 128];
 const WINDOWS_ICONS = { 32: 'favicon-32x32.png', 192: 'favicon-192x192.png', 240: 'logo.png' };
 const ICON_HEADER = 6;
 const ICON_ENTRY = 16;
+
+const GIT_PROGRAMS = ['git', 'git-remote-https'];
+const GIT_LIBRARIES = [
+  ...['libbrotlicommon', 'libbrotlidec', 'libcurl-4', 'libiconv-2', 'libidn2-0', 'libintl-8'],
+  ...['libpcre2-8-0', 'libpsl-5', 'libssh2-1', 'libunistring-5', 'libzstd', 'zlib1'],
+];
 
 const IS_MAC = process.platform === 'darwin';
 const OTHER_PROCESSOR = process.arch === 'arm64' ? 'x64' : 'arm64';
@@ -112,6 +119,28 @@ function finishWindowsApp(app, version) {
   );
 }
 
+function gitFor(processor) {
+  if (processor === process.arch) return join(DUGITE, 'git');
+  const other = join(DIST, `dugite-${processor}`);
+  for (const file of ['package.json', 'script']) cpSync(join(DUGITE, file), join(other, file), { recursive: true });
+  execFileSync(process.execPath, [join(other, 'script', 'download-git.js')], { env: { ...process.env, npm_config_arch: processor }, stdio: 'inherit' });
+  return join(other, 'git');
+}
+
+function addMacGit(app, processor = process.arch) {
+  const from = join(gitFor(processor), 'libexec', 'git-core');
+  for (const name of GIT_PROGRAMS) cpSync(realpathSync(join(from, name)), join(app, 'Contents', 'Helpers', name));
+}
+
+function addWindowsGit(app) {
+  const from = join(gitFor(process.arch), 'ucrt64');
+  const to = join(app, 'resources', 'git');
+  for (const file of [...GIT_PROGRAMS.map((name) => `${name}.exe`), ...GIT_LIBRARIES.map((name) => `${name}.dll`)]) cpSync(join(from, 'bin', file), join(to, file));
+  const licenses = join(from, 'share', 'licenses');
+  cpSync(licenses, join(to, 'licenses'), { recursive: true });
+  cpSync(join(licenses, 'libunistring'), join(to, 'licenses', 'libidn2'), { recursive: true });
+}
+
 function universalElectron() {
   const download = join(DIST, `electron-${OTHER_PROCESSOR}`);
   mkdirSync(download, { recursive: true });
@@ -122,6 +151,8 @@ function universalElectron() {
   rmSync(both, { recursive: true, force: true });
   mkdirSync(join(both, '..'), { recursive: true });
   run('/bin/cp', '-cR', join(ELECTRON, 'Electron.app'), both);
+  addMacGit(both);
+  addMacGit(from, OTHER_PROCESSOR);
   for (const file of filesIn(from)) {
     const to = join(both, relative(from, file));
     if (!existsSync(to)) cpSync(file, to);
@@ -131,8 +162,8 @@ function universalElectron() {
 }
 
 const SYSTEMS = {
-  darwin: { folder: `${NAME}.app`, from: 'Electron.app', resources: 'Contents/Resources', program: 'Contents/MacOS/Electron', finish: finishMacApp },
-  win32: { folder: NAME, from: '.', resources: 'resources', program: `${NAME}.exe`, finish: finishWindowsApp },
+  darwin: { folder: `${NAME}.app`, from: 'Electron.app', resources: 'Contents/Resources', program: 'Contents/MacOS/Electron', addGit: addMacGit, finish: finishMacApp },
+  win32: { folder: NAME, from: '.', resources: 'resources', program: `${NAME}.exe`, addGit: addWindowsGit, finish: finishWindowsApp },
 };
 const SYSTEM = SYSTEMS[process.platform];
 export const APPS = { [process.arch]: join(DIST, SYSTEM.folder) };
@@ -148,9 +179,11 @@ export function packageApp(folder, { main = 'desktop/main.ts', more = [], univer
   mkdirSync(folder, { recursive: true });
   if (IS_MAC) run('/bin/cp', '-cR', universal ? universalElectron() : join(ELECTRON, SYSTEM.from), app);
   else cpSync(join(ELECTRON, SYSTEM.from), app, { recursive: true });
+  if (!universal) SYSTEM.addGit(app);
   rmSync(join(resources, 'default_app.asar'));
   for (const file of [...FILES, ...more]) cpSync(join(TALK, file), join(resources, 'app', file), { recursive: true });
   for (const file of ['LICENSE', 'LICENSES.chromium.html']) cpSync(join(ELECTRON, file), join(resources, 'electron', file));
+  cpSync(join(HERE, 'git-license.txt'), join(resources, 'git', 'LICENSE'));
   const { name, version, description, author, license } = TALK_PACKAGE;
   writeFileSync(join(resources, 'app', 'package.json'), JSON.stringify({ name, productName: NAME, version, description, author, license, type: 'module', main }, null, 2));
   SYSTEM.finish(app, version);

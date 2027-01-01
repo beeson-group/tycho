@@ -15,6 +15,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "dugite": "3.3.4",
     "electron": "45.8.3",
     "electron-winstaller": "5.4.4",
     "typescript": "^7.0.2"

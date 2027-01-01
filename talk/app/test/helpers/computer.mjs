@@ -63,10 +63,10 @@ export function computer(t, { git = true } = {}) {
     forget: () => rmSync(log, { force: true }),
     justBefore: (command, ...lines) => program(before, `case " $* " in *" ${command} "*) rm '${before}';; *) exit 0;; esac`, `export GIT='${GIT}'`, ...lines),
     insideApp: (name = 'app') => {
-      const resources = join(root, name);
-      const git = program(join(resources, 'git', 'git'), `printf '%s\\036' "$*" >> '${log}'`, `exec '${GIT}' "$@"`);
-      mkdirSync(join(resources, 'git', 'templates'));
-      for (const helper of ['git-remote-http', 'git-remote-https', 'git-upload-pack', 'git-receive-pack']) symlinkSync(join(dirname(GIT), helper), join(resources, 'git', helper));
+      const resources = join(root, name, 'Resources');
+      const inside = process.platform === 'darwin' ? join(root, name, 'Helpers') : join(resources, 'git');
+      const git = program(join(inside, 'git'), `printf '%s\\036' "$*" >> '${log}'`, `exec '${GIT}' "$@"`);
+      for (const helper of ['git-remote-http', 'git-remote-https', 'git-upload-pack', 'git-receive-pack']) symlinkSync(join(dirname(GIT), helper), join(inside, helper));
       process.resourcesPath = resources;
       t.after(() => void delete process.resourcesPath);
       return git;

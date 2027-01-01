@@ -1,14 +1,15 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
 import { join } from 'node:path';
 
 const headersOf = (text) => text.split('\r\n').map((line) => [line.slice(0, line.indexOf(':')), line.slice(line.indexOf(':') + 1).trim()]);
 
-export async function github(t, { GIT, remotes, env }, { token = null, repositories = [] } = {}) {
+export async function github(t, { GIT, remotes, env }, { token = null, repositories = [], certificate } = {}) {
   const asked = [];
   const state = { stalled: false };
-  const server = createServer(async (req, res) => {
+  const answer = async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     asked.push([url.pathname + url.search, req.headers.authorization ?? null]);
     if (state.stalled) return;
@@ -40,19 +41,20 @@ export async function github(t, { GIT, remotes, env }, { token = null, repositor
     const parts = [];
     run.stdout.on('data', (part) => parts.push(part));
     await once(run, 'close');
-    const answer = Buffer.concat(parts);
-    const end = answer.indexOf('\r\n\r\n');
-    const headers = new Map(headersOf(answer.subarray(0, end).toString()));
+    const sent = Buffer.concat(parts);
+    const end = sent.indexOf('\r\n\r\n');
+    const headers = new Map(headersOf(sent.subarray(0, end).toString()));
     const status = Number(headers.get('Status')?.slice(0, 3) ?? 200);
     headers.delete('Status');
     res.writeHead(status, Object.fromEntries(headers));
-    res.end(answer.subarray(end + 4));
-  });
+    res.end(sent.subarray(end + 4));
+  };
+  const server = certificate ? createSecureServer(certificate, answer) : createServer(answer);
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   t.after(() => {
     server.closeAllConnections();
     server.close();
   });
-  const url = `http://127.0.0.1:${server.address().port}`;
+  const url = `${certificate ? 'https' : 'http'}://127.0.0.1:${server.address().port}`;
   return { url, asked, state, path: (repo) => join(remotes, `${repo}.git`) };
 }

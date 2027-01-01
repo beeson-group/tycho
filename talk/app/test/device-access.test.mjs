@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../server/config.ts';
 import { findGit } from '../server/device-git.ts';
@@ -33,9 +33,8 @@ test('the git inside the app is the last choice, after each git of the computer 
   const on = computer(t, { git: false });
   assert.equal(await findGit(), null);
   const own = on.insideApp();
-  const resources = join(on.root, 'app', 'git');
   const shown = ({ file, env, inside: of }) => [file, env.GIT_EXEC_PATH, env.GIT_TEMPLATE_DIR, env.HOME, of];
-  assert.deepEqual(shown(await findGit()), [own, resources, join(resources, 'templates'), on.home, true]);
+  assert.deepEqual(shown(await findGit()), [own, dirname(own), '', on.home, true]);
   program(join(on.bin, 'git'), `echo 'git version 2.37.9'`);
   assert.equal((await findGit()).file, own);
   program(join(on.bin, 'git'), `echo 'git version 2.38.0'`);

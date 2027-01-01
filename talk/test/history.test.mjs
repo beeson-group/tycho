@@ -90,6 +90,25 @@ test('the changes made before an error in a transaction are recorded, and the er
   assert.deepEqual(state, { a: 0 });
 });
 
+test('an undo asked for while a transaction is open undoes the whole transaction once it ends', async () => {
+  const h = history();
+  const state = { a: 0 };
+  let undone;
+  await h.transact('Two changes', async () => {
+    assert.equal(h.canUndo, false, 'there is nothing to undo before the first change');
+    h.push(change(state, 'a', 1));
+    assert.equal(h.canUndo, true, 'the first change cannot be undone');
+    undone = h.undo();
+    await new Promise(setImmediate);
+    h.push(change(state, 'a', 2));
+  });
+  assert.deepEqual(state, { a: 2 });
+  await undone;
+  assert.deepEqual(state, { a: 0 });
+  assert.equal(h.canUndo, false);
+  assert.equal(h.redoLabel, 'Two changes');
+});
+
 globalThis.document ??= { activeElement: null };
 
 function texts() {

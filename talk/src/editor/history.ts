@@ -71,7 +71,7 @@ export class History {
   }
 
   get canUndo(): boolean {
-    return this.done.length > 0;
+    return this.done.length > 0 || !!this.open?.length;
   }
 
   get canRedo(): boolean {

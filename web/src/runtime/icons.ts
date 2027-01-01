@@ -21,12 +21,14 @@ export const SVG = 'http://www.w3.org/2000/svg';
 export interface Glyph {
   d: readonly string[];
   filled?: readonly string[];
+  grid?: number;
 }
 
 /**
- * @license Tabler Icons, https://tabler.io/icons, MIT License
+ * @license Tabler Icons, https://tabler.io/icons, and Octicons, https://primer.style/octicons, MIT License
  *
  * Copyright (c) 2020-2026 Paweł Kuna
+ * Copyright (c) 2026 GitHub Inc.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
  * of this software and associated documentation files (the "Software"), to deal
@@ -48,6 +50,36 @@ export interface Glyph {
  */
 export const HOUSE = { d: ['M5 12H3l9-9 9 9h-2', 'M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7', 'M9 21v-6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v6'] } as const;
 
+export const OCTICONS = {
+  'octicon-mark-github': {
+    d: [],
+    filled: [
+      'M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943',
+    ],
+  },
+  'octicon-search': {
+    d: [],
+    filled: [
+      'M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z',
+    ],
+    grid: 16,
+  },
+  'octicon-lock': {
+    d: [],
+    filled: [
+      'M4 4a4 4 0 0 1 8 0v2h.25c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 12.25 15h-8.5A1.75 1.75 0 0 1 2 13.25v-5.5C2 6.784 2.784 6 3.75 6H4Zm8.25 3.5h-8.5a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h8.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25ZM10.5 6V4a2.5 2.5 0 1 0-5 0v2Z',
+    ],
+    grid: 16,
+  },
+  'octicon-repo': {
+    d: [],
+    filled: [
+      'M2 2.5A2.5 2.5 0 0 1 4.5 0h8.75a.75.75 0 0 1 .75.75v12.5a.75.75 0 0 1-.75.75h-2.5a.75.75 0 0 1 0-1.5h1.75v-2h-8a1 1 0 0 0-.714 1.7.75.75 0 1 1-1.072 1.05A2.495 2.495 0 0 1 2 11.5Zm10.5-1h-8a1 1 0 0 0-1 1v6.708A2.486 2.486 0 0 1 4.5 9h8ZM5 12.25a.25.25 0 0 1 .25-.25h3.5a.25.25 0 0 1 .25.25v3.25a.25.25 0 0 1-.4.2l-1.45-1.087a.249.249 0 0 0-.3 0L5.4 15.7a.25.25 0 0 1-.4-.2Z',
+    ],
+    grid: 16,
+  },
+} as const satisfies Record<string, Glyph>;
+
 export const TABLE = {
   d: ['M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M3 8.5h18', 'M3 14.7h18', 'M9 8.5v12.5', 'M15 8.5v12.5'],
 } as const;
@@ -60,13 +92,6 @@ export const EYE = {
 
 export const PEOPLE = {
   d: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M5 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
-} as const;
-
-export const REPOSITORY = {
-  d: [
-    'M10 2v7.751a.25.25 0 0 0 .407.195l2.28-1.834a.5.5 0 0 1 .627 0l2.28 1.834A.25.25 0 0 0 16 9.751V2',
-    'M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20',
-  ],
 } as const;
 
 export const CIRCLE_ARROW_UP = { d: ['M2 12a10 10 0 1 0 20 0a10 10 0 1 0-20 0', 'm16 12-4-4-4 4', 'M12 16V8'] } as const;
@@ -477,11 +502,12 @@ export const EDITOR_GLYPHS = {
 export type IconName = keyof typeof GLYPHS;
 
 export const ICON_LINE_WIDTH = 1.5;
+export const ICON_GRID = 24;
 
-export function glyphSvg({ d, filled = [] }: Glyph): SVGSVGElement {
+export function glyphSvg({ d, filled = [], grid = ICON_GRID }: Glyph): SVGSVGElement {
   const svg = document.createElementNS(SVG, 'svg');
   const attrs = {
-    viewBox: '0 0 24 24',
+    viewBox: `0 0 ${grid} ${grid}`,
     'aria-hidden': 'true',
     focusable: 'false',
     fill: 'none',

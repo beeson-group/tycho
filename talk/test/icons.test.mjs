@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { BAN, CIRCLE_ARROW_UP, EDITOR_GLYPHS, GLOBE, GLYPHS, PEOPLE, REPOSITORY } from '../../web/src/runtime/icons.ts';
+import { BAN, CIRCLE_ARROW_UP, EDITOR_GLYPHS, GLOBE, GLYPHS, ICON_GRID, OCTICONS, PEOPLE } from '../../web/src/runtime/icons.ts';
 import { hasIcon } from '../src/editor/ui/icons.ts';
 
 const SHARED = resolve('../web/src/runtime/icons.ts');
@@ -13,7 +14,7 @@ const filesOf = (folder, kinds = /\.(ts|tsx|js|mjs|py|html)$/) =>
     .filter((path) => path !== SHARED);
 
 test('there is one copy of each icon of the editor and of the runtime', () => {
-  const sets = [GLYPHS, EDITOR_GLYPHS, { people: PEOPLE, circleArrowUp: CIRCLE_ARROW_UP, globe: GLOBE, ban: BAN, repository: REPOSITORY }];
+  const sets = [GLYPHS, EDITOR_GLYPHS, OCTICONS, { people: PEOPLE, circleArrowUp: CIRCLE_ARROW_UP, globe: GLOBE, ban: BAN }];
   const paths = sets.flatMap((set) => Object.entries(set).flatMap(([name, { d, filled = [] }]) => [...d, ...filled].map((path) => [name, path])));
   const own = Object.entries(EDITOR_GLYPHS).map(([name, glyph]) => [JSON.stringify(glyph), name]);
   assert.equal(new Set([...own, ...Object.entries(GLYPHS).map(([name, glyph]) => [JSON.stringify(glyph), name])].map(([glyph]) => glyph)).size, own.length + Object.keys(GLYPHS).length);
@@ -23,6 +24,16 @@ test('there is one copy of each icon of the editor and of the runtime', () => {
     const text = readFileSync(file, 'utf8');
     for (const [name, path] of paths) if (path.length > 12) assert.ok(!text.includes(path), `${file} has a copy of the icon ${name}`);
   }
+});
+
+test('the Octicons are the icons of primer/octicons 19.44.0, filled on their own grid', () => {
+  const digest = (path) => createHash('sha256').update(path).digest('hex').slice(0, 16);
+  assert.deepEqual(Object.entries(OCTICONS).map(([name, { d, filled, grid = ICON_GRID }]) => [name, grid, d.length, filled.map(digest).join()]), [
+    ['octicon-mark-github', 24, 0, 'fd34a5c2908d8dfb'],
+    ['octicon-search', 16, 0, '55e0f899c6e2ea02'],
+    ['octicon-lock', 16, 0, '24a5c7b21684b0dc'],
+    ['octicon-repo', 16, 0, '8dfe109964ae0b7b'],
+  ]);
 });
 
 test('the line width of the icons is written once', () => {

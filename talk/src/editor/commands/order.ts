@@ -386,6 +386,11 @@ function lockTargets(app: App, on: boolean): Element[] {
   return [...new Set([...els, ...locked])];
 }
 
+function allLocked(app: App): boolean {
+  const els = lockTargets(app, false);
+  return els.length > 0 && els.every(locked);
+}
+
 function setLock(app: App, on: boolean, targets: Element[] = lockTargets(app, on)): void {
   const els = targets.filter((el) => locked(el) !== on);
   for (const el of els) app.doc.setTag(el, { attrs: { 'data-locked': on ? '' : null } }, on ? 'lock' : 'unlock');
@@ -421,9 +426,6 @@ export function commands(app: App): Command[] {
     {
       id: 'arrange.lock',
       label: 'Lock',
-      keys: { mac: app.safari ? ['Ctrl+Mod+L', 'Mod+L'] : ['Mod+L', 'Ctrl+Mod+L'], other: ['Mod+L'] },
-      in: ['canvas'],
-      menu: arrange(70, 'lock'),
       enabled: (app) => objectEls(app).some((el) => !locked(el)),
       undoable: true,
       run: (app) => setLock(app, true),
@@ -433,19 +435,22 @@ export function commands(app: App): Command[] {
       label: 'Unlock',
       keys: { mac: app.safari ? ['Ctrl+Mod+Alt+L', 'Mod+Alt+L'] : ['Mod+Alt+L', 'Ctrl+Mod+Alt+L'], other: ['Mod+Shift+L'] },
       in: ['canvas', 'text'],
-      menu: arrange(71, 'lock'),
       enabled: (app) => lockTargets(app, false).some(locked),
       undoable: true,
       run: (app) => setLock(app, false),
     },
     {
       id: 'arrange.toggleLock',
-      label: (app) => (objectEls(app).length && objectEls(app).every(locked) ? 'Unlock' : 'Lock'),
-      listedAs: (app) => (objectEls(app).length && objectEls(app).every(locked) ? 'arrange.unlock' : 'arrange.lock'),
+      label: 'Lock',
+      keys: { mac: app.safari ? ['Ctrl+Mod+L', 'Mod+L'] : ['Mod+L', 'Ctrl+Mod+L'], other: ['Mod+L'] },
+      in: ['canvas'],
+      menu: arrange(70, 'lock'),
       context: ['element'],
-      enabled: (app) => objectEls(app).length > 0,
+      enabled: (app) => lockTargets(app, false).length > 0,
+      checked: allLocked,
+      runsAs: (app) => (allLocked(app) ? 'arrange.unlock' : 'arrange.lock'),
       undoable: true,
-      run: (app) => setLock(app, !objectEls(app).every(locked)),
+      run: (app) => setLock(app, !allLocked(app)),
     },
   );
   return list;

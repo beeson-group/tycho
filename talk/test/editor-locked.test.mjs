@@ -8,8 +8,12 @@ const LEFT_OUT = [
   'file.open', 'file.save', 'file.saveAs', 'file.export.pdf', 'file.export.html', 'file.export.pptx', 'file.print',
   'insert.image', 'insert.video', 'insert.file',
   'file.present', 'file.presentStart', 'play.presenter', 'play.customizePresenter', 'play.rehearse',
-  'arrange.unlock',
+  'arrange.toggleLock',
 ];
+const SETTING = new RegExp([
+  '^(slide\\.(new|width)\\.|text\\.(tone|style|align)\\.|text\\.list\\.(none|ul|ol)$|text\\.uncolor$|media\\.matchMode$)',
+  '^(figure\\.(caption|invert|mode\\.\\w+)$|table\\.header$|line\\.|shape\\.(tone|fill|weight|corner|kind)\\.)',
+].join('|'));
 
 const ELEMENTS = [
   ['a heading', 'h2'],
@@ -45,7 +49,8 @@ const WITHOUT_WEBGL = `{
 const IN_PAGE = `window.locks = {
   ids() {
     const walk = (items) => items.flatMap((i) => ('command' in i ? [i.command] : 'items' in i ? walk(typeof i.items === 'function' ? i.items() : i.items) : []));
-    return [...new Set([...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].flatMap((m) => walk(BeesonEditorShell.menuItems(m.textContent.trim()))))];
+    const bar = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].flatMap((m) => walk(BeesonEditorShell.menuItems(m.textContent.trim())));
+    return [...new Set([...bar, ...app.commands.list().map((c) => c.id).filter((id) => ${SETTING}.test(id))])];
   },
   dialog: () => [...document.querySelectorAll('dialog, [role=dialog]')].some((el) => el.checkVisibility()),
   at: () => JSON.stringify([locks.dialog(), Reveal.getIndices().h, BeesonEditor.selection().map((el) => el.hasAttribute('data-locked')), !!document.querySelector('.beeson-table-bars .range'), document.activeElement?.isContentEditable ? getSelection().toString() : null]),
@@ -103,6 +108,8 @@ describe('a locked element', () => {
     await page.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
     await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await page.evaluate(IN_PAGE);
+    await page.evaluate(`BeesonEditorShell.define({ id: 'test.app', label: 'App', run: (app) => { window.app = app; } })`);
+    await page.evaluate(`BeesonEditor.exec('test.app')`);
   });
   after(async () => { await browser?.close(); });
 
@@ -140,7 +147,7 @@ describe('a locked element', () => {
   });
 
   for (const [name, selector, part] of [...ELEMENTS, ...WORDS.map((x) => [...x, 'words']), ['cells of a table', 'table.tabled td', 'cells']]) {
-    test(`${name}: the markup is the same after each command of the menu bar`, async () => {
+    test(`${name}: the markup is the same after each command of the menu bar and each setting`, async () => {
       const target = `.reveal section.present ${selector}`;
       const hit = async () => {
         const at = await center(page, target);

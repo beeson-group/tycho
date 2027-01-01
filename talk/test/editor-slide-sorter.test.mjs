@@ -711,7 +711,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Arrowhead at Start in the Line pane and in Format > Line writes marker-start alone (${platform})`, async (t) => {
+    test(`Arrowhead at Start in the Line pane writes marker-start alone (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       await exec(page, 'insert.line', { from: { x: 300, y: 500 }, to: { x: 800, y: 500 } });
       await frames(page);
@@ -737,16 +737,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       await frames(page);
       page.source = await render(page);
       assert.ok(page.source.includes(end));
-      await click(page, await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === 'Format').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
-      await frames(page);
-      const sub = await itemAt(page, 'Line');
-      assert.ok(sub, 'Format does not have the submenu Line');
-      await click(page, sub);
-      await frames(page);
-      const item = await itemAt(page, 'Arrowhead at Start');
-      assert.ok(item, 'Format > Line does not list Arrowhead at Start');
-      await click(page, item);
-      await frames(page);
+      await tap(page, 'Arrowhead at Start');
       await byteExact(page, [[end, start]]);
       await roundTrip(page, await render(page));
       assert.deepEqual(page.errors, []);

@@ -620,8 +620,8 @@ export function commands(): Command[] {
     {
       id: 'backdrop.edit',
       label: 'Edit Window',
-      menu: backdropMenu(1),
-      context: ['element'],
+      menu: backdropMenu(9.5),
+      context: ['element', 'canvas'],
       enabled: (app) => has(app) && !!liveOf(targetOf(app, undefined)),
       run: (app, arg) => {
         const el = targetOf(app, arg);
@@ -631,7 +631,7 @@ export function commands(): Command[] {
     {
       id: 'backdrop.fitWindow',
       label: 'Fit Window',
-      menu: backdropMenu(2),
+      menu: backdropMenu(9.6),
       context: ['element'],
       undoable: true,
       enabled: has,
@@ -650,7 +650,7 @@ export function commands(): Command[] {
     {
       id: 'backdrop.preview',
       label: 'Preview',
-      menu: backdropMenu(3),
+      menu: backdropMenu(9.7),
       context: ['element'],
       enabled: (app) => has(app) && !!liveOf(targetOf(app, undefined)),
       run: (app, arg) => {

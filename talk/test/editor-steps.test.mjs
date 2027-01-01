@@ -461,7 +461,7 @@ describe('Play From, code line steps, and Delay', () => {
       assert.equal(await dimmed(page), 6);
       await clickText(page, at);
       await frames(page);
-      assert.equal(await page.evaluate(`window.BeesonEditor.state('steps.playFrom').label`), 'Play From Selected Step');
+      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-side .play').title`), 'Play From Step 2');
       assert.deepEqual((await stepRows(page)).filter((r) => r.selected).map((r) => r.kind), ['Lines 5–7']);
       assert.equal(await page.evaluate(`window.BeesonEditor.state('code.small').enabled`), true);
       await press(page, 'Delete');
@@ -829,7 +829,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       await roundTrip(page, expected);
       assert.equal(await style(page, 'p:nth-of-type(2)', 'opacity'), '1');
       await recordPreview(page, `[...document.querySelectorAll('.reveal section.present p')].map((p) => getComputedStyle(p).opacity)`);
-      await page.evaluate(`Promise.resolve(window.BeesonEditor.exec('steps.preview')).then(() => true)`);
+      await page.evaluate(`Promise.resolve(window.BeesonEditor.exec('preview.steps', { step: 0 })).then(() => true)`);
       const played = await previewFrames(page);
       const seen = [0, 1, 2, 3].map((k) => played.find((f) => f.step === String(k))?.read);
       assert.ok(seen.every(Boolean), `the preview did not draw each of its steps 0 to 3: ${js(played.map((f) => f.step))}`);

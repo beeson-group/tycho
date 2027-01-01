@@ -28,7 +28,7 @@ function installSpelling(app: App): void {
   app.commands.define({
     id: 'edit.spelling',
     label: 'Check Spelling While Typing',
-    menu: { bar: 'Edit', group: 'substitutions', order: 80, submenu: 'Spelling and Grammar' },
+    menu: { bar: 'Edit', group: 'substitutions', order: 80 },
     checked: () => on,
     run: () => {
       on = !on;

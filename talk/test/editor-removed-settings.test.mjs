@@ -146,7 +146,7 @@ test('the description of an image is displayed nowhere in the editor, which does
   await frames(page);
   const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((label) => label.textContent)`);
   assert.deepEqual(await page.evaluate(TOLD), []);
-  assert.ok(items.includes('Edit Mask') && !items.some((item) => /alt text|decorative/i.test(item)), items.join(' | '));
+  assert.ok(items.includes('Crop') && !items.some((item) => /alt text|decorative/i.test(item)), items.join(' | '));
   await press(page, 'Escape');
   await page.evaluate(`window.BeesonEditor.exec('find.open', 'Curves &')`);
   await frames(page);

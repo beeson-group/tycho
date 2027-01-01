@@ -842,7 +842,7 @@ describe('locked figure menus, code line steps, and readouts', () => {
     page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => ({ label: i.querySelector('.label')?.textContent ?? '', dimmed: i.getAttribute('aria-disabled') === 'true' }))`);
 
   for (const platform of PLATFORMS) {
-    test(`the menus of a locked figure offer Unlock and dim Delete (${platform})`, async (t) => {
+    test(`the menus of a locked figure check Lock and dim Delete (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       await click(page, IMG);
       await press(page, 'Mod+L');
@@ -851,20 +851,18 @@ describe('locked figure menus, code line steps, and readouts', () => {
       await click(page, IMG, { button: 'right' });
       await frames(page);
       const items = await menuItems(page);
-      const lock = items.find((i) => /^(Un)?[Ll]ock$/.test(i.label));
-      assert.equal(lock?.label, 'Unlock', `the context menu of the locked figure reads ${js(items)}`);
-      assert.equal(lock.dimmed, false);
+      assert.equal(items.find((i) => i.label === 'Lock')?.dimmed, false, `the context menu of the locked figure reads ${js(items)}`);
       assert.equal(items.find((i) => i.label === 'Delete')?.dimmed, true, `Delete is enabled on the locked figure: ${js(items)}`);
       await press(page, 'Escape');
       await frames(page);
       assert.equal((await state(page, 'element.delete')).enabled, false, 'Delete of the Edit menu is enabled on the locked figure');
-      assert.equal((await state(page, 'arrange.unlock')).enabled, true, 'Unlock of the Arrange menu is dimmed on the locked figure');
-      assert.equal((await state(page, 'arrange.lock')).enabled, false, 'Lock of the Arrange menu is enabled on the locked figure');
+      const lock = await state(page, 'arrange.toggleLock');
+      assert.deepEqual([lock.enabled, lock.checked], [true, true], 'Lock of the Arrange menu is not enabled with a check on the locked figure');
       await click(page, IMG, { button: 'right' });
       await frames(page);
-      await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Unlock')?.click()`);
+      await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Lock')?.click()`);
       await frames(page);
-      assert.ok(await page.evaluate(`!document.querySelector('.reveal section.present [data-locked]')`), 'Unlock does not unlock the image');
+      assert.ok(await page.evaluate(`!document.querySelector('.reveal section.present [data-locked]')`), 'a second click on Lock does not unlock the image');
       assert.deepEqual(page.errors, []);
     });
 

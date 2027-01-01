@@ -188,10 +188,11 @@ export class SyncTalk {
       const { device } = this;
       const flight = device!.takeOff();
       if (!flight || flight.answer) return false;
+      const { client } = device!;
       if (this.sent?.flight.seq !== flight.seq) this.sent = await this.sealed(flight);
       const { base, box } = this.sent;
       try {
-        const path = `talks/${this.id}/changes?client=${device!.client}&seq=${flight.seq}&base=${base}`;
+        const path = `talks/${this.id}/changes?client=${client}&seq=${flight.seq}&base=${base}`;
         flight.answer = (await this.account.json<{ n: number }>('POST', path, box)).n;
         return true;
       } catch (e) {

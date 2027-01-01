@@ -28,6 +28,22 @@ const MARK_DRAWN = `(() => {
   }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-drawn'] });
 })()`;
 
+const MARK_BOXES = `(() => {
+  const box = (name) => performance.mark('box', { detail: name });
+  for (const [type, names] of [[Element, ['getBoundingClientRect', 'getClientRects', 'checkVisibility']], [Range, ['getBoundingClientRect', 'getClientRects']]]) {
+    for (const name of names) {
+      const read = type.prototype[name];
+      type.prototype[name] = function (...given) { box(name); return read.apply(this, given); };
+    }
+  }
+  for (const type of [Element, HTMLElement]) {
+    for (const name of ['offsetWidth', 'offsetHeight', 'offsetLeft', 'offsetTop', 'offsetParent', 'clientWidth', 'clientHeight', 'scrollWidth', 'scrollHeight']) {
+      const own = Object.getOwnPropertyDescriptor(type.prototype, name);
+      if (own) Object.defineProperty(type.prototype, name, { ...own, get() { box(name); return own.get.call(this); } });
+    }
+  }
+})()`;
+
 async function traced(page, fn) {
   const includedCategories = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.stack', 'blink.user_timing'];
   await page.send('Tracing.start', { transferMode: 'ReturnAsStream', traceConfig: { includedCategories } });
@@ -49,6 +65,8 @@ const within = (task, e) => e.pid === task.pid && e.tid === task.tid && e.ts >= 
 const stackOf = (e) => e.args.beginData?.stackTrace ?? [];
 const forcedIn = (events, task) => events.filter((e) => LAYOUTS.includes(e.name) && e.ph === 'X' && stackOf(e).length && within(task, e));
 const told = (e) => `${e.name} of ${e.args.elementCount ?? e.args.beginData?.totalObjects} from ${stackOf(e).slice(0, 4).map((f) => f.functionName || 'a listener').join(' < ')}`;
+const detailOf = (e) => JSON.parse(e.args.data?.detail ?? e.args.detail ?? 'null');
+const boxesIn = (events, task) => events.filter((e) => e.name === 'box' && e.cat.includes('blink.user_timing') && within(task, e)).map(detailOf);
 const tasksOf = (events) => events.filter((e) => e.name === 'RunTask' && e.ph === 'X');
 
 async function open(t, hash = '', scripts = []) {
@@ -59,18 +77,20 @@ async function open(t, hash = '', scripts = []) {
   return { page, go };
 }
 
-test('a thumbnail of the Navigator is drawn without a forced layout', async (t) => {
-  const { page, go } = await open(t, '#/8', [MARK_DRAWN]);
+test('a thumbnail of the Navigator is drawn without a forced layout and without a box that is read', async (t) => {
+  const { page, go } = await open(t, '#/8', [MARK_DRAWN, MARK_BOXES]);
   const events = await traced(page, async () => {
     await go();
     await page.waitFor(FILLED, 30000);
   });
   const marks = events.filter((e) => e.name === 'drawn' && e.cat.includes('blink.user_timing'));
-  const plain = marks.map((e) => ({ e, ...JSON.parse(e.args.data?.detail ?? e.args.detail ?? '{}') })).filter((m) => !m.measured);
+  const plain = marks.map((e) => ({ e, ...detailOf(e) })).filter((m) => !m.measured);
   assert.ok(plain.length >= 5, `only ${plain.length} thumbnails without a figure to measure are drawn`);
   const tasks = tasksOf(events);
   const forced = plain.flatMap(({ e, slide }) => forcedIn(events, tasks.find((task) => within(task, e))).map((f) => `slide ${slide}: ${told(f)}`));
   assert.deepEqual(forced, []);
+  const boxes = plain.flatMap(({ e, slide }) => boxesIn(events, tasks.find((task) => within(task, e))).map((name) => `slide ${slide}: ${name}`));
+  assert.deepEqual(boxes, []);
   assert.deepEqual(page.errors, []);
 });
 

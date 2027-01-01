@@ -981,7 +981,7 @@ export class Thumbs extends Pictures {
   private due(): { slides: Element[]; rank: number } {
     const waiting = [...this.hosts].filter(([slide]) => this.dirty.has(slide));
     const urgent = waiting.map(([slide]) => slide).filter((slide) => this.urgent(slide) || this.expected(slide));
-    if (urgent.length) return { slides: urgent, rank: urgent.some((slide) => this.turn(slide) === 0) ? 3 : 2 };
+    if (urgent.length) return { slides: urgent, rank: urgent.some((slide) => this.turn(slide) < 2) ? 3 : 2 };
     const current = this.app.current();
     const rendered = (host: HTMLElement) => this.listShown && !this.folded.has(host);
     const early = (slide: Element) => this.wanted.has(slide) && !(slide === current && this.drawings.has(slide)) && (this.deckShown ??= this.app.slides().checkVisibility());

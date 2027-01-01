@@ -1,5 +1,5 @@
 (window.beesonFigures ??= {})["tcolorbox"] = {
-  "hash": "c04328ef8acb5613",
+  "hash": "696c5568c7683181",
   "width": 536.13,
   "height": 177.89,
   "scale": 1,

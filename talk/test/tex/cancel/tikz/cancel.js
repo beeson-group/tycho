@@ -1,5 +1,5 @@
 (window.beesonFigures ??= {})["cancel"] = {
-  "hash": "3645d0b18d40c780",
+  "hash": "d5e0c5df7d055572",
   "width": 250.31,
   "height": 82.42,
   "scale": 1,

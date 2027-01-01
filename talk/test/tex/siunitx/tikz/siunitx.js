@@ -1,5 +1,5 @@
 (window.beesonFigures ??= {})["siunitx"] = {
-  "hash": "b2e77e2c9b8cbbb2",
+  "hash": "3bf1d2683192227c",
   "width": 753.6,
   "height": 60.31,
   "scale": 1,

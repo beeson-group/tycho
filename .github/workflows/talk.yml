@@ -55,7 +55,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           talk=true
-          if [ "$EVENT" = pull_request ] && git diff --quiet HEAD^1 HEAD -- talk .github/workflows/talk.yml .github/workflows/talk-release.yml web/src/runtime/icons.ts; then talk=false; fi
+          if [ "$EVENT" = pull_request ] && git diff --quiet HEAD^1 HEAD -- talk .github/workflows/talk.yml .github/workflows/talk-release.yml web/src/runtime/icons.ts web/src/runtime/colors.ts; then talk=false; fi
           echo "talk=$talk" >> "$GITHUB_OUTPUT"
 
   test:

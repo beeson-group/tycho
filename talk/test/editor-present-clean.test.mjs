@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { launch as launchDriver } from '../scripts/webdriver.mjs';
+import { COVER_LIMIT } from '../src/cover-limit.ts';
 import { TALK } from './helpers/client.mjs';
 import { frames, press } from './helpers/editor.mjs';
 import { managed } from './helpers/managed.mjs';
@@ -48,6 +49,7 @@ const PLAIN = { dark: [5, 5, 5], light: [250, 248, 243] };
 const SHOW = `document.querySelector('.beeson-edit-show iframe')?.contentWindow`;
 const PRESENT = `void window.BeesonEditor.exec('file.present')`;
 const FINISHED = `!!document.querySelector('.beeson-edit-show iframe.finished') && !${SHOW}.document.body.getAnimations().length`;
+const COVERED = `!document.querySelector('.beeson-edit-show iframe.finished')`;
 const GONE = `!document.querySelector('.beeson-edit-show')`;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -198,12 +200,18 @@ test('the slide is displayed after five seconds when a file is never answered, a
   for (const part of ['an image', 'the formulas', 'the scripts of the deck']) {
     talk.hold(PARTS[part]);
     await page.evaluate('(Reveal.slide(2), true)');
-    const start = Date.now();
+    await page.evaluate(`window.__waited = new Promise((done) => {
+      const start = performance.now();
+      const observer = new MutationObserver(() => {
+        if (!${COVERED}) done(performance.now() - start), observer.disconnect();
+      });
+      observer.observe(document.body, { subtree: true, childList: true, attributeFilter: ['class'] });
+    }), true`);
     await page.evaluate(PRESENT);
+    await page.waitFor(`!!${SHOW}`);
     await talk.askedFor(PARTS[part]);
-    await sleep(3500 - (Date.now() - start));
-    assert.equal(await shot(page), 0, part);
-    await page.waitFor(`!!document.querySelector('.beeson-edit-show iframe.finished')`, 3500);
+    for (let seen = await shot(page); await page.evaluate(COVERED); seen = await shot(page)) assert.equal(seen, 0, part);
+    assert.ok((await page.evaluate('window.__waited')) >= COVER_LIMIT, part);
     if (part !== 'the scripts of the deck') {
       await page.waitFor(`${SHOW}.Reveal.getCurrentSlide().querySelector('h2').checkVisibility({ opacityProperty: true, visibilityProperty: true }) && ${FINISHED}`, 2000);
       assert.ok((await shot(page)) > 100, part);

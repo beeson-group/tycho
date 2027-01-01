@@ -782,17 +782,20 @@ describe('a Height that no whole width gives', () => {
       });
     }
 
-    test(`a typed Height that no width gives is solved in less than 100 ms on slide 5, and undone, redone, and saved byte for byte (${platform})`, async (t) => {
+    test(`a typed Height that no width gives is solved with fewer than 100 layouts of slide 5, and undone, redone, and saved byte for byte (${platform})`, async (t) => {
       const page = await load(t, platform, 'test-deck.html', FIGURES);
       await click(page, IMG);
       await sleep(100);
-      const times = [];
+      await page.send('Performance.enable');
+      const layouts = async () => (await page.send('Performance.getMetrics')).metrics.find((m) => m.name === 'LayoutCount').value;
       for (const h of [200, 422, 496, 437]) {
-        times.push(await page.evaluate(`(() => { const t0 = performance.now(); window.BeesonEditor.exec('arrange.setSize', { h: ${h} }); return performance.now() - t0; })()`));
+        const before = await layouts();
+        await page.evaluate(`(window.BeesonEditor.exec('arrange.setSize', { h: ${h} }), true)`);
+        const count = (await layouts()) - before;
+        assert.ok(count < 100, `a typed height of ${h} took ${count} layouts`);
         await undo(page);
         await byteExact(page);
       }
-      assert.ok(Math.min(...times) < 100, `a typed height took ${times.map((x) => x.toFixed(0)).join(', ')} ms`);
       await typeField(page, 'height', 422);
       const edited = await render(page);
       await undo(page);

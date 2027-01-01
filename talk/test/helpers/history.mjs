@@ -26,23 +26,26 @@ export const timeIn = (page, t) => page.evaluate(`new Date(${t}).toLocaleTimeStr
 export const versionsOf = (page) => page.evaluate(`${C}.transport.get('history', { token: ${C}.token }).then((a) => a.versions)`);
 export const nameNow = (page, name) => callIn(page, `function (name) { return ${C}.transport.post('history/current/name', { token: ${C}.token, name }); }`, name);
 
-const MIDDLE = `function (selector, text) {
-  const e = [...document.querySelectorAll(selector)].find((x) => x.textContent === text && x.getClientRects().length);
-  e?.scrollIntoView({ block: 'nearest' });
-  const r = e?.getBoundingClientRect();
-  return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+const WITH_TEXT = '[...document.querySelectorAll(selector)].find((e) => e.textContent === text && e.getClientRects().length)';
+
+const AIM = (element) => `function (selector, text) {
+  const target = ${element};
+  if (!target) return null;
+  target.scrollIntoView({ block: 'nearest' });
+  const aim = (window.__aim = new AbortController());
+  const only = (ev) => {
+    if (ev.type === 'pointerdown') aim.missed = !target.contains(ev.target);
+    if (aim.missed) ev.stopImmediatePropagation(), ev.preventDefault();
+  };
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) window.addEventListener(type, only, { capture: true, signal: aim.signal });
+  const r = target.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }`;
 
 export async function tapOn(page, target) {
-  if (Array.isArray(target)) await click(page, await waitIn(page, MIDDLE, target));
-  else await tapAt(page, target);
-}
-
-async function tapAt(page, expression) {
-  await page.waitFor(`!!(${expression})`);
-  await page.evaluate(`(${expression}).scrollIntoView({ block: 'nearest' }), true`);
-  const point = await page.evaluate(`(() => { const r = (${expression}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  await click(page, point);
+  const [element, texts] = Array.isArray(target) ? [WITH_TEXT, target] : [target, []];
+  do await click(page, await waitIn(page, AIM(element), texts));
+  while (await page.evaluate('window.__aim?.abort(), window.__aim?.missed === true'));
 }
 
 export async function openPane(page) {

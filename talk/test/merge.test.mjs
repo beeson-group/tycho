@@ -6,6 +6,7 @@ import { Replica } from '../src/session/replica.ts';
 import { wholeElements } from '../src/session/client/conflicts.ts';
 import { mergeRun } from '../src/session/run.ts';
 import { tokenize } from '../src/editor/tokens.ts';
+import { blocksOf } from './helpers/blocks.mjs';
 import { assertLinear } from './helpers/growth.mjs';
 
 const session = (base, ours, all, twice = false) => mergeTexts(base, apply(base, all), apply(base, ours), !twice);
@@ -290,6 +291,7 @@ test('the merge of an apply in a session gives the text of the authority for pai
 });
 
 const keyed = (text) => text.replace(/(<p>|^)([^<]{10})/, '$1$2K');
+const merged = (base, theirs) => blocksOf(() => mergeTexts(base, theirs, keyed(base)));
 const PROSE = 'The spacecraft leaves the halo orbit near the second Lagrange point and follows the stable manifold toward the Moon. ';
 const PARA = 'A low energy transfer from the Earth to the Moon uses the manifolds of the halo orbits of L1 and L2. '.repeat(3).slice(0, 300);
 
@@ -361,31 +363,10 @@ test('the merge of an apply in a session keeps a long paste and two phrases of a
 test('the merge of a paste far over the cells of the search for a run in common and a key of another person costs no more than a paste at the cap', () => {
   const wrap = (p) => `<section>\n  <h2>Two</h2>\n  ${p}\n</section>\n`;
   const rep = (s, n) => s.repeat(Math.ceil(n / s.length)).slice(0, n);
-  const cost = (n) => {
-    const f = wrap(`<p>${PARA}</p>`), t = wrap(`<p>${rep(PROSE, n)}${PARA}C</p>`), s = keyed(f);
-    mergeTexts(f, t, s);
-    const times = [];
-    for (let i = 0; i < 7; i++) {
-      const t0 = performance.now();
-      mergeTexts(f, t, s);
-      times.push(performance.now() - t0);
-    }
-    return times.sort((a, b) => a - b)[3];
-  };
-  const cap = () => {
-    const f = wrap(`<p>${PARA}</p>`), t = wrap(`<p>${rep(PROSE, 3_194)}${PARA.replace('Earth', 'earth')}C</p>`), s = keyed(f);
-    mergeTexts(f, t, s);
-    const times = [];
-    for (let i = 0; i < 7; i++) {
-      const t0 = performance.now();
-      mergeTexts(f, t, s);
-      times.push(performance.now() - t0);
-    }
-    return times.sort((a, b) => a - b)[3];
-  };
-  let ratio = Infinity;
-  for (let i = 0; i < 3 && ratio >= 4; i++) ratio = cost(55_000) / cap();
-  assert.ok(ratio < 4, `a paste of 55,000 characters costs ${ratio.toFixed(1)} times one of 3,194 at the cap`);
+  const f = wrap(`<p>${PARA}</p>`);
+  const far = merged(f, wrap(`<p>${rep(PROSE, 55_000)}${PARA}C</p>`));
+  const cap = merged(f, wrap(`<p>${rep(PROSE, 3_194)}${PARA.replace('Earth', 'earth')}C</p>`));
+  assert.ok(far < 1.5 * cap, `a paste of 55,000 characters runs ${far} blocks, and one of 3,194 at the cap ${cap}`);
 });
 
 test('the changes of a deck whose lines are all indented anew cost about as much per slide at 2,400 slides as at 300', () => {
@@ -394,19 +375,8 @@ test('the changes of a deck whose lines are all indented anew cost about as much
     for (let i = 0; i < n; i++) s += `<section>\n  <h2>Slide ${i}</h2>\n  <p>Text ${i}</p>\n</section>\n`;
     return `${s}</div></div></body></html>\n`;
   };
-  const cost = (n) => {
-    const a = deck(n), b = a.replace(/^ {2}</gm, '    <');
-    const times = [];
-    for (let i = 0; i < 3; i++) {
-      const t0 = performance.now();
-      changes(a, b);
-      times.push(performance.now() - t0);
-    }
-    return times.sort((x, y) => x - y)[1];
-  };
-  let ratio = Infinity;
-  for (let i = 0; i < 3 && ratio >= 16; i++) ratio = cost(2_400) / cost(300);
-  assert.ok(ratio < 16, `the changes of 2,400 slides cost ${ratio.toFixed(1)} times those of 300, where 8 is the ratio of their sizes`);
+  const [few, many] = [300, 2_400].map((n) => blocksOf(() => changes(deck(n), deck(n).replace(/^ {2}</gm, '    <'))));
+  assert.ok(many < 8 * few, `the changes of 2,400 slides run ${many} blocks, and those of 300 slides ${few}`);
 });
 
 test('the merge of an apply in a session keeps an insertion of another person two letters after an unread deletion of the person whose letters repeat after it', () => {
@@ -541,50 +511,21 @@ test('random edits of two people in the words of one paragraph, with formats put
 test('the merge of a chain of parts that the Myers algorithm cannot diff and a key of another person costs no more than a paste at the cap', () => {
   const wrap = (p) => `<section>\n  <h2>Two</h2>\n  ${p}\n</section>\n`;
   const rep = (s, n) => s.repeat(Math.ceil(n / s.length)).slice(0, n);
-  const median = (f, t) => {
-    const s = keyed(f);
-    mergeTexts(f, t, s);
-    const times = [];
-    for (let i = 0; i < 7; i++) {
-      const t0 = performance.now();
-      mergeTexts(f, t, s);
-      times.push(performance.now() - t0);
-    }
-    return times.sort((a, b) => a - b)[3];
-  };
   const letters = Array.from({ length: 40 }, (_, i) => String.fromCharCode(0x4e00 + i));
-  const chain = () => median(wrap(`<p>${letters.join('U')}U</p>`), wrap(`<p>${letters.join('V')}V${'V'.repeat(500)}</p>`));
-  const cap = () => median(wrap(`<p>${PARA}</p>`), wrap(`<p>${rep(PROSE, 3_194)}${PARA.replace('Earth', 'earth')}C</p>`));
-  let ratio = Infinity;
-  for (let i = 0; i < 3 && ratio >= 4; i++) ratio = chain() / cap();
-  assert.ok(ratio < 4, `the chain costs ${ratio.toFixed(1)} times a paste of 3,194 characters`);
+  const chain = merged(wrap(`<p>${letters.join('U')}U</p>`), wrap(`<p>${letters.join('V')}V${'V'.repeat(500)}</p>`));
+  const cap = merged(wrap(`<p>${PARA}</p>`), wrap(`<p>${rep(PROSE, 3_194)}${PARA.replace('Earth', 'earth')}C</p>`));
+  assert.ok(chain < 1.5 * cap, `the chain runs ${chain} blocks, and a paste of 3,194 characters ${cap}`);
 });
 
 test('the merge of a paste into a paragraph of 32,000 units of a short period and a key of another person costs no more than a paste at the cap', () => {
   const wrap = (p) => `<section>\n  <h2>Two</h2>\n  <p>${p}</p>\n</section>\n`;
   const rep = (s, n) => s.repeat(Math.ceil(n / s.length)).slice(0, n);
-  const median = (f, t) => {
-    const s = keyed(f);
-    mergeTexts(f, t, s);
-    const times = [];
-    for (let i = 0; i < 7; i++) {
-      const t0 = performance.now();
-      mergeTexts(f, t, s);
-      times.push(performance.now() - t0);
-    }
-    return times.sort((a, b) => a - b)[3];
-  };
-  const cap = () => median(wrap(PARA), wrap(`${rep(PROSE, 3_194)}${PARA.replace('Earth', 'earth')}C`));
+  const cap = merged(wrap(PARA), wrap(`${rep(PROSE, 3_194)}${PARA.replace('Earth', 'earth')}C`));
   const m = 32_000;
   for (const [unit, q] of [['a', `b${'a'.repeat(m - 2)}b`], ['- ', rep(' -', m)], ['&nbsp;', rep('nbsp;&', m)]]) {
     const p = rep(unit, m);
-    const a = wrap(p), b = wrap('Z' + p.slice(0, m / 2) + q + p.slice(m / 2) + 'Y');
-    let ratio = Infinity, ms = 0;
-    for (let i = 0; i < 3 && ratio >= 4; i++) {
-      ms = median(a, b);
-      ratio = ms / cap();
-    }
-    assert.ok(ratio < 4, `${JSON.stringify(unit)}: ${ms.toFixed(1)} ms, ${ratio.toFixed(1)} times a paste of 3,194 characters`);
+    const cost = merged(wrap(p), wrap('Z' + p.slice(0, m / 2) + q + p.slice(m / 2) + 'Y'));
+    assert.ok(cost < 1.5 * cap, `${JSON.stringify(unit)} runs ${cost} blocks, and a paste of 3,194 characters ${cap}`);
   }
 });
 

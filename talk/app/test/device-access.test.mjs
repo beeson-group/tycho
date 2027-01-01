@@ -80,7 +80,7 @@ test('the name and the email of the git config are kept, also when the person ha
 test('without a sign-in a push ends with an error and asks for nothing', TIME, async (t) => {
   const on = await inside(t, { account: null });
   const asked = join(on.root, 'asked');
-  const asks = program(join(on.root, 'asks'), `touch '${asked}'`, 'echo ann');
+  const asks = program(join(on.root, 'asks'), `: > '${asked}'`, 'echo ann');
   writeFileSync(join(on.home, '.gitconfig'), `[user]\n\tname = Ann\n\temail = ann@example.com\n[core]\n\taskPass = ${asks}\n[credential]\n\thelper = ${asks}\n`);
   on.git(on.root, 'init', '-q', '-b', 'main', on.dir);
   on.git(on.dir, 'remote', 'add', 'origin', `${on.site.url}/ann/talk.git`);
@@ -99,6 +99,7 @@ test('a push to a server that does not answer ends', TIME, async (t) => {
   on.site.state.stalled = true;
   const { env, ...git } = await findGit();
   useGit({ ...git, env: { ...env, GIT_HTTP_LOW_SPEED_TIME: '1' } }, async () => ANN);
+  assert.equal(gitEnv().GIT_HTTP_LOW_SPEED_TIME, '1');
   await assert.rejects(on.sync(), /too slow/i);
 });
 
@@ -151,7 +152,7 @@ for (const [where, options] of [
     const made = talkIn(on.root, 'made');
     on.git(made, 'init', '-q', '-b', 'main');
     writeFileSync(join(made, '.gitattributes'), '*.mp4 filter=lfs diff=lfs merge=lfs -text\n');
-    for (const name of ['a b.mp4', '[c].mp4']) writeFileSync(join(made, name), POINTER(5));
+    for (const name of ['a b.mp4', '[c].mp4', 'c.mp4', 'old.bin']) writeFileSync(join(made, name), POINTER(5));
     writeFileSync(join(made, 'raw.mp4'), 'raw');
     writeFileSync(join(made, 'notes.txt'), 'one\n');
     on.git(made, 'add', '-A');
@@ -168,8 +169,9 @@ for (const [where, options] of [
       await started.running.gitAutoBackup.tick(Date.now() + minutes * 60_000);
       return on.git(remote, 'log', '-1', '--name-only', '--format=%an', 'main').split('\n').filter(Boolean);
     };
-    for (const name of ['a b.mp4', '[c].mp4', 'raw.mp4', 'new.mp4', 'notes.txt']) writeFileSync(join(dir, name), 'changed');
-    assert.deepEqual(await backup(20), ['Ann Lee', '.gitignore', 'new.mp4', 'notes.txt', 'raw.mp4']);
+    for (const name of ['a b.mp4', '[c].mp4', 'raw.mp4', 'new.mp4', 'notes.txt', 'old.bin']) writeFileSync(join(dir, name), 'changed');
+    writeFileSync(join(dir, 'c.mp4'), POINTER(7));
+    assert.deepEqual(await backup(20), ['Ann Lee', '.gitignore', 'c.mp4', 'new.mp4', 'notes.txt', 'old.bin', 'raw.mp4']);
     assert.equal(on.git(remote, 'show', 'main:a b.mp4'), POINTER(5).trim());
     assert.equal(readFileSync(join(dir, 'a b.mp4'), 'utf8'), 'changed');
     writeFileSync(join(dir, 'a b.mp4'), POINTER(6));

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, frames, press, render, saveAndReopen, selectFigure } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, press, render, saveAndReopen, selectFigure, showPane } from './helpers/editor.mjs';
 
 const SHOWN_AT = `(() => { const heading = (s) => s?.querySelector('h1, h2')?.textContent; const shown = document.querySelector('dialog.beeson-edit-presenter .shot.current .pic')?.shadowRoot?.querySelector('.slides > section'); return [...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => heading(s) === heading(shown)) + 1; })()`;
 
@@ -115,8 +115,7 @@ describe('the end of Present past its last slide', () => {
     test(`the Caption switch of the Image pane shows an empty caption, which Caption takes off again (${platform})`, async (t) => {
       const page = await load(t, platform, 0, 'test/pages/editor-multi.html');
       await selectFigure(page, 'img.for-light');
-      await click(page, await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === 'Image'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
-      await frames(page);
+      await showPane(page, 'image');
       await clickText(page, await switchAt(page));
       await sleep(150);
       const shown = `!!document.querySelector('figure > figcaption')`;

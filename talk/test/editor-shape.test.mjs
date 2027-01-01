@@ -5,7 +5,7 @@ import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { declarationProblem, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { ELEMENT_KINDS, elementText } from '../src/editor/model/templates.ts';
-import { byteExact, click, clickText, drag, frames, places, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, panes, places, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
 import { shapePath } from '../src/shapes.ts';
 
 describe('shapes made by Insert > Shape', () => {
@@ -109,7 +109,7 @@ describe('shapes made by Insert > Shape', () => {
       assert.deepEqual(rect, [300, 400, 500, 200]);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
       await frames(page);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].map((b) => b.textContent)`), ['Shape', 'Arrange']);
+      assert.deepEqual(await panes(page), ['shape', 'arrange']);
       await inScope(page);
       await undo(page);
       await byteExact(page);
@@ -229,7 +229,7 @@ describe('shapes made by Insert > Shape', () => {
       assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 2);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
       await frames(page);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].map((b) => b.textContent)`), ['Shape', 'Arrange']);
+      assert.deepEqual(await panes(page), ['shape', 'arrange']);
       const source = await render(page);
       const steps = [
         ['shape.tone.accent', 'shape rounded tone-accent'],
@@ -302,8 +302,7 @@ describe('shapes made by Insert > Shape', () => {
       await frames(page);
       await press(page, 'Escape');
       await frames(page);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].map((b) => b.textContent)`), ['Shape', 'Text', 'Arrange']);
-      await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Shape').click()`);
+      assert.deepEqual(await panes(page), ['shape', 'text', 'arrange']);
       await caretBack(page);
       const words = await page.evaluate(`(() => { const el = Reveal.getCurrentSlide().querySelector('.shape'), p = el.querySelector('p'); const a = el.getBoundingClientRect(), b = p.getBoundingClientRect(); return { dx: Math.round(b.left + b.width / 2 - a.left - a.width / 2), dy: Math.round(b.top + b.height / 2 - a.top - a.height / 2), size: getComputedStyle(p).fontSize }; })()`);
       assert.deepEqual(words, { dx: 0, dy: 0, size: '48px' });
@@ -560,9 +559,8 @@ describe('the Text pane on the words of shapes', () => {
   async function disabledInText(page) {
     if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
     await frames(page);
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Text').click()`);
-    await frames(page);
-    return page.evaluate(`[...document.querySelectorAll('${PANEL} button')].filter((b) => !b.closest('.ed-tabs') && b.offsetParent && b.disabled).map((b) => b.dataset.command ?? b.title ?? b.textContent)`);
+    await showPane(page, 'text');
+    return page.evaluate(`[...document.querySelectorAll('${PANEL} [data-pane="text"] button')].filter((b) => b.offsetParent && b.disabled).map((b) => b.dataset.command ?? b.title ?? b.textContent)`);
   }
 
   async function chooseStyle(page, style) {
@@ -661,9 +659,8 @@ describe('the Text pane on the words of shapes', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a style of the Text pane keeps a selected shape selected, and the tabs and the other parts stay in place, on ${platform}`, async () => {
+    if (platform === 'other') test(`a style of the Text pane keeps a selected shape selected, and the panes and the other parts stay in place, on ${platform}`, async () => {
       const page = await shapePage(platform, WORDS);
-      const tabs = () => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].map((b) => b.textContent)`);
       await clickShape(page);
       await disabledInText(page);
       const before = await places(page, '[aria-label="Paragraph Style"] .value');
@@ -672,7 +669,7 @@ describe('the Text pane on the words of shapes', () => {
         await chooseStyle(page, style);
         await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', words)]]);
         assert.deepEqual(await selected(page), ['div.shape.rounded.tone-accent'], `the selection after ${style}`);
-        assert.deepEqual(await tabs(), ['Shape', 'Text', 'Arrange'], `the tabs after ${style}`);
+        assert.deepEqual(await panes(page), ['shape', 'text', 'arrange'], `the panes after ${style}`);
         assert.deepEqual(await places(page, '[aria-label="Paragraph Style"] .value'), before, `a part is moved by ${style}`);
       }
       await exec(page, 'text.style.subheading');
@@ -1251,7 +1248,6 @@ describe('a text color chosen on a selected shape', () => {
   const r = s.getBoundingClientRect(), k = r.width / s.offsetWidth;
   return { x: r.left + ${x} * k, y: r.top + ${y} * k };
 })()`);
-  const tab = (page, name) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === ${JSON.stringify(name)})?.click()`);
   const swatch = (page, id) => page.evaluate(`document.querySelector('${PANEL} [data-command="${id}"]')?.getAttribute('aria-pressed') ?? null`);
   const colors = (page) => page.evaluate(`[...Reveal.getCurrentSlide().querySelectorAll('.shape p')].map((p) => getComputedStyle(p.querySelector('span') ?? p).color)`);
   const shapeColor = (page) => page.evaluate(`getComputedStyle(Reveal.getCurrentSlide().querySelector('.shape')).color`);
@@ -1278,7 +1274,7 @@ describe('a text color chosen on a selected shape', () => {
     assert.deepEqual(await colors(page), words);
     assert.equal((await state(page, 'text.tone.blue')).checked, true);
     assert.equal((await state(page, 'shape.tone.blue')).checked, true);
-    await tab(page, 'Text');
+    await showPane(page, 'text');
     await frames(page);
     assert.equal(await swatch(page, 'text.tone.blue'), 'true');
     assert.equal(await swatch(page, 'text.tone.accent'), 'false');

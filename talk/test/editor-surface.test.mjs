@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, center, click, drag, frames, press, render, saveAndReopen, state, type, undo } from './helpers/editor.mjs';
+import { byteExact, center, click, drag, frames, panes, press, render, saveAndReopen, state, type, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -90,7 +90,7 @@ for (const platform of PLATFORMS) {
     assert.ok(Math.abs(turned.azimuth + 60) > 10, `the azimuth is ${turned.azimuth}`);
     assert.ok(turned.elevation > 32);
     await byteExact(page);
-    assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes').dataset.pane`), 'surface');
+    assert.deepEqual(await panes(page), ['surface', 'arrange']);
     assert.equal(await page.evaluate(`document.querySelector('${PANEL} input[name="azimuth"]').value`), String(Math.round(turned.azimuth)));
     await click(page, `${PANEL} button[data-command="surface.useView"]`);
     const az = Math.round(turned.azimuth), el = Math.round(turned.elevation);

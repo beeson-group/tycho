@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import { textProblems } from '../src/editor/model/scope.ts';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, frames, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { click, frames, panes, press, saveAndReopen, type } from './helpers/editor.mjs';
 import { clickRow, pickStep, ROW, rowMenu, stepRows } from './helpers/steps.mjs';
 
 const PLATFORMS = ['mac', 'other'];
@@ -111,7 +111,7 @@ async function selectVideo(page) {
   const sel = await page.evaluate(`(() => { const v = [...document.querySelectorAll('.reveal section.present video')].find((v) => v.getClientRects().length); return v.classList.contains('for-light') ? 'video.for-light' : v.classList.contains('for-dark') ? 'video.for-dark' : 'video'; })()`);
   await click(page, `.reveal section.present ${sel}`);
   await frames(page);
-  assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'video');
+  assert.deepEqual(await panes(page), ['video', 'arrange']);
 }
 
 async function saved(page, name) {
@@ -328,7 +328,7 @@ for (const platform of PLATFORMS) {
     const source = page.source;
     await click(page, '.reveal section.present .qr');
     await frames(page);
-    assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'qr');
+    assert.deepEqual(await panes(page), ['qr', 'arrange']);
     const FIELD = `${PANEL} textarea[name="qr"]`;
     const hintOf = (p) => p.evaluate(`document.querySelector('${FIELD}').closest('.ed-field').querySelector('.ed-note').textContent`);
     const retype = async (p, text) => {
@@ -371,7 +371,7 @@ const AFTER = (n) => `<p class="fragment" data-fragment-index="${n}">A paragraph
 async function selectScene(page) {
   await click(page, '.reveal section.present tycho-viewer');
   await frames(page);
-  assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'arrange');
+  assert.deepEqual(await panes(page), ['viewer', 'arrange']);
 }
 
 for (const platform of PLATFORMS) {

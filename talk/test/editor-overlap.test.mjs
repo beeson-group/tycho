@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { arrange } from '../src/editor/commands/layout.ts';
-import { center, clickText, drag, frames, press, render, saveAndReopen } from './helpers/editor.mjs';
+import { clickText, drag, frames, panes, press, render, saveAndReopen } from './helpers/editor.mjs';
 
 describe('a text over a figure after Change Layout', () => {
   const DECK = 'test-deck.html';
@@ -84,7 +84,6 @@ describe('a text over a figure after Change Layout', () => {
   }
 
   const waitText = (page, text) => page.waitFor(`window.BeesonEditor.render().includes(${js(text)})`, 30000);
-  const tabs = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].map((t) => t.textContent.trim())`);
 
   async function saveInto(page, folder) {
     const saved = await page.evaluate(`(async () => {
@@ -150,7 +149,7 @@ describe('a text over a figure after Change Layout', () => {
         await frames(page);
         const before = await render(page);
         assert.match(before, /<img src="figures\/figure-dark-2.png" class="for-dark"/);
-        assert.ok((await tabs(page)).includes('Image'), `the inspector shows only ${await tabs(page)}`);
+        assert.deepEqual(await panes(page), ['image', 'arrange']);
         const replace = await page.evaluate(`window.BeesonEditor.state('media.replace')`);
         assert.equal(replace.enabled, true);
         assert.match(replace.label, /Light Mode/);

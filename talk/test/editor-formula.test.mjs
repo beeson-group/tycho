@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, drag, frames, openFormula, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, openFormula, panes, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { PAGE_KEY } from './helpers/page-key.mjs';
 
 describe('a formula as an object with its menu', () => {
@@ -403,8 +403,6 @@ describe('a formula as an object with its menu', () => {
     });
   }
 
-  const formatTab = (page) => page.evaluate(`document.querySelector('.beeson-edit-inspector .ed-tabs [aria-selected="true"]')?.textContent ?? null`);
-
   for (const platform of ['other']) {
     test(`a display formula is framed while its Formula pane is shown (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 3 });
@@ -424,7 +422,7 @@ describe('a formula as an object with its menu', () => {
       for (const [how, reach] of Object.entries(ways)) {
         await reach();
         await frames(page);
-        assert.equal(await formatTab(page), 'Formula', `the Formula pane is not shown for a display ${how}`);
+        assert.equal((await panes(page))[0], 'formula', `the Formula pane is not shown for a display ${how}`);
         assert.equal(await framed(page), 1, `a display ${how} is not framed while its pane is shown`);
         if (how === 'clicked') {
           assert.equal(await sheetOpen(page), true);
@@ -433,7 +431,7 @@ describe('a formula as an object with its menu', () => {
         }
         await click(page, '.beeson-edit-inspector .ed-tex :is(textarea, .cm-content)');
         await frames(page);
-        assert.equal(await formatTab(page), 'Formula');
+        assert.equal((await panes(page))[0], 'formula');
         assert.equal(await framed(page), 1, `a display ${how} is not framed while its TeX is in the pane`);
         await clickText(page, { x: 1300, y: 960 });
         await press(page, 'Escape');

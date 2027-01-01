@@ -17,7 +17,11 @@ import { COMMENTS_KEY, commentsShown, formatShown, inSession, INSPECTOR_KEY, NAV
 
 const CHROME = 'html.beeson-editor .beeson-edit-header, html.beeson-editor .beeson-edit-inspector, html.beeson-editor .beeson-edit-bottom, html.beeson-editor .beeson-edit-pane, html.beeson-editor dialog.beeson-edit-dialog, html.beeson-editor .beeson-edit-menus';
 
+const DECK_COLORS = ['bg', 'text', 'subtle', 'muted', 'line', 'violet', 'accent'];
+
 const CSS = `
+html.beeson-editor { ${DECK_COLORS.map((c) => `--deck-${c}: var(--${c});`).join(' ')} }
+html.beeson-editor :is(.beeson-session-history .pic, .beeson-comments-pane .picture) { ${DECK_COLORS.map((c) => `--${c}: var(--deck-${c});`).join(' ')} }
 ${CHROME} { --bg: var(--ed-panel); --text: var(--ed-text); --subtle: var(--ed-muted); --muted: var(--ed-muted); --line: var(--ed-line); --violet: var(--ed-select); --accent: var(--ed-guide); }
 html.beeson-editor body.reveal-viewport { display: grid !important; grid-template-columns: var(--ed-nav-col) minmax(0, 1fr) var(--ed-insp-col); grid-template-rows: minmax(var(--ed-top-row), auto) minmax(0, 1fr) var(--ed-notes-row) ${STATUS_H}px; grid-template-areas: "top top top" "nav canvas insp" "nav notes insp" "status status status"; width: 100vw; height: 100vh; height: 100dvh; margin: 0; overflow: hidden; color: var(--ed-text); font: 12px/1.35 var(--ed-font); }
 html.beeson-editor body > * { grid-area: canvas; }

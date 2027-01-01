@@ -1182,7 +1182,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
   const CHANGES = [
     'media.replace', 'figure.alt', 'figure.decorative', 'figure.invert', 'figure.mode.dark', 'image.editMask', 'image.crop',
     'edit.cut', 'element.delete', 'selection.editText', 'arrange.align.left', 'arrange.order.back', 'arrange.nudge.left',
-    'arrange.group', 'steps.add',
+    'steps.add',
   ];
   const KEPT = ['Copy', 'Paste', 'Duplicate', 'Save as Picture…', 'Unlock'];
 

@@ -3,8 +3,7 @@ import { SHAPE_KINDS, kindOf as shapeKind } from '../commands/shape.ts';
 import { OUTSIDE_DIALOGS } from '../commands.ts';
 import { CONTAINER, LINE, STACKED_AWAY, hasText, linesOf, movablesOf, objectOf, twinOf } from '../canvas/hit.ts';
 import { locked } from '../canvas/drag.ts';
-import { canStep, drawnUnder, layerLimit, selectIn, stepLayer } from '../commands/order.ts';
-import { groupsOf } from '../model/groups.ts';
+import { canStep, drawnUnder, layerLimit, stepLayer } from '../commands/order.ts';
 import { drawingName, slideBackdrop } from '../commands/backdrop.ts';
 import { injectStyle, make, store, stored } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
@@ -21,14 +20,10 @@ html.beeson-editor body > .beeson-edit-objects[hidden] { display: none; }
 .beeson-edit-objects .head { flex: none; padding: 7px 10px 3px; color: var(--ed-muted); font-weight: 600; font-size: 11px; }
 .beeson-edit-objects .list { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 2px 6px 8px; outline: none; }
 .beeson-edit-objects .row { position: relative; display: flex; align-items: center; gap: 5px; height: 24px; padding: 0 2px 0 4px; border-radius: 5px; cursor: default; touch-action: none; white-space: nowrap; }
-.beeson-edit-objects .row[aria-level="2"] { padding-left: 22px; }
 .beeson-edit-objects .row:hover:not([aria-selected="true"]) { background: var(--ed-hover); }
 .beeson-edit-objects .row[aria-selected="true"] { background: var(--ed-highlight); color: var(--ed-text); }
 .beeson-edit-objects .row:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
 .beeson-edit-objects .row.dragged { opacity: 0.4; }
-.beeson-edit-objects .twist { flex: none; display: grid; place-items: center; width: 14px; height: 14px; color: var(--ed-muted); }
-.beeson-edit-objects .row[aria-selected="true"] .twist { color: inherit; }
-.beeson-edit-objects .row[aria-expanded="true"] .twist svg { transform: rotate(90deg); }
 .beeson-edit-objects .kind { flex: none; color: var(--ed-muted); }
 .beeson-edit-objects .row[aria-selected="true"] .kind { color: inherit; }
 .beeson-edit-objects .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -84,11 +79,6 @@ export function describeObject(el: Element): { kind: string; icon: string; name:
   return named('Text', 'text', hasText(el) || el.textContent?.trim() ? wordsOf(el) : '');
 }
 
-type Item = { el: Element; group: null } | { el: null; group: string; members: Element[]; children: Item[]; path: string[] };
-
-type Key = Element | string;
-const keyOf = (item: Item): Key => item.el ?? `group:${item.group}`;
-
 const before = drawnUnder;
 
 export function install(app: App): void {
@@ -114,10 +104,9 @@ export function install(app: App): void {
   root.hidden = true;
 
   let on = stored(KEY) === '1';
-  const folded = new Set<string>();
-  let focusKey: Element | string | null = null;
-  let rows: { item: Item; row: HTMLElement }[] = [];
-  let press: { els: Element[]; key: Key; x: number; y: number; id: number; on: boolean; gap: number } | null = null;
+  let focused: Element | null = null;
+  let rows: { el: Element; row: HTMLElement }[] = [];
+  let press: { el: Element; x: number; y: number; id: number; on: boolean; gap: number } | null = null;
 
   const mod = (ev: MouseEvent | KeyboardEvent) => (app.platform === 'mac' ? ev.metaKey : ev.ctrlKey);
 
@@ -128,25 +117,6 @@ export function install(app: App): void {
     const ground = slideBackdrop(app);
     return [...els.sort((a, b) => (before(a, b) ? 1 : -1)), ...(ground ? [ground] : [])];
   };
-
-  const tree = (els: Element[], path: string[]): Item[] => {
-    const out: Item[] = [];
-    const done = new Set<string>();
-    for (const el of els) {
-      const g = groupsOf(el)[path.length];
-      const members = g ? els.filter((m) => groupsOf(m)[path.length] === g) : [];
-      if (!g || members.length < 2) out.push({ el, group: null });
-      else if (!done.has(g)) {
-        done.add(g);
-        out.push({ el: null, group: g, members, children: tree(members, [...path, g]), path });
-      }
-    }
-    return out;
-  };
-  const items = (): Item[] => tree(objects(), []);
-
-  const nameOf = (item: Item): string => (item.el ? describeObject(item.el).name : 'Group');
-  const membersOf = (item: Item): Element[] => (item.el ? [item.el] : item.members);
 
   const selectedObjects = (): Set<Element> => {
     const sel = app.selection;
@@ -160,69 +130,46 @@ export function install(app: App): void {
 
   const shown = () => on && app.nav.shown && getComputedStyle(app.nav.pane).display !== 'none';
 
-  function lockButton(item: Item): HTMLButtonElement {
-    const els = membersOf(item);
-    const all = els.length > 0 && els.every(locked);
+  function lockButton(el: Element): HTMLButtonElement {
+    const closed = locked(el);
     const b = make('button', 'lock');
     b.type = 'button';
     b.tabIndex = -1;
-    b.setAttribute('aria-pressed', String(all));
-    b.setAttribute('aria-label', all ? 'Unlock' : 'Lock');
-    b.title = all ? 'Unlock' : 'Lock';
-    b.append(icon(all ? 'lock' : 'unlock', 14));
+    b.setAttribute('aria-pressed', String(closed));
+    b.setAttribute('aria-label', closed ? 'Unlock' : 'Lock');
+    b.title = closed ? 'Unlock' : 'Lock';
+    b.append(icon(closed ? 'lock' : 'unlock', 14));
     b.addEventListener('pointerdown', (ev) => ev.stopPropagation());
     b.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      if (app.commands.refused(all ? 'arrange.unlock' : 'arrange.lock')) return;
-      const targets = els.filter((el) => locked(el) === all);
-      void app.history.transact(all ? 'Unlock' : 'Lock', () => {
-        for (const el of targets) app.doc.setTag(el, { attrs: { 'data-locked': all ? null : '' } }, all ? 'unlock' : 'lock');
+      if (app.commands.refused(closed ? 'arrange.unlock' : 'arrange.lock')) return;
+      void app.history.transact(closed ? 'Unlock' : 'Lock', () => {
+        app.doc.setTag(el, { attrs: { 'data-locked': closed ? null : '' } }, closed ? 'unlock' : 'lock');
       }).then(() => app.invalidate('selection')).catch((e) => app.fail(e));
     });
     return b;
   }
 
-  function rowOf(item: Item, level: number, selected: Set<Element>): HTMLElement {
+  function rowOf(el: Element, selected: Set<Element>): HTMLElement {
     const row = make('div', 'row');
     row.setAttribute('role', 'treeitem');
-    row.setAttribute('aria-level', String(level));
-    const els = membersOf(item);
-    row.setAttribute('aria-selected', String(els.length > 0 && els.every((el) => selected.has(el))));
+    row.setAttribute('aria-selected', String(selected.has(el)));
     row.tabIndex = -1;
-    const twist = make('span', 'twist');
-    if (!item.el) {
-      const open = !folded.has(item.group) || !!field.value.trim();
-      row.setAttribute('aria-expanded', String(open));
-      twist.append(icon('chevron-right', 12));
-      twist.addEventListener('pointerdown', (ev) => ev.stopPropagation());
-      twist.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        fold(item.group, open);
-      });
-    }
     const kind = make('span', 'kind');
-    const d = item.el ? describeObject(item.el) : { kind: 'Group', icon: 'group' };
+    const d = describeObject(el);
     kind.append(icon(d.icon, 16));
     row.dataset.kind = d.kind;
-    const name = make('span', 'name', nameOf(item));
-    row.append(twist, kind, name, lockButton(item));
-    row.title = nameOf(item);
+    const name = make('span', 'name', d.name);
+    row.append(kind, name, lockButton(el));
+    row.title = d.name;
     return row;
-  }
-
-  function fold(group: string, close: boolean): void {
-    if (close) folded.add(group);
-    else folded.delete(group);
-    focusKey = `group:${group}`;
-    refresh(true);
   }
 
   const ids = new WeakMap<Element, number>();
   let lastId = 0;
-  const idOf = (key: Element | string) => {
-    if (typeof key === 'string') return key;
-    if (!ids.has(key)) ids.set(key, ++lastId);
-    return ids.get(key);
+  const idOf = (el: Element) => {
+    if (!ids.has(el)) ids.set(el, ++lastId);
+    return ids.get(el);
   };
   let built = '';
   function refresh(keepFocus = root.contains(document.activeElement) && document.activeElement !== field): void {
@@ -232,53 +179,30 @@ export function install(app: App): void {
     if (root.hidden || press?.on) return;
     const query = field.value.trim().toLowerCase();
     const selected = selectedObjects();
-    const plan: { item: Item; level: number }[] = [];
-    const hit = (el: Element) => !query || describeObject(el).name.toLowerCase().includes(query);
-    const add = (item: Item, level: number): void => {
-      if (item.el) {
-        if (hit(item.el)) plan.push({ item, level });
-        return;
-      }
-      if (query && !item.members.some(hit) && !'group'.includes(query)) return;
-      plan.push({ item, level });
-      if (!folded.has(item.group) || query) for (const c of item.children) add(c, level + 1);
-    };
-    for (const item of items()) add(item, 1);
-    const on2 = (item: Item) => membersOf(item).every((el) => selected.has(el));
-    const keys = plan.map((p) => keyOf(p.item));
-    const current = focusKey && keys.includes(focusKey) ? focusKey : keys[plan.findIndex((p) => on2(p.item))] ?? keys[0];
-    const sig = [query, ...plan.map((p) => [idOf(keyOf(p.item)), p.level, nameOf(p.item), on2(p.item), membersOf(p.item).every(locked), !p.item.el && folded.has(p.item.group), !p.item.el && p.item.members.map(idOf).join(',')].join('|'))].join('\n');
+    const plan = objects().filter((el) => !query || describeObject(el).name.toLowerCase().includes(query));
+    const current = focused && plan.includes(focused) ? focused : plan.find((el) => selected.has(el)) ?? plan[0];
+    const sig = [query, ...plan.map((el) => [idOf(el), describeObject(el).name, selected.has(el), locked(el)].join('|'))].join('\n');
     if (sig !== built) {
       built = sig;
-      rows = plan.map((p) => ({ item: p.item, row: rowOf(p.item, p.level, selected) }));
+      rows = plan.map((el) => ({ el, row: rowOf(el, selected) }));
       list.replaceChildren(...rows.map((r) => r.row), drop);
       empty.hidden = rows.length > 0;
       empty.textContent = query ? 'The search does not match any element' : 'This slide does not have elements';
       rows.find((r) => r.row.getAttribute('aria-selected') === 'true')?.row.scrollIntoView({ block: 'nearest' });
     }
-    for (const r of rows) r.row.tabIndex = keyOf(r.item) === current ? 0 : -1;
-    const row = rows.find((r) => keyOf(r.item) === current)?.row;
+    for (const r of rows) r.row.tabIndex = r.el === current ? 0 : -1;
+    const row = rows.find((r) => r.el === current)?.row;
     if (keepFocus && row && document.activeElement !== row) row.focus({ preventScroll: true });
   }
 
-  function choose(item: Item, extend: boolean): void {
-    focusKey = keyOf(item);
-    const els = membersOf(item);
-    if (!extend && els[0]) app.shownSteps.reveal(els[0]);
+  function choose(el: Element, extend: boolean): void {
+    focused = el;
+    if (!extend) app.shownSteps.reveal(el);
     const sel = app.selection;
     if (extend) {
-      const now = (sel.kind === 'elements' ? sel.elements().map((el) => objectOf(app, el)) : []).map((o) => {
-        const twin = twinOf(app, o);
-        return twin && els.includes(twin) ? twin : o;
-      });
-      const all = els.every((el) => now.includes(el));
-      sel.set('elements', all ? now.filter((el) => !els.includes(el)) : [...now, ...els.filter((el) => !now.includes(el))]);
-    } else if (!item.el) selectIn(app, item.path, els);
-    else {
-      const list = groupsOf(item.el);
-      if (rows.some((r) => !r.item.el && list.includes(r.item.group))) selectIn(app, list, els);
-      else sel.set('elements', els);
-    }
+      const now = (sel.kind === 'elements' ? sel.elements().map((e) => objectOf(app, e)) : []).map((o) => (twinOf(app, o) === el ? el : o));
+      sel.set('elements', now.includes(el) ? now.filter((o) => o !== el) : [...now, el]);
+    } else sel.set('elements', [el]);
     refresh(true);
   }
 
@@ -294,34 +218,24 @@ export function install(app: App): void {
     });
     return i < 0 ? rows.length : i;
   };
-  const passed = (k: number, gap: number) => {
-    const m = membersOf(rows[gap < k ? gap : gap - 1].item);
-    return m[gap < k ? 0 : m.length - 1];
-  };
-  const reachable = (els: Element[], k: number, gap: number): number => {
-    const set = new Set(els);
+  const passed = (k: number, gap: number) => rows[gap < k ? gap : gap - 1].el;
+  const reachable = (el: Element, k: number, gap: number): number => {
+    const set = new Set([el]);
     for (let g = gap; k >= 0 && (g < k || g > k + 1); g += g < k ? 1 : -1) {
       const up = g < k;
-      const other = passed(k, g);
-      const ok = !!other && !set.has(other) && els.some((el) => {
-        const limit = layerLimit(app, el, up, set);
-        return !!limit && (limit === other || (up ? before(other, limit) : before(limit, other)));
-      });
-      if (ok) return g;
+      const other = passed(k, g), limit = layerLimit(app, el, up, set);
+      if (limit && (limit === other || (up ? before(other, limit) : before(limit, other)))) return g;
     }
     return -1;
   };
-  const rowAt = (key: Key) => rows.find((r) => keyOf(r.item) === key)?.row;
-  const movable = (item: Item) => {
-    const els = membersOf(item);
-    return !app.readOnly && els.length > 0 && !els.some(locked) && els.some((el) => canStep(app, el, true) || canStep(app, el, false));
-  };
+  const rowAt = (el: Element) => rows.find((r) => r.el === el)?.row;
+  const movable = (el: Element) => !app.readOnly && !locked(el) && (canStep(app, el, true) || canStep(app, el, false));
 
   list.addEventListener('pointerdown', (ev) => {
     const r = itemAt(ev.target);
-    if (ev.button !== 0 || !r || (ev.target as Element).closest('.lock, .twist')) return;
-    choose(r.item, ev.shiftKey || mod(ev));
-    if (movable(r.item)) press = { els: membersOf(r.item), key: keyOf(r.item), x: ev.clientX, y: ev.clientY, id: ev.pointerId, on: false, gap: -1 };
+    if (ev.button !== 0 || !r || (ev.target as Element).closest('.lock')) return;
+    choose(r.el, ev.shiftKey || mod(ev));
+    if (movable(r.el)) press = { el: r.el, x: ev.clientX, y: ev.clientY, id: ev.pointerId, on: false, gap: -1 };
   });
   list.addEventListener('mousedown', (ev) => {
     if (itemAt(ev.target) || ev.target === list) ev.preventDefault();
@@ -332,10 +246,10 @@ export function install(app: App): void {
     if (!p.on) {
       if (Math.hypot(ev.clientX - p.x, ev.clientY - p.y) < DRAG_START) return;
       p.on = true;
-      rowAt(p.key)?.classList.add('dragged');
+      rowAt(p.el)?.classList.add('dragged');
       list.setPointerCapture(ev.pointerId);
     }
-    p.gap = reachable(p.els, rows.findIndex((r) => keyOf(r.item) === p.key), gapAt(ev.clientY));
+    p.gap = reachable(p.el, rows.findIndex((r) => r.el === p.el), gapAt(ev.clientY));
     drop.hidden = p.gap < 0;
     if (drop.hidden) return;
     const lb = list.getBoundingClientRect();
@@ -347,9 +261,9 @@ export function install(app: App): void {
     press = null;
     drop.hidden = true;
     if (!p?.on) return;
-    rowAt(p.key)?.classList.remove('dragged');
-    const k = rows.findIndex((r) => keyOf(r.item) === p.key);
-    if (commit && k >= 0 && p.gap >= 0 && (p.gap < k || p.gap > k + 1)) await moveTo(p.els, p.key, k, p.gap);
+    rowAt(p.el)?.classList.remove('dragged');
+    const k = rows.findIndex((r) => r.el === p.el);
+    if (commit && k >= 0 && p.gap >= 0 && (p.gap < k || p.gap > k + 1)) await moveTo(p.el, k, p.gap);
     refresh(true);
   };
   list.addEventListener('pointerup', (ev) => {
@@ -365,17 +279,15 @@ export function install(app: App): void {
     void endDrag(false).catch((e) => app.fail(e));
   }, true);
 
-  async function moveTo(els: Element[], key: Key, k: number, gap: number): Promise<void> {
+  async function moveTo(el: Element, k: number, gap: number): Promise<void> {
     const up = gap < k;
     const other = passed(k, gap);
-    if (!other || els.includes(other) || !els.some((el) => canStep(app, el, up))) return;
+    if (!canStep(app, el, up)) return;
     await app.history.transact('Reorder', async () => {
-      for (const el of up ? els : [...els].reverse()) {
-        for (let n = 0; n < 500 && (up ? before(el, other) : before(other, el)); n++) if (!(await stepLayer(app, el, up))) break;
-      }
+      for (let n = 0; n < 500 && (up ? before(el, other) : before(other, el)); n++) if (!(await stepLayer(app, el, up))) break;
     });
-    focusKey = key;
-    app.selection.set('elements', els);
+    focused = el;
+    app.selection.set('elements', [el]);
     app.invalidate('content');
   }
 
@@ -383,7 +295,7 @@ export function install(app: App): void {
     const i = rows.findIndex((r) => r.row === document.activeElement);
     if (i < 0) return;
     const arrange = app.commands.forKey(ev, 'canvas', false);
-    if (arrange && /^(arrange\.(order\.|group|ungroup|lock|unlock)|edit\.duplicate$)/.test(arrange.id)) {
+    if (arrange && /^(arrange\.(order\.|lock|unlock)|edit\.duplicate$)/.test(arrange.id)) {
       ev.preventDefault();
       void app.commands.run(arrange.id).catch((e) => app.fail(e));
       return;
@@ -392,33 +304,20 @@ export function install(app: App): void {
       const r = rows[Math.max(0, Math.min(rows.length - 1, j))];
       if (!r) return;
       ev.preventDefault();
-      choose(r.item, ev.shiftKey);
+      choose(r.el, ev.shiftKey);
     };
-    const item = rows[i].item;
     switch (ev.key) {
       case 'ArrowDown': return go(i + 1);
       case 'ArrowUp': return go(i - 1);
       case 'Home': return go(0);
       case 'End': return go(rows.length - 1);
       case 'ArrowRight':
-        ev.preventDefault();
-        if (!item.el && folded.has(item.group)) fold(item.group, false);
-        return;
-      case 'ArrowLeft': {
-        ev.preventDefault();
-        if (!item.el && !folded.has(item.group)) return fold(item.group, true);
-        const g = item.el ? groupsOf(item.el).at(-1) : item.path.at(-1);
-        const parent = g ? rows.find((r) => !r.item.el && r.item.group === g) : null;
-        if (parent) {
-          focusKey = keyOf(parent.item);
-          parent.row.focus();
-        }
-        return;
-      }
+      case 'ArrowLeft':
+        return ev.preventDefault();
       case 'Enter':
       case ' ':
         ev.preventDefault();
-        return choose(item, ev.shiftKey || mod(ev));
+        return choose(rows[i].el, ev.shiftKey || mod(ev));
       case 'Escape':
         ev.preventDefault();
         (document.activeElement as HTMLElement).blur();
@@ -431,13 +330,13 @@ export function install(app: App): void {
   });
   list.addEventListener('focusin', (ev) => {
     const r = itemAt(ev.target);
-    if (r) focusKey = keyOf(r.item);
+    if (r) focused = r.el;
   });
   field.addEventListener('input', () => refresh(false));
   field.addEventListener('keydown', (ev) => {
     if (ev.key === 'ArrowDown' && rows.length) {
       ev.preventDefault();
-      choose(rows[0].item, false);
+      choose(rows[0].el, false);
       rows[0].row.focus();
     } else if (ev.key === 'Escape' && field.value) {
       ev.preventDefault();
@@ -450,7 +349,7 @@ export function install(app: App): void {
   document.body.append(root);
   app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => refresh());
   app.listen('resize', () => refresh());
-  app.listen('slide', () => (focusKey = null));
+  app.listen('slide', () => (focused = null));
   new MutationObserver(() => refresh()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
   const toggle = () => {

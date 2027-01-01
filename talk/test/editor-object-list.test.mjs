@@ -32,7 +32,7 @@ describe('the rows and selection of the Object List', () => {
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((el) => el.tagName.toLowerCase())`);
   const active = (page) => page.evaluate(`document.activeElement.closest(${js(OBJECTS)}) ? 'list:' + document.activeElement.textContent : document.activeElement.tagName`);
   const rows = (page) =>
-    page.evaluate(`[...document.querySelectorAll(${js(ROW)})].map((r) => r.getAttribute('aria-level') + ' ' + r.querySelector('.name').textContent + (r.getAttribute('aria-selected') === 'true' ? ' *' : ''))`);
+    page.evaluate(`[...document.querySelectorAll(${js(ROW)})].map((r) => r.querySelector('.name').textContent + (r.getAttribute('aria-selected') === 'true' ? ' *' : ''))`);
   const rowBox = (page, n) =>
     page.evaluate(`(() => { const r = document.querySelectorAll(${js(ROW)})[${n}].getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2, top: r.top, bottom: r.bottom }; })()`);
 
@@ -70,12 +70,12 @@ describe('the rows and selection of the Object List', () => {
   }
 
   const FRONT_TO_BACK = [
-    '1 Figure: A caption under a zone.',
-    '1 Text: A first step A final step',
-    '1 Text: where the Coriolis term is…',
-    '1 Formula',
-    '1 Text: The lead-in of a display',
-    '1 Text: Math, an ordered list, and a zone',
+    'Figure: A caption under a zone.',
+    'Text: A first step A final step',
+    'Text: where the Coriolis term is…',
+    'Formula',
+    'Text: The lead-in of a display',
+    'Text: Math, an ordered list, and a zone',
   ];
 
   test('the Formula button and the row of a formula display the TeX icon of the File Tree, in the size and the color of the icons beside it', async (t) => {
@@ -132,7 +132,7 @@ describe('the rows and selection of the Object List', () => {
       await openList(page, platform);
       await click(page, `${ROW}:nth-child(3)`);
       assert.deepEqual(await selected(page), ['p']);
-      assert.equal((await rows(page))[2], '1 Text: where the Coriolis term is… *');
+      assert.equal((await rows(page))[2], 'Text: where the Coriolis term is… *');
       await click(page, `${ROW}:nth-child(1)`, { modifiers: 'Mod' });
       assert.deepEqual((await selected(page)).sort(), ['figure', 'p']);
       await click(page, `${ROW}:nth-child(1)`, { modifiers: 'Mod' });
@@ -146,7 +146,7 @@ describe('the rows and selection of the Object List', () => {
       await press(page, 'Escape');
       await click(page, '.reveal .slides section.present figure.figure-box img');
       assert.deepEqual(await selected(page), ['figure']);
-      assert.equal((await rows(page))[0], '1 Figure: A caption under a zone. *');
+      assert.equal((await rows(page))[0], 'Figure: A caption under a zone. *');
       assert.equal((await rows(page)).filter((r) => r.endsWith('*')).length, 1);
       await byteExact(page);
       assert.deepEqual(page.errors, []);
@@ -182,18 +182,18 @@ describe('the rows and selection of the Object List', () => {
       await drag(page, { x: heading.x, y: heading.y }, { dy: first.top + 2 - heading.y, steps: 8 });
       const raised = await render(page);
       assert.equal(raised, page.source.replace('<h2>Math, an ordered list', '<h2 style="position: relative; z-index: 1">Math, an ordered list'));
-      assert.equal((await rows(page))[0], '1 Text: Math, an ordered list, and a zone *');
+      assert.equal((await rows(page))[0], 'Text: Math, an ordered list, and a zone *');
       await undo(page);
       assert.equal(await render(page), page.source);
       await click(page, `${ROW}:nth-child(5)`);
       await press(page, 'Escape');
       await press(page, 'ArrowRight');
       const nudged = await render(page);
-      assert.deepEqual((await rows(page)).slice(0, 3), ['1 Figure: A caption under a zone.', '1 Text: A first step A final step', '1 Text: The lead-in of a display *']);
+      assert.deepEqual((await rows(page)).slice(0, 3), ['Figure: A caption under a zone.', 'Text: A first step A final step', 'Text: The lead-in of a display *']);
       const from = await rowBox(page, 0);
       const to = await rowBox(page, 2);
       await drag(page, { x: from.x, y: from.y }, { dy: to.bottom - 2 - from.y, steps: 8 });
-      assert.deepEqual((await rows(page)).slice(0, 3), ['1 Text: A first step A final step', '1 Text: The lead-in of a display', '1 Figure: A caption under a zone. *']);
+      assert.deepEqual((await rows(page)).slice(0, 3), ['Text: A first step A final step', 'Text: The lead-in of a display', 'Figure: A caption under a zone. *']);
       const edited = await render(page);
       assert.ok(edited.indexOf('<figure class="figure-box') < edited.indexOf('The lead-in of a display'));
       await undo(page);
@@ -204,33 +204,13 @@ describe('the rows and selection of the Object List', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`${platform}: the members of a group are rows under its group row, which folds`, async (t) => {
-      const page = await load(t, platform);
-      await openList(page, platform);
-      await click(page, `${ROW}:nth-child(1)`);
-      await click(page, `${ROW}:nth-child(4)`, { modifiers: 'Mod' });
-      await press(page, 'Escape');
-      await press(page, platform === 'mac' ? 'Mod+Alt+G' : 'Mod+G');
-      const edited = await render(page);
-      assert.deepEqual((await rows(page)).slice(0, 3), ['1 Group *', '2 Figure: A caption under a zone. *', '2 Formula *']);
-      await click(page, `${ROW}:nth-child(2)`);
-      assert.deepEqual(await selected(page), ['figure']);
-      await click(page, `${ROW}:nth-child(1)`);
-      assert.deepEqual((await selected(page)).sort(), ['div', 'figure']);
-      await click(page, `${ROW}:nth-child(1) .twist`);
-      assert.deepEqual((await rows(page)).slice(0, 2), ['1 Group *', '1 Text: A first step A final step']);
-      await press(page, 'ArrowRight');
-      assert.equal((await rows(page)).length, 7);
-      await checkEdit(page, edited);
-    });
-
     if (platform === 'other') test(`${platform}: the search field filters the rows by name`, async (t) => {
       const page = await load(t, platform);
       await openList(page, platform);
       await click(page, `${OBJECTS} input`);
       await page.send('Input.insertText', { text: 'step' });
       await frames(page);
-      assert.deepEqual(await rows(page), ['1 Text: A first step A final step']);
+      assert.deepEqual(await rows(page), ['Text: A first step A final step']);
       await page.send('Input.insertText', { text: 'zzz' });
       await frames(page);
       assert.deepEqual(await rows(page), []);
@@ -334,103 +314,6 @@ describe('the rows and selection of the Object List', () => {
   }
 });
 
-describe('the drag of a group row', () => {
-  const GROUPS = 'test/pages/editor-r11-3.html';
-  const PLATFORMS = ['mac', 'other'];
-
-  let browser;
-  let server;
-  before(async () => {
-    browser = await launch({ offline: false });
-    server = await serve('.');
-  });
-  after(async () => {
-    await browser?.close();
-    server?.close();
-  });
-
-  const js = (v) => JSON.stringify(v);
-  const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg ? `, ${js(arg)}` : ''})`);
-  const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-
-  async function load(t, platform, { deck = GROUPS, n = 0 } = {}) {
-    const page = await browser.newPage();
-    t.after(() => page.close().catch(() => {}));
-    await page.send('Page.bringToFront');
-    const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
-    await page.goto(url);
-    await page.waitFor(deckSettled);
-    await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-    page.source = readFileSync(deck, 'utf8');
-    const status = await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`);
-    assert.deepEqual(status.problems, []);
-    if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-    await page.evaluate(`Reveal.slide(${n})`);
-    await frames(page);
-    return page;
-  }
-
-  let saves = 0;
-  async function saved(page) {
-    const { text } = await saveAndReopen(page, `r11-3-${++saves}.html`);
-    page.source = text;
-    await byteExact(page);
-  }
-
-  const OBJECTS = '.beeson-edit-objects';
-  const ROW = `${OBJECTS} .row`;
-  const LIST_KEY = { mac: 'Mod+Shift+L', other: 'Alt+F10' };
-  const rows = (page) =>
-    page.evaluate(`[...document.querySelectorAll(${js(ROW)})].map((r) => r.getAttribute('aria-level') + ' ' + r.querySelector('.name').textContent + (r.getAttribute('aria-selected') === 'true' ? ' *' : ''))`);
-  const rowBox = (page, n) =>
-    page.evaluate(`(() => { const r = document.querySelectorAll(${js(ROW)})[${n}].getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2, top: r.top, bottom: r.bottom }; })()`);
-  const GROUPED = readFileSync(GROUPS, 'utf8');
-  const figure = (name) => {
-    const end = GROUPED.indexOf(`<figcaption class="caption">${name}</figcaption>\n      </figure>`);
-    return GROUPED.slice(GROUPED.lastIndexOf('      <figure', end), GROUPED.indexOf('</figure>', end) + '</figure>\n'.length);
-  };
-  const ordered = (...names) => {
-    const first = GROUPED.indexOf(figure('A'));
-    const last = GROUPED.indexOf(figure('C')) + figure('C').length;
-    return GROUPED.slice(0, first) + names.map(figure).join('') + GROUPED.slice(last);
-  };
-
-  for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`a group row is dragged as one object, whose members keep their order, as one entry (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: GROUPS, n: 0 });
-      await press(page, LIST_KEY[platform]);
-      await frames(page);
-      assert.deepEqual(await rows(page), ['1 Group', '2 Figure: C', '2 Figure: A', '1 Figure: B', '1 Text: A group around a figure']);
-      let from = await rowBox(page, 0);
-      let to = await rowBox(page, 3);
-      await drag(page, { x: from.x, y: from.y }, { dy: to.bottom - 2 - from.y, steps: 8 });
-      await frames(page);
-      assert.deepEqual(await rows(page), ['1 Figure: B', '1 Group *', '2 Figure: C *', '2 Figure: A *', '1 Text: A group around a figure']);
-      const behind = ordered('A', 'C', 'B');
-      assert.equal(await render(page), behind);
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Reorder');
-      from = await rowBox(page, 1);
-      to = await rowBox(page, 0);
-      await drag(page, { x: from.x, y: from.y }, { dy: to.top + 2 - from.y, steps: 8 });
-      await frames(page);
-      assert.deepEqual(await rows(page), ['1 Group *', '2 Figure: C *', '2 Figure: A *', '1 Figure: B', '1 Text: A group around a figure']);
-      const front = ordered('B', 'A', 'C');
-      assert.equal(await render(page), front);
-      await undo(page);
-      assert.equal(await render(page), behind);
-      await undo(page);
-      assert.equal(await render(page), page.source);
-      await redo(page);
-      assert.equal(await render(page), behind);
-      await redo(page);
-      assert.equal(await render(page), front);
-      await saved(page);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-});
-
 describe('Arrange keys and the drop line of rows', () => {
   const DECK = 'test-deck.html';
   const PLATFORMS = ['mac', 'other'];
@@ -476,16 +359,16 @@ describe('Arrange keys and the drop line of rows', () => {
   const ROW = `${OBJECTS} .row`;
   const LIST_KEY = { mac: 'Mod+Shift+L', other: 'Alt+F10' };
   const rows = (page) =>
-    page.evaluate(`[...document.querySelectorAll(${js(ROW)})].map((r) => r.getAttribute('aria-level') + ' ' + r.querySelector('.name').textContent + (r.getAttribute('aria-selected') === 'true' ? ' *' : ''))`);
+    page.evaluate(`[...document.querySelectorAll(${js(ROW)})].map((r) => r.querySelector('.name').textContent + (r.getAttribute('aria-selected') === 'true' ? ' *' : ''))`);
   const rowBox = (page, n) =>
     page.evaluate(`(() => { const r = document.querySelectorAll(${js(ROW)})[${n}].getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2, top: r.top, bottom: r.bottom }; })()`);
   const KEYS = {
-    mac: { group: 'Mod+Alt+G', lock: 'Mod+L', backward: 'Mod+Alt+Shift+B' },
-    other: { group: 'Mod+G', lock: 'Mod+L', backward: 'Mod+ArrowDown' },
+    mac: { lock: 'Mod+L', backward: 'Mod+Alt+Shift+B' },
+    other: { lock: 'Mod+L', backward: 'Mod+ArrowDown' },
   };
 
   for (const platform of PLATFORMS) {
-    test(`the keys of Group, Lock, and Send Backward act on the rows chosen in the Object List (${platform})`, async (t) => {
+    test(`the keys of Lock and Send Backward act on the rows chosen in the Object List (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 4 });
       await press(page, LIST_KEY[platform]);
       await frames(page);
@@ -495,18 +378,18 @@ describe('Arrange keys and the drop line of rows', () => {
       await click(page, await rowBox(page, 2), { modifiers: 'Mod' });
       await frames(page);
       assert.deepEqual((await rows(page)).filter((r) => r.endsWith('*')).length, 2);
-      await press(page, KEYS[platform].group);
+      await press(page, KEYS[platform].lock);
       await settle(page);
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Group');
-      assert.equal((await rows(page))[0], '1 Group *');
+      assert.equal((await state(page, 'edit.undo')).label, 'Undo Lock');
+      assert.equal((await render(page)).match(/ data-locked/g)?.length, 2);
       assert.equal(await page.evaluate(`!!document.activeElement.closest('${ROW}')`), true, 'the focus left the Object List');
-      const grouped = await render(page);
+      const locked = await render(page);
       await undoKey(page);
       await settle(page);
       await byteExact(page);
       await redoKey(page);
       await settle(page);
-      assert.equal(await render(page), grouped);
+      assert.equal(await render(page), locked);
       await undoKey(page);
       await settle(page);
       await click(page, await rowBox(page, 0));
@@ -597,7 +480,6 @@ describe('rows of a pair follow the shown picture', () => {
   const b = (${part ? `r.querySelector(${JSON.stringify(part)})` : 'r'}).getBoundingClientRect();
   return { x: b.left + b.width * ${part ? 0.5 : 0.6}, y: b.top + b.height / 2 };
 })()`);
-  const objectRows = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-objects .row')].map((r) => r.getAttribute('aria-level') + ':' + r.querySelector('.name').textContent + (r.getAttribute('aria-expanded') ? ' [' + r.getAttribute('aria-expanded') + ']' : ''))`);
 
   const STEP_ROW = `[...document.querySelectorAll('.beeson-edit-side .rows .row')].find((r) => r.textContent.includes('A figure'))`;
   const stepRow = (page) => page.evaluate(`(() => {
@@ -703,7 +585,7 @@ describe('rows of a pair follow the shown picture', () => {
       });
     }
 
-    for (const slide of [0, 2]) {
+    for (const slide of [0, 1]) {
       test(`a Mod+click on the marked row of a picture selected across a flip takes it off the selection, on slide ${slide + 1} (${platform})`, async () => {
         const page = await deckPage(platform, slide);
         await exec(page, 'view.steps');
@@ -730,76 +612,5 @@ describe('rows of a pair follow the shown picture', () => {
         assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
       });
     }
-
-    if (platform === 'other') test(`a folded group row selects and locks the members of its group after a Delete and its undo (${platform})`, async () => {
-      const page = await deckPage(platform, 1);
-      await click(page, await objectRow(page, 'Rectangle: Gamma'));
-      await click(page, await objectRow(page, 'Group', '.twist'));
-      assert.deepEqual(await objectRows(page), ['1:Rectangle: Delta', '1:Group [false]', '1:Text: A paragraph.', '1:Text: Groups']);
-      assert.deepEqual(await selection(page), ['Gamma']);
-      await press(page, 'Delete');
-      await frames(page);
-      await click(page, await objectRow(page, 'Group'));
-      assert.deepEqual(await selection(page), ['Alpha', 'Beta'], 'the folded row selects the deleted member');
-      await click(page, await objectRow(page, 'Group', '.lock'));
-      await frames(page);
-      assert.equal(await page.evaluate(`document.querySelectorAll('section.present .shape[data-locked]').length`), 2);
-      await press(page, 'Mod+Z');
-      await press(page, 'Mod+Z');
-      await frames(page);
-      assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
-      await click(page, await objectRow(page, 'Group'));
-      assert.deepEqual(await selection(page), ['Alpha', 'Beta', 'Gamma'], 'the folded row does not select the member brought back by the undo');
-      assert.deepEqual(await objectRows(page), ['1:Rectangle: Delta', '1:Group [false]', '1:Text: A paragraph.', '1:Text: Groups']);
-    });
-
-    if (platform === 'other') test(`a folded group row selects and locks the members of its group after a Duplicate and Arrange > Group (${platform})`, async () => {
-      const page = await deckPage(platform, 1);
-      await click(page, await objectRow(page, 'Rectangle: Gamma'));
-      await click(page, await objectRow(page, 'Group', '.twist'));
-      await exec(page, 'edit.duplicate');
-      await frames(page);
-      const group = await page.evaluate(`[...document.querySelectorAll('section.present .shape')].map((s) => s.getAttribute('data-group'))`);
-      assert.deepEqual(group, ['g1', 'g1', 'g1', null, null]);
-      assert.deepEqual(await objectRows(page), ['1:Rectangle: Delta', '1:Rectangle: Gamma', '1:Group [false]', '1:Text: A paragraph.', '1:Text: Groups']);
-      await click(page, await objectRow(page, 'Group'));
-      assert.deepEqual(await selection(page), ['Alpha', 'Beta', 'Gamma']);
-      await click(page, await objectRow(page, 'Group', '.lock'));
-      await frames(page);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('section.present .shape')].map((s) => s.hasAttribute('data-locked'))`), [true, true, true, false, false]);
-      assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-objects .row')].find((r) => r.querySelector('.name').textContent === 'Group').querySelector('.lock').getAttribute('aria-pressed')`), 'true');
-      await press(page, 'Mod+Z');
-      await frames(page);
-      await click(page, await objectRow(page, 'Group'));
-      await click(page, await objectRow(page, 'Rectangle: Delta'), { modifiers: 'Shift' });
-      assert.deepEqual(await selection(page), ['Alpha', 'Beta', 'Gamma', 'Delta']);
-      await exec(page, 'arrange.group');
-      await frames(page);
-      assert.deepEqual(await objectRows(page), ['1:Group [true]', '2:Rectangle: Delta', '2:Group [false]', '1:Rectangle: Gamma', '1:Text: A paragraph.', '1:Text: Groups']);
-      const inner = (part) => page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-objects .row')].filter((r) => r.querySelector('.name').textContent === 'Group')[1]; const b = (${part ? `r.querySelector('${part}')` : 'r'}).getBoundingClientRect(); return { x: b.left + b.width * ${part ? 0.5 : 0.6}, y: b.top + b.height / 2 }; })()`);
-      await click(page, await inner());
-      assert.deepEqual(await selection(page), ['Alpha', 'Beta', 'Gamma']);
-      await click(page, await inner('.lock'));
-      await frames(page);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('section.present .shape')].map((s) => s.hasAttribute('data-locked'))`), [true, true, true, false, false]);
-      await press(page, 'Mod+Z');
-      await frames(page);
-      await press(page, 'Mod+Z');
-      await press(page, 'Mod+Z');
-      await frames(page);
-      assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
-      await click(page, await objectRow(page, 'Group'));
-      assert.deepEqual(await selection(page), ['Alpha', 'Beta', 'Gamma'], 'the folded row selects the copy that the undo took off');
-      await click(page, await objectRow(page, 'Group', '.lock'));
-      await frames(page);
-      assert.equal(await page.evaluate(`document.querySelectorAll('section.present .shape[data-locked]').length`), 3);
-      await press(page, 'Mod+Z');
-      await press(page, 'Mod+Shift+Z');
-      await frames(page);
-      const text = await page.evaluate('window.BeesonEditor.render()');
-      assert.equal((text.match(/data-locked/g) ?? []).length, 3);
-      assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(text)})`)).problems, []);
-      assert.equal(await page.evaluate('window.BeesonEditor.render()'), text);
-    });
   }
 });

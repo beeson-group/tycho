@@ -206,7 +206,7 @@ export function contextItems(app: App, kind: Context, target: Element | null): M
     if (last !== null && group !== last) out.push({ rule: true });
     last = group;
     const arranged = kind === 'element' && sectionOf(c) === 'arrange';
-    const sub = kind === 'text' ? c.menu?.submenu : arranged ? (c.menu?.submenu ?? (c.menu?.group === 'group' ? 'Group' : undefined)) : undefined;
+    const sub = kind === 'text' || arranged ? c.menu?.submenu : undefined;
     const prev = out.at(-1);
     const item: MenuItem = { command: c.id, arg: { kind, target } };
     if (sub && prev && 'items' in prev && prev.label === sub && Array.isArray(prev.items)) {

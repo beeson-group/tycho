@@ -643,8 +643,7 @@ describe('no selection frame displayed during a preview', () => {
   };
   const parts = {
     frame: '.beeson-overlay .beeson-frame.selected',
-    group: '.beeson-overlay .beeson-frame.union',
-    hover: '.beeson-overlay .beeson-frame:not(.selected):not(.union):not(.entered)',
+    hover: '.beeson-overlay .beeson-frame:not(.selected)',
     grip: '.beeson-overlay .beeson-grip',
     handle: '.beeson-overlay .beeson-handle',
     size: '.beeson-overlay .beeson-offset',
@@ -677,7 +676,6 @@ describe('no selection frame displayed during a preview', () => {
     figure: async (page) => { await clickText(page, 'section.present figure img'); },
     shape: async (page) => { await clickText(page, 'section.present .shape.tone-blue'); },
     line: async (page) => { await clickText(page, await centerOf(page, 'section.present svg.line line')); },
-    group: async (page) => { await clickText(page, 'section.present .shape.tone-accent'); },
     backdrop: async (page) => { await page.evaluate(`window.BeesonEditor.exec('preview.selectBackdrop')`); },
     several: async (page) => {
       await clickText(page, 'section.present h2');
@@ -778,7 +776,7 @@ describe('no selection frame displayed during a preview', () => {
 
     test(`a preview does not make an entry of the history or change a byte of the file (${platform})`, async () => {
       const page = await previewPage(platform);
-      await select(page, 'group');
+      await select(page, 'several');
       for (const id of PREVIEWS) {
         await start(page, id);
         await press(page, 'Escape');
@@ -1066,8 +1064,7 @@ describe('Preview of the Backdrop pane', () => {
   };
   const parts = {
     frame: '.beeson-overlay .beeson-frame.selected',
-    group: '.beeson-overlay .beeson-frame.union',
-    hover: '.beeson-overlay .beeson-frame:not(.selected):not(.union):not(.entered)',
+    hover: '.beeson-overlay .beeson-frame:not(.selected)',
     grip: '.beeson-overlay .beeson-grip',
     handle: '.beeson-overlay .beeson-handle',
     size: '.beeson-overlay .beeson-offset',

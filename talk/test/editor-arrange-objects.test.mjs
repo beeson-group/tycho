@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, drag, frames, openTurned, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { snapMove } from '../src/editor/canvas/snap.ts';
 
-describe('readouts and X and Y of a group', () => {
+describe('a new text box, X and Y of several elements, and a second tab', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
 
   let browser;
@@ -22,7 +22,6 @@ describe('readouts and X and Y of a group', () => {
 
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
-  const wait = (page, ms) => page.evaluate(`new Promise((d) => setTimeout(() => d(true), ${ms}))`);
 
   async function load(t, platform, { deck = LAYOUTS, n = 0, size = { width: 1600, height: 1000 } } = {}) {
     const page = await browser.newPage(size);
@@ -52,11 +51,6 @@ describe('readouts and X and Y of a group', () => {
     assert.equal(text, edited);
     page.source = text;
   }
-
-  const fieldsOf = (page) =>
-    page.evaluate(`(() => { const v = (n) => document.querySelector('#beeson-edit-panel-format input[name="' + n + '"]')?.value ?? null; return { w: Number(v('Width')), h: Number(v('Height')) }; })()`);
-  const readoutOf = (page) =>
-    page.evaluate(`(() => { const t = document.querySelector('.beeson-offset:not([hidden])')?.textContent ?? ''; const m = t.match(/w: (\\d+) px  h: (\\d+) px/); return m ? { w: Number(m[1]), h: Number(m[2]), text: t } : null; })()`);
 
   const placedOf = (page) =>
     page.evaluate(`(() => {
@@ -141,102 +135,12 @@ describe('readouts and X and Y of a group', () => {
     });
   }
 
-  const frameOf = (page) =>
-    page.evaluate(`(() => { const slides = document.querySelector('.reveal .slides'); const s = slides.getBoundingClientRect().width / slides.offsetWidth; const f = document.querySelector('.beeson-frame.union.group:not([hidden])'); if (!f) return null; const r = f.getBoundingClientRect(); return { w: (r.width - 16) / s, h: (r.height - 16) / s }; })()`);
-
   const FIGURES = 4;
-  const grouped = (page) => page.evaluate(`[...document.querySelectorAll('.reveal section.present [data-group]')].map((e) => e.localName).sort()`);
   const DEMO_IMG = '.reveal section.present figure.figure-box img:not([hidden])';
-  for (const platform of ['other']) {
-    test(`the readout, the frame, and W and H give one size during and after a resize of a group (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: 'test-deck.html', n: FIGURES });
-      await clickText(page, '.reveal section.present > p');
-      await press(page, 'Escape');
-      await click(page, DEMO_IMG, { modifiers: 'Shift' });
-      await exec(page, 'arrange.group');
-      await frames(page);
-      assert.deepEqual(await grouped(page), ['figure', 'p'], 'the paragraph and the figure are not grouped');
-      const empty = await page.evaluate(`(() => { const r = document.querySelector('.reveal section.present').getBoundingClientRect(); return { x: r.left + r.width * 0.3, y: r.top + r.height * 0.9 }; })()`);
-      await clickText(page, empty);
-      await clickText(page, DEMO_IMG);
-      await frames(page);
-      assert.ok(await frameOf(page), 'the group is not selected');
-      await page.evaluate(`[...document.querySelectorAll('#beeson-edit-panel-format button')].find((b) => b.textContent.trim() === 'Arrange')?.click()`);
-      await frames(page);
-      const near = (a, b) => Math.abs(a - b) <= 1.5;
-      const same = (what, a, b) => assert.ok(near(a.w, b.w) && near(a.h, b.h), `${what}: ${js(a)} and ${js(b)}`);
-      same('before the resize, the frame and the fields', await frameOf(page), await fieldsOf(page));
-      const se = await page.evaluate(`(() => { const g = document.querySelector('.beeson-grip[data-group="1"][data-handle="se"]'); const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-      await drag(page, se, { dx: -120, dy: -90, steps: 12, hold: true });
-      await frames(page);
-      const readout = await readoutOf(page);
-      assert.ok(readout, 'a readout is shown during the resize');
-      const during = await fieldsOf(page);
-      same('during the resize, the readout and the fields', readout, during);
-      same('during the resize, the frame and the fields', await frameOf(page), during);
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: se.x - 120, y: se.y - 90, button: 'left', clickCount: 1 });
-      await frames(page);
-      const done = await fieldsOf(page);
-      same('after the resize, the last readout and the fields', readout, done);
-      same('after the resize, the frame and the fields', await frameOf(page), done);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
   const positionFieldsOf = (page) =>
     page.evaluate(`(() => { const v = (n) => document.querySelector('#beeson-edit-panel-format input[name="' + n + '"]')?.value ?? null; return { x: v('X'), y: v('Y') }; })()`);
-  const cornerOfFrame = (page) =>
-    page.evaluate(`(() => { const slides = document.querySelector('.reveal .slides'); const o = slides.getBoundingClientRect(); const s = o.width / slides.offsetWidth; const r = document.querySelector('.beeson-frame.union.group:not([hidden])').getBoundingClientRect(); return { x: (r.left + 8 - o.left) / s, y: (r.top + 8 - o.top) / s }; })()`);
-  const membersOf = (page) =>
-    page.evaluate(`(() => { const slides = document.querySelector('.reveal .slides'); const o = slides.getBoundingClientRect(); const s = o.width / slides.offsetWidth; return window.BeesonEditor.selection().map((e) => { const r = e.getBoundingClientRect(); return { x: (r.left - o.left) / s, y: (r.top - o.top) / s }; }); })()`);
-
   for (const platform of ['other']) {
-    test(`X and Y give the corner of a group, and a typed X or Y moves the whole group as one entry (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: 'test-deck.html', n: FIGURES });
-      await clickText(page, '.reveal section.present > p');
-      await press(page, 'Escape');
-      await click(page, DEMO_IMG, { modifiers: 'Shift' });
-      await exec(page, 'arrange.group');
-      await frames(page);
-      await page.evaluate(`[...document.querySelectorAll('#beeson-edit-panel-format button')].find((b) => b.textContent.trim() === 'Arrange')?.click()`);
-      await frames(page);
-      page.source = await render(page);
-      const corner = await cornerOfFrame(page);
-      const xy = await positionFieldsOf(page);
-      assert.ok(xy.x !== '' && xy.y !== '', `X and Y read ${js(xy)} for a group at ${js(corner)}`);
-      assert.ok(Math.abs(Number(xy.x) - corner.x) <= 1 && Math.abs(Number(xy.y) - corner.y) <= 1, `X and Y read ${js(xy)} for a group at ${js(corner)}`);
-      const before = await membersOf(page);
-      for (const [name, value] of [['X', Number(xy.x) - 40], ['Y', Number(xy.y) + 30]]) {
-        await click(page, `#beeson-edit-panel-format input[name="${name}"]`);
-        await page.evaluate(`document.querySelector('#beeson-edit-panel-format input[name="${name}"]').select()`);
-        await type(page, String(value));
-        await press(page, 'Enter');
-        await frames(page);
-      }
-      const now = await cornerOfFrame(page);
-      assert.ok(Math.abs(now.x - (Number(xy.x) - 40)) <= 1 && Math.abs(now.y - (Number(xy.y) + 30)) <= 1, `the group is at ${js(now)} after X ${Number(xy.x) - 40} and Y ${Number(xy.y) + 30}`);
-      assert.deepEqual(await positionFieldsOf(page), { x: String(Number(xy.x) - 40), y: String(Number(xy.y) + 30) });
-      const after = await membersOf(page);
-      for (const [i, m] of after.entries()) assert.ok(Math.abs(m.x - before[i].x + 40) <= 1 && Math.abs(m.y - before[i].y - 30) <= 1, `member ${i} moved from ${js(before[i])} to ${js(m)}`);
-      assert.deepEqual(await grouped(page), ['figure', 'p'], 'the group is taken apart');
-      const typed = await render(page);
-      await page.evaluate('window.BeesonEditor.undo()');
-      await frames(page);
-      const half = await membersOf(page);
-      for (const [i, m] of half.entries()) assert.ok(Math.abs(m.x - before[i].x + 40) <= 1 && Math.abs(m.y - before[i].y) <= 1, `after an undo member ${i} is at ${js(m)}`);
-      await page.evaluate('window.BeesonEditor.undo()');
-      await byteExact(page);
-      await page.evaluate('window.BeesonEditor.redo()');
-      await page.evaluate('window.BeesonEditor.redo()');
-      assert.equal(await render(page), typed);
-      const { text } = await saveAndReopen(page, `r7-1-${++saves}.html`);
-      assert.equal(text, typed);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  for (const platform of ['other']) {
-    test(`X and Y stay empty for several ungrouped elements at different corners (${platform})`, async (t) => {
+    test(`X and Y stay empty for several elements at different corners (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: 'test-deck.html', n: FIGURES });
       await clickText(page, '.reveal section.present > p');
       await press(page, 'Escape');
@@ -286,11 +190,10 @@ describe('readouts and X and Y of a group', () => {
 
 });
 
-describe('Width and Height of a group', () => {
+describe('the Height of a figure with a caption', () => {
   const DECK = 'test-deck.html';
   const FIGURES = 4;
   const IMG = 'section.present figure img.for-light';
-  const PLATFORMS = ['mac', 'other'];
 
   let browser;
   let server;
@@ -306,7 +209,6 @@ describe('Width and Height of a group', () => {
   const js = (v) => JSON.stringify(v);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const near = (a, b, by) => Math.abs(a - b) <= by;
 
   const PANEL = '#beeson-edit-panel-format';
   async function fieldValue(page, id) {
@@ -321,7 +223,6 @@ describe('Width and Height of a group', () => {
     await press(page, 'Enter');
     await frames(page);
   }
-  const sizeFields = async (page) => ({ w: await fieldValue(page, 'width'), h: await fieldValue(page, 'height') });
 
   async function load(t, platform) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -350,41 +251,6 @@ describe('Width and Height of a group', () => {
     assert.equal(text, edited);
   }
 
-  const unionFrames = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-frame.selected, .beeson-frame.union')].filter((f) => !f.hidden && f.getClientRects().length).map((f) => ({ union: f.classList.contains('union'), width: f.offsetWidth, height: f.offsetHeight }))`);
-
-  async function groupOnFigures(page, platform) {
-    await click(page, IMG);
-    const p = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector(':scope > p').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
-    await click(page, p, { modifiers: 'Shift' });
-    await press(page, platform === 'mac' ? 'Alt+Mod+G' : 'Mod+G');
-    await frames(page);
-  }
-
-  for (const platform of PLATFORMS) {
-    for (const [field, value] of [['width', 1400], ['height', 700]]) {
-      if (platform === 'other') test(`a typed ${field} of a turned group reads back as typed, and the same value again leaves the file (${platform})`, async (t) => {
-        const page = await load(t, platform);
-        await groupOnFigures(page, platform);
-        const upright = await sizeFields(page);
-        page.source = await render(page);
-        for (const [selector, tag] of [['section.present > p', '<p data-group="g1">'], ['section.present figure.figure-box', '<figure class="figure-box" data-group="g1">']]) await openTurned(page, selector, tag, 'rotate: 30deg');
-        await click(page, IMG);
-        await frames(page);
-        assert.equal(await page.evaluate(`document.querySelector('.beeson-frame.union.group').style.rotate`), '30deg', 'the frame of the group is not turned with its members');
-        assert.ok((await sizeFields(page)).w > upright.w * 0.5);
-        const turned = await render(page);
-        await typeField(page, field, value);
-        const read = await sizeFields(page);
-        assert.ok(Math.abs(read[field[0]] - value) <= 1, `a typed ${field} of ${value} reads ${js(read)}`);
-        const typed = await render(page);
-        await typeField(page, field, value);
-        assert.equal(await render(page), typed, `a second ${field} of ${value} changes the file`);
-        assert.deepEqual(await sizeFields(page), read);
-        await checkEdit(page, `r14-5-group-${field}-${platform}.html`, turned);
-        assert.deepEqual(page.errors, []);
-      });
-    }
-  }
 
   for (const platform of ['other']) {
     test(`a typed Height of a figure with a caption reads back as typed (${platform})`, async (t) => {
@@ -399,21 +265,6 @@ describe('Width and Height of a group', () => {
       await checkEdit(page, `r14-5-height-${platform}.html`, last);
       assert.deepEqual(page.errors, []);
     });
-    if (platform === 'other') test(`a group selected with another object is displayed as one frame, beside the frame of the other object (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await groupOnFigures(page, platform);
-      const alone = await unionFrames(page);
-      assert.equal(alone.length, 1, `the group alone is drawn as ${js(alone)}`);
-      const h2 = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector(':scope > h2').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
-      await click(page, h2, { modifiers: 'Shift' });
-      await frames(page);
-      assert.equal((await page.evaluate('window.BeesonEditor.selection().length')), 3);
-      const both = await unionFrames(page);
-      assert.equal(both.length, 2, `the group with the heading is drawn as ${js(both)}`);
-      const union = both.find((f) => f.union);
-      assert.ok(union && near(union.width, alone[0].width, 2) && near(union.height, alone[0].height, 2), `the frame of the group ${js(union)} against ${js(alone[0])}`);
-      assert.deepEqual(page.errors, []);
-    });
     test(`a typed Height of 1 of a figure with a caption does not write a width of 0 (${platform})`, async (t) => {
       const page = await load(t, platform);
       await click(page, IMG);
@@ -425,7 +276,7 @@ describe('Width and Height of a group', () => {
   }
 });
 
-describe('Align of groups, and slides shown by undo', () => {
+describe('the size of one object, and slides shown by undo', () => {
   const DECK = 'test-deck.html';
   const FIGURES = 4;
   const CLOSING = 12;
@@ -508,48 +359,7 @@ describe('Align of groups, and slides shown by undo', () => {
     assert.equal(text, edited);
   }
 
-  async function groupOnFigures(page) {
-    await clickText(page, 'section.present figure img.for-light');
-    const p = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector(':scope > p').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
-    await click(page, p, { modifiers: 'Shift' });
-    assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((el) => el.localName).sort()'), ['figure', 'p']);
-    await press(page, (await page.evaluate("new URLSearchParams(location.search).get('edit-platform')")) === 'mac' ? 'Alt+Mod+G' : 'Mod+G');
-    assert.equal(await page.evaluate('Reveal.getCurrentSlide().querySelectorAll("[data-group]").length'), 2);
-  }
-
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`Align moves a whole group as one object (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURES);
-      await groupOnFigures(page);
-      const grouped = await render(page);
-      const p0 = await boxOf(page, ':scope > p'), f0 = await boxOf(page, ':scope > figure');
-      await exec(page, 'arrange.alignTo.selection');
-      await exec(page, 'arrange.align.left');
-      await frames(page);
-      const p = await boxOf(page, ':scope > p'), f = await boxOf(page, ':scope > figure');
-      assert.ok(near(f.left - p.left, f0.left - p0.left) && near(f.top - p.top, f0.top - p0.top), `the members kept their places: ${js({ p0, f0, p, f })}`);
-      assert.ok(near(Math.min(p.left, f.left), 0), `the group is at the left edge of the slide: ${js({ p, f })}`);
-      await checkEdit(page, `r12-5-align-${platform}.html`, grouped);
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`Distribute moves a whole group as one object (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURES);
-      await groupOnFigures(page);
-      const grouped = await render(page);
-      const p0 = await boxOf(page, ':scope > p'), f0 = await boxOf(page, ':scope > figure');
-      await clickText(page, 'section.present figure img.for-light');
-      await click(page, 'section.present h2', { modifiers: 'Shift' });
-      await click(page, 'section.present > ul > li', { modifiers: 'Shift' });
-      assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 4);
-      await exec(page, 'arrange.distribute.vertical');
-      await frames(page);
-      const p = await boxOf(page, ':scope > p'), f = await boxOf(page, ':scope > figure');
-      assert.ok(near(f.left - p.left, f0.left - p0.left) && near(f.top - p.top, f0.top - p0.top), `the members kept their places: ${js({ p0, f0, p, f })}`);
-      await checkEdit(page, `r12-5-distribute-${platform}.html`, grouped);
-      assert.deepEqual(page.errors, []);
-    });
-
     if (platform === 'other') test(`a typed width keeps the upper left corner of the QR code of the closing slide (${platform})`, async (t) => {
       const page = await load(t, platform, CLOSING);
       await clickText(page, 'section.present .qr');

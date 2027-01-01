@@ -51,7 +51,7 @@ describe('the figure frame in fields, Align, and snap', () => {
   const boxIn = (page, selector) => page.evaluate(`(() => {
   const f = ${SCALE};
   const sel = window.BeesonEditor.selection();
-  const d = ${js(selector)} === ${js(FRAME)} && sel.length === 1 ? ${inset('sel[0]')} : ${js(selector)}.endsWith('.union') ? Math.max(0, ...sel.map((e) => ${inset('e')})) : 0;
+  const d = ${js(selector)} === ${js(FRAME)} && sel.length === 1 ? ${inset('sel[0]')} : 0;
   const r = [...document.querySelectorAll(${js(selector)})].filter((e) => !e.hidden).map((e) => e.getBoundingClientRect()).find((r) => r.width);
   return r ? { left: (r.left + d - f.left) / f.k, top: (r.top + d - f.top) / f.k, width: (r.width - 2 * d) / f.k, height: (r.height - 2 * d) / f.k } : null;
 })()`);
@@ -294,15 +294,6 @@ describe('the figure frame in fields, Align, and snap', () => {
           await page.evaluate('window.BeesonEditorShell.stage.setZoom(null)');
           await frames(page);
 
-          const h = await boxIn(page, HEADING);
-          await click(page, await headingPoint(page), { modifiers: 'Shift' });
-          await exec(page, 'arrange.group');
-          await frames(page);
-          const union = { left: Math.min(h.left, frame.left), top: Math.min(h.top, frame.top), right: Math.max(right(h), right(frame)), bottom: Math.max(bottom(h), bottom(frame)) };
-          const drawn = await boxIn(page, '.beeson-overlay > .beeson-frame.union');
-          assert.ok(near(drawn.left, union.left) && near(drawn.top, union.top) && near(right(drawn), union.right) && near(bottom(drawn), union.bottom), `the frame of a group of ${where} is at ${show(drawn)}`);
-          assert.equal(await fieldValue(page, 'x'), Math.round(union.left), `X of a group of ${where}`);
-          assert.equal(await fieldValue(page, 'y'), Math.round(union.top), `Y of a group of ${where}`);
           assert.deepEqual(page.errors, []);
         }
       });

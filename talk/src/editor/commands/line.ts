@@ -6,8 +6,7 @@ import { frameOf, frameRect, lineAt, linePoints, movablesOf, onCanvas, snapBoxOf
 import { bendTo, gripOf, parseStroke, rebend, strokeText, withKind, type Ends, type Kind, type Point, type Stroke } from '../canvas/stroke.ts';
 import { LAYOUT_GUIDES, snapMove, snapPoint, type Box, type Targets } from '../canvas/snap.ts';
 import { angleOf, locked, placeOf, record, scrollOf, standIns, writePlace, type Place } from '../canvas/drag.ts';
-import { freshGroup, toFront } from './order.ts';
-import { copiedGroups } from '../model/groups.ts';
+import { toFront } from './order.ts';
 import { attachmentAt, install as installAttach, recorded, relink, setEnd, showTarget, type End, type Attachment } from '../model/attach.ts';
 
 export { distance } from '../canvas/stroke.ts';
@@ -432,10 +431,9 @@ export function install(app: App): void {
       else if (ev) await app.history.selecting('Duplicate', async () => {
         const copies: Element[] = [];
         for (const el of p.els) copies.push(await app.doc.duplicate(el));
-        const groups = copiedGroups(copies, (taken) => freshGroup(app, taken));
         copies.forEach((copy, i) => {
-          const t = to[i], g = groups[i];
-          app.doc.setTag(copy, { translate: t ? { x: round(t.x), y: round(t.y) } : null, ...(g !== copy.getAttribute('data-group') ? { attrs: { 'data-group': g } } : {}) }, 'move');
+          const t = to[i];
+          app.doc.setTag(copy, { translate: t ? { x: round(t.x), y: round(t.y) } : null }, 'move');
         });
         relink(app, copies);
         app.selection.set('elements', copies);

@@ -4,13 +4,12 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, center, click, drag, frames, openTurned, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, drag, frames, openTurned, press, render, saveAndReopen, state } from './helpers/editor.mjs';
 
 describe('a figure resized by each of its grips', () => {
   const PLATFORMS = ['mac', 'other'];
   const MODES = ['dark', 'light'];
   const DECK = 'test/pages/editor-r8-5.html';
-  const GROUP_DECK = 'test/pages/editor-r9-1.html';
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const QR = '.reveal section.present > .qr';
   const FIGURE_BOX_PAIR = 0, FIGURE_BOX_ONE = 1, PLATE_PAIR = 2, PLATE_ONE = 3;
@@ -19,7 +18,6 @@ describe('a figure resized by each of its grips', () => {
   const PAIRS = [FIGURE_BOX_PAIR, PLATE_PAIR];
   const IMG = '.reveal section.present img';
   const FRAME = '.beeson-overlay > .beeson-frame.selected';
-  const UNION = '.beeson-overlay > .beeson-frame.union';
   const PANEL = '#beeson-edit-panel-format';
   const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
   const SIGN = { nw: [-1, -1], n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0] };
@@ -98,13 +96,10 @@ describe('a figure resized by each of its grips', () => {
   const text = cap && document.createRange();
   text?.selectNodeContents(cap);
   const frame = shown(${js(FRAME)})[0] ?? null;
-  const u = shown(${js(UNION)})[0] ?? null;
   const grips = Object.fromEntries(shown('.beeson-grip').map((g) => { const q = g.getBoundingClientRect(); return [g.dataset.handle, { x: q.left + q.width / 2, y: q.top + q.height / 2 }]; }));
   return {
     k, origin: rect(s), pictures, cap: rect(cap), capDeg: cap ? angle(cap) : 0, text: text ? rect(text) : null,
     frame: rect(frame), frameDeg: frame ? angle(frame) : 0, frameSize: frame ? { width: frame.offsetWidth, height: frame.offsetHeight } : null, figDeg: cap ? angle(cap.parentElement) : 0,
-    group: u ? { left: parseFloat(u.style.left), top: parseFloat(u.style.top), width: parseFloat(u.style.width), height: parseFloat(u.style.height) } : null,
-    groupDeg: u ? angle(u) : 0,
     grips,
   };
 })()`;
@@ -192,18 +187,6 @@ describe('a figure resized by each of its grips', () => {
     await showTab(page, 'Arrange');
     return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
   }
-  const fieldEnabled = async (page, id) => {
-    await showTab(page, 'Arrange');
-    return page.evaluate(`(() => { const i = document.querySelector('#beeson-edit-num-${id}'); return !!i && !i.disabled; })()`);
-  };
-  async function typeField(page, id, value) {
-    assert.equal(await fieldEnabled(page, id), true, `the field ${id} is not enabled`);
-    await page.evaluate(`(() => { const i = document.querySelector('#beeson-edit-num-${id}'); i.focus(); i.select(); })()`);
-    await type(page, String(value));
-    await press(page, 'Enter');
-    await frames(page);
-  }
-
   const release = (page, at) => page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
 
   const anchorOf = (b, h) => {
@@ -250,21 +233,12 @@ describe('a figure resized by each of its grips', () => {
   const OVERLAY = `(() => {
   const v = (e) => !e.closest('[hidden]') && !e.hidden && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0;
   const n = (s) => [...document.querySelectorAll(s)].filter(v).length;
-  return { frames: n('.beeson-frame.selected') + n('.beeson-frame.union'), grips: [...document.querySelectorAll('.beeson-grip')].filter(v).map((g) => g.dataset.handle), readout: [...document.querySelectorAll('.beeson-offset')].filter(v).map((e) => e.textContent) };
+  return { frames: n('.beeson-frame.selected'), grips: [...document.querySelectorAll('.beeson-grip')].filter(v).map((g) => g.dataset.handle), readout: [...document.querySelectorAll('.beeson-offset')].filter(v).map((e) => e.textContent) };
 })()`;
   const overlay = (page) => page.evaluate(OVERLAY);
   const centerOf = (page, sel) => page.evaluate(`(() => { const r = [...document.querySelectorAll(${js(sel)})].find((e) => !e.hidden && e.getBoundingClientRect().width).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 
   const inward = (h, by = 40) => ({ dx: -SIGN[h][0] * by, dy: -SIGN[h][1] * by });
-
-  async function pickGroup(t, platform, mode) {
-    const page = await load(t, platform, mode, 0, GROUP_DECK);
-    page.figure = 'figure.figure-box';
-    await click(page, IMG);
-    await frames(page);
-    assert.deepEqual(await selected(page), ['figure.figure-box', 'figure.figure-box'], 'a click on a member does not select the group');
-    return page;
-  }
 
   for (const platform of PLATFORMS) {
     for (const mode of MODES) {
@@ -378,53 +352,27 @@ describe('a figure resized by each of its grips', () => {
         }
       });
 
-      if (platform === 'other') test(`the W and H fields of a group scale it about the corner of its frame, on ${platform} in ${mode} mode`, async (t) => {
-        const where = `a group of two pairs on ${platform} in ${mode} mode`;
-        const page = await pickGroup(t, platform, mode);
-        assert.equal(await fieldEnabled(page, 'width'), true, `${where}: the field W is dimmed`);
-        assert.equal(await fieldEnabled(page, 'height'), true, `${where}: the field H is dimmed`);
-        const w0 = await fieldValue(page, 'width'), h0 = await fieldValue(page, 'height');
-        const x0 = await fieldValue(page, 'x'), y0 = await fieldValue(page, 'y');
-        const typed = async (id, value, want) => {
-          await typeField(page, id, value);
-          const got = { width: await fieldValue(page, 'width'), height: await fieldValue(page, 'height'), x: await fieldValue(page, 'x'), y: await fieldValue(page, 'y') };
-          for (const [k, v] of Object.entries(want)) assert.ok(near(got[k], v, 1), `${where}: a typed ${id} of ${value} gives ${js(got)}, not ${js(want)}`);
-          const edited = await render(page);
-          for (const l of changedLines(page.source, edited)) assert.match(l, /^<(figure class="figure-box"|img )/, `${where}: a typed ${id} writes ${l}`);
-          await roundTrip(page, edited);
-          return edited;
-        };
-        const w1 = Math.round(w0 * 0.8), h1 = Math.round(h0 * 0.8);
-        await typed('width', w1, { width: w1, height: h0 * 0.8, x: x0, y: y0 });
-        await typed('height', h1, { width: w0 * 0.8, height: h1, x: x0, y: y0 });
-
+      if (platform === 'other' && mode === 'dark') test(`while a grip is dragged, the frame and the grips are displayed, on ${platform} in ${mode} mode`, async (t) => {
+        const where = `a QR code on ${platform} in ${mode} mode`;
+        const page = await load(t, platform, mode, 0, LAYOUTS);
+        await click(page, QR);
+        await frames(page);
+        assert.deepEqual(await selected(page), ['div'], `${where}: a click does not select the QR code`);
+        const all = await overlay(page);
+        assert.ok(all.frames === 1 && all.grips.length === 8, `${where}: the selection draws ${js(all)}`);
+        const from = await centerOf(page, '.beeson-grip[data-handle="se"]'), by = { dx: -40, dy: -40 };
+        await drag(page, from, { ...by, modifiers: FREE[platform], hold: true });
+        await frames(page);
+        const held = await overlay(page);
+        assert.deepEqual({ frames: held.frames, grips: held.grips }, { frames: 1, grips: HANDLES }, `${where}: the held grip se draws ${js(held)}`);
+        await release(page, { x: from.x + by.dx, y: from.y + by.dy });
+        await frames(page);
+        const after = await overlay(page);
+        assert.ok(after.frames === 1 && after.grips.length === 8, `${where}: after the release, the selection draws ${js(after)}`);
+        await roundTrip(page, await render(page));
       });
 
-      if (platform === 'other' && mode === 'dark') test(`while a grip is dragged, the frame and the grips are displayed, for an element and a group, on ${platform} in ${mode} mode`, async (t) => {
-        for (const kind of ['QR code', 'group']) {
-          const where = `a ${kind} on ${platform} in ${mode} mode`;
-          const page = kind === 'group' ? await pickGroup(t, platform, mode) : await load(t, platform, mode, 0, LAYOUTS);
-          if (kind !== 'group') {
-            await click(page, QR);
-            await frames(page);
-            assert.deepEqual(await selected(page), ['div'], `${where}: a click does not select the QR code`);
-          }
-          const all = await overlay(page);
-          assert.ok(all.frames === 1 && all.grips.length === 8, `${where}: the selection draws ${js(all)}`);
-          const from = await centerOf(page, '.beeson-grip[data-handle="se"]'), by = { dx: -40, dy: -40 };
-          await drag(page, from, { ...by, modifiers: FREE[platform], hold: true });
-          await frames(page);
-          const held = await overlay(page);
-          assert.deepEqual({ frames: held.frames, grips: held.grips }, { frames: 1, grips: HANDLES }, `${where}: the held grip se draws ${js(held)}`);
-          await release(page, { x: from.x + by.dx, y: from.y + by.dy });
-          await frames(page);
-          const after = await overlay(page);
-          assert.ok(after.frames === 1 && after.grips.length === 8, `${where}: after the release, the selection draws ${js(after)}`);
-          await roundTrip(page, await render(page));
-        }
-      });
-
-      if (platform === 'other' && mode === 'dark') test(`the readouts of a move, a nudge, and a resize give labels and units, for an element, a line, and a group, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other' && mode === 'dark') test(`the readouts of a move, a nudge, and a resize give labels and units, for an element and a line, on ${platform} in ${mode} mode`, async (t) => {
         const XY = /^x: -?\d+ px {2}y: -?\d+ px$/, WH = /^w: \d+ px {2}h: \d+ px$/;
         const readout = async (page) => (await overlay(page)).readout.join('|');
         const held = async (page, from, by, want, what, modifiers) => {
@@ -440,7 +388,7 @@ describe('a figure resized by each of its grips', () => {
           page.source = edited;
         };
         const where = `on ${platform} in ${mode} mode`;
-        let page = await load(t, platform, mode, 0, LAYOUTS);
+        const page = await load(t, platform, mode, 0, LAYOUTS);
         await click(page, QR);
         await frames(page);
         await held(page, await centerOf(page, QR), { dx: -60, dy: 40 }, XY, `the move of a QR code ${where}`, FREE[platform]);
@@ -456,8 +404,6 @@ describe('a figure resized by each of its grips', () => {
         await click(page, on);
         await frames(page);
         await held(page, on, { dx: 40, dy: -50 }, XY, `the move of a line ${where}`, FREE[platform]);
-        page = await pickGroup(t, platform, mode);
-        await held(page, await centerOf(page, '.beeson-grip[data-group="1"][data-handle="se"]'), { dx: -40, dy: -30 }, WH, `the resize of a group ${where}`, FREE[platform]);
       });
 
       if (platform === 'other' && mode === 'dark') test(`a drag kept at the edge of a zoomed canvas scrolls it, with the element or line under the pointer, on ${platform} in ${mode} mode`, async (t) => {

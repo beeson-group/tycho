@@ -23,7 +23,7 @@ export type AccountInfo = {
   publicKey: string | null;
 };
 
-export type TalkInfo = { id: string; role: SyncRole; owner: number; key: string; time: number };
+export type TalkInfo = { id: string; role: SyncRole; owner: number; key: string; time: number; deletedAt: number | null };
 
 export type SealedChange = { n: number; base: number; client: string; seq: number; account: number; time: number; box: string };
 

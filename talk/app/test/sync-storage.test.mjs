@@ -8,7 +8,7 @@ import { delimiter, join } from 'node:path';
 import test from 'node:test';
 import { BOX_MAX } from '../../src/sync/protocol.ts';
 import { randomBytes, SEAL_BYTES, TalkKey, toBase64Url } from '../../src/sync/seal.ts';
-import { PIECE_BYTES } from '../../src/sync/talk.ts';
+import { PIECE_BYTES, SyncAccount } from '../../src/sync/talk.ts';
 import { runBackup } from '../ops/backup.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
@@ -162,6 +162,47 @@ test('an erased talk leaves no file of an editor who sent it while the server ha
   server.purge();
   server.purge();
   assert.equal(filesOf(server), files);
+});
+
+test('a deleted talk is erased 30 days after its deletion by the clock of the server, unless it was restored', async (t) => {
+  const { server, ann } = await admin(t);
+  const ben = await server.person('ben');
+  const [talk] = await together(ann, ben);
+  const { time } = (await ann.talks())[0];
+  const deletedAt = async () => {
+    for (const [person, login] of [
+      [ann, 'ann'],
+      [ben, 'ben'],
+    ])
+      person.session = await SyncAccount.signIn(server.url, server.github.token(login));
+    const [[own], [seen]] = [await ann.talks(), await ben.talks()];
+    assert.deepEqual(seen?.deletedAt, own?.deletedAt);
+    return own?.deletedAt;
+  };
+  const begin = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: begin });
+  const at = async (days) => {
+    t.mock.timers.setTime(begin + days * DAY);
+    server.purge();
+    return deletedAt();
+  };
+  await assert.rejects(ben.setDeleted(talk.id, true), code(403, 'forbidden'));
+  assert.equal(await deletedAt(), null);
+  assert.equal(await ann.setDeleted(talk.id, true), begin);
+  assert.equal(await at(20), begin);
+  assert.equal(await ann.setDeleted(talk.id, true), begin);
+  assert.equal(await ann.setDeleted(talk.id, false), null);
+  assert.equal(await at(40), null);
+  assert.equal(await ann.setDeleted(talk.id, true), begin + 40 * DAY);
+  assert.equal((await ann.talks())[0].time, time);
+  assert.equal(await at(69.9), begin + 40 * DAY);
+  const waiting = assert.rejects(talk.receive(30_000), code(410, 'erased'));
+  assert.equal(await at(70), undefined);
+  await waiting;
+  await assert.rejects(ann.setDeleted(talk.id, false), code(410, 'erased'));
+  assert.equal((await ann.account()).used, 0);
+  for (const table of ['changes', 'parts', 'shares', 'runs', 'pieces', 'talks'])
+    assert.equal(rows(server, `SELECT count(*) AS n FROM ${table}`)[0].n, 0, table);
 });
 
 test('no new data is taken while less than 5 GB of the disk are free, and reading and deleting still work', async (t) => {

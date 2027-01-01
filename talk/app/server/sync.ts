@@ -28,6 +28,7 @@ import {
 } from '../../src/sync/protocol.ts';
 import { bearerOf } from './auth.ts';
 import type { ServerConfig } from './config.ts';
+import { DELETED_KEPT_DAYS } from './limits.ts';
 import { hashToken } from './store.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -60,7 +61,7 @@ const TABLES = `
   CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, login TEXT NOT NULL, name TEXT NOT NULL, avatar_url TEXT NOT NULL, email TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0, max INTEGER NOT NULL DEFAULT ${FIRST_LIMIT}, public_key TEXT);
   CREATE TABLE IF NOT EXISTS sessions (hash TEXT NOT NULL UNIQUE, account INTEGER NOT NULL REFERENCES accounts, time INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS sign_ins (account INTEGER NOT NULL REFERENCES accounts, address TEXT NOT NULL, time INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS talks (id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES accounts, deck TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, upto INTEGER NOT NULL DEFAULT 0, oldest INTEGER NOT NULL DEFAULT 0, format INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL) WITHOUT ROWID;
+  CREATE TABLE IF NOT EXISTS talks (id TEXT PRIMARY KEY, owner INTEGER NOT NULL REFERENCES accounts, deck TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, upto INTEGER NOT NULL DEFAULT 0, oldest INTEGER NOT NULL DEFAULT 0, format INTEGER NOT NULL DEFAULT 0, time INTEGER NOT NULL, deleted INTEGER) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS runs (talk TEXT NOT NULL REFERENCES talks, run TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (talk, run)) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS shares (talk TEXT NOT NULL REFERENCES talks, account INTEGER NOT NULL REFERENCES accounts, role TEXT NOT NULL, key TEXT NOT NULL, PRIMARY KEY (talk, account)) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS shares_of_account ON shares (account);
@@ -206,6 +207,7 @@ export class SyncServer {
       );
       for (const { file, ...talk } of left) this.charge(talk.owner, -this.removeFile(talk, file));
     });
+    for (const talk of this.all<OwnedTalk>('SELECT id, owner FROM talks WHERE deleted <= ?', now - DELETED_KEPT_DAYS * DAY)) this.remove(talk);
     const inBackup = this.inBackup();
     if (!inBackup) return;
     const used = new Set([...this.all<PieceRow>('SELECT path FROM pieces'), ...inBackup].map(({ path }) => path));
@@ -282,6 +284,8 @@ export class SyncServer {
     matching(id, ID);
     if (at === 'PUT talks *') return this.answerFlushed(res, this.create(req, account, id, query));
     if (at === 'DELETE talks *') return this.answerFlushed(res, this.erase(account, id));
+    if (at === 'PUT talks * deleted') return this.answerFlushed(res, this.setDeleted(account, id, Date.now()));
+    if (at === 'DELETE talks * deleted') return this.answerFlushed(res, this.setDeleted(account, id, null));
     if (at === 'GET talks * changes') return this.feed(req, res, account, id, query);
     if (at === 'POST talks * changes') return this.answerChange(res, await this.change(req, account, id, query));
     if (at === 'GET talks * pieces *') return answer(res, 200, { n: this.uploadOf(account, id, matching(name, ID), query).n });
@@ -447,7 +451,7 @@ export class SyncServer {
 
   private talksOf(account: AccountRow): TalkInfo[] {
     return this.all<TalkInfo>(
-      'SELECT t.id, s.role, t.owner, s.key, t.time FROM shares s JOIN talks t ON t.id = s.talk WHERE s.account = ? ORDER BY t.time DESC',
+      'SELECT t.id, s.role, t.owner, s.key, t.time, t.deleted AS deletedAt FROM shares s JOIN talks t ON t.id = s.talk WHERE s.account = ? ORDER BY t.time DESC',
       account.id,
     );
   }
@@ -536,24 +540,31 @@ export class SyncServer {
   }
 
   private erase(account: AccountRow, id: string): Record<string, never> {
-    if (this.erasedBy(id) !== account.id)
-      this.together(() => {
-        const talk = this.access(account, id, 'own');
-        const files = this.all<{ owner: number; file: string }>('SELECT DISTINCT owner, file FROM pieces WHERE talk = ?', id);
-        const removed = (table: string, of: string) =>
-          this.all<{ size: number }>(`DELETE FROM ${table} WHERE talk = ? RETURNING length(${of}) AS size`, id).reduce(
-            (sum, { size }) => sum + size + ROW_BYTES,
-            0,
-          );
-        for (const { owner, file } of files) this.charge(owner, -this.removeFile({ id, owner }, file));
-        const freed = removed('changes', 'box') + removed('parts', 'head') + removed('shares', 'key');
-        this.all('DELETE FROM runs WHERE talk = ?', id);
-        this.all('DELETE FROM talks WHERE id = ?', id);
-        this.all('INSERT INTO erased (talk, owner) VALUES (?, ?)', id, talk.owner);
-        this.charge(talk.owner, -freed - ROW_BYTES);
-      });
-    this.wake(id);
+    if (this.erasedBy(id) !== account.id) this.remove(this.access(account, id, 'own'));
     return {};
+  }
+
+  private remove({ id, owner }: OwnedTalk): void {
+    this.together(() => {
+      const files = this.all<{ owner: number; file: string }>('SELECT DISTINCT owner, file FROM pieces WHERE talk = ?', id);
+      const removed = (table: string, of: string) =>
+        this.all<{ size: number }>(`DELETE FROM ${table} WHERE talk = ? RETURNING length(${of}) AS size`, id).reduce(
+          (sum, { size }) => sum + size + ROW_BYTES,
+          0,
+        );
+      for (const { owner, file } of files) this.charge(owner, -this.removeFile({ id, owner }, file));
+      const freed = removed('changes', 'box') + removed('parts', 'head') + removed('shares', 'key');
+      this.all('DELETE FROM runs WHERE talk = ?', id);
+      this.all('DELETE FROM talks WHERE id = ?', id);
+      this.all('INSERT INTO erased (talk, owner) VALUES (?, ?)', id, owner);
+      this.charge(owner, -freed - ROW_BYTES);
+    });
+    this.wake(id);
+  }
+
+  private setDeleted(account: AccountRow, id: string, now: number | null): Pick<TalkInfo, 'deletedAt'> {
+    this.access(account, id, 'own');
+    return this.one('UPDATE talks SET deleted = iif(? IS NULL, NULL, coalesce(deleted, ?)) WHERE id = ? RETURNING deleted AS deletedAt', now, now, id)!;
   }
 
   private pageEnd(id: string, changesFrom: number, partsFrom: number): number | null {

@@ -1,4 +1,4 @@
-import { applyBoxTransforms, blankSpecials, DVISVGM_ARGS, errorsOf, fitFigure, LATEX_ARGS, LONG_LINES, needsGhostscript, PREAMBLE, refusedSpecial, SOURCE, STYLE_FILE, sizeOfSvg, UNREAD, WRAPPER, wrapperOf } from '../figure-passes.mjs';
+import { AFTER_PACKAGES, applyBoxTransforms, blankSpecials, DVISVGM_ARGS, errorsOf, fitFigure, LATEX_ARGS, LONG_LINES, needsGhostscript, PREAMBLE, refusedSpecial, SOURCE, STYLE_FILE, sizeOfSvg, UNREAD, unsupportedIn, WRAPPER, wrapperOf } from '../figure-passes.mjs';
 import type { FigureAnswer, FigureError, FigureJob } from '../session/protocol.ts';
 
 export type Packs = { names: string[]; files: Record<string, [pack: number, at: number, size: number]> };
@@ -12,6 +12,7 @@ type FileSystem = {
   mkdir(path: string): void;
   mount(type: object, options: object, path: string): void;
   readFile(path: string): Uint8Array;
+  readdir(path: string): string[];
   writeFile(path: string, data: Uint8Array | string): void;
 };
 type Module = { FS: FileSystem; ENV: Record<string, string>; callMain(args: string[]): number | undefined };
@@ -24,6 +25,8 @@ const INVALID = 28;
 const TREE = '/texmf';
 const TALK = '/talk';
 const OUT = '/out';
+const FORMAT = `${WRAPPER}.fmt`;
+const DUMP = `${Array.from({ length: 16 }, (_, stream) => `\\ifeof${stream} `).join('')}\\dump${'\\fi'.repeat(16)}\n`;
 const LOST = /(?:can't|cannot|could not|unable to) (?:find|open|read|load|embed|process)|not found|no (?:valid )?font/i;
 const SUBSTITUTED = /No file \S+\.fd\./;
 
@@ -88,6 +91,7 @@ function mount(FS: FileSystem, at: string, root: Folder, read: (path: string) =>
   FS.mount({ mount: () => make(null, '/', root) }, {}, at);
 }
 
+type Saved = { key: string; read: Map<string, Uint8Array>; format: Uint8Array | null };
 export type Sources = { pack: (name: string) => Promise<Uint8Array>; talk: (path: string) => Promise<Uint8Array> };
 
 export class Engine {
@@ -97,6 +101,8 @@ export class Engine {
   private sources: Sources;
   private loaded = new Map<string, Uint8Array>();
   private tree = new Folder();
+  private saved = new Map<string, Saved>();
+  prepare: (step: () => Promise<void>) => Promise<void> = async () => {};
 
   constructor(tex: Program, dvisvgm: Program, packs: Packs, sources: Sources) {
     this.tex = tex;
@@ -118,6 +124,11 @@ export class Engine {
       if (!bytes) throw new Unloaded(path);
       return bytes;
     };
+    const load = async (path: string) => {
+      const bytes = own.get(path) ?? (await this.sources.talk(path));
+      own.set(path, bytes);
+      return bytes;
+    };
     const run = async (program: Program, name: string, args: string[], written: Record<string, Uint8Array | string>, wanted: string[]) => {
       for (;;) {
         await step();
@@ -125,7 +136,7 @@ export class Engine {
           return await this.run(program, name, args, written, wanted, files, readTalk);
         } catch (e) {
           if (!(e instanceof Unloaded)) throw e;
-          if (Object.hasOwn(job.files, e.key)) own.set(e.key, await this.sources.talk(e.key));
+          if (Object.hasOwn(job.files, e.key)) await load(e.key);
           else this.loaded.set(e.key, await this.sources.pack(e.key));
         }
       }
@@ -133,12 +144,51 @@ export class Engine {
     const texts: Record<string, string> = { [`${SOURCE}.tex`]: job.source, [STYLE_FILE]: job.style, ...(job.preamble === null ? {} : { [`${PREAMBLE}.tex`]: job.preamble }) };
     const localOf = (path: string) => (path.startsWith(`${TALK}/`) ? path.slice(TALK.length + 1) : path.startsWith('/') ? null : path.replace(/^\.\//, ''));
     const source = `tikz/${job.name}.tex`;
+    const decode = (bytes: Uint8Array | null) => new TextDecoder().decode(bytes ?? undefined);
+    const inputsOf = (fls: Uint8Array | null) => [...decode(fls).matchAll(/^INPUT (.+)$/gm)].flatMap(([, path]) => localOf(path.trim()) ?? []).filter((path) => Object.hasOwn(job.files, path));
+    const latexOf = (format: string[], written: Record<string, Uint8Array | string>, wanted: string[]) => run(this.tex, 'pdftex', ['-progname=latex', ...LATEX_ARGS, `-output-directory=${OUT}`, ...format, `${WRAPPER}.tex`], { ...texts, ...written }, wanted);
+    const heads = new Map<string, string>();
+    const keyOf = (head: string) => JSON.stringify([head, job.style, job.preamble, Object.keys(job.files).sort()]);
+    const savedOf = async (mode: string, head: string) => {
+      const saved = this.saved.get(mode);
+      if (saved?.key !== keyOf(head)) return null;
+      for (const [path, bytes] of saved.read) {
+        const now = await load(path);
+        if (now.length !== bytes.length || now.some((byte, at) => byte !== bytes[at])) return null;
+      }
+      return saved;
+    };
+    const save = async (mode: string, head: string) => {
+      const written = { [`${WRAPPER}.tex`]: head + DUMP };
+      const { status, files, left } = await latexOf(['-ini', '&latex'], written, ['fls', 'log', 'fmt']);
+      const log = decode(files.log);
+      const expected = ['.', '..', FORMAT, `${WRAPPER}.fls`, `${WRAPPER}.log`, ...Object.keys({ ...texts, ...written })];
+      const whole = status === 0 && !SUBSTITUTED.test(log) && !unsupportedIn(log) && left.every((name) => expected.includes(name));
+      const read: Saved['read'] = new Map();
+      for (const path of inputsOf(files.fls)) read.set(path, await load(path));
+      this.saved.set(mode, { key: keyOf(head), read, format: whole ? files.fmt : null });
+    };
+    this.prepare = async (next) => {
+      step = next;
+      for (const [mode, head] of heads) {
+        if (await savedOf(mode, head)) continue;
+        this.saved.delete(mode);
+        await save(mode, head).catch((e) => {
+          if (!(e instanceof WebAssembly.RuntimeError)) throw e;
+          this.saved.set(mode, { key: keyOf(head), read: new Map(), format: null });
+        });
+      }
+    };
     let incomplete = false;
     const pass = async (mode: string, fit: object) => {
-      const wrapper = wrapperOf({ mode, preamble: job.preamble !== null, ...fit });
-      const latex = await run(this.tex, 'pdftex', ['-fmt=latex', '-progname=latex', ...LATEX_ARGS, `-output-directory=${OUT}`, `${WRAPPER}.tex`], { ...texts, [`${WRAPPER}.tex`]: wrapper }, ['fls', 'log', 'dvi']);
-      const decode = (bytes: Uint8Array | null) => new TextDecoder().decode(bytes ?? undefined);
-      const inputs = [...new Set([...decode(latex.files.fls).matchAll(/^INPUT (.+)$/gm)].flatMap(([, path]) => localOf(path.trim()) ?? []))].filter((path) => Object.hasOwn(job.files, path)).sort();
+      const whole = wrapperOf({ mode, preamble: job.preamble !== null, ...fit });
+      const cut = whole.indexOf(AFTER_PACKAGES);
+      heads.set(mode, whole.slice(0, cut));
+      const saved = await savedOf(mode, whole.slice(0, cut));
+      const format = saved?.format;
+      const wrapper = format ? whole.slice(cut) : whole;
+      const latex = await latexOf([`-fmt=${format ? `${OUT}/${FORMAT}` : 'latex'}`], { [`${WRAPPER}.tex`]: wrapper, ...(format && { [FORMAT]: format }) }, ['fls', 'log', 'dvi']);
+      const inputs = [...new Set([...(format ? saved.read.keys() : []), ...inputsOf(latex.files.fls)])].sort();
       const log = decode(latex.files.log);
       const failed = (message: string) => ({ errors: [{ file: source, line: null, message }], inputs });
       if (latex.status !== 0) {
@@ -146,6 +196,8 @@ export class Engine {
         incomplete ||= errors.some(({ message }) => UNREAD.test(message));
         return { errors, inputs };
       }
+      const unsupported = unsupportedIn(log);
+      if (unsupported) return failed(unsupported);
       const { dvi } = latex.files;
       const refused = dvi && job.lock !== null ? blankSpecials(dvi) : null;
       if (refused !== null) return failed(refusedSpecial(new TextDecoder().decode(Uint8Array.from(refused, (c) => c.charCodeAt(0)))));
@@ -207,6 +259,6 @@ export class Engine {
         files[kind] = null;
       }
     }
-    return { status, said: said.join('\n'), files };
+    return { status, said: said.join('\n'), files, left: FS.readdir(OUT) };
   }
 }

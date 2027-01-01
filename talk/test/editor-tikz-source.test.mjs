@@ -3,12 +3,14 @@ import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, write
 import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
+import { findTools } from '../scripts/figures.mjs';
 import { front } from './helpers/apply.mjs';
 import { C, open, sessionUrl, TALK } from './helpers/client.mjs';
 import { center, click, press, type } from './helpers/editor.mjs';
 import { startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
-import { withEngine } from './helpers/tex.mjs';
 
+const tools = findTools();
+const WITHOUT_TEX = !tools.latex || !tools.dvisvgm ? 'latex and dvisvgm are not installed, as on the test runners of CI' : false;
 const E = 'window.BeesonEditor';
 const ORBIT = '\\begin{tikzpicture}\n\\draw[accent] (0,0) circle (1);\n\\end{tikzpicture}\n';
 const DECK = TALK.replace('<p>First slide</p>', '<p>First slide</p>\n  <div class="tikz" data-figure="orbit" style="width: 600px; height: 400px; translate: 0px 120px"></div>');
@@ -46,10 +48,9 @@ async function button(page, label) {
 async function session(t, deck = DECK) {
   const folder = talkFolder(t, deck);
   for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
-  withEngine(folder.talk);
   mkdirSync(join(folder.talk, 'tikz'));
   writeFileSync(join(folder.talk, 'tikz', 'orbit.tex'), ORBIT);
-  const edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config, TYCHO_TALK_TEXBIN: folder.config } });
+  const edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config } });
   t.after(async () => {
     await stopEdit(edit);
     rmSync(folder.root, { recursive: true, force: true });
@@ -67,7 +68,7 @@ async function page(t, edit, options = {}) {
   return p;
 }
 
-test('Edit Source shows the source, renders a preview on a pause in typing, lists its errors at their lines, and renders the output again at Cancel', { timeout: 240000 }, async (t) => {
+test('Edit Source shows the source, renders a preview on a pause in typing, lists its errors at their lines, and renders the output again at Cancel', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
   const { edit, read } = await session(t);
   const p = await page(t, edit);
   await click(p, await center(p, FIGURE));
@@ -99,7 +100,7 @@ test('Edit Source shows the source, renders a preview on a pause in typing, list
   assert.deepEqual(p.errors.filter((e) => !/tikz\/[\w-]+\.js/.test(e)), []);
 });
 
-test('Apply writes the source over the text that the sheet opened with, and offers the text of another person who changed it since', { timeout: 240000 }, async (t) => {
+test('Apply writes the source over the text that the sheet opened with, and offers the text of another person who changed it since', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
   const { edit, read, write } = await session(t);
   const p = await page(t, edit);
   const hash = await p.evaluate('window.beesonFigures.orbit.hash');
@@ -131,7 +132,7 @@ test('Apply writes the source over the text that the sheet opened with, and offe
   assert.equal(await sheet(p), null);
 });
 
-test('after Apply the slide shows the last good output when the compile of the source fails, and a preview is compiled in the box of the style', { timeout: 240000 }, async (t) => {
+test('after Apply the slide shows the last good output when the compile of the source fails, and a preview is compiled in the box of the style', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
   const bare = '<div class="tikz" data-figure="bare" style="translate: 700px -300px"></div>';
   const { edit, read, write, remove } = await session(t, DECK.replace('translate: 0px 120px"></div>', `translate: 0px 120px"></div>\n  ${bare}`));
   write('tikz/part.tex', '\\draw[blue] (0,0) rectangle (3,1);\n');
@@ -170,7 +171,7 @@ test('after Apply the slide shows the last good output when the compile of the s
   await press(p, 'Escape');
 });
 
-test('Blank opens the sheet with Insert, which writes the source and puts the figure on the slide, and whose Cancel leaves neither, and the sheet fits a phone', { timeout: 240000 }, async (t) => {
+test('Blank opens the sheet with Insert, which writes the source and puts the figure on the slide, and whose Cancel leaves neither, and the sheet fits a phone', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
   const { edit, read } = await session(t);
   const p = await page(t, edit);
   const text = await p.evaluate(`${E}.render()`);
@@ -212,7 +213,7 @@ test('Blank opens the sheet with Insert, which writes the source and puts the fi
   assert.ok(fit.field > 250 && fit.buttons, JSON.stringify(fit));
 });
 
-test('the source is a CodeMirror editor that numbers its lines, takes typing, keeps its own undo, and applies at Mod+Enter', { timeout: 240000 }, async (t) => {
+test('the source is a CodeMirror editor that numbers its lines, takes typing, keeps its own undo, and applies at Mod+Enter', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
   const { edit, read } = await session(t);
   const p = await page(t, edit);
   await click(p, await center(p, FIGURE), { count: 2 });

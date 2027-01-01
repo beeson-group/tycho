@@ -59,6 +59,27 @@
     execute at end scope={\special{dvisvgm:raw </g>}}}}
   \pgfplotsset{part/.style={execute at begin plot visualization={\special{dvisvgm:raw <g data-part='#1'>}},
     execute at end plot visualization={\special{dvisvgm:raw </g>}}}}
+  \def\pgfsys@fadingfrombox#1#2{\ifcsname beeson@fading@#1\endcsname\else\expandafter\newbox\csname beeson@fading@#1\endcsname\fi
+    \global\setbox\csname beeson@fading@#1\endcsname=\hbox{\box#2}}
+  \def\pgfsys@usefading#1#2#3#4#5#6#7{{\setbox\pgfutil@tempboxa=\hbox{\copy\csname beeson@fading@#1\endcsname}\relax
+    \pgf@xa=.5\wd\pgfutil@tempboxa
+    \pgf@ya=.5\dimexpr\ht\pgfutil@tempboxa+\dp\pgfutil@tempboxa\relax
+    \pgf@xb=\dimexpr\ifdim#2pt<0pt-\fi#2\pgf@xa+\ifdim#4pt<0pt-\fi#4\pgf@ya\relax
+    \pgf@yb=\dimexpr\ifdim#3pt<0pt-\fi#3\pgf@xa+\ifdim#5pt<0pt-\fi#5\pgf@ya\relax
+    \setbox\pgfutil@tempboxa=\hbox{\kern-\pgf@xa\lower\dimexpr\pgf@ya-\dp\pgfutil@tempboxa\relax\box\pgfutil@tempboxa}\relax
+    \global\advance\pgf@sys@svg@objectcount by1\relax
+    \pgfsysprotocol@literal{<mask id="pgfmask\the\pgf@sys@svg@objectcount" maskUnits="userSpaceOnUse"
+      x="\pgf@sys@tonumber{\dimexpr#6-\pgf@xb\relax}" y="\pgf@sys@tonumber{\dimexpr#7-\pgf@yb\relax}"
+      width="\pgf@sys@tonumber{\dimexpr2\pgf@xb\relax}" height="\pgf@sys@tonumber{\dimexpr2\pgf@yb\relax}">}\relax
+    \pgfsys@beginscope
+    \pgfsys@transformcm{#2}{#3}{#4}{#5}{#6}{#7}\relax
+    \pgfsys@hbox\pgfutil@tempboxa
+    \pgfsys@endscope
+    \pgfsysprotocol@literal{</mask>}\relax
+    \special{dvisvgm:bbox lock}\relax
+    \pgf@sys@svg@gs{mask="url(\#pgfmask\the\pgf@sys@svg@objectcount)"}}}
+  \def\pgfsys@functionalshading#1#2#3#4{\expandafter\gdef\csname @pgfshading#1!\endcsname{\pgf@sys@fail{functional shadings}\relax
+    \let\pgf@sys@svg@sh@defs\relax\let\pgf@sys@svg@sh\relax\let\pgf@sys@svg@pos\pgfpointorigin}}
 \else
   \tikzset{part/.style={}}
   \pgfplotsset{part/.style={}}

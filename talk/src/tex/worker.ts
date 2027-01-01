@@ -14,9 +14,10 @@ let engine: Promise<Engine> | null = null;
 let loaded = '';
 let current = '';
 let page = '';
+let answered = false;
 
 async function get(url: URL): Promise<Response> {
-  scope.postMessage({ id: current, wait: 'load' });
+  if (!answered) scope.postMessage({ id: current, wait: 'load' });
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${url.pathname} was answered with ${response.status}`);
   return response;
@@ -42,9 +43,13 @@ async function load(from: string): Promise<Engine> {
 }
 
 async function compile(id: string, job: OfferedJob): Promise<void> {
-  const step = async () => {
+  answered = false;
+  const pause = async () => {
     await new Promise((done) => setTimeout(done));
     if (current !== id) throw new Canceled();
+  };
+  const step = async () => {
+    await pause();
     scope.postMessage({ id, wait: 'pass' });
   };
   let ready: Engine;
@@ -62,6 +67,8 @@ async function compile(id: string, job: OfferedJob): Promise<void> {
     if (e instanceof Unable) return scope.postMessage({ id, unable: e.message });
     scope.postMessage({ id, answer: { errors: [{ file: `tikz/${job.name}.tex`, line: null, message: FAILED }], inputs: [], incomplete: true } });
   }
+  answered = true;
+  await ready.prepare(pause).catch(() => {});
 }
 
 let lane = Promise.resolve();

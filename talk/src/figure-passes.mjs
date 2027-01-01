@@ -8,6 +8,7 @@ export const PREAMBLE = 'beeson-figure-preamble';
 export const STYLE_FILE = 'beeson-tikz.sty';
 export const LATEX_ARGS = ['-interaction=nonstopmode', '-halt-on-error', '-no-shell-escape', '-file-line-error', '-recorder'];
 export const LONG_LINES = { max_print_line: '10000', error_line: '254', half_error_line: '238' };
+export const AFTER_PACKAGES = '\\pagestyle{empty}';
 export const DVISVGM_ARGS = ['--no-fonts', '--precision=2'];
 export const FAILED = 'latex failed without an error in its log';
 const SLACK = 0.5;
@@ -61,6 +62,7 @@ export function applyBoxTransforms(dvi) {
   });
 }
 export const needsGhostscript = (dvi) => [...specialsOf(dvi)].some(({ text }) => POSTSCRIPT_SPECIAL.test(text) && !LINK_SPECIAL.test(text));
+export const unsupportedIn = (log) => /^Package pgf Warning: (Your graphic driver .+? does not support .+?)\. This/m.exec(log)?.[1] ?? null;
 export const refusedSpecial = (text) => `\\special{${text.trim().slice(0, 80)}} is not allowed while tikz/locked.txt is in the talk`;
 
 export function cutPreamble(text) {
@@ -92,7 +94,7 @@ export function wrapperOf({ mode = 'light', preamble = false, width = null, heig
   if (preamble) lines.push(`\\input{${PREAMBLE}}`);
   lines.push('\\usepackage{amsmath,amssymb,bm}');
   lines.push(
-    '\\pagestyle{empty}',
+    AFTER_PACKAGES,
     '\\ifdefined\\figurewidth\\else\\newlength\\figurewidth\\fi\\ifdefined\\figureheight\\else\\newlength\\figureheight\\fi',
     `\\setlength\\figurewidth{${pt(width ?? 240)}}\\setlength\\figureheight{${pt(height ?? 207)}}`,
   );

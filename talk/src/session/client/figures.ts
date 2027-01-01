@@ -4,7 +4,7 @@ import type { Client } from './client.ts';
 import { handheld } from './dom.ts';
 import { SCRIPT } from './script.ts';
 
-const WAITS = { load: 120_000, pass: 30_000, next: 10_000 };
+const WAITS = { load: 120_000, pass: 30_000, cut: 3000, next: 300_000 };
 const MOST = 16 * 1024 * 1024;
 
 export function install(client: Client): void {
@@ -18,7 +18,7 @@ export function install(client: Client): void {
   const wait = (what: typeof phase) => {
     clearTimeout(timer);
     phase = what;
-    timer = window.setTimeout({ load: unable, pass: late, next: stop }[what], WAITS[what]);
+    timer = window.setTimeout({ load: unable, pass: late, cut: again, next: stop }[what], WAITS[what]);
   };
   const stop = () => {
     clearTimeout(timer);
@@ -26,6 +26,10 @@ export function install(client: Client): void {
     worker = null;
     loaded = false;
     phase = 'next';
+  };
+  const again = () => {
+    stop();
+    if (job) ask(job);
   };
   const answer = (out: FigureAnswer | null) => {
     const id = current;
@@ -46,9 +50,7 @@ export function install(client: Client): void {
   const hear = ({ data }: MessageEvent<Told>) => {
     const pass = 'wait' in data && data.wait === 'pass';
     if (!current || data.id !== current) {
-      if (!pass) return;
-      stop();
-      if (job) ask(job);
+      if (pass && phase !== 'cut') wait('cut');
     } else if ('unable' in data) unable();
     else if ('wait' in data) {
       loaded ||= pass;
@@ -70,7 +72,7 @@ export function install(client: Client): void {
     } catch {
       return unable();
     }
-    wait(loaded ? 'pass' : 'load');
+    if (phase !== 'cut') wait(loaded ? 'pass' : 'load');
     worker.postMessage({ id: current, job, page: location.href } satisfies Asked);
   };
   const compile = async (id: string) => {
@@ -84,11 +86,9 @@ export function install(client: Client): void {
   client.on('figures', ({ job: offered }) => {
     const id = offered?.client === client.client ? offered.id : '';
     if (id === current) return;
-    if (phase === 'pass') stop();
-    else if (phase === 'load') {
-      worker?.postMessage({ cancel: current } satisfies Asked);
-      wait('next');
-    }
+    if (phase !== 'next') worker?.postMessage({ cancel: current } satisfies Asked);
+    if (phase === 'pass') wait('cut');
+    else if (phase === 'load') wait('next');
     current = id;
     job = null;
     if (id) void compile(id);

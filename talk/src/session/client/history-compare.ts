@@ -84,6 +84,14 @@ function withBase(text: string, href: string): string {
   return (text.slice(0, at) + base + text.slice(at)).replace(/(\sdata-visibility\s*=\s*["']?)hidden/gi, '$1shown');
 }
 
+function startDeck(w: Window): void {
+  const own = [...document.scripts].find((s) => !s.src && s.text.includes('Beeson.start('));
+  if (!own || !('Beeson' in w) || !w.Reveal || 'getConfig' in w.Reveal) return;
+  const script = w.document.createElement('script');
+  script.text = own.text;
+  w.document.body.append(script);
+}
+
 const leaves = (doc: Document): Element[] => [...doc.querySelectorAll('.reveal .slides section')].filter((s) => !s.querySelector('section') && !s.matches('[data-generated]'));
 
 function elementAt(section: Element, path: Path): Element {
@@ -176,6 +184,7 @@ class Side {
       const w = frame.contentWindow;
       if (frame !== this.frame || !w) return;
       this.keys(w);
+      startDeck(w);
       const reveal = (w as Window & { Reveal?: RevealLike }).Reveal;
       const ready = () => {
         reveal?.configure?.({ transition: 'none', backgroundTransition: 'none' });
@@ -400,7 +409,7 @@ export class Compare {
   }
 
   refresh(): void {
-    if (!this.opened || this.then.text === null || this.current() === this.now.text) return;
+    if (!this.opened || this.then.text === null || this.client.snapshot()?.mine === this.now.text) return;
     const { before, after } = this.at;
     this.compute();
     const change = this.changes.find((c) => (before >= 0 ? c.before === before : c.after === after));
@@ -408,13 +417,9 @@ export class Compare {
     else this.choose(Math.min(Math.max(0, before >= 0 ? this.to[before] : after), this.now.slides.length - 1));
   }
 
-  private current(): string | undefined {
-    return this.client.reloading ? this.client.port.text() : this.client.snapshot()?.mine;
-  }
-
   private compute(): void {
     const old = this.then.text!;
-    const text = this.current() ?? old;
+    const text = this.client.snapshot()?.mine ?? old;
     this.now.write(text, this.href());
     this.to = placesOf(old, text);
     const only = this.opened?.only;

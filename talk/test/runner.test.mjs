@@ -260,3 +260,9 @@ test('the theme bundle is built with read access, and in the job with write acce
   assert.deepEqual([...attach.matchAll(/^      - (?:uses: ([^@\n]+)|name: (\w+))/gm)].map((row) => row[1] ?? row[2]), ['actions/download-artifact', 'Create']);
   assert.match(attach, /^        if: \$\{\{ !inputs\.dry-run \}\}$/m);
 });
+
+test('the installers of a pull request are kept for 3 days, and those of a tag for 90 days', () => {
+  const rule = /^          retention-days: \$\{\{ (.+) \}\}$/m.exec(release)?.[1];
+  const daysOf = new Function('github', `return ${rule}`);
+  assert.deepEqual(['pull_request', 'push'].map((event_name) => daysOf({ event_name })), [3, 90]);
+});

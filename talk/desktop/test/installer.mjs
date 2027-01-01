@@ -9,12 +9,23 @@ import { DIST, NAME, TALK_PACKAGE } from '../package.mjs';
 const FOLDER = join(DIST, 'installer');
 const { version, author, name } = TALK_PACKAGE;
 const START_MS = 60_000;
+const DEBUGGING_PORT = 9222;
 const files = readdirSync(FOLDER);
 const read = (command, ...args) => execFileSync(command, args, { encoding: 'utf8' }).trim();
 const powershell = (command) => read('powershell.exe', '-NoProfile', '-Command', command);
 const until = async (check, what) => {
-  for (const end = Date.now() + START_MS; !check(); await new Promise((done) => setTimeout(done, 500)))
+  for (const end = Date.now() + START_MS; !(await check()); await new Promise((done) => setTimeout(done, 500)))
     assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+};
+const setOpenAtLogin = async (on) => {
+  const pages = await (await fetch(`http://127.0.0.1:${DEBUGGING_PORT}/json`)).json();
+  const socket = new WebSocket(pages.find(({ url }) => url.startsWith('http://app.tycho.localhost:')).webSocketDebuggerUrl);
+  await new Promise((opened) => (socket.onopen = opened));
+  const params = { expression: `tychoDesktop.setOpenAtLogin(${on})`, awaitPromise: true, returnByValue: true };
+  socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params }));
+  const { data } = await new Promise((answered) => (socket.onmessage = answered));
+  socket.close();
+  return JSON.parse(data).result.result.value;
 };
 
 test('the archive contains the signed app with the version of the release', { skip: process.platform !== 'darwin' }, () => {
@@ -35,7 +46,7 @@ test('the archive contains the signed app with the version of the release', { sk
 });
 
 test(
-  'the setup program installs the app, which starts, and the uninstall ends the open app and removes its shortcuts',
+  'the setup program installs the app, which starts and is opened at login, and the uninstall ends the open app and removes its shortcuts and its login item',
   { skip: process.platform !== 'win32' || !process.env.CI },
   async () => {
     const setup = `tycho-talk-${version}-windows-x64.exe`;
@@ -46,6 +57,10 @@ test(
       join(homedir(), 'Desktop', `${NAME}.lnk`),
       join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', author, `${NAME}.lnk`),
     ];
+    const loginItem = () =>
+      powershell(
+        `(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').PSObject.Properties.Value | Where-Object { $_ -like '*\\${name}\\*' }`,
+      ).replaceAll('"', '');
     read(join(FOLDER, setup), '--silent');
     const [program] = globSync(`app-*/${NAME}.exe`, { cwd: installed });
     assert.ok(program, 'the installed app');
@@ -54,10 +69,15 @@ test(
       powershell(`(Get-Item '${join(installed, program)}').VersionInfo | Select-Object ProductName, ProductVersion, CompanyName | ConvertTo-Json`),
     );
     assert.deepEqual(about, { ProductName: NAME, ProductVersion: version, CompanyName: author });
-    const app = spawn(join(installed, program), { stdio: 'inherit' });
+    const app = spawn(join(installed, program), [`--remote-debugging-port=${DEBUGGING_PORT}`], { stdio: 'inherit' });
     await until(() => powershell(`(Get-Process -Id ${app.pid}).MainWindowTitle`) === NAME, 'the window of the app');
+    const programOfEveryVersion = join(installed, `${NAME}.exe`);
+    assert.ok(existsSync(programOfEveryVersion));
+    assert.deepEqual([await setOpenAtLogin(true), loginItem()], [true, programOfEveryVersion]);
+    assert.deepEqual([await setOpenAtLogin(false), loginItem()], [false, '']);
+    assert.equal(await setOpenAtLogin(true), true);
     read(join(installed, 'Update.exe'), '--uninstall', '-s');
-    assert.deepEqual(shortcuts.map(existsSync), [false, false]);
+    assert.deepEqual([...shortcuts.map(existsSync), loginItem()], [false, false, '']);
     await until(() => app.exitCode !== null, 'the end of the app');
   },
 );

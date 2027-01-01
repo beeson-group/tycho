@@ -200,6 +200,109 @@ function fastest(f) {
   return best;
 }
 
+const plain = (x) => x.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+const markup = (x) => x.slice(x.indexOf('>') + 1, x.lastIndexOf('<')).replace(/\s+/g, ' ').trim();
+function endsOf(x, y) {
+  let p = 0, s = 0;
+  while (p < x.length && p < y.length && x[p] === y[p]) p++;
+  while (s < x.length - p && s < y.length - p && x[x.length - 1 - s] === y[y.length - 1 - s]) s++;
+  return p + s;
+}
+function middleOf(x, y) {
+  if (x.length > y.length) [x, y] = [y, x];
+  x = ` ${x} `;
+  const h = x.length >> 1;
+  let k = y.length, best = 0;
+  for (let p = y.indexOf(x[h]); k > 0 && p >= 0; p = y.indexOf(x[h], p + 1)) {
+    let l = h, r = h;
+    while (x[--l] === y[l + p - h]);
+    while (x[++r] === y[r + p - h]);
+    k -= r - l;
+    while (++l < r && x[l] !== ' ');
+    while (--r > l && x[r] !== ' ');
+    if (x.slice(l + 1, r).split(' ').length > 2) best = Math.max(best, r - l + 1);
+  }
+  return best;
+}
+function pairsByEveryLetter(a, b, mid) {
+  const n = a.length, m = b.length;
+  const gain = (i, j) => {
+    const read = plain(a[i]) || plain(b[j]) ? plain : markup;
+    const x = read(a[i]), y = read(b[j]);
+    const s = Math.max(endsOf(x, y), mid && (i === j || n - i === m - j) ? middleOf(x, y) : 0);
+    return s > 0 && 2 * s >= Math.min(x.length, y.length) ? s : -1;
+  };
+  const score = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) score[i][j] = Math.max(score[i + 1][j], score[i][j + 1], gain(i, j) < 0 ? -1 : gain(i, j) + score[i + 1][j + 1]);
+  const out = [];
+  for (let i = 0, j = 0; i < n && j < m; ) {
+    if (gain(i, j) >= 0 && score[i][j] === gain(i, j) + score[i + 1][j + 1]) out.push([i++, j++]);
+    else if (score[i][j] === score[i + 1][j]) i++;
+    else j++;
+  }
+  return out;
+}
+
+test('over random talks, the changed slides are paired as by a comparison of every letter of every two slides', () => {
+  let seed = 1065;
+  const int = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const pick = (list) => list[int(list.length)];
+  const WORDS = ['orbit', 'a', 'halo', 'the', 'energy', 'of', 'arc', 'Moon', 'x', 'manifold'];
+  const text = () => Array.from({ length: pick([0, 1, 3, 8, 40]) }, () => pick(WORDS)).join(pick([' ', ' ', '  ', '\n']));
+  const fresh = () => pick([
+    () => `<h2>${text()}</h2>\n<p>${text()}</p>`,
+    () => `<p>${text()}</p>`,
+    () => `<img src="media/${pick(WORDS)}.png" style="left: ${int(30)}px">\n<img src="media/${pick(WORDS)}.png">`,
+    () => `<p data-points="${'0 1 '.repeat(int(40))}">${pick(WORDS).repeat(1 + int(30))}</p>`,
+  ])();
+  const edit = (x) => {
+    const at = int(x.length + 1);
+    return x.slice(0, at) + pick(['', ' ', 'a', 'arc ', text()]) + x.slice(at + int(pick([1, 3, 20])));
+  };
+  let some = 0;
+  for (let round = 0; round < 1500; round++) {
+    const was = Array.from({ length: 1 + int(6) }, fresh);
+    const now = was.map((x) => pick([() => x, () => edit(x), () => edit(edit(x)), fresh])());
+    if (int(2)) now.splice(int(now.length + 1), int(2), ...Array.from({ length: int(3) }, () => pick([fresh(), pick(was)])));
+    if (int(3) === 0) now.push(now.shift() ?? fresh());
+    const a = was.map((x, k) => `<section id="a${k}">\n${x}\n</section>`), b = now.map((x, k) => `<section id="b${k}">\n${x}\n</section>`);
+    for (const mid of [true, false]) {
+      const wanted = pairsByEveryLetter(a, b, mid);
+      assert.deepEqual(pairs(a, b, true, mid).map((p) => [p.i, p.j]), wanted, JSON.stringify({ a, b, mid }));
+      some += wanted.length;
+    }
+  }
+  assert.ok(some > 3000, `${some} pairs`);
+});
+
+test('each two changed slides are compared once, and a slide with one changed letter is not searched for its middle', () => {
+  const body = 'The orbit is corrected by a Newton method on the free times of its arcs. '.repeat(20);
+  const talk = (letter) => Array.from({ length: 12 }, (_, k) => `<section>\n<p>The slide ${k} has the letter ${letter}. ${body}</p>\n</section>`);
+  const { charCodeAt, indexOf } = String.prototype;
+  const first = [];
+  let searches = 0;
+  String.prototype.charCodeAt = function (i) {
+    if (i === 0) first.push(String(this));
+    return charCodeAt.call(this, i);
+  };
+  String.prototype.indexOf = function (...args) {
+    searches++;
+    return indexOf.apply(this, args);
+  };
+  let found;
+  try {
+    found = pairs(talk('a'), talk('b'), true, true);
+  } finally {
+    Object.assign(String.prototype, { charCodeAt, indexOf });
+  }
+  assert.equal(found.length, 12);
+  const compared = [];
+  for (let k = 0; k < first.length; k += 2) compared.push(first[k] + first[k + 1]);
+  assert.equal(compared.length, 12 * 12);
+  assert.equal(new Set(compared).size, 12 * 12);
+  assert.ok(searches < 12 * 4, `${searches} searches`);
+});
+
 test('slides replaced by slides of other text are paired in about the time that a pairing by the start and the end takes', { timeout: 120_000 }, () => {
   const text = (k) => `<section>\n  <h2>Slide ${k} of the talk</h2>\n  <p>Paragraph ${(k * 7919) % 10007} reads ${(k * 104729).toString(36)} and ${(k * 15485863).toString(36)}.</p>\n</section>`;
   const a = Array.from({ length: 400 }, (_, k) => text(k));

@@ -185,6 +185,53 @@ test('the host manages the files of the talk in the editor, and the deck and the
   clean(page);
 });
 
+test('the message that a file is refused stays on the File Tree when an earlier action is finished, and the next action takes it away', { timeout: 120_000 }, async (t) => {
+  const server = await served(t);
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await open(browser, sessionUrl(server.edit));
+  const desk = join(server.root, 'desk');
+  mkdirSync(desk);
+  for (const name of ['notes.zip', 'run.py']) writeFileSync(join(desk, name), name);
+  await showFiles(page);
+  await click(page, row('figures'));
+  await page.waitFor(has(row('figures/logo.svg')), 5000);
+  await page.evaluate(`(() => {
+    const { fetch } = window;
+    window.fetch = (...request) => {
+      const list = new URL(request[0]?.url ?? request[0], location.href).pathname.endsWith('/files') && (request[1]?.method ?? 'GET') === 'GET';
+      return list && window.holding ? new Promise((done) => (window.answer = () => done(fetch(...request)))) : fetch(...request);
+    };
+    return true;
+  })()`);
+  const earlier = {
+    'figures/old/logo.svg': async () => {
+      const from = await center(page, row('figures/logo.svg'));
+      const to = await center(page, row('figures/old'));
+      await drag(page, from, { dx: to.x - from.x, dy: to.y - from.y });
+    },
+    'src/run.py': async () => dropOn(page, await center(page, row('src')), [join(desk, 'run.py')]),
+  };
+  for (const [path, act] of Object.entries(earlier)) {
+    await page.evaluate('window.answer = null, window.holding = true');
+    await act();
+    await page.waitFor('!!window.answer', 10_000);
+    const blank = await page.evaluate(`(() => { const r = document.querySelector('${TREE} .rows').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.bottom - 6 }; })()`);
+    await dropOn(page, blank, [join(desk, 'notes.zip')]);
+    await page.waitFor(`${NOTE} === 'Choose a folder for notes.zip'`, 5000);
+    await page.evaluate('window.holding = false, window.answer(), true');
+    await page.waitFor(has(row(path)), 10_000);
+    assert.equal(await page.evaluate(NOTE), 'Choose a folder for notes.zip', `after ${path} is in its folder`);
+  }
+  await pick(page, 'src', 'New folder');
+  await page.waitFor(`document.activeElement.matches('${TREE} .name-field')`, 5000);
+  await typeKeys(page, 'later');
+  await press(page, 'Enter');
+  await page.waitFor(has(row('src/later')), 10_000);
+  assert.equal(await page.evaluate(NOTE), undefined);
+  clean(page);
+});
+
 test('a renamed file stays on its slide on each open page and after a reload, and one Undo and one Redo rename it back and again', { timeout: 120_000 }, async (t) => {
   const server = await served(t);
   const browser = await launch({ offline: false });

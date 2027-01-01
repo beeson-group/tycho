@@ -392,10 +392,8 @@ class Pane {
       parts.splice(1, 0, by);
     }
     if (opened && t.resolved && !answering) parts.push(this.whenOnline(this.button('Reopen', 'Reopen', () => this.act(t.id, 'reopen'), 'text-button')));
-    if (reply && node.contains(reply.box) && reply.box.contains(document.activeElement)) {
-      for (const c of [...node.children]) if (c !== reply.box) c.remove();
-      node.prepend(...parts);
-    } else node.replaceChildren(...parts, ...(reply ? [reply.box] : []));
+    const shownParts = [...node.children] as HTMLElement[];
+    arrange(node, [...parts.map((part) => shownParts.find((old) => old.isEqualNode(part)) ?? part), ...(reply ? [reply.box] : [])]);
     return node;
   }
 
@@ -407,9 +405,10 @@ class Pane {
   }
 
   private more(t: Comment, reply: string | null): HTMLButtonElement {
+    const latest = () => this.comments.threads.get(t.id) ?? t;
     const items = [
-      { label: 'Edit', run: () => this.edit(t, reply) },
-      { label: 'Delete', run: () => void this.remove(t, reply) },
+      { label: 'Edit', run: () => this.edit(latest(), reply) },
+      { label: 'Delete', run: () => void this.remove(latest(), reply) },
     ];
     const more = this.button('⋯', reply ? 'Reply actions' : 'Thread actions', (ev) => {
       if (this.menu) return this.menu.close();
@@ -440,6 +439,7 @@ class Pane {
     const mine = i.author === this.client.person;
     const count = Number(root && !t.resolved) + Number(mine);
     const box = make('div', `item${['', ' one', ' two'][count]}`);
+    box.dataset.id = i.id;
     const body = make('div', 'body');
     const head = make('div', 'head');
     const who = make('span', 'who', this.nameOf(i.author));

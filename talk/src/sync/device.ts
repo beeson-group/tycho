@@ -1,12 +1,19 @@
 import { apply, conflict, diff, invert, shift, unsliced, type Patch } from '../session/patch.ts';
 import { CLIENTS, type Change, type Order } from './order.ts';
-import { compose, composed, parted, PatchedText } from './patches.ts';
+import { compose, composed, parted, PatchedText, wordDiff } from './patches.ts';
 
 export type Aside = { base: string; mine: string };
-export type Flight = { seq: number; base: number; patches: Patch[]; now: Patch[]; isStored: boolean };
+export type Flight = { seq: number; base: number; patches: Patch[]; now: Patch[]; answer: 'stored' | 'late' | null };
 
 const isInside = (a: Patch, b: Patch): boolean => b.start <= a.start && a.end <= b.end;
 const isDone = (edit: Patch, by: Patch): boolean => isInside(edit, by) && edit.text === by.text && (!edit.text || isInside(by, edit));
+
+const linesOf = (text: string): string[] =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !/^<\/?\w+>$/.test(line));
+const isMostlyIn = (lines: string[], others: Set<string>): boolean => lines.length > 0 && 2 * lines.filter((line) => others.has(line)).length >= lines.length;
 
 export class Device {
   readonly client: string;
@@ -36,7 +43,7 @@ export class Device {
   edit(text: string, from = this.text): void {
     const edits = diff(from, text);
     if (from === this.text) return this.change(edits);
-    const later = diff(from, this.text);
+    const later = wordDiff(from, this.text);
     const free = this.freeOf(
       edits,
       later,
@@ -60,8 +67,13 @@ export class Device {
     const isEdit = ({ start, end, text }: Patch) => end - start !== text.length || this.order.text.slice(start, end) !== text;
     const [patches, rest] = parted(this.buffer.filter(isEdit), letters);
     this.buffer = rest;
-    if (patches.length) this.flight = { seq: ++this.seq, base: this.order.n, patches, now: patches, isStored: false };
+    if (patches.length) this.flight = { seq: ++this.seq, base: this.order.n, patches, now: patches, answer: null };
     return this.flight;
+  }
+
+  sendAgain(): void {
+    if (this.flight!.answer === 'late') this.recall();
+    else this.flight!.answer = null;
   }
 
   recall(): void {
@@ -73,7 +85,7 @@ export class Device {
     this.order.follow(changes, to, ({ client, seq }, patches) => {
       if (client === this.client && seq === this.flight?.seq) {
         if (patches) this.flight = null;
-        else this.order.isDoubted = true;
+        else this.recall();
       } else if (patches?.length) this.receive(patches, client < this.client);
     });
     return this.takeReceived();
@@ -85,16 +97,17 @@ export class Device {
     const { flight } = this;
     if (flight) {
       const known = order.applied.get(this.client);
+      const isApplied = known?.seq === flight.seq;
       const isUnknown = !known && order.applied.size >= CLIENTS;
-      const now = !known && isOpen ? order.place({ base: flight.base, client: this.client, content: flight }) : null;
-      if (now || isUnknown || (known?.seq === flight.seq && !known.isVoid)) {
+      const now = !isApplied && isOpen ? order.place({ base: flight.base, client: this.client, content: flight }) : null;
+      if (now || isUnknown || (isApplied && !known.isVoid)) {
         base = apply(base, flight.now);
         text = now ? apply(text, now) : text;
         isLost ||= isUnknown;
-        this.flight = now && { ...flight, now, isStored: false };
+        this.flight = now && { ...flight, now, answer: null };
       } else this.recall();
     }
-    const over = diff(base, text);
+    const over = wordDiff(base, text);
     if (isLost && over.length) this.setAside({ base: this.order.text, mine: this.text });
     this.rebase(over, true, () => base);
     this.order = order;
@@ -121,10 +134,10 @@ export class Device {
     const hit = edits.filter((edit) => over.some((patch) => conflict(edit, patch)));
     if (!hit.length) return edits;
     const text = base();
-    const wordsOf = ({ start, end, text: added }: Patch) => (added || text.slice(start, end)).trim();
-    const isMoved = (from: Patch, to: Patch) => !from.text !== !to.text && wordsOf(from) !== '' && wordsOf(from) === wordsOf(to);
-    const out = new Set(hit);
-    for (const edit of edits) if (hit.some((one) => isMoved(one, edit))) out.add(edit);
+    const removed = ({ start, end }: Patch) => linesOf(text.slice(start, end));
+    const added = (edit: Patch) => linesOf(edit.text);
+    const [gone, come] = [removed, added].map((of) => new Set(hit.flatMap(of)));
+    const out = new Set([...hit, ...edits.filter((edit) => isMostlyIn(added(edit), gone) || isMostlyIn(removed(edit), come))]);
     if (out.size > hit.length || hit.some((edit) => !over.some((patch) => isDone(edit, patch)))) this.setAside(aside());
     return edits.filter((edit) => !out.has(edit));
   }

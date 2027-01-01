@@ -31,8 +31,8 @@ class Talk {
   }
   send(device, letters) {
     const flight = device.takeOff(letters);
-    if (!flight || flight.isStored) return;
-    flight.isStored = true;
+    if (!flight || flight.answer) return;
+    flight.answer = 'stored';
     const { client } = device;
     this.stored.push({
       n: this.stored.length + 1,
@@ -186,6 +186,12 @@ for (const [what, theirs, mine, text] of [
     (deck) => moved(deck, 1),
     (deck) => deck.replace('Words of slide 1', 'Words of Ben'),
   ],
+  [
+    'another person wrote in it and the slide was edited after the move',
+    (deck) => deck.replace('Words of slide 1', 'Words of Ben'),
+    (deck) => moved(deck, 1).replace('Words of slide 1', 'Words of Ann'),
+    (deck) => deck.replace('Words of slide 1', 'Words of Ben'),
+  ],
   ['another person moved it', (deck) => moved(deck, 0, 3), (deck) => moved(deck, 0), (deck) => moved(deck, 0, 3)],
   [
     'its new place was removed',
@@ -268,6 +274,7 @@ for (const [fate, applied, open, text] of [
   ['void', [['ann', 1, true]], false, 'Words of slide 0'],
   ['never stored', [], false, 'Words of slide 0'],
   ['perhaps still stored', [], true, 'Words of slide 0'],
+  ['perhaps still stored after an earlier one', [['ann', 0, false]], true, 'Words of slide 0'],
 ])
   test(`a flight that was ${fate} is in the text once after the talk was loaded again`, () => {
     const ann = new Device('ann', new Order(DECK, 5));

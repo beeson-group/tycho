@@ -1,6 +1,7 @@
 import { checksum, type Patch } from '../session/patch.ts';
 import { parseVersion, type Version } from '../session/protocol.ts';
 import { Device, type Aside, type Flight } from './device.ts';
+import { compose } from './patches.ts';
 import { Order, type Applied, type Change, type Content } from './order.ts';
 import {
   BOX_MAX,
@@ -40,19 +41,17 @@ export type Part = Omit<SealedPart, 'head'> & Head;
 export class SyncError extends Error {
   readonly status: number;
   readonly code: string;
-  readonly n: number;
 
-  constructor(status: number, code: string, message: string, n = 0) {
+  constructor(status: number, code: string, message: string) {
     super(message);
     this.status = status;
     this.code = code;
-    this.n = n;
   }
 
   static async of(response: Response): Promise<Error> {
-    const { code, error, n } = await response.json().catch(() => ({}));
+    const { code, error } = await response.json().catch(() => ({}));
     if (code === NEWER_FORMAT) return new NewerFormat();
-    return new SyncError(response.status, code ?? 'failed', error ?? response.statusText, n);
+    return new SyncError(response.status, code ?? 'failed', error ?? response.statusText);
   }
 }
 
@@ -73,8 +72,9 @@ export class SyncAccount {
     this.fetch = fetch;
   }
 
-  static async signIn(url: string, token: string): Promise<string> {
-    const response = await fetch(`${url}${SYNC_PATH}sign-in`, { method: 'POST', body: JSON.stringify({ token }) });
+  static async signIn(url: string, token: string, session?: string): Promise<string> {
+    const headers: Record<string, string> = session ? { authorization: `Bearer ${session}` } : {};
+    const response = await fetch(`${url}${SYNC_PATH}sign-in`, { method: 'POST', headers, body: JSON.stringify({ token }) });
     if (!response.ok) throw await SyncError.of(response);
     return (await response.json()).session;
   }
@@ -138,7 +138,6 @@ export class SyncTalk {
   private own = 0;
   private reloaded = 0;
   private sent: Sent | null = null;
-  private lateUntil = 0;
   private turn: Promise<unknown> = Promise.resolve();
 
   constructor(account: SyncAccount, key: TalkKey) {
@@ -192,19 +191,18 @@ export class SyncTalk {
   send(): Promise<boolean> {
     return this.alone(async () => {
       const { device } = this;
-      const flight = this.lateUntil > device!.order.n ? null : device!.takeOff(CHANGE_LETTERS);
-      if (!flight || flight.isStored) return false;
+      const flight = device!.takeOff(CHANGE_LETTERS);
+      if (!flight || flight.answer) return false;
       if (this.sent?.flight.seq !== flight.seq) this.sent = await this.sealed(flight);
       const { base, box } = this.sent;
       try {
         await this.account.request('POST', `talks/${this.id}/changes?client=${device!.client}&seq=${flight.seq}&base=${base}`, box);
       } catch (e) {
         if (!(e instanceof SyncError) || e.status !== 409) throw e;
-        this.lateUntil = e.n;
-        this.recallLate();
+        if (e.code === 'stale') flight.answer = 'late';
         return false;
       }
-      flight.isStored = true;
+      flight.answer = 'stored';
       return true;
     });
   }
@@ -213,12 +211,12 @@ export class SyncTalk {
     const { device } = this;
     if (!device) return this.alone(() => this.load());
     const asked = this.version;
-    const stored = device.flight?.isStored ? device.flight : null;
+    const answered = device.flight?.answer ? device.flight : null;
     const { feed, changes, parts } = await this.feed(`wait=${wait}`);
     if (this.version !== asked) return;
     if (!feed.follows || parts.some((part) => this.differs(this.known.get(part.id), part, feed.past))) return this.alone(() => this.load());
     const patches = device.follow(changes, nOf(feed));
-    if (stored && stored === device.flight && !feed.more) stored.isStored = false;
+    if (answered && answered === device.flight && !feed.more) device.sendAgain();
     this.own = changes.filter(({ client }) => client === device.client).at(-1)?.n ?? this.own;
     const { upto, sum, version } = parts.find(({ id }) => id === feed.deck) ?? {};
     if (sum !== undefined && version !== this.known.get(feed.deck)?.version) device.order.isDoubted ||= (device.order.sumAt(upto!) ?? sum) !== sum;
@@ -332,12 +330,6 @@ export class SyncTalk {
     return { flight, base: this.version, box: await this.key.seal(labelOf({ client, seq, base }), utf8(JSON.stringify(content))) };
   }
 
-  private recallLate(): void {
-    if (!this.lateUntil || this.device!.order.n < this.lateUntil) return;
-    this.lateUntil = 0;
-    this.device!.recall();
-  }
-
   private async load(): Promise<void> {
     const asked = this.version;
     const { feed, changes, parts } = await this.whole();
@@ -352,13 +344,14 @@ export class SyncTalk {
     const known = changes.filter((change) => change.n <= n);
     next.follow(known, Math.max(next.n, Math.min(n, nOf(feed))));
     const isLost = feed.common !== n || (n >= feed.upto && next.text !== device?.order.text);
-    next.follow(changes.slice(known.length), nOf(feed));
-    next.isDoubted = false;
+    const isOpen = (feed.common ?? -1) >= (device?.flight?.base ?? 0);
     this.own = 0;
     this.sizes = [];
-    this.lateUntil = 0;
     this.device ??= new Device(toBase64Url(randomBytes(12)), next);
-    this.arrived(feed, changes, device?.moveTo(next, isLost, (feed.common ?? -1) >= (device.flight?.base ?? 0)) ?? []);
+    const patches = device?.moveTo(next, isLost, isOpen) ?? [];
+    const later = this.device.follow(changes.slice(known.length), nOf(feed));
+    next.isDoubted = false;
+    this.arrived(feed, changes, compose(patches, later));
     const wrong = [...this.known.values()].filter((part) => this.differs(part, parts.get(part.id), feed.past));
     this.known = new Map([...parts, ...wrong.map((part): [string, KnownPart] => [part.id, part])]);
     if (wrong.length) throw differs();
@@ -369,7 +362,6 @@ export class SyncTalk {
     this.past = feed.past;
     this.upto = feed.upto;
     this.sizes = [...this.sizes, ...changes].filter(({ n }) => n > feed.upto).map(({ n, size }) => ({ n, size }));
-    this.recallLate();
     if (patches.length) this.onPatches(patches);
   }
 

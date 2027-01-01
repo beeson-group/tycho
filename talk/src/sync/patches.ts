@@ -1,4 +1,4 @@
-import { apply, MAX_PATCHES, type Patch } from '../session/patch.ts';
+import { apply, byWords, diff, MAX_PATCHES, type Patch } from '../session/patch.ts';
 
 export function compose(first: Patch[], second: Patch[]): Patch[] {
   const out: Patch[] = [];
@@ -66,6 +66,24 @@ export function parted(patches: Patch[], letters = Infinity): [first: Patch[], r
     }
   }
   return [first, rest];
+}
+
+const isLetter = (letter: string | undefined) => letter !== undefined && /\w/.test(letter);
+
+export function wordDiff(base: string, text: string): Patch[] {
+  const places: { start: number; end: number; from: number; to: number }[] = [];
+  let moved = 0;
+  for (const patch of diff(base, text)) {
+    let { start, end } = patch;
+    while (isLetter(base[start - 1])) start--;
+    while (isLetter(base[end])) end++;
+    const from = start + moved;
+    moved += patch.text.length - (patch.end - patch.start);
+    const last = places.at(-1);
+    if (last && start <= last.end) Object.assign(last, { end, to: end + moved });
+    else places.push({ start, end, from, to: end + moved });
+  }
+  return places.flatMap(({ start, end, from, to }) => byWords(base, { start, end, text: text.slice(from, to) }));
 }
 
 export class PatchedText {

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isUtf8 } from 'node:buffer';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash, createSign, randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
@@ -144,30 +144,47 @@ function commandOf(cwd: string, args: string[], extra?: Record<string, string>) 
   return [own?.file ?? 'git', [...SAFE_CONFIG, ...(own ? OWN_CONFIG : []), ...(automatic.getStore()?.config ?? []), ...args], { cwd, env, windowsHide: true }] as const;
 }
 
-async function runGit(
-  cwd: string,
-  args: string[],
-  extra: Record<string, string> = {},
-  { signal, input }: { signal?: AbortSignal; input?: string } = {},
-): Promise<{ stdout: string; stderr: string }> {
-  const [file, all, options] = commandOf(cwd, args, extra);
-  signal?.throwIfAborted();
-  const running = execFileAsync(file, all, { ...options, maxBuffer: 16 * 1024 * 1024 });
-  if (input !== undefined) running.child.stdin!.on('error', () => {}).end(input);
-  const end = () => void running.child.kill();
-  signal?.addEventListener('abort', end);
+type Command = ReturnType<typeof commandOf>;
+type Output = { stdout: string; stderr: string };
+
+const execGit = ([file, args, options]: Command): Promise<Output> => execFileAsync(file, args, { ...options, maxBuffer: 16 * 1024 * 1024 });
+
+async function runGit(cwd: string, args: string[], extra: Record<string, string> = {}, run: (command: Command) => Promise<Output> = execGit): Promise<Output> {
+  const command = commandOf(cwd, args, extra);
   try {
-    return await running;
+    return await run(command);
   } catch (e) {
     const err = e as Error & { code?: number | string; stderr?: string; stdout?: string };
     const detail = err.stderr?.trim() || err.message;
     const wrapped = new GitError(redact(`git ${args[0]} failed: ${detail}`));
     Object.assign(wrapped, { code: err.code, stdout: err.stdout });
     throw wrapped;
-  } finally {
-    signal?.removeEventListener('abort', end);
   }
 }
+
+const withHelpers =
+  (signal?: AbortSignal, input = '') =>
+  ([file, args, options]: Command): Promise<Output> =>
+    new Promise((done, fail) => {
+      const windows = process.platform === 'win32';
+      const child = spawn(file, args, { ...options, detached: !windows });
+      const output = { stdout: '', stderr: '' };
+      for (const from of ['stdout', 'stderr'] as const) child[from].setEncoding('utf8').on('data', (part: string) => (output[from] += part));
+      const end = () => {
+        if (windows) return void execFile('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true }, () => {});
+        try {
+          process.kill(-child.pid!);
+        } catch {}
+      };
+      signal?.addEventListener('abort', end);
+      child.stdin.on('error', () => {}).end(input);
+      child.on('error', fail);
+      child.on('close', (code) => {
+        signal?.removeEventListener('abort', end);
+        if (code === 0) done(output);
+        else fail(Object.assign(new Error(`git ended with ${code}`), { code, ...output }));
+      });
+    });
 
 const OPENSSH = /^(["']?)(?:[^"']*[\\/])?ssh(?:\.exe)?\1(?:\s|$)/i;
 
@@ -183,8 +200,12 @@ async function sshEnv(dir: string): Promise<Record<string, string>> {
   return OPENSSH.test(command) ? { GIT_SSH_COMMAND: command + SSH_NEVER_STALLS } : {};
 }
 
-const reach = async (dir: string, args: string[], env: Record<string, string> = {}, input?: string) =>
-  runGit(dir, args, { ...(await sshEnv(dir)), ...env }, { signal: automatic.getStore()?.signal, input });
+const reach = async (dir: string, args: string[], env: Record<string, string> = {}, input?: string) => {
+  const signal = automatic.getStore()?.signal;
+  const all = { ...(await sshEnv(dir)), ...env };
+  signal?.throwIfAborted();
+  return runGit(dir, args, all, withHelpers(signal, input));
+};
 
 async function blobOf(cwd: string, name: string): Promise<Buffer> {
   const [file, all, options] = commandOf(cwd, ['cat-file', 'blob', name]);

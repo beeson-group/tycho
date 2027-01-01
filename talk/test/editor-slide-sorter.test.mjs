@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { open, TALK } from './helpers/client.mjs';
-import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, selectFigure, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, LIVE_THUMBS, press, render, saveAndReopen, selectFigure, type } from './helpers/editor.mjs';
 import { managed } from './helpers/managed.mjs';
 import { lineText } from '../src/editor/commands/line.ts';
 
@@ -777,7 +777,7 @@ test('the tiles of the Slide Sorter display their slides when it is first opened
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const { edit } = await managed(t, TALK);
-  const page = await open(browser, edit, { script: `document.addEventListener('beeson:ready', () => { window.__deckReady = true; });` });
+  const page = await open(browser, edit, { script: `${LIVE_THUMBS}document.addEventListener('beeson:ready', () => { window.__deckReady = true; });` });
   await page.waitFor('window.__deckReady', 30_000);
   assert.equal(await page.evaluate(`'__slidesDefer' in window`), true, 'the scripts of the session are not deferred, and the case is not checked');
   await page.evaluate(`window.BeesonEditor.exec('view.lightTable').then(() => true)`);

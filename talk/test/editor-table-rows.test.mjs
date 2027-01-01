@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { attributeProblem, editProblems, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, contrast, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, click, contrast, drag, frames, LIVE_THUMBS, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { decodePng } from './helpers/png.mjs';
 
 describe('rows of a new table', () => {
@@ -38,6 +38,7 @@ describe('rows of a new table', () => {
     const page = await browser.newPage(SIZES[platform]);
     t.after(() => page.close().catch(() => {}));
     await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
+    await page.send('Page.addScriptToEvaluateOnNewDocument', { source: LIVE_THUMBS });
     await page.goto(`${server.origin}/${deck}?edit&still&edit-platform=${platform}`);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

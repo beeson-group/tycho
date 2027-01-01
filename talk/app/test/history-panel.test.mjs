@@ -95,7 +95,7 @@ test('one button has the names Commit and Sync, Sync, Resolve, and Tag Version, 
   await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
   await at.until(`document.querySelectorAll('.beeson-session-history .change').length === 3`);
   assert.deepEqual(await at.run(CHANGES), [['Slide 3', 'Another Orbit', 'M'], ['Slide 11', 'Outlook', 'M'], ['notes.txt', null, 'A']]);
-  await at.until(`[...document.querySelectorAll('.beeson-session-history .change .pic')].every((p) => !!p.shadowRoot?.querySelector('section'))`);
+  await at.until(`[...document.querySelectorAll('.beeson-session-history .change .pic')].every((p) => !!p.shadowRoot?.querySelector('section, .beeson-picture'))`);
   assert.equal(await at.run(PLACES, SHELL), shell, 'a part of the shell was moved by the list of changes');
   talk.peerCommit('Ben', 'Twice', (s) => s.replace('The text of slide 3', 'GitHub text 3'));
   assert.equal(await at.run(`(() => { const b = ${Q(GO)}; b.click(); return b.getAttribute('aria-busy'); })()`), 'true');
@@ -125,7 +125,7 @@ test('a picture that was not drawn before History is closed is drawn when Histor
   assert.equal(await at.run('drawnAtClose'), false);
   await at.run(`${Q('.beeson-session-clock')}.click()`);
   await at.shows('Commit and Sync', '', 'Slide 11');
-  await at.until(`!!${Q('.beeson-session-history .change .pic')}.shadowRoot?.querySelector('section')`);
+  await at.until(`!!${Q('.beeson-session-history .change .pic')}.shadowRoot?.querySelector('section, .beeson-picture')`);
   await at.page.close();
 });
 

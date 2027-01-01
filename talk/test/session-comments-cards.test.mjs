@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { caretAtEnd, frame, front } from './helpers/apply.mjs';
 import { C, clean, converge, open, sessionUrl, show, talk, TALK } from './helpers/client.mjs';
-import { click, press, type } from './helpers/editor.mjs';
+import { click, LIVE_THUMBS, press, type } from './helpers/editor.mjs';
 import { until } from './helpers/session.mjs';
 
 const COMMENT_KEY = process.platform === 'darwin' ? 'Mod+Alt+M' : 'Shift+F2';
@@ -266,7 +266,7 @@ const INKED = `((root) => {
 })`;
 
 test('the picture of a card is the picture of the Navigator, with its backdrop, and follows an edit of the slide', { timeout: 300_000 }, async (t) => {
-  const { pages: [a] } = await session(t, ['Ann'], BACKDROP);
+  const { pages: [a] } = await session(t, ['Ann'], BACKDROP, { script: LIVE_THUMBS });
   await post(a, 0, 'On one');
   await post(a, 1, 'On two');
   await openPane(a);
@@ -290,7 +290,7 @@ test('the picture of a card is the picture of the Navigator, with its backdrop, 
 });
 
 test('on a phone, where the Navigator is not displayed, the picture of a card is drawn', { timeout: 300_000 }, async (t) => {
-  const { pages: [a] } = await session(t, ['Ann'], BACKDROP, { width: 390, height: 844, mobile: true });
+  const { pages: [a] } = await session(t, ['Ann'], BACKDROP, { width: 390, height: 844, mobile: true, script: LIVE_THUMBS });
   await post(a, 0, 'On one');
   await openPane(a);
   await sees(a, `${PICTURE(0)}?.shadowRoot?.querySelector('h2')?.textContent ?? null`, 'One');

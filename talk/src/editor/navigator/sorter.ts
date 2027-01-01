@@ -201,7 +201,7 @@ export class Sorter {
 
   private drawAhead(): void {
     clearTimeout(this.waiting);
-    this.waiting = window.setTimeout(() => this.thumbs.source.ahead(this.shown ? this.slides() : this.slidesInView()), DELAY);
+    this.waiting = window.setTimeout(() => this.thumbs.ahead(this.shown ? this.slides() : this.slidesInView()), DELAY);
   }
 
   private slidesInView(): Element[] {

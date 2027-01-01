@@ -589,7 +589,7 @@ export async function startAppServer(
     return project.id;
   }
 
-  const cloning = new Set<{ stop: AbortController; done: Promise<string> }>();
+  const cloning = new Set<Promise<string>>();
 
   async function cloneTalk(on: Device, tokenHash: string, repo: string, to: string, signal: AbortSignal): Promise<string> {
     const dir = newFolderIn(to, repo.split('/')[1]!);
@@ -971,11 +971,11 @@ export async function startAppServer(
       const body = await readJsonBody(req);
       const { normalized } = validateRepoInput(String(body.repo ?? ''), false);
       const stop = new AbortController();
-      const clone = { stop, done: cloneTalk(device, auth.tokenHash, normalized, String(body.folder ?? ''), stop.signal) };
+      const clone = cloneTalk(device, auth.tokenHash, normalized, String(body.folder ?? ''), stop.signal);
       cloning.add(clone);
       res.once('close', () => stop.abort());
       try {
-        writeJson(res, 200, { id: await clone.done });
+        writeJson(res, 200, { id: await clone });
       } finally {
         cloning.delete(clone);
       }
@@ -2359,11 +2359,10 @@ export async function startAppServer(
     close: async () => {
       closing = true;
       clearInterval(purger);
-      for (const { stop } of cloning) stop.abort();
       const stopped = Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
       const force = setTimeout(() => servers.forEach((server) => server.closeAllConnections()), 300);
       force.unref();
-      await Promise.allSettled([...cloning].map(({ done }) => done));
+      await Promise.allSettled(cloning);
       await gitAutoBackup.stop();
       await purging.catch(() => {});
       await verifier.close();

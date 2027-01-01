@@ -110,7 +110,7 @@ test('a theme that is older than the app is downloaded once, and a talk that pin
   assert.deepEqual(readdirSync(join(dataDir, 'themes')), ['0.9.0-beta.5']);
 
   rmSync(join(dataDir, 'themes'), { recursive: true });
-  assert.equal((await cssOf(opened[0].data.id)).text, 'older {}');
+  for (const css of await Promise.all(opened.map((res) => cssOf(res.data.id)))) assert.equal(css.text, 'older {}');
   assert.deepEqual(asked, [older, older]);
 
   release('0.0.1', { 'notes.txt': '' });

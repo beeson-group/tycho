@@ -1,5 +1,6 @@
 import { Orbits } from './orbits.ts';
 import { Dots, register as registerDrawing } from './dots.ts';
+import { withoutOptions } from './address.ts';
 import { initChrome, refreshChrome } from './chrome.ts';
 import { mountCitations, syncCitations } from './citations.ts';
 import { initClick } from './click.ts';
@@ -744,7 +745,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   const size = { w: Number(config.width), h: Number(config.height) };
   if (size.w > 0 && size.h > 0) window.BeesonPlaces?.(size);
   if (EDITING) layOutAllWhileReady(document.querySelector('.reveal .slides')!);
-  await deck.initialize(config);
+  await withoutOptions(() => deck.initialize(config));
 
   initChrome();
   initSteps(deck);

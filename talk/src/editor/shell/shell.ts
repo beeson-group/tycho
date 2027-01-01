@@ -42,11 +42,11 @@ html.beeson-editor${PANES} body > .beeson-edit-inspector { display: flex; }
   html.beeson-editor body.reveal-viewport { grid-template-rows: minmax(var(--ed-top-row), auto) minmax(160px, 1fr) minmax(0, var(--ed-notes-row)) minmax(0, var(--ed-insp-row)) ${STATUS_H}px; grid-template-areas: "top top top" "nav canvas canvas" "nav notes notes" "insp insp insp" "status status status"; }
   html.beeson-editor body > .beeson-edit-inspector { border-left: 0; border-top: 1px solid var(--ed-line); }
 }
-.beeson-edit-inspector .tabs { display: flex; margin: 10px 12px 6px; padding: 2px; border-radius: 7px; background: var(--ed-pressed); }
+.beeson-edit-inspector .tabs { flex: none; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 42px; padding: 0 12px 0 8px; }
 .beeson-edit-inspector :is(.tabs, .title)[hidden] { display: none; }
-.beeson-edit-inspector .tabs button { position: relative; flex: 1; padding: 3px 0; border: 0; border-radius: 5px; background: transparent; color: var(--ed-text); font: 500 12px/1.3 var(--ed-font); cursor: default; }
+.beeson-edit-inspector .tabs button { position: relative; flex: none; height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ed-muted); font: 600 14px/1.3 var(--ed-font); cursor: default; }
 .beeson-edit-inspector .tabs button::after { content: ''; position: absolute; inset: -6px 0; }
-.beeson-edit-inspector .tabs button[aria-selected="true"] { background: var(--ed-segment); box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.2); }
+.beeson-edit-inspector .tabs button:is(:hover, [aria-selected="true"]) { color: var(--ed-text); }
 .beeson-edit-inspector .tabs button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
 .beeson-edit-inspector .title { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 40px; margin-top: 2px; padding: 0 8px 0 14px; }
 .beeson-edit-inspector .title button { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); cursor: default; }
@@ -59,8 +59,6 @@ html.beeson-editor${PANES} body > .beeson-edit-inspector { display: flex; }
 .beeson-edit-inspector > .panel { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .beeson-edit-inspector > .panel[hidden] { display: none; }
 html.beeson-editor .beeson-edit-inspector .beeson-edit-side { position: static; inset: auto; width: auto; flex: 1; min-height: 0; border: 0; background: transparent; color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
-html.beeson-editor .beeson-edit-inspector .beeson-edit-side .row { grid-template-columns: minmax(0, 8.5em) auto minmax(0, 1fr); }
-html.beeson-editor .beeson-edit-inspector .beeson-edit-side .row select { width: 100%; min-width: 0; }
 `;
 
 declare global {

@@ -1,11 +1,11 @@
 import type { App } from '../app.ts';
 import { CHILD, moveTo, numbersOf, oneByOne, placedIndex, planOf, setFinal, setIndexReader, setStart, setStep, shift, stepAt, type Plan, type Start } from '../shown-steps.ts';
-import { stateOf, type TagEdit } from '../tags.ts';
+import { stateOf, type TagEdit, type TagState } from '../tags.ts';
 import { docOf } from './slide.ts';
 import { selectedRows } from './table.ts';
 import { AFTER_DEFAULT, MIN_DELAY, WITH_SLIDE, afterable, carryDelays, classesOf, deliverPlan, deliveryOf, delaysOf, PLAYED, effectEdit, effectOf, indexIn, listItems, listOf, modelAt, modelOf, startAt, writePlan, type Delivery, type Effect, type Model, type StartKind, type Steps } from '../steps.ts';
 
-type Arg = { el?: Element } & Record<string, unknown>;
+type Arg = { el?: Element; els?: Element[] } & Record<string, unknown>;
 
 function itemOf(app: App, arg: unknown): Element | null {
   const given = (arg as Arg | undefined)?.el;
@@ -27,7 +27,8 @@ function itemsOf(app: App, arg: unknown): { m: Model; items: { el: Element; i: n
   const sel = app.selection;
   const many = !((arg as Arg | undefined)?.el instanceof Element) && sel.kind === 'elements' && sel.items.length > 1;
   const rows = (arg as Arg | undefined)?.el instanceof Element ? null : selectedRows(app);
-  const els = rows ?? (many ? [...new Set(sel.items.flatMap((el) => itemOf(app, { el }) ?? []))] : [itemOf(app, arg)].flatMap((el) => el ?? []));
+  const given = (arg as Arg | undefined)?.els;
+  const els = given ?? rows ?? (many ? [...new Set(sel.items.flatMap((el) => itemOf(app, { el }) ?? []))] : [itemOf(app, arg)].flatMap((el) => el ?? []));
   const m = els.length ? modelOf(app, els[0].closest('section'), rows ?? []) : null;
   const items = m ? els.map((el) => ({ el, i: indexIn(m, el) })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i) : [];
   return m && items.length ? { m, items } : null;
@@ -63,7 +64,44 @@ function listAt(app: App, arg: unknown): Element | null {
   return list && paired(list) && listItems(list).every(paired) ? list : null;
 }
 
+type Tags = Map<Element, TagState>;
+const delivered = new WeakMap<Element, Record<Delivery, Tags>>();
+
+const tagsOf = (app: App, slide: Element): Tags => new Map([...slide.querySelectorAll('*')].filter((el) => app.pairing?.elements.get(el)?.open).map((el) => [el, app.doc.tagState(el)]));
+const sameState = (a: TagState | undefined, b: TagState | undefined): boolean => JSON.stringify(a) === JSON.stringify(b);
+const sameTags = (a: Tags, b: Tags): boolean => a.size === b.size && [...a].every(([el, s]) => sameState(s, b.get(el)));
+
+function backEdit(now: TagState, was: TagState): TagEdit {
+  const attrs = [...new Set([...Object.keys(now.attrs), ...Object.keys(was.attrs)])].filter((n) => n !== 'class' && n !== 'style' && now.attrs[n] !== was.attrs[n]);
+  const classes = [...new Set([...now.classes, ...was.classes])].filter((c) => now.classes.includes(c) !== was.classes.includes(c));
+  return {
+    attrs: Object.fromEntries(attrs.map((n) => [n, was.attrs[n] ?? null])),
+    classes: Object.fromEntries(classes.map((c) => [c, was.classes.includes(c)])),
+    order: { attrs: Object.keys(was.attrs), classes: was.classes, style: Object.keys(was.style) },
+  };
+}
+
 function deliver(app: App, list: Element, by: Delivery | null): void {
+  if (!by) return setDelivery(app, list, by);
+  const slide = list.closest('section');
+  const from = deliveryOf(app, list);
+  if (!slide || from === by || (from && listItems(list).length < 2)) return;
+  const before = tagsOf(app, slide);
+  const both = delivered.get(list);
+  if (both && from && sameTags(both[from], before)) {
+    for (const [el, was] of both[by]) {
+      const now = before.get(el);
+      if (now && !sameState(now, was)) app.doc.setTag(el, backEdit(now, was), 'steps');
+    }
+    return;
+  }
+  setDelivery(app, list, by);
+  const after = tagsOf(app, slide);
+  if (from) delivered.set(list, by === 'all' ? { all: after, item: before } : { all: before, item: after });
+  else delivered.delete(list);
+}
+
+function setDelivery(app: App, list: Element, by: Delivery | null): void {
   const lis = listItems(list);
   const m = modelOf(app, list.closest('section'), [list, ...lis]);
   if (!m || !lis.length) return;
@@ -314,7 +352,11 @@ export function install(app: App): void {
     id: 'steps.move',
     label: 'Move Step',
     undoable: true,
-    run: (a, arg) => change(a, arg, (p, i) => moveTo(p, i, (arg as { gap: number | null }).gap)),
+    run: (a, arg) => {
+      const { gap, els } = arg as { gap: number | null; els?: Element[] };
+      if (els) changeEach(a, arg, (p, i, first) => (i === first || gap === null ? moveTo(p, i, gap) : setStep(p, i, stepAt(p, first))));
+      else change(a, arg, (p, i) => moveTo(p, i, gap));
+    },
   });
   c.define({
     id: 'steps.earlier',

@@ -5,6 +5,7 @@ import { showText, untypeset } from '../typeset.ts';
 import { icon } from '../ui/icons.ts';
 import { button, chooserButton, checkbox, note, row, section, segmented, type Control, type Run } from './controls.ts';
 import { drawingName, slideBackdrop } from '../commands/backdrop.ts';
+import { transitionRow } from '../review/transition-row.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -139,7 +140,7 @@ export function slidePane(app: App, run: Run): Control[] {
     ev.preventDefault();
     choose();
   });
-  const parts: Control[] = [layoutChooser];
+  const parts: Control[] = [layoutChooser, section(null, [transitionRow(app, run)])];
   if (layout === 'content') {
     parts.push(section('Text Column', [
       row([segmented(app, run, WIDTHS.map((w) => ({ command: `slide.width.${w}`, icon: `column-${w}`, text: w === 'narrow' ? 'Narrow' : w === 'wide' ? 'Wide' : 'Normal' })), 'Width of the text column')]),

@@ -170,6 +170,7 @@ for (const [where, options] of [
   test(`with ${where} and without Git LFS, a repository with files of Git LFS is cloned, and Auto-Backup commits nothing in it`, TIME, async (t) => {
     const on = computer(t, options);
     if (options.git === false) on.insideApp();
+    else on.withoutLfs();
     const started = await boot(t);
     const remote = on.remote('ann/orbits');
     const made = talkIn(on.root, 'made');

@@ -605,8 +605,7 @@ for (const inside of [false, true])
 
 test('without Git LFS a repository that uses it is not backed up, and the error is displayed', TIME, async (t) => {
   const on = await connected(t);
-  const real = readFileSync(join(on.bin, 'git'), 'utf8').split('\n').slice(1);
-  program(join(on.bin, 'git'), `case " $* " in *' lfs '*) echo "git: 'lfs' is not a git command. See 'git --help'." >&2; exit 1;; esac`, ...real);
+  on.withoutLfs();
   const before = on.head();
   on.write('.gitattributes', ATTRIBUTES);
   on.write('data.bin', 'one'.repeat(2000));

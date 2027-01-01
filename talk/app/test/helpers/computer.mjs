@@ -62,6 +62,11 @@ export function computer(t, { git = true, variables = {} } = {}) {
         .map(([locks, asks, ...args]) => ({ locks, asks, args: args.slice(0, -1) })),
     forget: () => rmSync(log, { force: true }),
     justBefore: (command, ...lines) => program(before, `case " $* " in *" ${command} "*) rm '${before}';; *) exit 0;; esac`, `export GIT='${GIT}'`, ...lines),
+    withoutLfs: () => {
+      const git = join(bin, 'git');
+      const real = readFileSync(git, 'utf8').split('\n').slice(1);
+      program(git, `case " $* " in *' lfs '*) echo "git: 'lfs' is not a git command. See 'git --help'." >&2; exit 1;; esac`, ...real);
+    },
     insideApp: (name = 'app') => {
       const resources = join(root, name, 'Resources');
       const inside = process.platform === 'darwin' ? join(root, name, 'Helpers') : join(resources, 'git');

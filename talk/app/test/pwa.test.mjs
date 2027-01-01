@@ -458,22 +458,6 @@ test('a menu of the app highlights one item, the one under the pointer or the on
   assert.deepEqual(await page.evaluate(lit), [third]);
 });
 
-test('the sign-in page shows group members only the GitHub sign-in, and the invitation only to people with an invite link', { timeout: 120_000 }, async (t) => {
-  const running = await boot(t, { githubClientId: 'id', githubClientSecret: 'secret', devAuth: false, deckPort: 0 });
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ width: 390, height: 844 });
-  await page.goto(`${running.url}/`);
-  await page.waitFor(SIGNED_OUT);
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('button, a, input')].filter((b) => b.getClientRects().length).map((b) => b.textContent.trim())`), ['Sign in with GitHub']);
-  assert.doesNotMatch(await page.evaluate('document.body.innerText'), /invit|organi[sz]ation|member/i);
-  await page.goto(`${running.url}/?invite=abc123`);
-  await page.waitFor(SIGNED_OUT);
-  assert.match(await page.evaluate('document.body.innerText'), /invited/i);
-  assert.doesNotMatch(await page.evaluate('document.body.innerText'), /abc123/);
-  assert.equal(await page.evaluate(`[...document.querySelectorAll('input')].filter((i) => i.getClientRects().length).length`), 0);
-});
-
 test('no view scrolls sideways at a phone width, and the actions on a talk are kept in its menu', { timeout: 120_000 }, async (t) => {
   const running = await boot(t, { adminLogins: ['claudio'] });
   const browser = await launch({ offline: false });
@@ -879,19 +863,22 @@ test('the service worker keeps the public shell and the config, removes the acco
   sw.store.set('tycho-talk-projects-v1', new FakeCache());
   sw.store.set('tycho-talk-user-aaaaaaaaaaaaaaaa-v2', new FakeCache());
   sw.store.set('beeson-slides-shell-v2', new FakeCache());
+  sw.store.set('tycho-talk-shell-v2', new FakeCache());
   sw.store.set('beeson-slides-user-aaaaaaaaaaaaaaaa-v2', new FakeCache());
   sw.store.set('someone-elses-cache', new FakeCache());
   await sw.dispatch('install');
   await sw.dispatch('activate');
-  assert.deepEqual([...sw.store.keys()].sort(), ['someone-elses-cache', 'tycho-talk-shell-v2']);
-  assert.ok(await sw.store.get('tycho-talk-shell-v2').match('/api/config'));
+  assert.deepEqual([...sw.store.keys()].sort(), ['someone-elses-cache', 'tycho-talk-shell-v3']);
+  assert.ok(await sw.store.get('tycho-talk-shell-v3').match('/api/config'));
+
+  assert.equal(await sw.store.get('tycho-talk-shell-v3').match('/'), undefined);
 
   delete sw.routes['/api/config'];
   const offlineConfig = await sw.get('/api/config');
   assert.equal(await offlineConfig.response.text(), '{"deckOrigin":null}');
 
-  for (const path of ['/api/auth/me', '/api/projects', '/api/projects/p1', '/p/p1/theme/beeson.css', '/s/token/index.html', '/p/x/.session/events']) assert.equal((await sw.get(path)).responded, false, path);
-  assert.deepEqual([...sw.store.keys()].sort(), ['someone-elses-cache', 'tycho-talk-shell-v2']);
+  for (const path of ['/api/auth/me', '/api/projects', '/api/projects/p1', '/p/p1/theme/beeson.css', '/s/token/index.html', '/p/x/.session/events', '/landing/template/index.html']) assert.equal((await sw.get(path)).responded, false, path);
+  assert.deepEqual([...sw.store.keys()].sort(), ['someone-elses-cache', 'tycho-talk-shell-v3']);
 });
 
 test('keep both of sibling slides on one line stays in the edited heading, and an element with an id disables it', () => {

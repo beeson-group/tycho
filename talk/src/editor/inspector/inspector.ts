@@ -31,7 +31,7 @@ function viewOf(app: App): { panes: PaneKind[]; items: readonly Element[] } {
   if (cite) return { panes: ['text', 'citation', 'arrange'], items: [sel.items[0], cite] };
   const formula = formulaView(app);
   if (formula) return formula;
-  if (sel.kind === 'text') return { panes: sel.items[0]?.matches('td, th') ? ['text', 'table', 'arrange'] : isCode(sel.items[0]) ? ['code', 'text', 'arrange'] : ['text', 'arrange'], items: sel.items };
+  if (sel.kind === 'text') return { panes: sel.items[0]?.matches('td, th') ? ['text', 'table', 'arrange'] : isCode(sel.items[0]) ? ['code', 'arrange'] : ['text', 'arrange'], items: sel.items };
   const els = sel.elements();
   if (!els.length) return { panes: ['slide'], items: [app.current()].filter((s): s is Element => !!s) };
   if (selectedLines(app).length === els.length) return { panes: ['line', 'arrange'], items: els };
@@ -45,7 +45,7 @@ function viewOf(app: App): { panes: PaneKind[]; items: readonly Element[] } {
   if (img) return { panes: ['image', 'arrange'], items: [el, img] };
   if (video) return { panes: ['video', 'arrange'], items: [el, video] };
   if (qr) return { panes: ['qr', 'arrange'], items: [el, qr] };
-  if (el.localName === 'pre' && isCode(el)) return { panes: ['code', 'text', 'arrange'], items: els };
+  if (el.localName === 'pre' && isCode(el)) return { panes: ['code', 'arrange'], items: els };
   const surface = surfaceOf(app);
   if (surface) return { panes: ['surface', 'arrange'], items: [el, surface] };
   if (viewerOf(app)) return { panes: ['viewer', 'arrange'], items: els };

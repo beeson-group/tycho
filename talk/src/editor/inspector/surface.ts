@@ -3,9 +3,9 @@ import type { Command } from '../commands.ts';
 import { CONTAINER, onCanvas } from '../canvas/hit.ts';
 import { overlay, view as frameView } from '../canvas/frames.ts';
 import { openContextMenu } from '../ui/menu.ts';
-import { injectStyle, make } from '../ui/dom.ts';
+import { injectStyle } from '../ui/dom.ts';
 import { numberInput, parseNumber } from '../ui/number.ts';
-import { button, note, numberLine, row, section, type Control, type Run } from './controls.ts';
+import { numberLine, rows, type Control, type Run } from './controls.ts';
 
 type Written = { azimuth: number; elevation: number; zoom: number; turn: number; zscale: number };
 type Live = { el: HTMLElement; turn(dx: number, dy: number): void; view(): { azimuth: number; elevation: number; zoom: number; written: Written }; configure(): void };
@@ -190,26 +190,10 @@ function decimalField(app: App, run: Run, el: HTMLElement | null, field: Field):
   return { el: wrap, sync, flush };
 }
 
-const followed = (c: Control): Control => (followers.set(c.el, c.sync), c);
-
 export function surfacePane(app: App, run: Run): Control[] {
   const el = surfaceOf(app);
-  const linked = () => {
-    if (!el?.isConnected) return '';
-    const others = chainOf(app, el).filter((s) => s !== el).map((s) => app.slideNumber(s.closest('section'))).filter((n): n is number => n !== null);
-    if (!others.length) return '';
-    const list = others.length === 1 ? `slide ${others[0]}` : `slides ${others.slice(0, -1).join(', ')}${others.length > 2 ? ',' : ''} and ${others.at(-1)}`;
-    return `The surface on ${list} has the same attributes, hence it is shown under this camera, and each change is written to it too.`;
-  };
-  return [
-    section('Camera', [
-      ...(['azimuth', 'elevation', 'zoom', 'turn'] as const).map((name) => decimalField(app, run, el, name)),
-      row([button(app, run, { command: 'surface.useView', arg: { el }, text: 'Use Current View' }), button(app, run, { command: 'surface.resetView', arg: { el }, text: 'Reset' })]),
-      followed(note(() => (el && turned.has(el) && liveOf(el) ? 'The view turned by the drag is shown in the fields. Choose Use Current View to write it.' : 'Drag the surface to turn it, and then use its view. A turn of 0 s keeps it still.'))),
-      note(linked),
-    ]),
-    ...(el?.hasAttribute('data-bundle') ? [] : [section('Heights', [decimalField(app, run, el, 'zscale')])]),
-  ];
+  const fields = ['azimuth', 'elevation', 'zoom', 'turn', 'zscale'] as const;
+  return [rows(fields.filter((name) => name !== 'zscale' || !el?.hasAttribute('data-bundle')).map((name) => decimalField(app, run, el, name)))];
 }
 
 const EDGE = 8;

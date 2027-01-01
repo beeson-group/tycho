@@ -323,25 +323,16 @@ for (const platform of PLATFORMS) {
     sameText(await rendered(page), source, 'an undo does not give the file before the drop');
   });
 
-  if (platform === 'other') test(`${platform}: the hint of the QR pane says "displayed without the logo" when a text is displayed without the logo`, async (t) => {
+  if (platform === 'other') test(`${platform}: a QR code whose text is too long for the logo is displayed without it`, async (t) => {
     const page = await open(t, platform, { slide: 2, pane: 'format' });
     const source = page.source;
     await click(page, '.reveal section.present .qr');
     await frames(page);
     assert.deepEqual(await panes(page), ['qr', 'arrange']);
     const FIELD = `${PANEL} textarea[name="qr"]`;
-    const hintOf = (p) => p.evaluate(`document.querySelector('${FIELD}').closest('.ed-field').querySelector('.ed-note').textContent`);
-    const retype = async (p, text) => {
-      await p.evaluate(`document.querySelector('${FIELD}').focus(); document.querySelector('${FIELD}').select(); true`);
-      await type(p, text);
-      await frames(p);
-    };
     const long = 'https://example.com/' + 'a'.repeat(1280);
-    await retype(page, long);
-    assert.equal(await hintOf(page), '1300 of 2331 bytes, displayed without the logo');
-    await retype(page, 'https://example.com/' + 'a'.repeat(1253));
-    assert.equal(await hintOf(page), '1273 of 2331 bytes');
-    await retype(page, long);
+    await page.evaluate(`document.querySelector('${FIELD}').focus(); document.querySelector('${FIELD}').select(); true`);
+    await type(page, long);
     await press(page, 'Enter');
     await page.evaluate('window.BeesonEditor.status()');
     await frames(page);
@@ -352,12 +343,6 @@ for (const platform of PLATFORMS) {
     await page.evaluate(`document.activeElement?.blur(); true`);
     await undoRedo(page, platform, source, edited);
     await saved(page, `r37-1-${++saves}.html`);
-
-    const plain = await open(t, platform, { deck: 'test/pages/qr-plain.html', pane: 'format' });
-    await click(plain, '.reveal section.present .qr');
-    await frames(plain);
-    await retype(plain, long);
-    assert.equal(await hintOf(plain), '1300 of 2331 bytes');
   });
 }
 

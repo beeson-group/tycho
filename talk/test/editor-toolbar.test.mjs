@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
-import { byteExact, center, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, places, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { js } from './helpers/steps.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { GLYPHS } from '../src/files/glyphs.ts';
@@ -365,26 +365,23 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   }
 
   const CODE = 5;
-  const numbersSwitch = `(() => {
-  const input = document.querySelector('.beeson-edit-inspector input[data-command="code.numbers"]');
-  const label = input?.closest('label');
-  const next = label?.nextElementSibling;
-  return { disabled: input?.disabled, title: label?.title ?? '', note: next?.matches('.ed-note') && !next.hidden ? next.textContent : '', warn: !!next?.classList.contains('warn') };
+  const numbers = `(() => {
+  const label = document.querySelector('.beeson-edit-inspector input[data-command="code.numbers"]').closest('label');
+  return [label.textContent, label.checkVisibility({ visibilityProperty: true }), label.offsetHeight > 0];
 })()`;
   for (const platform of ['other']) {
-    test(`the dimmed switch of the line numbers says that the line steps need them (${platform})`, async (t) => {
+    test(`the switch of the line numbers is not displayed for a code box with line steps, and its place is kept (${platform})`, async (t) => {
       const page = await load(t, platform, { n: CODE });
       if (!(await stateOf(page, 'shell.format')).checked) await run(page, 'shell.format');
       await clickText(page, '.reveal section.present pre');
       await page.waitFor(`!!document.querySelector('.beeson-edit-inspector input[data-command="code.numbers"]')`);
-      const dim = await page.evaluate(numbersSwitch);
-      assert.equal(dim.disabled, true);
-      assert.match(dim.title, /Line steps are shown only with line numbers/, 'the dimmed switch does not have a tooltip');
-      assert.match(dim.note, /Line steps are shown only with line numbers/, 'the pane does not say why the switch is dimmed');
-      assert.equal(dim.warn, false, 'the note is not muted');
+      assert.deepEqual(await page.evaluate(numbers), ['Line Numbers', false, true]);
+      assert.match((await stateOf(page, 'code.numbers')).why, /Line steps are shown only with line numbers/);
+      const before = (await places(page)).map((part) => part.replace(' off ', ' '));
       await page.evaluate(`window.BeesonEditor.exec('code.lines', { el: document.querySelector('.reveal section.present pre code'), value: '' })`);
       await frames(page);
-      assert.deepEqual(await page.evaluate(numbersSwitch), { disabled: false, title: '', note: '', warn: false });
+      assert.deepEqual(await page.evaluate(numbers), ['Line Numbers', true, true]);
+      assert.deepEqual(await places(page), before);
       await roundTrip(page);
     });
   }

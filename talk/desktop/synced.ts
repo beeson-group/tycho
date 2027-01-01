@@ -87,19 +87,19 @@ export class SyncedTalks {
     if (row && Object.entries(change).some(([name, value]) => row[name as keyof SyncedRow] !== value)) this.keep(project, 'talk', '', { ...row, ...change });
   }
 
-  mark(project: string, account: number | undefined, isConnected: boolean): Mark | undefined {
+  mark(project: string, account: number | undefined, isReached: boolean): Mark | undefined {
     const row = this.row(project);
     if (!row || row.account !== account) return 'device';
     if (row.refused && row.refused.format >= FORMAT) return row.refused.mark;
-    return row.sent && (isConnected || !this.isUnsent(project)) ? undefined : 'device';
+    return row.sent && (isReached || !this.isUnsent(project)) ? undefined : 'device';
   }
 
   isUnsent(project: string): boolean {
     return this.journals.run(`${UNSENT} AND project = ?`, project).length > 0;
   }
 
-  get hasUnsent(): boolean {
-    return this.journals.run(UNSENT).length > 0;
+  unsent(): string[] {
+    return (this.journals.run(UNSENT) as { project: string }[]).map(({ project }) => project);
   }
 
   edits(project: string): Patch[] {

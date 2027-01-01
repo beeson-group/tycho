@@ -55,13 +55,14 @@ function writeDurably(path: string, text: string): void {
   }
 }
 
-function kept(extension: string, text: string): string {
+function kept(extension: string, text: string, files: string[] = []): string {
   const file = `${randomBytes(6).toString('hex')}.${extension}`;
+  files.push(file);
   writeDurably(join(dir, file), text);
   return file;
 }
 
-const keptStart = ({ text, ...start }: Start): KeptStart => ({ ...start, file: kept('html', text) });
+const keptStart = ({ text, ...start }: Start, files?: string[]): KeptStart => ({ ...start, file: kept('html', text, files) });
 const textIn = (file: string): string => readFileSync(join(dir, file), 'utf8');
 
 async function read(handle: FileHandle, bytes: Uint8Array, start: number): Promise<number> {
@@ -112,7 +113,7 @@ function accountFor(stop: AbortSignal): SyncAccount {
   return new SyncAccount({ ...account, key: person, fetch, renew });
 }
 
-type Prepared = { start: KeptStart; rows: Row[]; files: string[] };
+type Prepared = { start: KeptStart; rows: Row[] };
 
 class OpenTalk {
   readonly talk: SyncTalk;
@@ -197,18 +198,18 @@ class OpenTalk {
     this.arrived.push(...changes);
   }
 
-  private prepared(): Prepared {
+  private prepared(files?: string[]): Prepared {
     const { talk, next } = this;
     const { upto } = talk.state;
     const changes = [...this.changes, ...this.arrived];
     let start = this.start!;
-    if (next) start = keptStart(next);
-    else if (upto > start.n) start = keptStart(startAt(upto, { start: { ...start, text: textIn(start.file) }, changes }));
-    const asides = talk.asides.splice(0).map((aside): KeptAside => ({ file: kept('json', JSON.stringify(aside)), time: Date.now() }));
+    if (next) start = keptStart(next, files);
+    else if (upto > start.n) start = keptStart(startAt(upto, { start: { ...start, text: textIn(start.file) }, changes }), files);
+    const asides = talk.asides.map((aside): KeptAside => ({ file: kept('json', JSON.stringify(aside), files), time: Date.now() }));
     const rows = asides.map((aside): Row => ['aside', aside.file, JSON.stringify(aside)]);
     for (const change of this.arrived) if (change.n > start.n) rows.push(['change', change.n, JSON.stringify(change)]);
     if (start !== this.start) rows.push(['start', '', JSON.stringify(start)]);
-    return { start, rows, files: [...asides, ...(start === this.start ? [] : [start])].map(({ file }) => file) };
+    return { start, rows };
   }
 
   private batchOf({ start, rows }: Prepared): Batch {
@@ -224,9 +225,10 @@ class OpenTalk {
   }
 
   private save(): void {
-    const prepared = this.prepared();
-    const { start, files } = prepared;
+    const files: string[] = [];
+    let prepared: Prepared;
     try {
+      prepared = this.prepared(files);
       for (;;) {
         const batch = this.batchOf(prepared);
         const { ops, stored } = this.ask(batch);
@@ -245,6 +247,8 @@ class OpenTalk {
       this.close();
       throw e;
     }
+    const { start } = prepared;
+    this.talk.asides.length = 0;
     if (this.start && start !== this.start) rmSync(join(dir, this.start.file), { force: true });
     this.changes = [...this.changes, ...this.arrived].filter(({ n }) => n > start.n);
     Object.assign(this, { start, next: null, arrived: [], pending: [], isBehind: false });

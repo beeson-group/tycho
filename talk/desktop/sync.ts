@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { cp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { Device } from '../app/server/device.ts';
 import { makeFolders, projectSizeBytes } from '../app/server/files.ts';
 import type { ProjectPool } from '../app/server/pool.ts';
@@ -142,7 +143,7 @@ export class DeviceSync {
   private readonly large = new Set<string>();
   private readonly tasks = new Set<Promise<unknown>>();
   private readonly rest = new Sleep();
-  private readonly unsent = new Set<string>();
+  private waiting = new Set<string>();
   private fresh: Set<string> | null = null;
   private connected = false;
   private off: (() => void)[] = [];
@@ -159,8 +160,8 @@ export class DeviceSync {
     this.own = [personIdOf(options.person), personIdOf(`github:${options.account.id}`)];
   }
 
-  get isConnected(): boolean {
-    return this.connected;
+  isReached(id: string): boolean {
+    return this.connected && !this.later.has(id);
   }
 
   get arriving(): boolean {
@@ -174,6 +175,7 @@ export class DeviceSync {
     void this.thread.call('signIn', { url: account.url, session: account.session, key: account.key.text }).catch(() => {});
     this.off = [pool.onOpen((id) => this.follow(id)), pool.onEdit((id) => this.edited(id)), pool.onEvict((id) => this.live.get(id)?.end())];
     store.onSave = () => this.saved();
+    this.lookAtUnsent();
     for (const { id } of store.records()) if (pool.isAsked(id)) this.follow(id);
     this.track(this.run());
   }
@@ -235,10 +237,27 @@ export class DeviceSync {
   }
 
   private connect(isConnected: boolean): void {
-    this.unsent.clear();
     if (this.connected === isConnected) return;
     this.connected = isConnected;
-    if (this.synced.hasUnsent) this.options.onNews();
+    this.lookAtUnsent();
+  }
+
+  private lookAtUnsent(): void {
+    if (this.ended) return;
+    const waiting = new Set(this.synced.unsent().filter((id) => !this.isReached(id)));
+    if (isDeepStrictEqual(waiting, this.waiting)) return;
+    this.waiting = waiting;
+    this.options.onNews();
+  }
+
+  private reached(id: string): void {
+    this.told.delete(id);
+    if (this.later.delete(id)) this.lookAtUnsent();
+  }
+
+  private notReached(id: string, later: Later): void {
+    this.later.set(id, later);
+    this.lookAtUnsent();
   }
 
   private missed(e: unknown): void {
@@ -324,8 +343,7 @@ export class DeviceSync {
     if (this.ended || (this.later.get(key)?.until ?? 0) > Date.now()) return;
     try {
       await work();
-      this.later.delete(key);
-      this.told.delete(key);
+      if (!this.live.has(key)) this.reached(key);
     } catch (e) {
       if (this.ended || isClosed(e)) return;
       if (isOffline(e)) throw e;
@@ -337,7 +355,7 @@ export class DeviceSync {
 
   private note(id: string, change: Partial<SyncedRow>): void {
     const { account, onNews } = this.options;
-    const mark = () => this.synced.mark(id, account.id, this.connected);
+    const mark = () => this.synced.mark(id, account.id, this.isReached(id));
     const before = mark();
     this.synced.change(id, change);
     if (mark() !== before) onNews();
@@ -354,7 +372,7 @@ export class DeviceSync {
   private postpone(key: string, e: unknown): number {
     this.refuse(key, e);
     const delay = isFull(e) ? this.times.most : Math.min(this.times.most, (this.later.get(key)?.delay ?? this.times.offline / 2) * 2);
-    this.later.set(key, { until: Date.now() + delay, delay });
+    this.notReached(key, { until: Date.now() + delay, delay });
     this.tell(key, `the talk ${key} could not be synced`, e);
     return delay;
   }
@@ -548,11 +566,11 @@ export class DeviceSync {
 
   private async meta(id: string): Promise<void> {
     const part = this.parts.get(id)!.get('project');
-    const record = this.record(id);
-    if (!record) return;
     let base = part ? this.synced.base<KnownMeta>(id, 'project') : null;
     let there = base ? metaOf(base.value.there) : undefined;
     if (part && part.version !== base?.version) there = metaOf(JSON.parse(await this.thread.call('read', { project: id, name: 'project' })));
+    const record = this.record(id);
+    if (!record) return;
     const own = metaOf(record);
     const changed = META.filter((name) => (base ? base.value.here[name] !== own[name] : !there));
     const next = { ...own, ...there, ...Object.fromEntries(changed.map((name) => [name, own[name]])) };
@@ -602,15 +620,20 @@ export class DeviceSync {
   }
 
   private edited(id: string): void {
-    if (!this.connected && !this.unsent.has(id)) {
-      this.unsent.add(id);
-      this.options.onNews();
-    }
+    if (!this.waiting.has(id) && !this.isReached(id)) this.lookAtUnsent();
     const live = this.live.get(id);
     if (!live?.ready || live.sending) return;
     live.sending = setTimeout(() => {
       live.sending = null;
-      if (live.ready) this.thread.call('send', { project: id }).catch((e) => this.missed(e));
+      if (!live.ready) return;
+      this.thread.call('send', { project: id }).then(
+        () => this.reached(id),
+        (e) => {
+          if (this.ended || isClosed(e)) return;
+          this.missed(e);
+          this.notReached(id, this.later.get(id) ?? { until: 0, delay: this.times.offline / 2 });
+        },
+      );
     }, this.times.quiet);
   }
 
@@ -626,13 +649,13 @@ export class DeviceSync {
           this.synced.change(id, { settled: false });
           await this.open(id, session);
           await this.sync(id, 0);
+          this.reached(id);
           live.ready = !live.ended;
           live.parts.soon();
         }
-        const { parts: news } = await this.sync(id, this.times.wait);
+        const { parts: news, unsent } = await this.sync(id, this.times.wait);
         if (news) live.parts.soon();
-        this.later.delete(id);
-        this.told.delete(id);
+        if (!unsent) this.reached(id);
         await live.text.upTo(this.times.gap);
       } catch (e) {
         live.ready = false;

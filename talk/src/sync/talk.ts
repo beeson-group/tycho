@@ -201,8 +201,9 @@ export class SyncTalk {
   }
 
   get state(): TalkState {
-    const { role, past, upto } = this;
+    const { role, past } = this;
     const { client, order, unsent } = this.device!;
+    const upto = Math.min(this.upto, order.n);
     return { ...unsent, client, base: this.sent?.base ?? null, n: order.n, upto, role, past, isDoubted: order.isDoubted, parts: [...this.known.values()] };
   }
 

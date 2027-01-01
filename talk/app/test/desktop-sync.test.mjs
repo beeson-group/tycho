@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
@@ -7,7 +7,7 @@ import { personIdOf } from '../../src/edit/people.ts';
 import { PersonKey } from '../../src/sync/seal.ts';
 import { copied, devicesOf, heldWrite, pair, read, retitle, rowsOf, type, until } from './helpers/devices.mjs';
 import { CHANGES, changing, wordsIn } from './helpers/large.mjs';
-import { count, rows, syncServer } from './helpers/sync.mjs';
+import { count, endDeleted, rows, syncServer } from './helpers/sync.mjs';
 
 test('a talk that was on a device before the sign-in is on another device after its sign-in', async (t) => {
   const server = await syncServer(t);
@@ -167,12 +167,33 @@ test('the name of a talk is that of the last change, and a deleted and a restore
   await until(() => read(b.file('Again', 'index.html')).includes(' restored'), 'the words of the restored talk');
 });
 
+test('a name that is given while the earlier name of the other device is read is the name on both devices', async (t) => {
+  const { a, b } = await pair(t);
+  const ids = [a, b].map((device) => device.record('Shared').id);
+  const rename = (device, title) => device.ask(`/api/projects/${ids[device === a ? 0 : 1]}`, 'PATCH', { title });
+  const names = () => [a, b].map((device) => device.records()[0].title);
+  await b.open('Shared');
+  const [reading, released] = [Promise.withResolvers(), Promise.withResolvers()];
+  const { thread } = b.sync;
+  const { call } = thread;
+  t.mock.method(thread, 'call', async function (name, given) {
+    const answer = await call.call(this, name, given);
+    if (name === 'read' && given.name === 'project') {
+      reading.resolve();
+      await released.promise;
+    }
+    return answer;
+  });
+  await rename(a, 'Earlier');
+  await reading.promise;
+  await rename(b, 'Later');
+  released.resolve();
+  await b.round();
+  assert.equal(names()[1], 'Later');
+  await until(() => names().join() === 'Later,Later', 'the later name on both devices');
+});
+
 const DAY = 86_400_000;
-const endDeleted = (server) => {
-  rows(server, 'UPDATE talks SET deleted = deleted - ?', 30 * DAY);
-  server.purge();
-  assert.deepEqual(rows(server, 'SELECT id FROM talks'), []);
-};
 const removedOn = async (device) => {
   device.store.changeRecord(device.records().at(-1).id, { deletedAt: Date.now() - 31 * DAY });
   await device.running.purgeDeleted();
@@ -266,8 +287,12 @@ test('a talk of one account is not sent to another account, and a talk of the ot
   const c = await boot('c', { account: other });
   await c.create('Of Bob');
   await c.settled();
+  await a.create('Open');
+  await a.settled();
+  const before = rows(server, 'SELECT id, n FROM talks WHERE owner <> ? ORDER BY id', other.id);
   await a.signOut();
-  type(await a.open('Shared'), ' private');
+  for (const title of ['Shared', 'Open']) type(await a.open(title), ' private');
+  await a.shut('Shared');
   await a.signIn(other);
   await until(() => a.record('Of Bob'), 'the talk of the other account');
   await Promise.all([a.round(), c.round()]);
@@ -275,9 +300,10 @@ test('a talk of one account is not sent to another account, and a talk of the ot
     c.records().map(({ title }) => title),
     ['Of Bob'],
   );
-  assert.equal(rows(server, 'SELECT id FROM talks').length, 2);
+  assert.deepEqual(rows(server, 'SELECT id, n FROM talks WHERE owner <> ? ORDER BY id', other.id), before);
+  assert.equal(rows(server, 'SELECT id FROM talks').length, 3);
   assert.deepEqual(a.logs, []);
-  assert.ok(read(a.file('Shared', 'index.html')).includes(' private') || (await a.open('Shared')).authority.text.includes(' private'));
+  for (const title of ['Shared', 'Open']) assert.ok((await a.open(title)).authority.text.includes(' private'), title);
 });
 
 test('a talk of another person, who shares it, does not arrive yet', async (t) => {
@@ -382,11 +408,59 @@ test('many edits of a device without the server lose no word, neither when the d
   const open = await again.open('Shared');
   await again.signIn();
   await until(() => words.a.every((word) => count(open.authority.text, word) === 1), 'the words of the first device');
-  await until(() => !again.synced.hasUnsent && !a.synced.hasUnsent && here.authority.text === open.authority.text, 'one text on both devices');
+  await until(() => !again.synced.unsent().length && !a.synced.unsent().length && here.authority.text === open.authority.text, 'one text on both devices');
   const [aside, ...others] = again.asides('Shared');
   assert.deepEqual([others, a.asides('Shared')], [[], []]);
   assert.ok(aside.mine.includes('Another title') && open.authority.text.includes('One title'));
   for (const word of words.b) assert.ok(count(open.authority.text, word) === 1 || count(aside.mine, word) === 1, word);
+});
+
+test('a talk that arrives in several pages is the same after a restart, and nothing of it is sent again', async (t) => {
+  const { server, a, b, boot } = await pair(t);
+  const inTalk = (column) => rows(server, `SELECT ${column} AS value FROM talks`)[0].value;
+  const there = await b.open('Shared');
+  await b.signOut();
+  const here = await a.open('Shared');
+  for (let i = 0; i < 12; i++) {
+    const before = inTalk('n');
+    type(here, ` ${String.fromCharCode(97 + i).repeat(500_000)}`, '</p>');
+    await until(() => inTalk('n') > before, 'the pasted text on the server');
+  }
+  assert.ok(inTalk('upto') > 0);
+  await b.signIn();
+  await until(() => there.authority.text === here.authority.text, 'the pasted text on the other device');
+  const sent = inTalk('n');
+  await b.close();
+  const again = await boot('b');
+  const open = await again.open('Shared');
+  await until(() => again.sync.live.values().next().value?.ready, 'the first sync');
+  assert.equal(inTalk('n'), sent);
+  assert.ok(open.authority.text === here.authority.text);
+});
+
+test('a text that could not be written beside the talk after a conflict is kept at the next start', async (t) => {
+  const { a, b, boot } = await pair(t, 'Shared', { offline: 60_000, offlineMost: 60_000, most: 60_000 });
+  await b.signOut();
+  retitle(await a.open('Shared'), 'One title');
+  await until(() => !a.synced.unsent().length, 'the title on the server');
+  const there = await b.open('Shared');
+  retitle(there, 'Another title');
+  const { dir } = b.synced;
+  chmodSync(dir, 0o500);
+  try {
+    await b.signIn();
+    await until(() => b.logs.some((line) => line.includes('EACCES')), 'the write to fail');
+  } finally {
+    chmodSync(dir, 0o700);
+  }
+  type(there, ' later', '</p>');
+  await b.sync.thread.call('send', { project: b.record('Shared').id }).catch(() => {});
+  await b.close();
+  const again = await boot('b');
+  await until(() => again.asides('Shared').length, 'the kept text');
+  const [{ mine }] = again.asides('Shared');
+  assert.ok(mine.includes('Another title'));
+  await until(() => read(again.file('Shared', 'index.html')).includes(' later'), 'the later words');
 });
 
 test('the home page is told when the talks begin to arrive and when all are there', async (t) => {

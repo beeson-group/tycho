@@ -44,7 +44,7 @@ export class Syncing {
   }
 
   mark(id: string): Mark | undefined {
-    return this.synced.mark(id, this.server?.store.deviceAccount(), this.sync?.isConnected ?? false);
+    return this.synced.mark(id, this.server?.store.deviceAccount(), this.sync?.isReached(id) ?? false);
   }
 
   asides(id: string): StoredAside[] {

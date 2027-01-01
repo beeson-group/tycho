@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { LARGE } from '../../desktop/sync-files.ts';
 import { SyncThread } from '../../desktop/sync-thread.ts';
+import { SyncAccount, SyncError } from '../../src/sync/talk.ts';
 import { copied, desktopOf, FAST, retitle, type, until } from './helpers/devices.mjs';
 import { appWith, count, keychain, rows, signedIn, statusOf, syncServer } from './helpers/sync.mjs';
 
@@ -269,6 +270,39 @@ test('a talk with edits that were not sent has the mark of the device while the 
   await until(() => again.news > news, 'the home page to be told');
   assert.deepEqual(await again.marks(), { Edited: undefined, Other: undefined });
 });
+
+for (const isOpen of [false, true])
+  test(`${isOpen ? 'an open' : 'a closed'} talk with edits that were not sent has the mark of the device while the server answers only for the others`, async (t) => {
+    const { a } = await twoDesktops(t, ['Edited', 'Other']);
+    const { id } = recordOf(a, 'Edited');
+    const told = [];
+    a.syncing.options.onNews = () => told.push(a.syncing.mark(id));
+    const session = await openIn(a, 'Edited');
+    let [isDown, rounds] = [true, 0];
+    const { call } = SyncThread.prototype;
+    t.mock.method(SyncThread.prototype, 'call', function (name, given) {
+      if (isDown && given.project === id && ['send', 'sync'].includes(name)) return Promise.reject(new SyncError(503, 'failed', 'the server is busy'));
+      return call.call(this, name, given);
+    });
+    const { talks } = SyncAccount.prototype;
+    t.mock.method(SyncAccount.prototype, 'talks', function () {
+      if (this === a.syncing.account.current) rounds++;
+      return talks.call(this);
+    });
+    type(session, ' alone');
+    if (!isOpen) await a.running.pool.evict(id);
+    await until(() => a.logs.some((line) => line.includes('the server is busy')), 'the talk to be refused');
+    rounds = 0;
+    await until(() => {
+      assert.equal(a.syncing.mark(id), 'device', `after ${rounds} rounds`);
+      return rounds > 3;
+    }, 'some rounds');
+    await until(() => told.at(-1) === 'device', 'the home page to be told of the mark');
+    assert.deepEqual(await a.marks(), { Edited: 'device', Other: undefined });
+    isDown = false;
+    await until(() => !a.syncing.mark(id), 'the edit to be sent');
+    await until(() => told.at(-1) === undefined, 'the home page to be told that the mark is gone');
+  });
 
 test('news are told at most once a second, and the last of them is not lost', async (t) => {
   const server = await syncServer(t);

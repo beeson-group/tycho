@@ -215,7 +215,7 @@ for (const platform of PLATFORMS) {
     await saved(page);
     await openFormat(page);
     assert.deepEqual(await transition(page), { text: 'None', disabled: false });
-    assert.deepEqual(await transitions(page), ['✓ None', 'Fade', 'Magic Move', 'Push']);
+    assert.deepEqual(await transitions(page), ['✓ None', 'Fade', 'Magic Move', 'Push ←', 'Push ↑']);
     await pickTransition(page, 'Fade');
     await byteExact(page, [[none[0][1], WIDE]]);
     assert.deepEqual(await transition(page), { text: 'Fade', disabled: false });

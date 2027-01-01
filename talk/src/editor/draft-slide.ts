@@ -6,7 +6,7 @@ export const DRAFT = 'data-draft';
 export const isDraft = (slide: Element): boolean => slide.hasAttribute(DRAFT);
 
 const CSS = `
-.beeson-draft-chip { display: inline-block; padding: 3px 6px; border-radius: 4px; background: var(--trajectory-2); color: var(--bg, #050505); font: 600 11px/1 var(--ed-font, system-ui, sans-serif); letter-spacing: 0.02em; white-space: nowrap; pointer-events: none; }
+.beeson-draft-chip { display: inline-block; padding: 3px 6px; border-radius: 4px; background: var(--trajectory-2); color: #000; font: 600 11px/1 var(--ed-font, system-ui, sans-serif); letter-spacing: 0.02em; white-space: nowrap; pointer-events: none; }
 .beeson-draft-chip[hidden], html.beeson-previewing .beeson-draft-chip.on-slide { display: none; }
 .beeson-draft-chip.on-slide { position: fixed; z-index: 52; }
 `;

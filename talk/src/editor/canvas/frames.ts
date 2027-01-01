@@ -49,7 +49,7 @@ const CSS = `
 .beeson-gap.h { margin-top: -3.5px; }
 .beeson-gap.v { margin-left: -3.5px; }
 .beeson-gap svg { display: block; overflow: visible; }
-.beeson-offset { position: fixed; height: 22px; padding: 0 7px; box-sizing: border-box; border-radius: 5px; background: var(--ed-guide); color: var(--ed-on-select); font: 600 12px/22px system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.beeson-offset { position: fixed; height: 22px; padding: 0 7px; box-sizing: border-box; border-radius: 5px; background: var(--ed-guide); color: #000; font: 600 12px/22px system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .beeson-offset.frame { transform: translateX(-100%); }
 .beeson-marquee { position: fixed; box-sizing: border-box; border: 1px solid var(--ed-select); background: color-mix(in srgb, var(--ed-select) 12%, transparent); }
 html.beeson-editing .reveal .beeson-movable:focus-visible { outline: 2px solid var(--ed-select); outline-offset: 6px; }

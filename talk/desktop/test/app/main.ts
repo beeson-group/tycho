@@ -276,7 +276,6 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
             `document.querySelectorAll('.tile').length >= 2 && document.querySelectorAll('.tile .thumb img').length === document.querySelectorAll('.tile').length`,
           ),
         'the covers',
-        12_000,
       );
       assert.ok(BrowserWindow.getAllWindows().every((w) => !w.isVisible()));
       const contrasts = `Promise.all([...document.querySelectorAll('.tile .thumb img')].map(async (image) => {

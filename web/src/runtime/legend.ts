@@ -1,5 +1,5 @@
 import type { ColormapName } from '../scene.js';
-import { colorCode, cssColorHex } from './colors.js';
+import { cssColor, cssColorHex } from './colors.js';
 import { colormapCss, type ColormapId } from './colormaps.js';
 import { icon } from './icons.js';
 import { plainLabel, writeLabel } from './math.js';
@@ -286,13 +286,12 @@ export class TychoLegendElement extends Base {
     set('--handle', `${handle}px`);
     set('--pad', `${this.handlePad === null ? PAD_PX : this.handlePad * em}px`);
     const resolve: Resolve = (color) => {
-      this.probe.style.color = color === undefined ? '' : colorCode(color, 'var(--fg)');
+      this.probe.style.color = color === undefined ? '' : cssColor(color);
       return getComputedStyle(this.probe).color;
     };
     const ramp: Ramp = (map) => {
       const background = cssColorHex(getComputedStyle(this.box).backgroundColor) ?? undefined;
-      const text = cssColorHex(resolve('text'))!;
-      const codes = typeof map === 'string' ? map : map.map((c) => colorCode(c, text));
+      const codes = typeof map === 'string' ? map : map.map((c) => cssColorHex(resolve(c))!);
       return (t) => colormapCss(codes, t, background);
     };
     for (const [c, e] of this.samples) drawSample(c, e, resolve, ramp, handle);

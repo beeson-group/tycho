@@ -11,7 +11,7 @@ const START = /^<script\b(?:[^>"']|"[^"]*"|'[^']*')*>/i;
 
 const CSS = `
 html.beeson-editing .reveal .plot .plot-label[data-plot-text] { pointer-events: auto; }
-html.beeson-editing .reveal .plot .${CHOSEN} { outline: 2px solid var(--ed-select, #7048e8); outline-offset: 4px; border-radius: 2px; }
+html.beeson-editing .reveal .plot .${CHOSEN} { outline: 2px solid var(--ed-select); outline-offset: 4px; border-radius: 2px; }
 html.beeson-editing .reveal .plot .beeson-plot-edit { display: inline-block; min-width: 0.5em; outline: none; white-space: pre; color: var(--text); cursor: text; }
 `;
 

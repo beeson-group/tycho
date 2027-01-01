@@ -789,7 +789,7 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
 
   await page.evaluate(`${VIEW('.cm-content')}.focus()`);
   await page.send('Input.insertText', { text: '%% wp2\n' });
-  await page.waitFor(`!${VIEW('button.save')}.disabled`, 5000);
+  await page.waitFor(`${VIEW('.cm-content')}.textContent.includes('%% wp2')`, 5000);
   for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: 2 });
   await until(() => readFileSync(join(dir, 'preamble.tex'), 'utf8').startsWith('%% wp2\n'), 'Ctrl+S to save preamble.tex');
   await page.waitFor(`${VIEW('.note')}?.textContent === 'Saved preamble.tex'`, 5000);
@@ -858,7 +858,9 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   await page.evaluate(
     `fetch('/api/projects/${id}/invite/respond', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ action: 'accept' }) })`,
   );
+  const answered = page.next('Page.javascriptDialogOpening', 20_000).then(() => page.send('Page.handleJavaScriptDialog', { accept: true }));
   await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
+  await answered;
   const asViewer = await deckFrame(page, deck);
   await until(() => asViewer(`!!document.querySelector('.beeson-session-switch:not([hidden])')`), 'the switch for a viewer');
   await asViewer(`${SWITCH('Files')}.click()`);
@@ -1113,6 +1115,98 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
   assert.deepEqual(await menuOf('figures/box.svg'), ['Download']);
 });
 
+test('an uploaded file replaces a file of the talk only after the question, at 1440 and 390 px', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t, { deckPort: 0 });
+  const deck = new URL(running.deckOrigin).origin;
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const desk = mkdtempSync(join(tmpdir(), 'tycho-talk-desk-'));
+  t.after(() => rmSync(desk, { recursive: true, force: true }));
+  for (const name of ['orbits.csv', 'second.csv', 'third.csv', 'late.csv']) writeFileSync(join(desk, name), 'new');
+  const page = await browser.newPage({ width: 1440, height: 900 });
+  await page.goto(`${running.url}/`);
+  await page.evaluate(
+    `fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: 'owner', name: 'owner', isOrgMember: true }) })`,
+  );
+  for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844, mobile: true }]) {
+    await page.send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 1, mobile: false, ...size });
+    await page.send('Emulation.setTouchEmulationEnabled', { enabled: !!size.mobile });
+    const { id, inDeck } = await openTalk(page, running, deck, `Replace at ${size.width}`);
+    const text = (name) => readFileSync(join(running.pool.projectDir(id), 'data', name), 'utf8');
+    const put = (name) => page.evaluate(`fetch('/api/projects/${id}/files/data/${name}', { method: 'PUT', headers: { 'x-slides-app': '1' }, body: 'old' }).then((r) => r.status)`);
+    for (const name of ['orbits.csv', 'second.csv']) assert.equal(await put(name), 200);
+    await inDeck(`${SWITCH('Files')}.click()`);
+    await page.waitFor(`!!${ROW('data')}`, 10_000);
+    await page.evaluate(`${ROW('data')}.click()`);
+    await page.waitFor(`!!${ROW('data/second.csv')}`, 10_000);
+    const files = (names) => names.map((name) => join(desk, name));
+    const send = async (...names) => {
+      if (size.mobile) {
+        const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector('.beeson-file-tree input[type=file]')` });
+        return page.send('DOM.setFileInputFiles', { files: files(names), objectId: result.objectId });
+      }
+      const at = await centerOf(page, ROW('data'));
+      for (const type of ['dragEnter', 'dragOver', 'drop']) await page.send('Input.dispatchDragEvent', { type, ...at, data: { items: [], files: files(names), dragOperationsMask: 1 } });
+    };
+    const press = async (key, keyCode, letters) => {
+      for (const type of [letters ? 'keyDown' : 'rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: keyCode, ...(letters && type === 'keyDown' ? { text: letters } : {}) });
+    };
+    const ASKED = `(() => { const d = document.querySelector('.dialog'); return d && [d.querySelector('h3').textContent, ...[...d.querySelectorAll('button')].map((b) => b.textContent), document.activeElement.textContent].join(' | '); })()`;
+    const asked = (name, what) => {
+      const question = `Replace "${name}"? | Cancel | Replace | Cancel`;
+      return page.waitFor(`${ASKED} === ${JSON.stringify(question)}`, 5000).catch(async () => assert.equal(await page.evaluate(ASKED), question, `${what} at ${size.width} px`));
+    };
+    const closed = () => page.waitFor(`!document.querySelector('.dialog')`, 5000);
+    const click = async (label, count = 1) => {
+      const button = `[...document.querySelectorAll('.dialog button')].find((b) => b.textContent === '${label}')`;
+      const at = await centerOf(page, button);
+      assert.ok(await page.evaluate(`document.elementFromPoint(${at.x}, ${at.y}) === ${button}`), `${label} is covered at ${size.width} px`);
+      for (let n = 0; n < count; n++) for (const type of ['mousePressed', 'mouseReleased']) await pointer(page, type, at);
+    };
+    const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+    const parts = `[...document.querySelectorAll('header, iframe, .beeson-file-tree, .beeson-file-tree .tools button, .beeson-file-tree .row')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(' '); })`;
+    const NOTE = `document.querySelector('.beeson-file-tree .note')?.textContent`;
+    const before = await page.evaluate(parts);
+
+    await send('orbits.csv');
+    await asked('orbits.csv', 'one file');
+    assert.deepEqual(await page.evaluate(parts), before, 'the other parts while the question is asked');
+    await press('Enter', 13, '\r');
+    await closed();
+    await send('orbits.csv');
+    await asked('orbits.csv', 'after Return');
+    await wait(600);
+    await press('Tab', 9);
+    await page.waitFor(`document.activeElement.textContent === 'Replace'`, 5000);
+    await press('Enter', 13, '\r');
+    await closed();
+    await send('orbits.csv');
+    await asked('orbits.csv', 'after Return on Replace');
+    await press('Escape', 27);
+    await closed();
+    assert.equal(await page.evaluate(NOTE), undefined, 'nothing is uploaded');
+    assert.deepEqual(await page.evaluate(parts), before);
+    assert.equal(text('orbits.csv'), 'old');
+
+    await send('orbits.csv', 'second.csv', 'third.csv');
+    await asked('orbits.csv', 'several files');
+    await wait(600);
+    await click('Replace', 2);
+    await asked('second.csv', 'after a double click on Replace');
+    assert.equal(text('orbits.csv'), 'old', 'a file is written before the last answer');
+    await click('Cancel');
+    await closed();
+    await page.waitFor(`${NOTE} === 'Uploaded 2 files' && !!${ROW('data/third.csv')}`, 10_000);
+    assert.deepEqual(['orbits.csv', 'second.csv', 'third.csv'].map(text), ['new', 'old', 'new']);
+
+    writeFileSync(join(running.pool.projectDir(id), 'data', 'late.csv'), 'old');
+    await send('late.csv');
+    await page.waitFor(`document.querySelector('.beeson-file-tree .note.error')?.textContent.startsWith('data/late.csv ') && !!${ROW('data/late.csv')}`, 10_000);
+    assert.equal(text('late.csv'), 'old');
+    assert.deepEqual(page.errors.filter((e) => !/status of (401|409)/.test(e)), []);
+  }
+});
+
 test('the Delete key opens the menu of a file with Cancel and Delete, and only the red button deletes, at 1440 and 390 px', { timeout: 120_000 }, async (t) => {
   const running = await boot(t, { deckPort: 0 });
   const deck = new URL(running.deckOrigin).origin;
@@ -1259,6 +1353,7 @@ test('a renamed file stays on its slide in each open editor and after a reload, 
   await page.waitFor(`!!${ROW('src/plot.py')}`, 5000);
   await page.evaluate(`${ROW('src/plot.py')}.click()`);
   await page.waitFor(`!!${VIEW('.cm-editor')}`, 20_000);
+  await page.evaluate(`(() => { const later = window.setTimeout; window.setTimeout = (run, ms, ...given) => (ms === 1000 ? 0 : later(run, ms, ...given)); })()`);
   const type = async (text) => {
     await page.evaluate(`${VIEW('.cm-content')}.focus()`);
     await page.send('Input.insertText', { text });
@@ -1266,12 +1361,11 @@ test('a renamed file stays on its slide in each open editor and after a reload, 
   };
   const saved = async (parts, name) => {
     await page.evaluate(`${VIEW('button.save')}.click()`);
-    await page.waitFor(`!!${VIEW('.note')}`, 10_000);
+    await page.waitFor(`${VIEW('button.save')}.disabled`, 10_000);
     assert.equal(await page.evaluate(`${VIEW('.note')}.textContent`), 'Saved src/plot.py');
     const text = readFileSync(script, 'utf8');
     assert.deepEqual(text.split('\n').sort(), ['', ...parts.map((part) => line(part, name).trim())]);
     assert.equal(await page.evaluate(`[...document.querySelectorAll('.file-view .cm-line')].map((l) => l.textContent).join('\\n')`), text);
-    assert.equal(await page.evaluate(`${VIEW('button.save')}.disabled`), true);
   };
   await type(line('b', 'ring'));
   await rename(page, inDeck, 'ring', 'oval');

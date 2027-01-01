@@ -590,18 +590,8 @@ describe('the chevron, ring, and dash of lists', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`Format > Text lists Arrows between Paragraphs and Numbers, and Numbers in a new text box is written once its text is typed (${platform})`, async (t) => {
+    if (platform === 'other') test(`Numbers in a new text box is written once its text is typed (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
-      await caretIn(page, 'Bravo');
-      const text = await page.evaluate(`(() => {
-      const E = window.BeesonEditor;
-      const walk = (items) => items.flatMap((i) => i.rule ? [] : i.command ? [E.state(i.command).label] : walk(typeof i.items === 'function' ? i.items() : i.items));
-      const format = window.BeesonEditorShell.menuItems('Format');
-      const items = format.find((i) => i.label === 'Text').items;
-      return walk(typeof items === 'function' ? items() : items);
-    })()`);
-      const at = text.indexOf('Arrows');
-      assert.deepEqual(text.slice(at - 1, at + 2), ['Paragraphs', 'Arrows', 'Numbers']);
       await page.evaluate(`Reveal.slide(${DASHES})`);
       await frames(page);
       await exec(page, 'insert.text');

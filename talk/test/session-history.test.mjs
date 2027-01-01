@@ -6,7 +6,7 @@ import { startRelay } from '../scripts/relay.mjs';
 import { caretAtEnd, front, waitIn } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, talk, TALK, TEXT } from './helpers/client.mjs';
 import { press, type, typeKeys } from './helpers/editor.mjs';
-import { craft, crafted, FRAMES, GO, HELD, LIST, MESSAGE, MIN, named, nameNow, OPEN, openPane, openPoint, PANE, QUICK, recordToasts, row, SHOWN, tapOn, timeIn, versionsOf } from './helpers/history.mjs';
+import { craft, crafted, FRAMES, GO, HELD, LIST, MESSAGE, MIN, named, nameNow, OPEN, openPane, openPoint, PANE, QUICK, recordToasts, restoreAll, row, SHOWN, tapOn, timeIn, versionsOf } from './helpers/history.mjs';
 import { downloads, goOffline, goOnline, press as pressConflict, tab } from './helpers/offline.mjs';
 import { guestKey, post, until } from './helpers/session.mjs';
 
@@ -324,7 +324,7 @@ test('Keep theirs at a conflict sets the text of the page aside, which Show open
     await ann.waitFor(`${FRAMES}[0]?.querySelector('section.present p')?.textContent === 'Opening slide'`, 30_000);
     const { time } = (await ann.evaluate(`${C}.transport.get('history', { token: ${C}.token })`)).aside[0];
     await recordToasts(ben);
-    await tapOn(ann, button('.beeson-session-compare', 'Restore All'));
+    await restoreAll(ann);
     await ann.waitFor(`!${OPEN}`);
     assert.equal(await converge(server, [ann, ben]), theirs.replace('Initial slide', 'Opening slide'));
     await ben.waitFor('window.__toasts.length > 0');

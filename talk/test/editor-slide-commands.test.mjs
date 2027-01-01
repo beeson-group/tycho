@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, frames, press, render, saveAndReopen, state } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, LIVE_THUMBS, press, render, saveAndReopen, state } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 
@@ -26,6 +26,7 @@ let saves = 0;
 async function load(t, platform, { deck = 'test-deck.html', n = 0, mode = 'light' } = {}) {
   const page = await browser.newPage({ width: 1600, height: 1000 });
   t.after(() => page.close().catch(() => {}));
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: LIVE_THUMBS });
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] });
   const url = `${server.origin}/${deck}?edit&still&theme=${mode}&edit-platform=${platform}`;
   await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });

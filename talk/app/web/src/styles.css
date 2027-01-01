@@ -21,24 +21,24 @@
   --muted: #636368;
   --faint: #a9a9ae;
   --line: #e2e2e4;
-  --select: #8a2be2;
+  --select: #7433dd;
   --on-select: #fff;
   --highlight: #e2e2e5;
   --ink: #1d1d1f;
   --on-ink: #fff;
-  --guide: #e0651f;
+  --guide: #dc4c12;
   --error: #d70015;
   --menu: rgba(255, 255, 255, 0.97);
   --menu-line: rgba(0, 0, 0, 0.14);
   --control: #fff;
   --control-line: #c6c6ca;
   --segment: #fff;
-  --focus: #8a2be2;
+  --focus: var(--select);
   --hover: rgba(0, 0, 0, 0.06);
   --pressed: rgba(0, 0, 0, 0.11);
   --deck-bg: #faf8f3;
   --deck-text: #141413;
-  --deck-muted: #8a8a84;
+  --deck-muted: #999999;
   --data-2: #56b4e9;
   --data-3: #009e73;
   --data-5: #0072b2;
@@ -62,23 +62,22 @@
     --muted: #a6a6ab;
     --faint: #5e5e63;
     --line: #3b3b3e;
-    --select: #9d47d8;
+    --select: #a970ff;
+    --on-select: #1d1d1f;
     --highlight: #48484c;
     --ink: #f2f2f4;
     --on-ink: #1d1d1f;
-    --guide: #f08050;
+    --guide: #ff7a3d;
     --error: #ff6961;
     --menu: rgba(44, 44, 46, 0.94);
     --menu-line: rgba(255, 255, 255, 0.12);
     --control: #3a3a3c;
     --control-line: #4a4a4e;
     --segment: #636366;
-    --focus: #c94fe6;
     --hover: rgba(255, 255, 255, 0.07);
     --pressed: rgba(255, 255, 255, 0.13);
     --deck-bg: #050505;
     --deck-text: #f2f2ef;
-    --deck-muted: #7c7c76;
     --github-link: #4493f8;
     --github-line: #3d444d;
     --github-muted: #9198a1;
@@ -953,6 +952,7 @@ textarea.field {
 
 .dialog h3 {
   margin: 0;
+  overflow-wrap: break-word;
   font-size: 14px;
   font-weight: 600;
 }
@@ -2001,19 +2001,17 @@ button:focus-visible > .home-logo .home {
 }
 
 :root {
-  --code-keyword: #8a2be2;
-  --code-string: #b2551a;
+  --code-keyword: var(--select);
+  --code-string: var(--guide);
   --code-number: #0b6e99;
   --code-name: #1f7a3a;
-  --code-selection: rgba(138, 43, 226, 0.2);
+  --code-selection: color-mix(in srgb, var(--select) 20%, transparent);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --code-keyword: #d19bf2;
-    --code-string: #f0a36b;
     --code-number: #74c3e8;
     --code-name: #8fd49e;
-    --code-selection: rgba(201, 79, 230, 0.32);
+    --code-selection: color-mix(in srgb, var(--select) 32%, transparent);
   }
 }

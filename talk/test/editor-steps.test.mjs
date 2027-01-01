@@ -461,7 +461,7 @@ describe('Play From, code line steps, and Delay', () => {
       assert.equal(await dimmed(page), 6);
       await clickText(page, at);
       await frames(page);
-      assert.equal(await page.evaluate(`window.BeesonEditor.state('steps.playFrom').label`), 'Play From Selected Step');
+      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-side .play').title`), 'Play From Step 2');
       assert.deepEqual((await stepRows(page)).filter((r) => r.selected).map((r) => r.kind), ['Lines 5–7']);
       assert.equal(await page.evaluate(`window.BeesonEditor.state('code.small').enabled`), true);
       await press(page, 'Delete');
@@ -822,7 +822,7 @@ describe('center, ghost, Dim, and lines as steps', () => {
       await roundTrip(page, expected);
       assert.equal(await style(page, 'p:nth-of-type(2)', 'opacity'), '1');
       await recordPreview(page, `[...document.querySelectorAll('.reveal section.present p')].map((p) => getComputedStyle(p).opacity)`);
-      await page.evaluate(`Promise.resolve(window.BeesonEditor.exec('steps.preview')).then(() => true)`);
+      await page.evaluate(`Promise.resolve(window.BeesonEditor.exec('preview.steps', { step: 0 })).then(() => true)`);
       const played = await previewFrames(page);
       const seen = [0, 1, 2, 3].map((k) => played.find((f) => f.step === String(k))?.read);
       assert.ok(seen.every(Boolean), `the preview did not draw each of its steps 0 to 3: ${js(played.map((f) => f.step))}`);
@@ -868,22 +868,27 @@ describe('center, ghost, Dim, and lines as steps', () => {
     });
   }
 
-  for (const platform of ['other']) {
-    test(`Push writes slide-out on the slide and slide-in on the next one, is checked, and is played in the preview (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await exec(page, 'slide.transition.push');
+  for (const [id, half, along] of [['push', 'slide', 'translateX'], ['push-up', 'slide-up', 'translateY']]) {
+    test(`${id} writes ${half}-out on the slide and ${half}-in on the next one, is checked, and is played in the preview`, async (t) => {
+      const page = await load(t, 'other');
+      await exec(page, `slide.transition.${id}`);
       await frames(page);
-      const expected = edited([['<section>\n  <h2>Centered', '<section data-transition="fade-in slide-out">\n  <h2>Centered'], ['<section>\n  <h2>Two lines', '<section data-transition="slide-in fade-out">\n  <h2>Two lines']]);
+      const expected = edited([['<section>\n  <h2>Centered', `<section data-transition="fade-in ${half}-out">\n  <h2>Centered`], ['<section>\n  <h2>Two lines', `<section data-transition="${half}-in fade-out">\n  <h2>Two lines`]]);
       assert.equal(await render(page), expected);
       const checked = [];
-      for (const k of ['none', 'fade', 'magic', 'push']) if ((await state(page, `slide.transition.${k}`)).checked) checked.push(k);
-      assert.deepEqual(checked, ['push']);
+      for (const k of ['none', 'fade', 'magic', 'push', 'push-up']) if ((await state(page, `slide.transition.${k}`)).checked) checked.push(k);
+      assert.deepEqual(checked, [id]);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
       await frames(page);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} [aria-label="Transition"]').textContent`), 'Push');
+      assert.equal(await page.evaluate(`document.querySelector('${PANEL} [aria-label="Transition"]').textContent`), await page.evaluate(`window.BeesonEditor.state('slide.transition.${id}').label`));
       await roundTrip(page, expected, 'Undo Transition');
-      const kind = await readAtPlay(page, `(() => { const l = document.querySelector('.beeson-edit-preview'); return [l.dataset.kind, [...l.querySelectorAll('.shot')].map((s) => s.getAnimations().length)]; })()`, () => exec(page, 'slide.previewTransition'));
-      assert.deepEqual(kind, ['push', [1, 1]]);
+      const moves = await readAtPlay(page, `[...document.querySelectorAll('.beeson-edit-preview .shot')].map((s) => s.getAnimations().map((a) => [a.effect.getTiming().duration, a.effect.getTiming().easing, a.effect.getKeyframes().map((k) => k.transform)]))`, () => exec(page, 'slide.previewTransition'));
+      const timing = [800, 'cubic-bezier(0.26, 0.86, 0.44, 0.985)'];
+      assert.deepEqual(moves, [[[...timing, ['none', `${along}(-100%)`]]], [[...timing, [`${along}(100%)`, 'none']]]]);
+      const other = id === 'push' ? 'push-up' : 'push';
+      await exec(page, `slide.transition.${other}`);
+      assert.equal((await state(page, `slide.transition.${other}`)).checked, true);
+      assert.equal(await render(page), expected.replaceAll(`${half}-`, `${other === 'push' ? 'slide' : 'slide-up'}-`));
       await exec(page, 'slide.transition.fade');
       assert.equal(await render(page), SOURCE);
       assert.deepEqual(page.errors, []);

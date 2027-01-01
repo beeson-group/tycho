@@ -412,9 +412,9 @@ html.beeson-editor .beeson-steps-ghost .row { flex: 1; min-width: 0; min-height:
 .beeson-steps-ghost .count { flex: none; margin-right: 10px; color: var(--ed-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
 @media (hover: none) { ${P} :is(.row, .handle) { min-height: 40px; } ${P} .more { width: 40px; } ${P} .row { padding-right: 40px; } }
 .beeson-badges { position: fixed; inset: 0; z-index: 52; pointer-events: none; }
-.beeson-badge { position: absolute; transform: translate(-50%, -50%); min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 5px; background: #b8470c; color: #fff; font: 600 12px/18px var(--ed-font, system-ui, sans-serif); font-variant-numeric: tabular-nums; text-align: center; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
-.beeson-badge.on { background: var(--ed-select, #8a2be2); }
-html.beeson-editing .reveal .beeson-hover { outline: 2px solid var(--ed-guide, #f80) !important; outline-offset: 6px; }
+.beeson-badge { position: absolute; transform: translate(-50%, -50%); min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 5px; background: var(--ed-guide); color: #000; font: 600 12px/18px var(--ed-font, system-ui, sans-serif); font-variant-numeric: tabular-nums; text-align: center; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
+.beeson-badge.on { background: var(--ed-select); color: var(--ed-on-select); }
+html.beeson-editing .reveal .beeson-hover { outline: 2px solid var(--ed-guide) !important; outline-offset: 6px; }
 html.beeson-previewing .beeson-badges, html.beeson-previewing .beeson-overlay, html.beeson-previewing .beeson-frame, html.beeson-previewing .beeson-handle { visibility: hidden !important; }
 html.beeson-editing.beeson-previewing .reveal .slides section .fragment { transition: opacity 400ms ease-out !important; }
 html.beeson-editing.beeson-previewing .reveal .slides section .fragment.beeson-pv-dim { opacity: 0.45 !important; }
@@ -570,7 +570,7 @@ export class Steps {
     this.app = app;
     this.play.addEventListener('click', (ev) => {
       if (ev.detail > 0) this.play.blur();
-      this.run(!this.playing && this.selectedStep() !== null ? 'steps.playFrom' : 'steps.preview');
+      this.run('preview.steps', { step: this.selectedStep() ?? 0 });
     });
     app.listen('slide', () => this.stop());
     app.selection.listen(() => this.mark());
@@ -804,7 +804,7 @@ export class Steps {
     for (const b of this.badges.children) b.classList.toggle('on', faced.has((b as HTMLElement & { owner?: Element }).owner as Element));
     if (first && !this.dragging) first.row.scrollIntoView({ block: 'nearest' });
     const plan = this.model?.plan;
-    this.play.disabled = !this.playing && !(plan && plan.groups.length + plan.finals.length);
+    this.play.disabled = !this.playing && !(plan && plan.groups.length + plan.finals.length && this.app?.commands.enabled('preview.steps'));
     this.setPlaying(!!this.playing);
   }
 

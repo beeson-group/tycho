@@ -14,6 +14,8 @@ export type GitView = {
   autoBackupMinutes: number;
   linked: boolean;
   conflicts?: GitConflicts | null;
+  inProgress?: string | null;
+  staged?: boolean;
   commits: GitCommit[];
   canEdit: boolean;
   canManage: boolean;
@@ -70,6 +72,9 @@ export function listed(words: string[]): string {
 }
 
 export const plural = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
+
+export const MINUTES = [0, 5, 15, 30, 60];
+export const every = (minutes: number) => (minutes ? (minutes === 60 ? 'Every hour' : `Every ${minutes} min`) : 'No backups');
 
 const LONGEST = 72;
 

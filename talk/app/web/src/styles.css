@@ -898,18 +898,27 @@ textarea.field {
   font-size: 0;
 }
 
-.share-dialog .pick.boxed {
+.pick.boxed {
   justify-content: space-between;
-  width: 6.6em;
-  height: 36px;
-  padding: 0 9px 0 12px;
   border: 1px solid var(--control-line);
   background: var(--control);
 }
 
-.share-dialog .pick.boxed[aria-expanded="true"] {
+.pick.boxed[aria-expanded="true"] {
   border-color: var(--focus);
   box-shadow: 0 0 0 1px var(--focus);
+}
+
+.stack > .pick.boxed {
+  height: 28px;
+  padding: 0 8px;
+  font-weight: inherit;
+}
+
+.share-dialog .pick.boxed {
+  width: 6.6em;
+  height: 36px;
+  padding: 0 9px 0 12px;
 }
 
 .share-dialog .pick.where {

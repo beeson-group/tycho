@@ -43,15 +43,21 @@ test('a new talk is a normal folder in the data folder of the app, with -2 for t
 
 test('the settings name the place and the name of new talks and are kept over a restart, and talks made before stay where they are', { timeout: 60_000 }, async (t) => {
   const { app, create, dataDir, close } = await boot(t);
-  assert.deepEqual((await app.get('/api/device')).data, { location: join(dataDir, 'talks'), name: 'talk-<title>' });
+  assert.deepEqual((await app.get('/api/device')).data, { location: join(dataDir, 'talks'), name: 'talk-<title>', autoBackupMinutes: 15 });
   const before = await create('Before');
   const place = folder(t);
-  assert.deepEqual((await app.patch('/api/device', { location: place, name: '2026 <title>' })).data, { location: place, name: '2026 <title>' });
+  assert.deepEqual((await app.patch('/api/device', { location: place, name: '2026 <title>' })).data, {
+    location: place,
+    name: '2026 <title>',
+    autoBackupMinutes: 15,
+  });
+  assert.equal((await app.patch('/api/device', { autoBackupMinutes: 60 })).data.autoBackupMinutes, 60);
+  assert.equal((await app.patch('/api/device', { autoBackupMinutes: -1 })).data.autoBackupMinutes, 60);
   assert.equal((await create('After')).folder, join(place, '2026 after'));
   assert.equal((await app.patch('/api/device', { location: join(place, 'missing') })).status, 404);
   await close();
   const again = await boot(t, dataDir);
-  assert.deepEqual((await again.app.get('/api/device')).data, { location: place, name: '2026 <title>' });
+  assert.deepEqual((await again.app.get('/api/device')).data, { location: place, name: '2026 <title>', autoBackupMinutes: 60 });
   assert.deepEqual((await again.talks()).map((p) => basename(p.folder)).sort(), ['2026 after', 'talk-before']);
   assert.equal((await again.talks()).find((p) => p.id === before.id).folder, before.folder);
   renameSync(place, `${place}-away`);

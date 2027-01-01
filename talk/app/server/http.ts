@@ -58,7 +58,7 @@ import {
   writeProjectFile,
 } from './files.ts';
 import { findGit } from './device-git.ts';
-import { authorizeRepoLink, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, linkGitRepo, linkTarget, listRepositories, redact, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult } from './git.ts';
+import { authorizeRepoLink, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitInProgress, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, linkGitRepo, linkTarget, listRepositories, redact, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult } from './git.ts';
 import { APP_KEY_HEADER } from './key.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { ProjectPool } from './pool.ts';
@@ -90,7 +90,6 @@ const JSON_MAX = 16 * 1024 * 1024;
 const ZIP_PIECE = 1024 * 1024;
 const TICKET_TTL_MS = 60_000;
 const PURGE_MS = 60 * 60_000;
-const CONNECTED_MINUTES = 15;
 type Face = 'dashboard' | 'deck' | 'show';
 const digest = (text: string) => createHash('sha256').update(text).digest();
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -931,7 +930,8 @@ export async function startAppServer(
     if (device && path === '/api/device' && method === 'PATCH') {
       const body = await readJsonBody(req);
       const text = (value: unknown) => (typeof value === 'string' ? value : undefined);
-      writeJson(res, 200, device.change({ location: text(body.location), name: text(body.name) }));
+      const autoBackupMinutes = Number.isInteger(body.autoBackupMinutes) && Number(body.autoBackupMinutes) >= 0 ? Number(body.autoBackupMinutes) : undefined;
+      writeJson(res, 200, device.change({ location: text(body.location), name: text(body.name), autoBackupMinutes }));
       return;
     }
 
@@ -1594,6 +1594,7 @@ export async function startAppServer(
           const status = await gitStatus(dir, branch);
           writeJson(res, 200, {
             status,
+            inProgress: await gitInProgress(dir),
             conflicts: current.githubRepo ? await gitConflicts(dir, branch, session, members) : null,
             fetchError,
             offline,
@@ -1689,7 +1690,7 @@ export async function startAppServer(
             const parsed = device && repo === current.githubRepo ? { normalized: repo, isLocal: false } : validateRepoInput(repo, config.allowLocalGitRemotes);
             if (parsed.isLocal && auth.user.role !== 'admin') throw new GitError('admin permission required to link a local repository', 403);
             if (!parsed.isLocal) await authorizeRepoLink(config, parsed.normalized, { login: auth.user.login, role: auth.user.role });
-            const autoBackupMinutes = minutes ?? (current.githubRepo ? (current.autoBackupMinutes ?? 0) : device ? CONNECTED_MINUTES : 0);
+            const autoBackupMinutes = minutes ?? (current.githubRepo ? (current.autoBackupMinutes ?? 0) : (device?.settings().autoBackupMinutes ?? 0));
             const link = { repo: current.githubRepo, branch: current.githubBranch || 'main' };
             const target = await linkTarget(config, parsed, wanted, link, dir);
             const unchanged = target.repo === link.repo && target.branch === link.branch;

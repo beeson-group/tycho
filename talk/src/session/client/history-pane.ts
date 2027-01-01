@@ -182,16 +182,18 @@ function install(client: Client, host: HistoryHost): HistoryPane {
     const some = slides.length + files.length > 0;
     if (host.git() && !view) return { label: 'Commit and Sync', line: gitError, error: true, run: null, typed: true };
     if (!view?.linked) return { label: 'Tag Version', line: '', run: some ? tag : null, typed: true };
+    if (view.inProgress) return { label: 'Commit and Sync', line: view.inProgress, run: null, typed: some };
     const n = view.conflicts?.slides.length ?? 0;
     if (n) return { label: 'Resolve', line: plural(n, 'conflict'), run: async () => resolve(), typed: false };
     const commit = (message: string) => act('commit', { message, sync: true });
     const pull = () => act('pull');
     const dirty = some || view.changes.length > 0 || view.ahead > 0;
     if (client.connection !== 'online' || view.offline) return { label: 'Sync', line: 'Offline', run: dirty ? commit : pull, typed: some };
-    const line = view.fetchError ? `GitHub could not be reached: ${view.fetchError}` : '';
-    if (dirty) return { label: 'Commit and Sync', line, error: true, run: commit, typed: some };
-    if (view.behind || line) return { label: 'Sync', line, error: true, run: pull, typed: false };
-    return { label: 'Commit and Sync', line: '', run: null, typed: false };
+    const error = !!view.fetchError;
+    const line = error ? `GitHub could not be reached: ${view.fetchError}` : view.staged ? 'Staged changes' : '';
+    if (dirty) return { label: 'Commit and Sync', line, error, run: commit, typed: some };
+    if (view.behind || error) return { label: 'Sync', line, error, run: pull, typed: false };
+    return { label: 'Commit and Sync', line, run: null, typed: false };
   }
 
   async function act(op: 'commit' | 'pull', args: object = {}): Promise<void> {
@@ -449,6 +451,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
     if (rev !== answer?.rev) reload();
   });
   client.on('hello', reload);
+  window.addEventListener('focus', reload);
   client.on('known', render);
   client.on('state', () => {
     if (on && failed && client.connection === 'online') reload();

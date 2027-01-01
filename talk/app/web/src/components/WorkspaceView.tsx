@@ -518,6 +518,8 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
         linked: !!st.githubRepo,
         url: st.githubUrl,
         conflicts: st.conflicts,
+        inProgress: st.inProgress,
+        staged: st.status.staged,
         commits: lg.commits,
         canEdit,
         canManage,

@@ -2,15 +2,13 @@ import type { MenuItem, OpenMenu } from '../../editor/ui/menu.ts';
 import type { Client } from './client.ts';
 import { make, style } from './dom.ts';
 import type { GitCalls } from './history.ts';
-import type { GitView } from './history-types.ts';
+import { every, MINUTES, type GitView } from './history-types.ts';
 
 const CSS = `
 .beeson-session-github svg { stroke: none; }
 .beeson-edit-menu.beeson-session-github-menu > .note:first-child { padding: 4px 8px 4px 26px; color: var(--ed-text); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 `;
 
-const MINUTES = [0, 5, 15, 30, 60];
-const every = (minutes: number) => (minutes ? (minutes === 60 ? 'Every hour' : `Every ${minutes} min`) : 'No backups');
 type Options = { client: Client; git: GitCalls; title: HTMLElement; view(): GitView | null; reload(): Promise<void>; fail(title: string, e: unknown): void };
 
 export function installGithub({ client, git, title, view, reload, fail }: Options): void {

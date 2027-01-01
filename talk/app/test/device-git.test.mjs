@@ -10,7 +10,8 @@ import { boot, folder, talkIn } from './helpers/device.mjs';
 
 const TIME = { timeout: 120_000 };
 const MINUTE = 60_000;
-const START = Date.UTC(2027, 0, 4, 14);
+process.env.TZ = 'America/New_York';
+const START = new Date(2027, 0, 4, 14).getTime();
 const AUTO = 'Auto-Backup (2027-01-04 14:00)';
 
 const alive = (pid) => {
@@ -128,6 +129,14 @@ test('a login shell that does not end is ended with what it started, and git is 
   assert.deepEqual(started.filter(alive), []);
 });
 
+test('a login shell that ends at the same moment as the time for it is no error', TIME, async (t) => {
+  computer(t);
+  program(process.env.SHELL, 'exec /bin/sleep 0.1');
+  const found = findGit({ limit: 300 });
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 600);
+  assert.notEqual(await found, null);
+});
+
 test('git is chosen once, when it is first asked for, and never while a talk is made and opened', TIME, async (t) => {
   const on = await device(t);
   const made = await on.create('Low Energy');
@@ -181,6 +190,18 @@ test('a talk is connected with every 15 min and is committed and pushed as the p
   assert.equal((await on.good('files')).git, null);
   assert.equal((await on.good('git/unlink', {})).githubRepo, null);
   assert.deepEqual(await on.good('git/status').then((s) => [s.githubRepo, s.autoBackupMinutes]), [null, 0]);
+});
+
+test('a talk is connected with the value of Auto-Backup in the settings, and the talks before keep theirs', TIME, async (t) => {
+  const on = await device(t);
+  const talks = [];
+  for (const autoBackupMinutes of [60, 0]) {
+    assert.equal((await on.app.patch('/api/device', { autoBackupMinutes })).status, 200);
+    on.remote(`ann/every-${autoBackupMinutes}`);
+    talks.push(on.talkOf((await on.create(`Every ${autoBackupMinutes}`)).id));
+    await talks.at(-1).good('git/link', { repo: `ann/every-${autoBackupMinutes}` });
+  }
+  assert.deepEqual(await Promise.all(talks.map(async (talk) => (await talk.good('git/status')).autoBackupMinutes)), [60, 0]);
 });
 
 test('a repository that the app makes can be read by an older git', TIME, async (t) => {
@@ -329,11 +350,17 @@ test('a backup is a commit of the person with the other people as co-authors, an
   assert.deepEqual([on.pushed(), on.git('status', '--porcelain')], [on.head(), '']);
   assert.deepEqual(names(on.git('show', '--name-status', '--format=')), ['M\tindex.html', 'A\tnotes.txt', 'D\tpreamble.tex']);
   assert.match(on.git('show', 'HEAD:index.html'), /Weak Stability/);
-  assert.deepEqual(
-    (await on.good('git/log')).commits.map((c) => c.auto),
-    [true, false],
-  );
   assert.match(on.git('reflog', '-1'), /commit/);
+  on.write('notes.txt', 'two\n');
+  await on.good('git/commit', { message: 'Auto-Backup is explained', sync: true });
+  assert.deepEqual(
+    (await on.good('git/log')).commits.map((c) => [c.subject, c.auto]),
+    [
+      ['Auto-Backup is explained', false],
+      [AUTO, true],
+      ['First', false],
+    ],
+  );
 });
 
 test('a backup is made only when something has changed, and not before its time', TIME, async (t) => {
@@ -444,12 +471,16 @@ for (const format of ['files', 'reftable'])
         const [head, status] = [on.head(), on.git('status', '--porcelain=v2')];
         assert.deepEqual(await on.tick(minutes), [], state);
         assert.deepEqual([on.head(), on.git('status', '--porcelain=v2')], [head, status], state);
+        const waiting = /^[A-Z]/.test(said) ? [said] : [null, true];
+        const shown = async () => on.good('git/status').then((s) => [s.inProgress, s.status.staged]);
+        assert.deepEqual((await shown()).slice(0, waiting.length), waiting, state);
         if (/^[A-Z]/.test(said)) {
           const refused = await on.api('git/commit', { message: 'By hand', sync: true });
           assert.deepEqual([refused.status, refused.data.error], [409, said]);
           assert.deepEqual([on.head(), on.git('status', '--porcelain=v2')], [head, status], state);
         }
         end(at);
+        assert.deepEqual(await shown(), [null, false], state);
         on.write('notes.txt', `after ${state}\n`);
         const before = on.head();
         assert.deepEqual(await on.tick(minutes + 1), [on.id], state);

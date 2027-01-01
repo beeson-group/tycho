@@ -6,11 +6,12 @@ import { ProjectPathError } from './files.ts';
 
 export const TITLE_MARK = '<title>';
 export const DEFAULT_NAME = `talk-${TITLE_MARK}`;
+const DEFAULT_MINUTES = 15;
 
-export type DeviceSettings = { location: string; name: string };
+export type DeviceSettings = { location: string; name: string; autoBackupMinutes: number };
 export type OpenedFolder = { dir: string; title: string; kind: ProjectKind; themeVersion: string | null };
 
-type Saved = { location?: string; name?: string; folders: Record<string, string> };
+type Saved = Partial<DeviceSettings> & { folders: Record<string, string> };
 
 const NAME_BYTES = 200;
 const NOT_IN_NAMES = /[/\\:\p{Cc}]/gu;
@@ -81,13 +82,15 @@ export class Device {
   }
 
   settings(): DeviceSettings {
-    return { location: this.saved.location ?? this.ownLocation, name: this.saved.name ?? DEFAULT_NAME };
+    const { location = this.ownLocation, name = DEFAULT_NAME, autoBackupMinutes = DEFAULT_MINUTES } = this.saved;
+    return { location, name, autoBackupMinutes };
   }
 
-  change({ location, name }: Partial<DeviceSettings>): DeviceSettings {
+  change({ location, name, autoBackupMinutes }: Partial<DeviceSettings>): DeviceSettings {
     this.save({
       ...(location === undefined ? {} : { location: location === this.ownLocation ? undefined : realFolder(location) }),
       ...(name === undefined ? {} : { name: name.trim() || undefined }),
+      ...(autoBackupMinutes === undefined ? {} : { autoBackupMinutes }),
     });
     return this.settings();
   }

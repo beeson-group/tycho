@@ -6,6 +6,7 @@ import { after, before, test } from 'node:test';
 import { menuTemplate } from '../../desktop/menu.ts';
 import { launch } from '../../scripts/chrome.mjs';
 import { press as pressKeys } from '../../test/helpers/editor.mjs';
+import { every, MINUTES } from '../../src/session/client/history-types.ts';
 import { startDeviceServer } from '../server/device-server.ts';
 import { LABELS, SHOW_PLACE, SYSTEM_LABELS, UPDATE_LABELS } from '../web/src/desktop-labels.ts';
 import { computer } from './helpers/computer.mjs';
@@ -13,7 +14,7 @@ import { deckFrame } from './helpers/deck-frame.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const TEXTS = Object.values(UPDATE_LABELS).filter((label) => typeof label === 'string');
-const ALLOWED = new Set([...Object.values(LABELS), ...Object.values(SYSTEM_LABELS), ...TEXTS]);
+const ALLOWED = new Set([...Object.values(LABELS), ...Object.values(SYSTEM_LABELS), ...MINUTES.map(every), ...TEXTS]);
 const LABELS_SHOWN = `[...new Set([...document.querySelectorAll('body, body *')].flatMap((e) => [e.getAttribute('aria-label'), e.getAttribute('placeholder'), ...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data.trim())]).filter(Boolean))]`;
 const ITEMS = `[...document.querySelectorAll('.menu [role=menuitem], .menu [role=separator]')].map((i) => i.textContent)`;
 const call = async (page, run, ...values) => {
@@ -137,7 +138,17 @@ test('the app displays only the labels of the desktop labels file beyond the lab
     words.filter((text) => !ALLOWED.has(text)),
     [],
   );
-  for (const label of [LABELS.location, LABELS.name, LABELS.openAtLogin, LABELS.showInFinder, LABELS.copyPath, LABELS.moveTo, SYSTEM_LABELS.settingsWindow])
+  for (const label of [
+    LABELS.location,
+    LABELS.name,
+    LABELS.autoBackup,
+    'Every 15 min',
+    LABELS.openAtLogin,
+    LABELS.showInFinder,
+    LABELS.copyPath,
+    LABELS.moveTo,
+    SYSTEM_LABELS.settingsWindow,
+  ])
     assert.ok(shown.has(label), label);
   for (const label of [LABELS.browse, SYSTEM_LABELS.checkForUpdates, SYSTEM_LABELS.quit, ...TEXTS]) assert.ok(!shown.has(label), label);
   for (const label of ['Share', 'CLI tokens…', 'Sign Out', 'Account']) assert.ok(known.has(label) && !shown.has(label), label);
@@ -210,7 +221,7 @@ test('Settings are saved, and Open Folder… opens the talk of the folder', { ti
   await page.send('Input.insertText', { text: '2026-<title>' });
   await press(page, '.dialog button', 'Done');
   await page.waitFor(`fetch('/api/device').then((r) => r.json()).then((d) => d.name === '2026-<title>')`);
-  assert.deepEqual(await page.evaluate(`fetch('/api/device').then((r) => r.json())`), { location: place, name: '2026-<title>' });
+  assert.deepEqual(await page.evaluate(`fetch('/api/device').then((r) => r.json())`), { location: place, name: '2026-<title>', autoBackupMinutes: 15 });
   assert.deepEqual(await page.evaluate(`window.standIn.calls.at(-1)`), ['login', true]);
 
   mkdirSync(join(place, 'empty'));
@@ -253,6 +264,17 @@ for (const width of [1440, 390]) {
     const before = await page.evaluate(places);
     await press(page, '.dialog button', LABELS.choose);
     await press(page, '.dialog [type=checkbox]');
+    for (const label of MINUTES.map(every)) {
+      await press(page, '.dialog .pick');
+      await page.waitFor(`!!document.querySelector('.menu')`);
+      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.menu [role^=menuitem]')].map((i) => i.textContent)`), MINUTES.map(every));
+      const inside = `(() => { const r = document.querySelector('.menu').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; })()`;
+      await page.waitFor(inside);
+      await press(page, '.menu [role=menuitemcheckbox]', label);
+      await page.waitFor(`document.querySelector('.dialog .pick').textContent === ${JSON.stringify(label)}`);
+      assert.deepEqual(await page.evaluate(places), before, label);
+    }
+    assert.equal((await page.ask('/api/device', undefined, 'GET')).autoBackupMinutes, MINUTES.at(-1));
     await page.waitFor(`document.querySelector('.dialog [type=checkbox]').checked && !document.querySelector('.dialog .path').textContent.endsWith('/talks')`);
     assert.deepEqual(await page.evaluate(places), before);
     assert.equal(await page.evaluate(`document.documentElement.scrollWidth <= innerWidth`), true);
@@ -477,8 +499,9 @@ const HOLD = `{ const send = window.fetch; window.fetch = async (...args) => { c
 
 async function historyOf(t, options) {
   const { open, machine } = await boot(t, options);
-  const page = await open();
+  const page = await open(options);
   const { project } = await page.ask('/api/projects', { title: 'Low Energy' });
+  await options?.prepare?.(machine, (path, body) => page.ask(`/api/projects/${project.id}/${path}`, body));
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: HOLD });
   await page.goto(new URL(`/project/${project.id}`, await page.evaluate('location.href')).href);
   const inDeck = deckFrame(page, (await page.ask(`/api/projects/${project.id}`, undefined, 'GET')).deckOrigin);
@@ -527,6 +550,56 @@ test('the History panel of the desktop app connects a talk, commits as the perso
   assert.equal(machine.git(remote, 'log', '--format=%an <%ae>', 'main'), 'Ann Lee <ann@example.com>');
   assert.equal(machine.git(dir, 'status', '--porcelain'), '');
 });
+
+test(
+  'while Auto-Backup waits, the History panel says why, Commit and Sync is off except with staged changes, and no other part is moved',
+  { timeout: 90_000 },
+  async (t) => {
+    const prepare = async (machine, ask) => {
+      machine.remote('ann/low-energy');
+      await ask('git/link', { repo: 'ann/low-energy' });
+      assert.equal((await ask('git/commit', { message: 'First', sync: true })).pushed, true);
+    };
+    const { inDeck, until, machine, folder: dir } = await historyOf(t, { prepare });
+    const git = (...args) => machine.git(dir, ...args);
+    const shown = `(() => { const at = (q) => document.querySelector('.beeson-session-history ' + q); const line = at('.line'); return [at('button.go').textContent, at('button.go').disabled, at('input.message').disabled, line.textContent, line.classList.contains('error'), line.scrollWidth > line.clientWidth]; })()`;
+    const shows = (label, off, line) =>
+      until(`JSON.stringify(${shown}) === ${JSON.stringify(JSON.stringify([label, off, off, line, false, false]))}`, `${label}, ${line}`);
+    const back = () => inDeck(`window.dispatchEvent(new Event('focus'))`);
+    await shows('Commit and Sync', true, '');
+    git('commit', '-q', '--allow-empty', '-m', 'Second');
+    git('push', '-q', 'origin', 'main');
+    writeFileSync(join(dir, 'notes.txt'), 'one\n');
+    await back();
+    await shows('Commit and Sync', false, '');
+    const parts = PARTS.replace(
+      "'.beeson-edit-bottom'",
+      `'.beeson-edit-bottom', ...['.change', 'input.message', 'button.go', '.line', '.scroll'].map((at) => '.beeson-session-history ' + at)`,
+    );
+    const places = await inDeck(parts);
+    const tip = git('rev-parse', 'HEAD');
+    const head = (name) => [() => writeFileSync(join(dir, '.git', name), `${tip}\n`), () => rmSync(join(dir, '.git', name))];
+    const states = {
+      'Staged changes': [() => git('add', 'notes.txt'), () => git('reset', '-q')],
+      'Merge in progress': head('MERGE_HEAD'),
+      'Rebase in progress': [() => machine.fails(dir, 'rebase', '-q', '--exec', 'false', 'HEAD~1'), () => git('rebase', '--abort')],
+      'Cherry-pick in progress': head('CHERRY_PICK_HEAD'),
+      'Revert in progress': head('REVERT_HEAD'),
+      'Bisect in progress': [() => git('bisect', 'start'), () => git('bisect', 'reset')],
+      'Detached HEAD': [() => git('checkout', '-q', '--detach'), () => git('switch', '-q', 'main')],
+    };
+    for (const [line, [start, end]] of Object.entries(states)) {
+      start();
+      await back();
+      await shows('Commit and Sync', line !== 'Staged changes', line);
+      assert.equal(await inDeck(parts), places, line);
+      end();
+      await back();
+      await shows('Commit and Sync', false, '');
+      assert.equal(await inDeck(parts), places, line);
+    }
+  },
+);
 
 test('without a git the History panel of the desktop app has the versions only', { timeout: 60_000 }, async (t) => {
   const { page, inDeck, places } = await historyOf(t, { git: false });

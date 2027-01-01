@@ -1,6 +1,7 @@
 export const LABELS = {
   location: 'New talk folder location',
   name: 'New talk folder name',
+  autoBackup: 'Auto-Backup',
   openAtLogin: 'Open at Login',
   showInFinder: 'Show in Finder',
   copyPath: 'Copy Path',

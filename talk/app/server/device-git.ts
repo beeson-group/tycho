@@ -26,7 +26,9 @@ function loginShell(shell: string, limit: number): Promise<string> {
     let text = '';
     const late = setTimeout(() => {
       done('');
-      if (child.exitCode === null && child.signalCode === null) process.kill(-child.pid!, 'SIGKILL');
+      try {
+        if (child.exitCode === null && child.signalCode === null) process.kill(-child.pid!, 'SIGKILL');
+      } catch {}
     }, limit);
     const end = () => {
       clearTimeout(late);

@@ -29,7 +29,8 @@ const READ_ROLES = new Set([...WRITE_ROLES, 'triage', 'read']);
 const ENV_KEYS = ['PATH', 'Path', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'SYSTEMROOT', 'SystemRoot', 'USERPROFILE', 'LANG', 'LC_ALL'];
 export const BOT_NAME = 'tycho.talk Auto-Backup';
 export const BOT_EMAIL = 'tycho-talk-bot@users.noreply.github.com';
-const AUTO_SUBJECT = 'Auto-Backup';
+const AUTO_SUBJECT = /^Auto-Backup \(\d{4}-\d\d-\d\d \d\d:\d\d\)$/;
+const minuteOf = (now: number): string => new Date(now).toLocaleString('sv-SE').slice(0, 16);
 const API_VERSION = '2022-11-28';
 
 export type GitFileStatus = { path: string; status: string };
@@ -41,6 +42,7 @@ export type GitStatusInfo = {
   dirty: boolean;
   ahead: number;
   behind: number;
+  staged: boolean;
   files: GitFileStatus[];
 };
 
@@ -508,20 +510,23 @@ export async function withRemoteRollback<T>(dir: string, work: () => Promise<T>)
   }
 }
 
+const STAGED = /^(?:u|[12] (?:[^.]|\.A))/;
 const PATH_FIELD: Record<string, number> = { 1: 8, 2: 9, u: 10 };
 
 export async function gitStatus(dir: string, linkedBranch = 'main'): Promise<GitStatusInfo> {
   if (!existsSync(join(dir, '.git'))) {
-    return { initialized: false, branch: linkedBranch, remote: null, dirty: false, ahead: 0, behind: 0, files: [] };
+    return { initialized: false, branch: linkedBranch, remote: null, dirty: false, ahead: 0, behind: 0, staged: false, files: [] };
   }
   const [remote, porcelain] = await Promise.all([originUrl(dir), runGit(dir, ['status', '--porcelain=v2', '--branch', '-z', '-uall']).then((r) => r.stdout)]);
   let branch = linkedBranch;
   let born = true;
   let upstream = '';
   let counts: { ahead: number; behind: number } | null = null;
+  let staged = false;
   const files: GitFileStatus[] = [];
   const records = porcelain.split('\0');
   for (let i = 0; i < records.length; i++) {
+    staged ||= !!own && STAGED.test(records[i]);
     const fields = records[i].split(' ');
     const [kind, key, value] = fields;
     if (kind === '#') {
@@ -537,7 +542,7 @@ export async function gitStatus(dir: string, linkedBranch = 'main'): Promise<Git
   }
   const shown = files.filter((f) => !reserved(f.path));
   const { ahead, behind } = !born ? { ahead: 0, behind: 0 } : counts && upstream === `origin/${linkedBranch}` ? counts : await aheadBehind(dir, linkedBranch);
-  return { initialized: true, branch, remote, dirty: shown.length > 0, ahead, behind, files: shown };
+  return { initialized: true, branch, remote, dirty: shown.length > 0, ahead, behind, staged, files: shown };
 }
 
 async function aheadBehind(dir: string, linkedBranch: string): Promise<{ ahead: number; behind: number }> {
@@ -614,7 +619,7 @@ export async function gitLog(dir: string, limit = 30, members: Member[] = [], li
         subject,
         person: personOf(members, email, authorName),
         agent: harness.split(',')[0] || helper || null,
-        auto: email === BOT_EMAIL || subject.startsWith(AUTO_SUBJECT) || parents.includes(' '),
+        auto: email === BOT_EMAIL || AUTO_SUBJECT.test(subject) || parents.includes(' '),
         pushed: !unpushed.has(hash),
       };
     });
@@ -743,13 +748,15 @@ async function inProgress(dir: string): Promise<string | null> {
   return found ? IN_PROGRESS[found]! : (await headBranch(dir)) ? null : 'Detached HEAD';
 }
 
+export const gitInProgress = async (dir: string): Promise<string | null> => (own && existsSync(join(dir, '.git')) ? inProgress(dir) : null);
+
 async function assertIdle(dir: string): Promise<void> {
-  const state = own && existsSync(join(dir, '.git')) ? await inProgress(dir) : null;
+  const state = await gitInProgress(dir);
   if (state) throw new GitError(state, 409);
 }
 
 const indexInUse = (dir: string, env?: Record<string, string>): Promise<boolean> =>
-  runGit(dir, ['status', '--porcelain=v2', '-z', '-uno'], env).then((r) => r.stdout.split('\0').some((record) => /^(?:u|[12] (?:[^.]|\.A))/.test(record)));
+  runGit(dir, ['status', '--porcelain=v2', '-z', '-uno'], env).then((r) => r.stdout.split('\0').some((record) => STAGED.test(record)));
 
 async function withoutHooks(dir: string): Promise<string[]> {
   const named = await runGit(dir, ['config', '--name-only', '-z', '--get-regexp', '^hook\\..*\\.event$']).then(
@@ -881,7 +888,7 @@ export async function gitCommit(
   const coAuthors = options.coAuthors ?? (options.members ? collectCoAuthors(dir, options.primaryUserId ?? null, options.members, entries) : []);
   ensureProjectGitignore(dir);
   if (!existsSync(join(dir, '.git'))) await initGit(dir, 'main');
-  const subject = options.message.trim() || `Update slides (${new Date().toISOString().slice(0, 16).replace('T', ' ')})`;
+  const subject = options.message.trim() || `Update slides (${minuteOf(Date.now())})`;
   const trailers = [...(options.agent ? [`${AGENT_TRAILER}: ${options.agent}`] : []), ...coAuthors.map((c) => `Co-authored-by: ${c.name} <${c.email}>`)];
   const message = trailers.length ? `${subject}\n\n${trailers.join('\n')}` : subject;
   const committed =
@@ -1389,7 +1396,7 @@ export class GitAutoBackup {
     if (own && there && ((await inProgress(dir)) || (await indexInUse(dir)))) return { ran: false };
     this.lastRun.set(projectId, now);
     if (!there) return { ran: false };
-    const message = `${AUTO_SUBJECT} (${new Date(now).toISOString().slice(0, 16).replace('T', ' ')})`;
+    const message = `Auto-Backup (${minuteOf(now)})`;
     return automatic.run({ config: await withoutHooks(dir), message }, () => this.commitAndPush(projectId, dir, schedule, session, message));
   }
 

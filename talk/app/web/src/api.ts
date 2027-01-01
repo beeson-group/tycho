@@ -38,7 +38,7 @@ export type Project = {
   present: { name: string; color: number; avatarUrl?: string }[];
 };
 
-export type DeviceSettings = { location: string; name: string };
+export type DeviceSettings = { location: string; name: string; autoBackupMinutes: number };
 export type Repository = { repo: string; time: number; private?: boolean };
 
 export type DeletedProject = { id: string; title: string; deletedAt: number };
@@ -104,6 +104,7 @@ export type GitStatusInfo = {
   dirty: boolean;
   ahead: number;
   behind: number;
+  staged: boolean;
   files: { path: string; status: string }[];
 };
 
@@ -313,9 +314,18 @@ export const api = {
     request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports`, { method: 'POST', body: JSON.stringify({ format, mode }) }),
 
   gitStatus: (projectId: string, fetch = false) =>
-    request<{ status: GitStatusInfo; conflicts: GitConflicts | null; fetchError: string | null; offline: boolean; githubRepo: string | null; githubUrl: string | null; githubBranch: string; autoBackupMinutes: number; githubAppEnabled: boolean }>(
-      `/api/projects/${encodeURIComponent(projectId)}/git/status${fetch ? '?fetch=1' : ''}`,
-    ),
+    request<{
+      status: GitStatusInfo;
+      inProgress: string | null;
+      conflicts: GitConflicts | null;
+      fetchError: string | null;
+      offline: boolean;
+      githubRepo: string | null;
+      githubUrl: string | null;
+      githubBranch: string;
+      autoBackupMinutes: number;
+      githubAppEnabled: boolean;
+    }>(`/api/projects/${encodeURIComponent(projectId)}/git/status${fetch ? '?fetch=1' : ''}`),
   gitDiff: (projectId: string) => request<{ diff: string; truncated: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/git/diff`),
   gitLog: (projectId: string) => request<{ commits: GitCommitEntry[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/log?limit=100`),
   gitBranches: (projectId: string) => request<{ branches: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/branches`),

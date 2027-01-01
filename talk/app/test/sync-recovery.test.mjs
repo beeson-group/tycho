@@ -1,8 +1,25 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
 import { NewerFormat, randomBytes, toBase64Url } from '../../src/sync/seal.ts';
 import { nearOf } from '../../src/sync/place.ts';
-import { appWith, bytes, code, connection, count, DECK, postChange, replaceWords, rows, settle, shared, syncServer, textOf } from './helpers/sync.mjs';
+import {
+  appWith,
+  bytes,
+  code,
+  connection,
+  count,
+  DECK,
+  OTHER_ORDER,
+  postChange,
+  replaceWords,
+  rows,
+  settle,
+  shared,
+  syncServer,
+  textOf,
+} from './helpers/sync.mjs';
 
 const MINUTE = 60_000;
 const decksWritten = (...links) => links.flatMap(({ asked }) => asked).filter((path) => path.startsWith('PUT parts/')).length;
@@ -116,28 +133,145 @@ test('what a device wrote with a wrong text is kept after this device is gone, a
   assert.ok(second.text.includes('<p>Words.</p>'));
 });
 
-test('a talk is rewritten at most once a minute by each device while changes with a wrong checksum keep coming', async (t) => {
+const lastRow = 'n = (SELECT max(n) FROM changes)';
+const OWN = 'forty-five letters that no other device has. ';
+const withOwnText = (talk) => {
+  talk.order.authority.text = talk.text.replace('Words of slide 0', `${OWN}Words of slide 0`);
+  talk.order.sums.set(talk.order.n, '3-00000000');
+  talk.replica.base = talk.replica.mine = talk.order.text;
+};
+
+test('a word typed after letters that no other device has is put into the same paragraph once the device has the text of the talk', async (t) => {
+  const { ann, first, second } = await shared(t);
+  withOwnText(second);
+  second.edit(second.text.replace(OWN, `${OWN}alpha `));
+  await settle(first, second);
+  await settle(first, second);
+  const text = DECK.replace('Words of slide 0', 'alpha Words of slide 0');
+  for (const talk of [first, second, await ann.open(first.id)]) assert.equal(talk.text, text);
+});
+
+test('a word without a known place waits for its device, and goes to the end of the nearest text element after two minutes', async (t) => {
   const [a, b] = [connection(), connection()];
-  const { ann, ben, first, second } = await shared(t, { ann: a, ben: b });
+  const { ann, first, second } = await shared(t, { ann: a, ben: b });
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-  const minutes = 5;
+  withOwnText(second);
+  second.edit(second.text.replace(OWN, `${OWN}alpha `));
+  assert.equal(await second.send(), true);
+  for (let i = 0; i < 2; i++) {
+    await first.sync();
+    assert.equal(first.text, DECK);
+    assert.equal(decksWritten(a), 0);
+    t.mock.timers.tick(MINUTE);
+  }
+  await first.sync();
+  await first.sync();
+  assert.equal(decksWritten(a), 1);
+  const text = DECK.replace('Slide 1<', 'Slide 1 alpha<');
+  await settle(first, second);
+  for (const talk of [first, second, await ann.open(first.id)]) assert.equal(talk.text, text);
+});
+
+test('a word that was typed on one of two slides with the same words goes back to this slide', async (t) => {
+  const server = await syncServer(t);
+  const [ann, ben] = [await server.person('ann'), await server.person('ben')];
+  const twins = DECK.replace('Words of slide 1', 'The same long sentence is on two slides of this talk, and it ends here').replace(
+    'Words of slide 3',
+    'The same long sentence is on two slides of this talk, and it ends here',
+  );
+  const first = await ann.create(twins);
+  await first.share(ben.id, 'editor', ben.key.publicKey);
+  const second = await ben.open(first.id);
+  second.order.authority.text = second.text.replace('Words of slide 0', OWN.repeat(20));
+  second.order.sums.set(second.order.n, '3-00000000');
+  second.replica.base = second.replica.mine = second.order.text;
+  const at = second.text.indexOf('ends here') + 'ends here'.length;
+  second.edit(`${second.text.slice(0, at)} alpha${second.text.slice(at)}`);
+  await settle(first, second);
+  await settle(first, second);
+  const there = twins.indexOf('ends here') + 'ends here'.length;
+  for (const talk of [first, second]) assert.equal(talk.text, `${twins.slice(0, there)} alpha${twins.slice(there)}`);
+});
+
+test('a word that two devices already have is not added again when the server has lost it and another word is typed beside it', async (t) => {
+  for (const isReceived of [true, false]) {
+    const { server, ann, first, second } = await shared(t);
+    first.edit(first.text.replace('slide 0.', 'slide 0 alpha.'));
+    await first.sync();
+    if (isReceived) await second.receive();
+    rows(server, `DELETE FROM changes WHERE ${lastRow}`);
+    first.edit(first.text.replace('alpha.', 'alpha beta.'));
+    await first.sync();
+    const opened = await ann.open(first.id);
+    await settle(first, second, opened);
+    await settle(first, second, opened);
+    for (const talk of [first, second, opened, await ann.open(first.id)]) assert.equal(talk.text, DECK.replace('slide 0.', 'slide 0 alpha beta.'));
+  }
+});
+
+const sentAgain = async (t, sent) => {
+  const { server, ann, first, second } = await shared(t);
+  replaceWords(second, 1, 'Words of Ben');
+  await settle(first, second);
+  const copy = await server.copy();
+  replaceWords(first, 0, 'Words of Ann');
+  await sent(async () => assert.equal(await first.send(), true));
+  await server.putBack(copy);
+  for (let i = 0; i < 3; i++) await first.sync();
+  assert.equal(first.unsent, false);
+  await settle(first, second);
+  same(['Words of Ann', 'Words of Ben'], first, second, await ann.open(first.id));
+  assert.equal(rows(server, 'SELECT count(*) AS n FROM changes')[0].n, 2);
+};
+
+test('a change that was stored but never received is sent again after an older copy of the server was put back', (t) => sentAgain(t, (send) => send()));
+
+test('a change is sent again after the server lost its power between the answer and the flush', async (t) => {
+  const { fsync } = fs;
+  const open = () => {
+    fs.fsync = fsync;
+    syncBuiltinESMExports();
+  };
+  t.after(open);
+  await sentAgain(t, async (send) => {
+    const waiting = [];
+    fs.fsync = (...flush) => waiting.push(flush);
+    syncBuiltinESMExports();
+    await send();
+    while (!waiting.length) await new Promise((next) => setTimeout(next, 5));
+    open();
+    for (const flush of waiting) fsync(...flush);
+  });
+});
+
+test('a talk is rewritten and read at most once a minute by each device while changes without a place keep coming', async (t) => {
+  const [a, b] = [connection(), connection()];
+  const { server, ann, ben, first, second } = await shared(t, { ann: a, ben: b });
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const minutes = 10;
   const loads = [a, b].map((link) => link.asked.filter((path) => path.startsWith('GET parts/')).length);
-  for (let i = 0; i < 60; i++) {
-    await postChange(ann, first, { sum: '3-00000000', patches: [{ start: 0, end: 0, text: `<!-- ${i} -->` }] });
+  const words = Array.from({ length: 60 }, (_, i) => `word${i}x`);
+  for (const word of words) {
+    await postChange(ann, first, { sum: '3-00000000', patches: [{ start: 0, end: 0, text: ` ${word}` }] });
     await Promise.all([first.sync(), second.sync()]);
-    t.mock.timers.tick((minutes * MINUTE) / 60);
+    t.mock.timers.tick((minutes * MINUTE) / words.length);
   }
   for (const [i, link] of [a, b].entries()) {
     assert.ok(decksWritten(link) <= minutes + 1, `${decksWritten(link)} rewrites`);
     const read = link.asked.filter((path) => path.startsWith('GET parts/')).length - loads[i];
     assert.ok(read <= minutes + 1, `${read} reads of the whole text`);
   }
-  assert.ok(decksWritten(a, b) >= minutes);
-  t.mock.timers.tick(MINUTE);
+  assert.ok(decksWritten(a, b) >= minutes / 5, `${decksWritten(a, b)} rewrites`);
+  const added = rows(server, 'SELECT count(*) AS n FROM changes')[0].n - words.length;
+  assert.ok(added <= 2 * minutes, `${added} empty changes`);
+  for (let i = 0; i < 3; i++) {
+    await settle(first, second);
+    t.mock.timers.tick(MINUTE);
+  }
   replaceWords(first, 1, 'Words of Ann');
   replaceWords(second, 2, 'Words of Ben');
   await settle(first, second);
-  same(['Words of Ann', 'Words of Ben', '<!-- 0 -->', '<!-- 59 -->'], first, second, await ben.open(first.id));
+  same(['Words of Ann', 'Words of Ben', ...words], first, second, await ben.open(first.id));
 });
 
 test('a repair that is refused is tried again after a minute', async (t) => {
@@ -184,7 +318,6 @@ test('a talk that was rewritten over a change with an older base is opened by a 
   same(['Words typed meanwhile', 'Words of Ann', 'Words of a new device'], first, second, opened, await ben.open(first.id));
 });
 
-const OTHER_ORDER = { 'session/patch.ts': ['? aFirst : spaced(b.text)', '? !aFirst : spaced(b.text)'] };
 const atOnce = async (first, second, i) => {
   for (const [talk, name] of [
     [first, 'Ann'],

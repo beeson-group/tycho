@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -114,6 +114,7 @@ function folder(t) {
   for (const name of ['tikz', 'data']) mkdirSync(join(dir, name));
   writeFileSync(join(dir, 'tikz', 'orbit.tex'), DRAWING);
   writeFileSync(join(dir, 'data', 'a.csv'), 'x,y\n');
+  utimesSync(join(dir, 'data', 'a.csv'), 1, 1);
   return dir;
 }
 

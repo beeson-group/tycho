@@ -539,16 +539,14 @@ export class SyncServer {
     if (this.erasedBy(id) !== account.id)
       this.together(() => {
         const talk = this.access(account, id, 'own');
-        const files = this.all<{ file: string }>('SELECT DISTINCT file FROM pieces WHERE talk = ? AND owner = ?', id, talk.owner);
+        const files = this.all<{ owner: number; file: string }>('SELECT DISTINCT owner, file FROM pieces WHERE talk = ?', id);
         const removed = (table: string, of: string) =>
           this.all<{ size: number }>(`DELETE FROM ${table} WHERE talk = ? RETURNING length(${of}) AS size`, id).reduce(
             (sum, { size }) => sum + size + ROW_BYTES,
             0,
           );
-        const freed = files.reduce(
-          (sum, { file }) => sum + this.removeFile(talk, file),
-          removed('changes', 'box') + removed('parts', 'head') + removed('shares', 'key'),
-        );
+        for (const { owner, file } of files) this.charge(owner, -this.removeFile({ id, owner }, file));
+        const freed = removed('changes', 'box') + removed('parts', 'head') + removed('shares', 'key');
         this.all('DELETE FROM runs WHERE talk = ?', id);
         this.all('DELETE FROM talks WHERE id = ?', id);
         this.all('INSERT INTO erased (talk, owner) VALUES (?, ?)', id, talk.owner);

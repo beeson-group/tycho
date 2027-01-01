@@ -146,6 +146,24 @@ test('an erased talk leaves only its identifier on the server, and is not sent a
   assert.equal(filesOf(server), files);
 });
 
+test('an erased talk leaves no file of an editor who sent it while the server had no copy of the talk', async (t) => {
+  const { server, ann } = await admin(t);
+  const ben = await server.person('ben');
+  const copy = await server.copy();
+  const files = filesOf(server);
+  const [talk, seen] = await together(ann, ben);
+  await server.putBack(copy);
+  await assert.rejects(seen.write('files/notes.png', figure(BOX_MAX + 10)), code(404, 'not-found'));
+  await ann.create(DECK, talk.key);
+  assert.ok((await ben.account()).used > BOX_MAX);
+  await ann.erase(talk.id);
+  for (const person of [ann, ben]) assert.equal((await person.account()).used, 0);
+  assert.deepEqual(rows(server, 'SELECT * FROM pieces'), []);
+  server.purge();
+  server.purge();
+  assert.equal(filesOf(server), files);
+});
+
 test('no new data is taken while less than 5 GB of the disk are free, and reading and deleting still work', async (t) => {
   let free = FREE;
   const { server, ann } = await admin(t, { freeBytes: () => free });

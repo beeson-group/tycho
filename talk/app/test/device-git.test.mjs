@@ -540,7 +540,7 @@ test('a change of the same size in the same second as the commit before is backe
   const on = await connected(t);
   on.git('config', 'core.trustctime', 'false');
   on.write('notes.txt', 'one\n');
-  const at = new Date(Math.floor(Date.now() / 1000) * 1000);
+  const at = new Date((Math.floor(Date.now() / 1000) - 10) * 1000);
   const same = () => [join(on.dir, 'notes.txt'), join(on.dir, '.git', 'index')].forEach((file) => utimesSync(file, at, at));
   same();
   on.git('add', '-A');

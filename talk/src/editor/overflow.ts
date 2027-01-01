@@ -62,7 +62,7 @@ function sentencesOf(pairs: { text: Element; fig: Element }[]): string[] {
 }
 
 const CSS = `
-html.beeson-editing .reveal .beeson-overflow { outline: 2px dashed var(--accent, #f80) !important; outline-offset: 6px; }
+html.beeson-editing .reveal .beeson-overflow { outline: 2px dashed var(--accent) !important; outline-offset: 6px; }
 `;
 
 export function install(app: App): void {

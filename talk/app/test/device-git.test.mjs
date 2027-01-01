@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync } from 'node:child_process';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import { personIdOf } from '../../src/edit/people.ts';
 import { findGit } from '../server/device-git.ts';
 import { gitEnv, useGit } from '../server/git.ts';
@@ -135,11 +136,12 @@ test('a login shell that does not end is ended with what it started, and git is 
 test('the environment of a login shell is taken at once, also when a program that it started goes on', TIME, async (t) => {
   const on = computer(t);
   const shell = readFileSync(process.env.SHELL, 'utf8').split('\n').slice(1);
-  const over = join(on.root, 'over');
-  program(process.env.SHELL, `(until [ -e '${over}' ]; do /bin/sleep 0.1; done) &`, ...shell);
+  program(process.env.SHELL, `(while [ -d '${on.root}' ]; do /bin/sleep 0.1; done) &`, ...shell);
+  const pipes = () => process.getActiveResourcesInfo().filter((name) => name === 'PipeWrap').length;
+  const before = pipes();
   const found = await findGit({ limit: 20_000 });
-  writeFileSync(over, '');
   assert.equal(found.env.FROM_LOGIN_SHELL, 'yes');
+  assert.ok(await until(() => pipes() === before, 5000), 'the app still waits for the output of the program');
 });
 
 test('a login shell that ends at the same moment as the time for it is no error', TIME, async (t) => {
@@ -276,6 +278,24 @@ test('a repository that never answers does not stop the backup of another talk, 
   assert.ok(Date.now() - closed < 10_000, `the app ended after ${Date.now() - closed} ms`);
   assert.equal(alive(Number(readFileSync(pid, 'utf8'))), false);
   assert.deepEqual([on.git(stuck.dir, 'log', '-1', '--format=%s'), on.git(stuck.dir, 'status', '--porcelain')], [AUTO, '']);
+});
+
+test('a fetch by hand is ended with the app', TIME, async (t) => {
+  const on = await device(t, { variables: { GIT_HTTP_LOW_SPEED_TIME: '600' } });
+  const reached = await silent(t, on);
+  on.remote('ann/talk');
+  const { id, folder: dir } = await on.create('Low Energy');
+  await on.talkOf(id).good('git/link', { repo: 'ann/talk' });
+  on.git(dir, 'remote', 'set-url', 'origin', 'https://github.com/silent/talk.git');
+  const fetched = on
+    .talkOf(id)
+    .api('git/status?fetch=1')
+    .catch(() => {});
+  assert.ok(await until(() => reached.length));
+  reached[0].resume();
+  await on.close();
+  await fetched;
+  assert.ok(await until(() => reached[0].destroyed, 5000), 'git goes on after the app has ended');
 });
 
 test('a fetch, a push, and a list of the branches end when nothing arrives', TIME, async (t) => {
@@ -514,6 +534,49 @@ test('the repository and the branch are read from the folder, and its remote is 
   git('remote', 'remove', 'origin');
   assert.deepEqual((await shown()).slice(0, 4), [null, null, 'next', 0]);
   assert.deepEqual(await on.tick(60), []);
+});
+
+test('the programs of a repository inside the talk are not run, and only its next commit is a change', TIME, async (t) => {
+  const on = await connected(t);
+  const inside = join(on.dir, 'code');
+  const text = join(inside, 'a.txt');
+  mkdirSync(inside);
+  on.gitOn(inside, 'init', '-q');
+  writeFileSync(join(inside, '.gitattributes'), '*.txt filter=trap\n');
+  writeFileSync(text, 'a\n');
+  on.gitOn(inside, 'add', '-A');
+  on.gitOn(inside, 'commit', '-qm', 'Inside');
+  on.git('add', 'code');
+  const traps = trapped(on, (...args) => on.gitOn(inside, ...args), join(inside, '.git'));
+  writeFileSync(text, 'b\n');
+  const { status } = await on.good('git/status?fetch=1');
+  assert.deepEqual([status.staged, status.files], [true, [{ status: 'A', path: 'code' }]]);
+  await on.good('git/diff');
+  assert.deepEqual([await on.tick(), traps.ran()], [[], []]);
+  await on.good('git/commit', { message: 'Staged', sync: true });
+  assert.deepEqual([on.pushed(), (await on.good('git/status')).status.files, (await on.good('git/diff')).diff, await on.tick(15)], [on.head(), [], '', []]);
+  on.write('notes.txt', 'one\n');
+  assert.deepEqual(await on.tick(30), [on.id]);
+  on.gitOn(inside, '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'filter.trap.clean=cat', 'commit', '-qam', 'Next');
+  writeFileSync(text, 'c\n');
+  assert.deepEqual((await on.good('git/status')).status.files, [{ status: 'M', path: 'code' }]);
+  assert.match((await on.good('git/diff')).diff, /^\+Subproject commit [0-9a-f]+$/m);
+  assert.deepEqual([await on.tick(45), on.git('rev-parse', 'HEAD:code')], [[on.id], on.gitOn(inside, 'rev-parse', 'HEAD')]);
+  writeFileSync(text, 'd\n');
+  on.write('notes.txt', 'two\n');
+  await on.good('git/commit', { message: 'By hand', sync: true });
+  assert.deepEqual([on.pushed(), traps.ran()], [on.head(), []]);
+  const peer = on.peer();
+  writeFileSync(join(peer, 'notes.txt'), 'three\n');
+  on.gitOn(peer, 'commit', '-qam', 'Theirs');
+  on.gitOn(peer, 'push', '-q');
+  writeFileSync(text, 'e\n');
+  on.write('mine.txt', 'one\n');
+  assert.deepEqual([await on.tick(60), on.pushed()], [[on.id], on.head()]);
+  assert.deepEqual([on.git('show', 'HEAD:notes.txt'), readFileSync(text, 'utf8'), traps.ran()], ['three', 'e\n', []]);
+  rmSync(inside, { recursive: true });
+  assert.deepEqual(await on.tick(75), [on.id]);
+  assert.deepEqual([on.git('ls-files', 'code'), on.pushed()], ['', on.head()]);
 });
 
 const ROUTES = [
@@ -918,15 +981,26 @@ test('what is staged while a backup is made stays staged and is not committed', 
 
 test('a commit that the person makes while a backup is made is kept, and nothing is staged by it', TIME, async (t) => {
   const on = await connected(t);
-  const before = on.head();
-  on.write('notes.txt', 'one\n');
-  on.justBefore('update-ref -m', `cd '${on.dir}'`, '$GIT commit -q --allow-empty -m Mine');
-  await on.tick();
-  assert.deepEqual([on.git('log', '-1', '--format=%s %P'), on.git('diff', '--cached', '--name-only')], [`Mine ${before}`, '']);
-  assert.equal((await on.good('git/status')).backupError, null);
-  on.write('notes.txt', 'two\n');
-  assert.deepEqual(await on.tick(15), [on.id]);
-  assert.deepEqual([on.pushed('%s'), on.pushed(), on.git('status', '--porcelain')], [AUTO.replace('14:00', '14:15'), on.head(), '']);
+  let minutes = 0;
+  for (const [command, ...mine] of [
+    ['update-ref -m', '$GIT commit -q --allow-empty -m Mine'],
+    ['read-tree -i -m', '$GIT commit -q --allow-empty -m Mine'],
+    ['read-tree -i -m', 'echo mine > mine.txt', '$GIT add mine.txt', '$GIT commit -qm Mine'],
+    ['read-tree -i -m', '$GIT add notes.txt', '$GIT commit -qm Mine'],
+  ]) {
+    const what = [command, ...mine].join(', ');
+    const before = on.head();
+    on.write('notes.txt', `${what}\n`);
+    on.write('new.txt', `${what}\n`);
+    on.justBefore(command, `cd '${on.dir}'`, ...mine);
+    await on.tick(minutes);
+    assert.deepEqual([on.git('log', '-1', '--format=%s %P'), on.git('diff', '--cached', '--name-only')], [`Mine ${before}`, ''], what);
+    assert.equal((await on.good('git/status')).backupError, null, what);
+    on.write('notes.txt', 'two\n');
+    assert.deepEqual(await on.tick(minutes + 15), [on.id], what);
+    assert.deepEqual([on.pushed('%s').slice(0, 11), on.pushed(), on.git('status', '--porcelain')], [AUTO.slice(0, 11), on.head(), ''], what);
+    minutes += 30;
+  }
 });
 
 test('a change of the same size in the same second as the commit before is backed up', TIME, async (t) => {
@@ -944,22 +1018,59 @@ test('a change of the same size in the same second as the commit before is backe
   assert.deepEqual([on.git('show', 'HEAD:notes.txt'), on.git('status', '--porcelain')], ['two', '']);
 });
 
-test('a lock file is never deleted, and nothing is committed while it is there', TIME, async (t) => {
+test('a lock file is never deleted, and a backup waits for it without an error until the next minute', TIME, async (t) => {
   const on = await connected(t);
-  const before = on.head();
-  const lock = join(on.dir, '.git', 'index.lock');
-  on.write('notes.txt', 'one\n');
+  const shown = async () => (await on.good('git/status')).backupError;
+  let minutes = 0;
+  for (const name of ['index.lock', 'HEAD.lock', 'refs/heads/main.lock']) {
+    const before = on.head();
+    const lock = join(on.dir, '.git', name);
+    on.write('notes.txt', `${name}\n`);
+    const changed = on.git('status', '--porcelain');
+    writeFileSync(lock, '');
+    assert.deepEqual(
+      [await on.tick(minutes), existsSync(lock), on.head(), on.git('status', '--porcelain'), await shown()],
+      [[], true, before, changed, null],
+      name,
+    );
+    rmSync(lock);
+    assert.deepEqual([await on.tick(minutes), on.pushed(), on.git('status', '--porcelain')], [[on.id], on.head(), ''], name);
+    minutes += 15;
+  }
+  const lock = join(on.dir, '.git', 'refs', 'remotes', 'origin', 'main.lock');
   writeFileSync(lock, '');
-  await on.tick();
-  assert.deepEqual([existsSync(lock), on.head(), names(on.git('status', '--porcelain'))], [true, before, ['?? notes.txt']]);
+  on.write('notes.txt', 'pushed\n');
+  await on.tick(minutes);
+  assert.deepEqual([existsSync(lock), await shown(), (await on.good('git/status')).status.ahead], [true, null, 1]);
   rmSync(lock);
-  const ref = join(on.dir, '.git', 'HEAD.lock');
-  writeFileSync(ref, '');
-  await on.tick(15);
-  assert.deepEqual([existsSync(ref), on.head(), names(on.git('status', '--porcelain'))], [true, before, ['?? notes.txt']]);
-  rmSync(ref);
-  assert.deepEqual(await on.tick(30), [on.id]);
-  assert.deepEqual([on.pushed(), on.git('status', '--porcelain')], [on.head(), '']);
+  assert.deepEqual([await on.tick(minutes), (await on.good('git/status')).status.ahead], [[on.id], 0]);
+});
+
+test('Commit and Sync waits about 3 s for a commit in a terminal whose editor is open, and then displays the message of git', TIME, async (t) => {
+  const on = await connected(t);
+  const [open, over] = ['open', 'over'].map((name) => join(on.root, name));
+  const editor = program(
+    join(on.root, 'editor'),
+    `echo Mine > "$1"`,
+    `echo > '${open}'`,
+    `while [ -d '${on.root}' ] && [ ! -e '${over}' ]; do /bin/sleep 0.05; done`,
+  );
+  on.write('notes.txt', 'one\n');
+  await on.good('git/commit', { message: 'Notes', sync: true });
+  on.write('notes.txt', 'two\n');
+  const inTerminal = promisify(execFile)(on.GIT, ['commit', '-a'], { cwd: on.dir, env: { ...on.env, GIT_EDITOR: editor } });
+  assert.ok(await until(() => existsSync(open)));
+  const before = on.head();
+  on.write('other.txt', 'one\n');
+  const began = Date.now();
+  const refused = await on.api('git/commit', { message: 'By hand', sync: true });
+  assert.match(refused.data.error, /^git add failed: [^]*Unable to create '[^']*index\.lock': File exists/);
+  assert.ok(Date.now() - began >= 2500, `it waited ${Date.now() - began} ms`);
+  assert.deepEqual([await on.tick(), on.head(), (await on.good('git/status')).backupError], [[], before, null]);
+  setTimeout(() => writeFileSync(over, ''), 1000);
+  const done = await on.good('git/commit', { message: 'By hand', sync: true });
+  await inTerminal;
+  assert.deepEqual([done.pushed, on.git('log', '-2', '--format=%s'), on.pushed(), on.git('status', '--porcelain')], [true, 'By hand\nMine', on.head(), '']);
 });
 
 test('a backup never pushes with force, and what was pushed meanwhile is merged with the next one', TIME, async (t) => {
@@ -1112,6 +1223,38 @@ test('when two devices change the same file, no side is pushed over the other un
   assert.equal(on.git('merge-base', other, 'HEAD'), other);
 });
 
+for (const replaced of ['GitHub', 'the talk'])
+  for (const use of ['github', 'current'])
+    test(`a file that became a folder of the same name in ${replaced} is asked for once, and the choice of ${use} is pushed`, TIME, async (t) => {
+      const on = await connected(t);
+      on.write('notes', 'base\n');
+      await on.good('git/commit', { message: 'Base', sync: true });
+      const peer = on.peer();
+      const [inFolder, inFile] = replaced === 'GitHub' ? [peer, on.dir] : [on.dir, peer];
+      rmSync(join(inFolder, 'notes'));
+      mkdirSync(join(inFolder, 'notes'));
+      writeFileSync(join(inFolder, 'notes', 'a.txt'), 'in the folder\n');
+      writeFileSync(join(inFile, 'notes'), 'changed\n');
+      on.gitOn(peer, 'add', '-A');
+      on.gitOn(peer, 'commit', '-qm', 'Of Ben');
+      on.gitOn(peer, 'push', '-q', 'origin', 'main');
+      await on.tick();
+      const { sha, files } = (await on.good('git/status')).conflicts;
+      assert.equal(files.length, 1);
+      const changed = { size: 8, text: 'changed\n' };
+      assert.deepEqual(await on.good(fileOf(sha, files[0])), replaced === 'GitHub' ? { current: changed, github: null } : { current: null, github: changed });
+      assert.equal((await on.good('git/resolve', { sha, path: files[0], use })).conflicts, null);
+      on.write('other.txt', 'later\n');
+      assert.deepEqual([await on.tick(15), on.pushed(), on.git('status', '--porcelain')], [[on.id], on.head(), '']);
+      const kept = (use === 'current') === (replaced === 'GitHub');
+      assert.equal(on.git('show', 'HEAD:notes/a.txt'), 'in the folder');
+      assert.deepEqual(
+        names(on.git('ls-tree', '--name-only', 'HEAD')).filter((name) => name.startsWith('notes')),
+        ['notes', ...(kept ? files : [])],
+      );
+      if (kept) assert.equal(on.git('show', `HEAD:${files[0]}`), 'changed');
+    });
+
 test('of a file that two devices changed, a long text, a picture, and a file of Git LFS are read by their size alone', TIME, async (t) => {
   const on = await connected(t);
   const peer = on.peer();
@@ -1247,4 +1390,22 @@ test('a link in the repository of the person is committed and pulled as in a ter
   const { pull } = await on.good('git/pull', {});
   assert.equal(pull.status, 'fast-forward');
   assert.match(on.git('ls-files', '-s', 'mine.html', 'theirs.html'), /^120000 .*\n120000 /);
+});
+
+test('a .gitignore that is a link is left as it is, and nothing is written through it', TIME, async (t) => {
+  const on = await connected(t);
+  const [there, missing] = ['there', 'missing'].map((name) => join(on.root, name));
+  const ignore = join(on.dir, '.gitignore');
+  writeFileSync(there, '*.log\n');
+  for (const target of [there, missing]) {
+    rmSync(ignore);
+    symlinkSync(target, ignore);
+    on.write('notes.txt', `${target}\n`);
+    await on.good('git/commit', { message: 'Link', sync: true });
+    assert.deepEqual([readFileSync(there, 'utf8'), existsSync(missing), readlinkSync(ignore)], ['*.log\n', false, target]);
+    assert.deepEqual(
+      names(on.git('ls-files')).filter((name) => /session/.test(name)),
+      [],
+    );
+  }
 });

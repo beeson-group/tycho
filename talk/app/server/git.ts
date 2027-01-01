@@ -6,6 +6,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSyn
 import { rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { personIdOf } from '../../src/edit/people.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
@@ -85,7 +86,8 @@ class Waiting extends GitError {
   }
 }
 
-const UNREACHABLE = /could not resolve|couldn't resolve|failed to connect|couldn't connect|could not connect|connection (?:refused|reset|timed out)|operation timed out|timed out|network is unreachable|^fetch failed/i;
+const UNREACHABLE =
+  /could not resolve|couldn't resolve|failed to connect|couldn't connect|could not connect|connection (?:refused|reset|timed out)|operation timed out|timed out|network is (?:unreachable|down)|no route to host|^fetch failed/i;
 
 export const isUnreachable = (e: unknown): boolean => UNREACHABLE.test(e instanceof Error ? e.message : String(e));
 
@@ -96,14 +98,27 @@ export function redact(text: string): string {
     .replace(/(authorization:\s*(?:basic|bearer|token)\s+)[A-Za-z0-9+/=._-]+/gi, '$1***');
 }
 
+const LOCKED = /Unable to create '[^']*\.lock': File exists/;
+const LOCK_LIMIT_MS = 3000;
+
+async function onceUnlocked<T>(run: () => Promise<T>): Promise<T> {
+  for (const end = Date.now() + LOCK_LIMIT_MS; ; await sleep(100)) {
+    try {
+      return await run();
+    } catch (e) {
+      if (!LOCKED.test((e as Error).message) || Date.now() > end) throw e;
+    }
+  }
+}
+
 export type Repositories = { has(dir: string): boolean; add(dir: string): void };
 
-let own: (DeviceGit & { repositories: Repositories }) | null = null;
+let own: (DeviceGit & { repositories: Repositories; signal?: AbortSignal }) | null = null;
 type Automatic = { config: string[]; message: string; signal: AbortSignal; lfs?: boolean };
 
 const automatic = new AsyncLocalStorage<Automatic>();
 
-export const useGit = (git: DeviceGit | null, repositories: Repositories): void => void (own = git && { ...git, repositories });
+export const useGit = (git: DeviceGit | null, repositories: Repositories, signal?: AbortSignal): void => void (own = git && { ...git, repositories, signal });
 
 const hasRepository = (dir: string): boolean => existsSync(join(dir, '.git'));
 
@@ -149,7 +164,12 @@ type Output = { stdout: string; stderr: string };
 
 const execGit = ([file, args, options]: Command): Promise<Output> => execFileAsync(file, args, { ...options, maxBuffer: 16 * 1024 * 1024 });
 
-async function runGit(cwd: string, args: string[], extra: Record<string, string> = {}, run: (command: Command) => Promise<Output> = execGit): Promise<Output> {
+type Run = (command: Command) => Promise<Output>;
+
+const runGit = (cwd: string, args: string[], extra?: Record<string, string>, run?: Run): Promise<Output> =>
+  own && !automatic.getStore() ? onceUnlocked(() => runOnce(cwd, args, extra, run)) : runOnce(cwd, args, extra, run);
+
+async function runOnce(cwd: string, args: string[], extra: Record<string, string> = {}, run: Run = execGit): Promise<Output> {
   const command = commandOf(cwd, args, extra);
   try {
     return await run(command);
@@ -201,7 +221,7 @@ async function sshEnv(dir: string): Promise<Record<string, string>> {
 }
 
 const reach = async (dir: string, args: string[], env: Record<string, string> = {}, input?: string) => {
-  const signal = automatic.getStore()?.signal;
+  const signal = automatic.getStore()?.signal ?? own?.signal;
   const all = { ...(await sshEnv(dir)), ...env };
   signal?.throwIfAborted();
   return runGit(dir, args, all, withHelpers(signal, input));
@@ -445,6 +465,7 @@ async function transportEnv(dir: string, config: ServerConfig, repo: string, ext
 
 export function ensureProjectGitignore(dir: string): void {
   const file = join(dir, '.gitignore');
+  if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) return;
   const existing = existsSync(file) ? readFileSync(file, 'utf8') : '';
   const lines = existing.split(/\r?\n/).map((l) => l.trim());
   const missing = GIT_IGNORE_LINES.filter((entry) => !lines.includes(entry));
@@ -599,6 +620,7 @@ export async function withRemoteRollback<T>(dir: string, work: () => Promise<T>)
   }
 }
 
+const STATUS = ['status', '--porcelain=v2', '-z', '--ignore-submodules=dirty'];
 const STAGED = /^(?:u|[12] [^.])/;
 const PATH_FIELD: Record<string, number> = { 1: 8, 2: 9, u: 10 };
 
@@ -606,7 +628,7 @@ export async function gitStatus(dir: string, linkedBranch = 'main'): Promise<Git
   if (!hasRepository(dir)) {
     return { initialized: false, branch: linkedBranch, remote: null, dirty: false, ahead: 0, behind: 0, staged: false, files: [] };
   }
-  const [remote, porcelain] = await Promise.all([originUrl(dir), runGit(dir, ['status', '--porcelain=v2', '--branch', '-z', '-uall']).then((r) => r.stdout)]);
+  const [remote, porcelain] = await Promise.all([originUrl(dir), runGit(dir, [...STATUS, '--branch', '-uall']).then((r) => r.stdout)]);
   let branch = linkedBranch;
   let born = true;
   let upstream = '';
@@ -650,7 +672,7 @@ const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 export async function gitDiff(dir: string): Promise<{ diff: string; truncated: boolean }> {
   if (!hasRepository(dir)) return { diff: '', truncated: false };
   const shown = ['--', '.', ':(exclude)project.json', ':(exclude)tex.js'];
-  const diff = ['diff', '--no-ext-diff', '--no-textconv', '--no-color'];
+  const diff = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--ignore-submodules=dirty'];
   const tracked = await runGit(dir, [...diff, 'HEAD', ...shown]).then(
     (r) => r.stdout,
     () =>
@@ -845,7 +867,7 @@ async function assertIdle(dir: string): Promise<void> {
 }
 
 const indexInUse = (dir: string, env?: Record<string, string>): Promise<boolean> =>
-  runGit(dir, ['status', '--porcelain=v2', '-z', '-uno'], env).then((r) => r.stdout.split('\0').some((record) => STAGED.test(record)));
+  runGit(dir, [...STATUS, '-uno'], env).then((r) => r.stdout.split('\0').some((record) => STAGED.test(record)));
 
 async function withoutHooks(dir: string): Promise<string[]> {
   const named = await runGit(dir, ['config', '--name-only', '-z', '--get-regexp', '^hook\\..*\\.event$']).then(
@@ -870,8 +892,16 @@ const scratchIn = (dir: string, name: string): string => {
   return join(dir, '.session', `${name}.${randomBytes(6).toString('hex')}`);
 };
 
+async function stageAll(dir: string, env?: Record<string, string>): Promise<string> {
+  const index = own ? (await runGit(dir, ['ls-files', '-s', '-z'], env)).stdout.split('\0') : [];
+  const inside = index.filter((entry) => entry.startsWith('160000 ')).map((entry) => entry.slice(entry.indexOf('\t') + 1));
+  const { stderr } = await runGit(dir, ['add', '-A', '--', '.', ...inside.map((path) => `:(exclude,literal)${path}`)], env);
+  if (inside.length) await runGit(dir, ['update-index', '--remove', '--', ...inside], env);
+  return stderr;
+}
+
 async function stageAllowed(dir: string, env?: Record<string, string>): Promise<void> {
-  const { stderr } = await runGit(dir, ['add', '-A'], env);
+  const stderr = await stageAll(dir, env);
   const embedded = own && /^warning: adding embedded git repository: .*$/m.exec(stderr)?.[0];
   if (embedded) {
     await runGit(dir, ['reset', '-q'], env).catch(() => {});
@@ -941,7 +971,7 @@ async function commitAside(dir: string, deck: Buffer | null, message: string): P
   try {
     if (existsSync(index)) copyIndex(index, copy);
     if (await indexInUse(dir, env)) throw new Waiting('the backup was stopped, since something is staged');
-    const announced = (await runGit(dir, ['diff', '--name-only', '--no-renames', '--diff-filter=A', '-z'], env)).stdout.split('\0').filter(Boolean);
+    const announced = (await runGit(dir, ['diff', '--name-only', '--no-renames', '--diff-filter=A', '--ignore-submodules=dirty', '-z'], env)).stdout.split('\0').filter(Boolean);
     const named = (...args: string[]) => announced.length && runGit(dir, [...args, '--', ...announced], { GIT_LITERAL_PATHSPECS: '1' });
     await stageAllowed(dir, env);
     if (deck) await stageDeckSnapshot(dir, deck, env);
@@ -953,10 +983,10 @@ async function commitAside(dir: string, deck: Buffer | null, message: string): P
       await runGit(dir, ['read-tree', '-i', '-m', before, commit]);
       await runGit(dir, ['update-ref', '-m', `commit: ${message.split('\n')[0]}`, 'HEAD', commit, head ?? '0'.repeat(commit.length)]);
     } catch (e) {
-      const moved = (await gitHead(dir)) !== head;
-      if (!moved) await runGit(dir, ['read-tree', '-i', '-m', commit, before]).catch(() => {});
+      const now = (await gitHead(dir)) ?? EMPTY_TREE;
+      await onceUnlocked(() => runGit(dir, ['read-tree', '-i', '-m', commit, now])).catch(() => {});
       await named('add', '-N');
-      throw moved || (await indexInUse(dir)) ? new Waiting((e as Error).message) : e;
+      throw now !== before || (await indexInUse(dir)) ? new Waiting((e as Error).message) : e;
     }
     await runGit(dir, ['update-index', '-q', '--refresh']).catch(() => {});
     return true;
@@ -1160,12 +1190,12 @@ type Side = 'github' | 'current';
 
 const DERIVED = 'tex.js';
 
-async function mergeTree(dir: string, head: string, remote: string, branch: string): Promise<{ tree: string; files: Files }> {
+async function mergeTree(dir: string, remote: string, branch: string): Promise<{ tree: string; files: Files }> {
   let out: string;
   try {
-    out = (await runGit(dir, ['merge-tree', '--write-tree', '-z', head, remote])).stdout;
+    out = (await runGit(dir, ['merge-tree', '--write-tree', '-z', 'HEAD', remote])).stdout;
   } catch (e) {
-    if (exitCode(e) !== 1) throw (await related(dir, head, remote)) ? e : unrelatedHistory(branch);
+    if (exitCode(e) !== 1) throw (await related(dir, 'HEAD', remote)) ? e : unrelatedHistory(branch);
     out = (e as { stdout?: string }).stdout ?? '';
   }
   const [tree, ...rest] = out.split('\0');
@@ -1199,7 +1229,7 @@ async function meeting(dir: string, linkedBranch: string, current: string | unde
   const remote = (await runGit(dir, ['rev-parse', `refs/remotes/origin/${linkedBranch}`])).stdout.trim();
   const sides = await sidesOf(dir, 'HEAD', remote, current);
   const slides = sides ? mergeSides(dir, sides).conflicts : [];
-  const merged = own && (await mergeTree(dir, 'HEAD', remote, linkedBranch).catch(() => null));
+  const merged = own && (await mergeTree(dir, remote, linkedBranch).catch(() => null));
   const files: Files = merged ? unsettled(dir, merged.files, !!sides) : new Map();
   return slides.length || files.size ? { remote, sides, slides, files } : null;
 }
@@ -1295,7 +1325,7 @@ async function mergeFile(dir: string, scratch: string, stages: Map<string, Stage
 async function mergedTree(dir: string, head: string, remote: string, branch: string): Promise<{ tree: string } | { conflicts: number }> {
   const sides = await sidesOf(dir, head, remote);
   const deck = sides && mergeSides(dir, sides);
-  const { tree, files } = await mergeTree(dir, head, remote, branch);
+  const { tree, files } = await mergeTree(dir, remote, branch);
   const conflicts = (deck?.conflicts.length ?? 0) + unsettled(dir, files, !!deck).size;
   if (conflicts) return { conflicts };
   if (!files.size && !deck) return { tree };
@@ -1506,6 +1536,7 @@ export class GitAutoBackup {
   private readonly busy = new Set<string>();
   private readonly running = new Set<Promise<string[]>>();
   private readonly leaving = new AbortController();
+  readonly signal = this.leaving.signal;
   private timer: ReturnType<typeof setInterval> | null = null;
 
   constructor(config: ServerConfig, pool: ProjectPool, schedules: BackupSchedules, pinTheme: PinTheme, log: (message: string) => void = () => {}) {
@@ -1547,6 +1578,7 @@ export class GitAutoBackup {
   private failed(projectId: string, e: Error | string): void {
     const message = redact(e instanceof Error ? e.message : e);
     this.log(`auto-backup failed for ${projectId}: ${message}`);
+    if (LOCKED.test(message)) return void this.lastRun.delete(projectId);
     if (!(e instanceof Waiting) && !isUnreachable(e)) this.errors.set(projectId, message);
   }
 
@@ -1558,7 +1590,7 @@ export class GitAutoBackup {
     const ran: string[] = [];
     let schedules: ScheduledBackup[];
     try {
-      schedules = this.leaving.signal.aborted ? [] : await this.schedules.list();
+      schedules = this.signal.aborted ? [] : await this.schedules.list();
     } catch (e) {
       this.log(`auto-backup could not read the schedules: ${redact((e as Error).message)}`);
       return ran;
@@ -1567,7 +1599,7 @@ export class GitAutoBackup {
     for (const projectId of due) this.busy.add(projectId);
     const lane = async () => {
       for (let projectId = due.shift(); projectId; projectId = due.shift()) {
-        if (!this.leaving.signal.aborted && (await this.runOne(projectId, now))) ran.push(projectId);
+        if (!this.signal.aborted && (await this.runOne(projectId, now))) ran.push(projectId);
         this.busy.delete(projectId);
       }
     };
@@ -1609,7 +1641,7 @@ export class GitAutoBackup {
     this.forget(projectId);
     if (!there) return { ran: false };
     const message = `Auto-Backup (${minuteOf(now)})`;
-    return automatic.run({ config: await withoutHooks(dir), message, signal: this.leaving.signal }, () => this.commitAndPush(projectId, dir, schedule, session, message));
+    return automatic.run({ config: await withoutHooks(dir), message, signal: this.signal }, () => this.commitAndPush(projectId, dir, schedule, session, message));
   }
 
   private async commitAndPush(

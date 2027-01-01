@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
-import { rename, rm } from 'node:fs/promises';
+import { constants, createReadStream, createWriteStream } from 'node:fs';
+import { access, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+
+export const askToDeliver = (to: string): Promise<void> => access(dirname(to), constants.W_OK);
 
 export async function deliver(file: string, to: string, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted();

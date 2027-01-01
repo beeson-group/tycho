@@ -209,6 +209,7 @@ try {
   if (page.errors.length) failed = true;
 } catch (error) {
   console.error(talk.named(error.stack));
+  if (error.hint) console.error(error.hint);
   failed = true;
 } finally {
   await browser.close();

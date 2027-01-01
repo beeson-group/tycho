@@ -13,6 +13,7 @@ import { decodePng } from '../../test/helpers/png.mjs';
 import { unzip } from '../../test/helpers/pptx.mjs';
 import { SMALL } from '../../test/helpers/small.mjs';
 import { withoutEncoder } from '../../test/helpers/without-encoder.mjs';
+import { exportSizeFor } from '../export-size.ts';
 import { launchWith, SWITCH } from '../launch-export.ts';
 
 const DESKTOP = resolve(import.meta.dirname, '..');
@@ -35,9 +36,12 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+const SENTENCE = 'Something was left out.';
+const GB = 2 ** 30;
+
 async function server(t, launchExport) {
   const dataDir = mkdtempSync(join(dir, 'data-'));
-  const { running, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: TALK, userName: 'Ann', log: () => {}, launchExport, exportSize: SMALL });
+  const { running, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: TALK, userName: 'Ann', log: () => {}, launchExport, exportSize: SMALL, leftOut: SENTENCE });
   t.after(() => running.close());
   const { host, port } = new URL(origin);
   const ask = async (path, body) => {
@@ -104,7 +108,8 @@ async function readPdf(t, file) {
       const page = await doc.getPage(n + 1);
       const text = (await page.getTextContent()).items.map((item) => item.str).join('');
       const { width, height } = page.getViewport({ scale: 1 });
-      pages.push({ text, width, height });
+      const tags = JSON.stringify(await page.getStructTree(), (key, value) => (key === 'id' ? undefined : value));
+      pages.push({ text, width, height, tags });
       if (!${JSON.stringify(SHOWN_PAGES)}.includes(n)) continue;
       const viewport = page.getViewport({ scale: 640 / width });
       const canvas = Object.assign(document.createElement('canvas'), { width: viewport.width, height: viewport.height });
@@ -115,12 +120,13 @@ async function readPdf(t, file) {
   })()`);
 }
 
-test('a PDF of the app has the pages, the texts, and the pictures of a PDF that is exported with Chrome', LIMIT, async (t) => {
+test('a PDF of the app has the pages, the texts, the tags, and the pictures of a PDF that is exported with Chrome', LIMIT, async (t) => {
   const files = await Promise.all(await both(t, { title: 'Template', template: 'demo', format: 'pdf' }));
   const [app, server] = await Promise.all(files.map(({ file }) => readPdf(t, file)));
-  const shape = (pages) => pages.map(({ text, width, height }) => ({ text, width, height }));
+  const shape = (pages) => pages.map(({ text, width, height, tags }) => ({ text, width, height, tags }));
   assert.ok(app.length > SHOWN_PAGES.at(-1), `${app.length} pages`);
   assert.deepEqual(shape(app), shape(server));
+  assert.ok(app.every(({ tags }) => tags.includes('"role":')), 'a page has no tags');
   for (const n of SHOWN_PAGES) assert.ok(assertAlike(Buffer.from(app[n].png, 'base64'), Buffer.from(server[n].png, 'base64'), `page ${n + 1}`) > FAR, `page ${n + 1} is empty`);
 });
 
@@ -141,13 +147,27 @@ test('a PowerPoint file of the app has the slides, the texts, and the pictures o
   assert.ok(contrasts.filter((contrast) => contrast > FAR).length >= 3, contrasts.join(' '));
 });
 
-test('without an H.264 encoder, a PowerPoint file has a picture of each step and no recording, and the job says so', LIMIT, async (t) => {
+test('without an H.264 encoder, a PowerPoint file has a picture of each step and no recording, and its message says so', LIMIT, async (t) => {
   const run = await server(t, withoutEncoder(launchApp));
   const { file, job } = await run({ title: 'Plain', template: 'blank', format: 'pptx' });
-  assert.equal(job.withoutRecordings, true);
+  assert.equal(job.message, `Ready to download. ${SENTENCE}`);
   const names = [...unzip(file).keys()];
   assert.ok(names.includes('ppt/slides/slide1.xml') && names.some((name) => name.endsWith('.png')));
   assert.ok(!names.some((name) => name.endsWith('.mp4')));
+});
+
+test('a page that is exported is refused every permission', LIMIT, async (t) => {
+  const browser = await launchApp({});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(deckUrl(join(TALK, 'test', 'pages', 'viewer-webgl-never.html')));
+  const states = await page.evaluate(`Promise.all(['geolocation', 'notifications', 'camera', 'microphone', 'clipboard-read', 'clipboard-write', 'midi']
+    .map(async (name) => name + ' ' + (await navigator.permissions.query({ name })).state))`);
+  assert.deepEqual(states.filter((state) => !state.endsWith(' denied')), []);
+});
+
+test('a PowerPoint file is made at scale 1 on a computer with at most 8 GB of memory', () => {
+  for (const [memory, scale] of [[7.8, 1], [8, 1], [16, 2], [64, 2]]) assert.deepEqual(exportSizeFor(memory * GB), { scale, fps: 60 }, `${memory} GB`);
 });
 
 test('a picture of the app has the colors of the talk, also on a screen with other colors', LIMIT, async (t) => {

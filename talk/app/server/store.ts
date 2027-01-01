@@ -118,7 +118,6 @@ export type ExportJobRecord = {
   message?: string;
   fileName?: string;
   error?: string;
-  withoutRecordings?: boolean;
   createdAt: number;
   updatedAt: number;
 };
@@ -199,7 +198,7 @@ export interface AppStore {
   revokeInvite(tokenHash: string, id: string): Promise<void>;
 
   enqueueExport(tokenHash: string, projectId: string, format: 'pdf' | 'pptx' | 'single' | 'zip', mode: 'dark' | 'light'): Promise<ExportJobRecord>;
-  updateExportJob(jobId: string, patch: { status: 'queued' | 'running' | 'done' | 'failed'; progress: number; message?: string; fileName?: string; error?: string; withoutRecordings?: boolean }): Promise<void>;
+  updateExportJob(jobId: string, patch: { status: 'queued' | 'running' | 'done' | 'failed'; progress: number; message?: string; fileName?: string; error?: string }): Promise<void>;
   listExportJobs(tokenHash: string, projectId: string): Promise<ExportJobRecord[]>;
   getExportJob(tokenHash: string, projectId: string, jobId: string): Promise<ExportJobRecord | null>;
   failStaleExports(error: string): Promise<number>;
@@ -826,7 +825,7 @@ export class FileStore implements AppStore {
 
   async updateExportJob(
     jobId: string,
-    patch: { status: 'queued' | 'running' | 'done' | 'failed'; progress: number; message?: string; fileName?: string; error?: string; withoutRecordings?: boolean },
+    patch: { status: 'queued' | 'running' | 'done' | 'failed'; progress: number; message?: string; fileName?: string; error?: string },
   ): Promise<void> {
     const job = this.state.exportJobs.find((j) => j.id === jobId);
     if (!job) return;
@@ -1066,7 +1065,7 @@ export class ConvexStore implements AppStore {
 
   async updateExportJob(
     jobId: string,
-    patch: { status: 'queued' | 'running' | 'done' | 'failed'; progress: number; message?: string; fileName?: string; error?: string; withoutRecordings?: boolean },
+    patch: { status: 'queued' | 'running' | 'done' | 'failed'; progress: number; message?: string; fileName?: string; error?: string },
   ): Promise<void> {
     await this.m('exports:updateJob', { secret: this.secret, jobId, ...patch });
   }

@@ -22,7 +22,7 @@ function lastPorts(file: string): Partial<DevicePorts> {
   }
 }
 
-type Options = { dataDir: string; repoRoot: string; userName: string; log?: (message: string) => void; launchBrowser?: LaunchBrowser; launchExport?: LaunchExport; exportSize?: ServerConfig['exportSize'] };
+type Options = { dataDir: string; repoRoot: string; userName: string; log?: (message: string) => void; launchBrowser?: LaunchBrowser; launchExport?: LaunchExport } & Partial<Pick<ServerConfig, 'exportSize' | 'leftOut'>>;
 
 export async function startDeviceServer(options: Options): Promise<DeviceServer> {
   mkdirSync(options.dataDir, { recursive: true });
@@ -42,6 +42,7 @@ export async function startDeviceServer(options: Options): Promise<DeviceServer>
       dataDir: options.dataDir,
       secureCookies: false,
       exportSize: options.exportSize,
+      leftOut: options.leftOut,
     },
   );
   const store = new FileStore(join(options.dataDir, 'store.json'));

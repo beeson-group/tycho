@@ -7,7 +7,7 @@ import { kindOf } from '../../../../src/files/tree.ts';
 import { uncovered } from '../tree.ts';
 import { ConnectDialog } from './ConnectDialog.tsx';
 import { useDeviceExports } from './DeviceExports.tsx';
-import { ExportRow } from './ExportRow.tsx';
+import { ExportRow, NOT_STARTED } from './ExportRow.tsx';
 import { Files } from './Files.tsx';
 import { FileView, type Draft } from './FileView.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
@@ -344,7 +344,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       await api.exportAgain(projectId, jobId);
       setExportJobs((await api.listExports(projectId)).jobs);
     } catch (err) {
-      setError(failure(err, 'The export could not be started'));
+      setError(failure(err, NOT_STARTED));
     }
     return null;
   };
@@ -623,7 +623,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
             ).map(([format, name]) => (
               <div key={format}>
                 <span className="grow">{name}</span>
-                <Action run={() => triggerExport(format)} failed="The export could not be started">
+                <Action run={() => triggerExport(format)} failed={NOT_STARTED}>
                   Export
                 </Action>
               </div>

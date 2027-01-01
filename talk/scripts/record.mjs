@@ -57,7 +57,9 @@ export const FULL_RANGE = `if (!window.__canvasFrame) {
 
 export class NoEncoder extends Error {}
 
-export const refused = (reason, what = 'the backdrops') => new NoEncoder(`${reason}. Export with the option --still to keep ${what} as stills.`);
+export const hinted = (error, hint) => Object.assign(error, { hint });
+
+export const refused = (reason, what = 'the backdrops') => hinted(new NoEncoder(reason), `Export with the option --still to keep ${what} as stills.`);
 
 const HELPER = `window.__record ??= (() => {
   const style = document.createElement('style');

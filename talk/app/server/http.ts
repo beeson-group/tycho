@@ -32,6 +32,7 @@ import {
 } from './auth.ts';
 import { freeCliTokenName, MAX_TITLE } from '../convex/lib.ts';
 import { isWildcardOrigin, projectLabel, projectOrigin, type ServerConfig } from './config.ts';
+import { askToDeliver } from './deliver.ts';
 import { readTalkFolder, type Device, type OpenedFolder } from './device.ts';
 import { ExportQueue, type LaunchExport } from './exports.ts';
 import { CopyGrants, serveCopy } from './grants.ts';
@@ -1466,8 +1467,13 @@ export async function startAppServer(
           }
           const mode = body.mode === 'light' ? 'light' : 'dark';
           const to = typeof body.to === 'string' ? body.to : undefined;
-          if (to !== undefined && (!device || !isAbsolute(to) || (format !== 'pdf' && format !== 'pptx'))) {
+          if (to !== undefined && (!device || !isAbsolute(to) || (format !== 'pdf' && format !== 'pptx') || extname(to).toLowerCase() !== `.${format}`)) {
             writeJson(res, 400, { error: 'this export cannot be written to a chosen place' });
+            return;
+          }
+          const refused = to === undefined ? null : await askToDeliver(to).then(() => null, (e: Error) => e.message);
+          if (refused !== null) {
+            writeJson(res, 400, { error: refused });
             return;
           }
           const job = await exportsQueue.admit(() => store.enqueueExport(auth.tokenHash, project.id, format, mode), {

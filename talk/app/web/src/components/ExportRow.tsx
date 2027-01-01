@@ -1,6 +1,8 @@
+import { leftOutOf } from '../../../../src/left-out.ts';
 import type { ExportJob } from '../api.ts';
 import { Action } from './ui.tsx';
 
+export const NOT_STARTED = 'The export could not be started';
 const EXPORT_STATES = { queued: 'Waiting', running: 'Building' } as const;
 
 export function ExportRow({ job, href, onAgain }: { job: ExportJob; href?: string; onAgain?: () => Promise<null> }) {
@@ -19,6 +21,7 @@ export function ExportRow({ job, href, onAgain }: { job: ExportJob; href?: strin
         <p className="error">{job.error}</p>
       </details>
     );
+  const leftOut = leftOutOf(job.message);
   return (
     <div className="export">
       <div className="row">
@@ -36,6 +39,7 @@ export function ExportRow({ job, href, onAgain }: { job: ExportJob; href?: strin
         )}
         {(job.status === 'queued' || job.status === 'running') && <span className="muted">{EXPORT_STATES[job.status]}</span>}
       </div>
+      {leftOut && <p className="muted">{leftOut}</p>}
       {job.status === 'running' && (
         <div className="progress">
           <div style={{ width: `${Math.round(job.progress)}%` }} />

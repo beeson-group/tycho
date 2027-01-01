@@ -141,7 +141,6 @@ export type ExportJob = {
   message?: string;
   fileName?: string;
   error?: string;
-  withoutRecordings?: boolean;
   createdAt: number;
   updatedAt: number;
 };

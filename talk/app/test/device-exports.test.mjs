@@ -7,6 +7,7 @@ import { launch } from '../../scripts/chrome.mjs';
 import { withoutEncoder } from '../../test/helpers/without-encoder.mjs';
 import { deliver } from '../server/deliver.ts';
 import { startDeviceServer } from '../server/device-server.ts';
+import { LEFT_OUT, leftOutOf } from '../../src/left-out.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -16,7 +17,7 @@ const folder = (t) => {
   return dir;
 };
 
-async function boot(t, options = {}) {
+async function boot(t, { html, ...options } = {}) {
   const dir = folder(t);
   const [dataDir, place] = [join(dir, 'data'), join(dir, 'place')];
   mkdirSync(place);
@@ -31,6 +32,7 @@ async function boot(t, options = {}) {
     return { status: answer.status, ...(await answer.json()) };
   };
   const { project } = await ask('/api/projects', { title: 'Low Energy', template: 'blank' });
+  if (html) writeFileSync(join(dataDir, 'talks', 'talk-low-energy', 'index.html'), html);
   const exportsOf = `/api/projects/${project.id}/exports`;
   const start = (body) => ask(exportsOf, { mode: 'dark', ...body });
   const jobOf = async (id) => (await ask(exportsOf)).jobs.find((job) => job.id === id);
@@ -46,6 +48,7 @@ async function boot(t, options = {}) {
 }
 
 const DONE = ['done', 'expired', 'failed'];
+const SENTENCE = 'Something was left out.';
 
 test('an export on the device is written to the chosen place, and nothing is left in the data folder', { timeout: 120_000 }, async (t) => {
   const { start, until, left, place } = await boot(t);
@@ -60,15 +63,36 @@ test('an export on the device is written to the chosen place, and nothing is lef
   assert.deepEqual(left(), []);
 });
 
-test('an export is not written to a place that is no full path, or that is given for another format', async (t) => {
-  const { start, place } = await boot(t);
+test('an export is not written to a place that is no full path, or whose extension is not the one of the format', async (t) => {
+  const { start, place, left } = await boot(t);
+  for (const name of ['Low Energy.pptx', 'Low Energy', 'index.html', '.pdf']) assert.equal((await start({ format: 'pdf', to: join(place, name) })).status, 400, name);
+  assert.deepEqual(left(), []);
   assert.equal((await start({ format: 'pdf', to: 'Low Energy.pdf' })).status, 400);
   assert.equal((await start({ format: 'zip', to: join(place, 'Low Energy.zip') })).status, 400);
 });
 
-test('an export whose chosen folder is gone fails, and leaves no file behind', { timeout: 120_000 }, async (t) => {
+test('an export into a folder that is gone or cannot be written fails at once, with the error of the system', async (t) => {
+  let launched = 0;
+  const { start, place } = await boot(t, { launchExport: async (options) => (launched++, launch(options)) });
+  const gone = await start({ format: 'pdf', to: join(place, 'gone', 'Low Energy.pdf') });
+  assert.equal(gone.status, 400);
+  assert.match(gone.error, /ENOENT/);
+  if (process.platform !== 'win32') {
+    const locked = join(place, 'locked');
+    mkdirSync(locked, { mode: 0o500 });
+    const refused = await start({ format: 'pdf', to: join(locked, 'Low Energy.pdf') });
+    assert.equal(refused.status, 400);
+    assert.match(refused.error, /EACCES/);
+  }
+  assert.equal(launched, 0);
+});
+
+test('an export whose chosen folder is removed while it is made fails, and leaves no file behind', { timeout: 120_000 }, async (t) => {
   const { start, until, left, place } = await boot(t);
-  const { job } = await start({ format: 'pdf', to: join(place, 'gone', 'Low Energy.pdf') });
+  const folder = join(place, 'removed');
+  mkdirSync(folder);
+  const { job } = await start({ format: 'pdf', to: join(folder, 'Low Energy.pdf') });
+  rmSync(folder, { recursive: true });
   const { status, error } = await until(job.id, DONE);
   assert.equal(status, 'failed');
   assert.match(error, /ENOENT/);
@@ -76,17 +100,53 @@ test('an export whose chosen folder is gone fails, and leaves no file behind', {
   assert.deepEqual(left(), []);
 });
 
-test('a PowerPoint export without an H.264 encoder is made without recordings, and its job says so', { timeout: 240_000 }, async (t) => {
-  const { start, until, place } = await boot(t, { launchExport: withoutEncoder(launch) });
+test('a PowerPoint export without an H.264 encoder is made without recordings, and its message says so', { timeout: 240_000 }, async (t) => {
+  const { start, until, place } = await boot(t, { launchExport: withoutEncoder(launch), leftOut: SENTENCE });
   const to = join(place, 'Low Energy.pptx');
   const { job } = await start({ format: 'pptx', to });
-  const { status, error, withoutRecordings } = await until(job.id, DONE, 200_000);
+  const { status, error, message } = await until(job.id, DONE, 200_000);
   assert.notEqual(status, 'failed', error);
-  assert.equal(withoutRecordings, true);
+  assert.equal(message, `Ready to download. ${SENTENCE}`);
   const file = readFileSync(to);
   assert.equal(file.subarray(0, 2).toString(), 'PK');
   assert.equal(file.includes('.mp4'), false);
   assert.equal(file.includes('ppt/slides/slide1.xml'), true);
+});
+
+test('while there is no sentence for it, a PowerPoint export without an H.264 encoder fails with the reason, and names no option of the command line', { timeout: 240_000 }, async (t) => {
+  const { start, until, left, place } = await boot(t, { launchExport: withoutEncoder(launch), leftOut: '' });
+  const { job } = await start({ format: 'pptx', to: join(place, 'Low Energy.pptx') });
+  const { status, error } = await until(job.id, DONE, 200_000);
+  assert.equal(status, 'failed');
+  assert.match(error, /H\.264/);
+  assert.doesNotMatch(error, /--still/);
+  assert.deepEqual([readdirSync(place), left()], [[], []]);
+});
+
+const SCENES = readFileSync(join(REPO_ROOT, 'test', 'pages', 'viewer-webgl-never.html'), 'utf8').replaceAll('../../theme/', 'theme/').replace(`location.hash === '#/0/0' && true`, 'true');
+test('the message of a PDF says that scenes were left out when WebGL is off', { timeout: 240_000 }, async (t) => {
+  const { start, until, place } = await boot(t, { html: SCENES, leftOut: SENTENCE });
+  const { job } = await start({ format: 'pdf', to: join(place, 'Low Energy.pdf') });
+  const { status, error, message } = await until(job.id, DONE, 200_000);
+  assert.notEqual(status, 'failed', error);
+  assert.equal(message, `Ready to download. ${SENTENCE}`);
+});
+
+test('a PowerPoint export fails when WebGL is off, and names no option of the command line', { timeout: 240_000 }, async (t) => {
+  const { start, until, place } = await boot(t, { html: SCENES });
+  const { job } = await start({ format: 'pptx', to: join(place, 'Low Energy.pptx') });
+  const { status, error } = await until(job.id, DONE, 200_000);
+  assert.equal(status, 'failed');
+  assert.match(error, /the scene on the slide/);
+  assert.doesNotMatch(error, /--still/);
+});
+
+test('the sentence on what was left out is read from the message of an export, and is not shown while it is not chosen', () => {
+  assert.equal(leftOutOf(`Ready to download. ${SENTENCE}`, SENTENCE), SENTENCE);
+  assert.equal(leftOutOf('Ready to download.', SENTENCE), '');
+  assert.equal(leftOutOf(undefined, SENTENCE), '');
+  assert.equal(leftOutOf('Ready to download.', ''), '');
+  assert.equal(leftOutOf(`Ready to download. ${LEFT_OUT}`), LEFT_OUT);
 });
 
 test('a server on the device that closes during an export ends its browser and leaves no file behind', { timeout: 120_000 }, async (t) => {

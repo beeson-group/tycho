@@ -1034,7 +1034,7 @@ textarea.field {
   display: none;
 }
 
-.export > .error {
+.export > p {
   margin: 4px 0;
   overflow-wrap: anywhere;
 }

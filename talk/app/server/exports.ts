@@ -194,8 +194,8 @@ function refuseNetwork(external: string[]): void {
   if (external.length) throw new Error(`This export would fetch from the network at show time, so it was not made.${listed('addresses need the network at show time', external)} Put these files into the project and link them from there.`);
 }
 
-export function readyMessage(missing: string[], external: string[]): string {
-  return `Ready to download.${listed('files could not be included', missing)}${listed('addresses need the network at show time', external)}`;
+export function readyMessage(missing: string[], external: string[], leftOut = ''): string {
+  return `Ready to download.${listed('files could not be included', missing)}${listed('addresses need the network at show time', external)}${leftOut && ` ${leftOut}`}`;
 }
 
 async function writePieces(path: string, size: number, piece: (at: number, length: number) => Promise<Buffer>): Promise<void> {
@@ -224,6 +224,8 @@ export type Program = { command: string; args: string[] };
 export type LaunchExport = (options: { wholeFrames?: boolean; proxy: string; program?: Program; low?: boolean }) => Promise<Browser>;
 
 type Progress = (progress: number, message: string) => Promise<unknown>;
+
+const LEFT_OUT_SCENES = `document.querySelectorAll('tycho-viewer, [data-left-out]').length`;
 
 async function blockNetwork(page: { send: (method: string, params?: Record<string, unknown>) => Promise<unknown> }): Promise<void> {
   await page.send('Network.enable');
@@ -449,29 +451,31 @@ export class ExportQueue {
       const progress = (progress: number, message: string) =>
         ended.signal.aborted ? Promise.resolve() : this.store.updateExportJob(job.id, { status: 'running', progress, message });
       let withoutRecordings = false;
-      const render = async () => {
+      const { leftOut } = this.config;
+      const render = async (): Promise<number> => {
         if (job.format === 'pdf') return this.renderPdf(job, deck, open, progress, outPath);
         try {
-          await this.renderPptx(job, task.still === true, deck, open, progress, outPath);
+          return await this.renderPptx(job, task.still === true, deck, open, progress, outPath);
         } catch (e) {
-          if (!(e instanceof NoEncoder)) throw e;
+          if (!leftOut || !(e instanceof NoEncoder)) throw e;
           withoutRecordings = true;
-          await this.renderPptx(job, true, deck, open, progress, outPath);
+          return this.renderPptx(job, true, deck, open, progress, outPath);
         }
       };
       const seconds = Math.round(this.config.exportTimeoutMs / 1000);
-      await deadline(
+      const scenes = await deadline(
         render(),
         this.config.exportTimeoutMs,
         stop,
         `the export did not finish within ${seconds} s, hence it was stopped`,
       );
-      const message = readyMessage([], await externalOf(root, html, resolved.overlays));
+      const message = readyMessage([], await externalOf(root, html, resolved.overlays), withoutRecordings || scenes ? leftOut : '');
+      if (scenes) this.log(`export ${job.id}: ${scenes} scenes were left out`);
       if (task.to !== undefined) {
         await deliver(outPath, task.to, ended.signal);
         rmSync(outDir, { recursive: true, force: true });
       }
-      await this.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName, message, ...(withoutRecordings ? { withoutRecordings } : {}) });
+      await this.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName, message });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       this.log(`export ${job.id} failed: ${message}`);
@@ -487,7 +491,7 @@ export class ExportQueue {
     }
   }
 
-  private async renderPdf(job: ExportJobRecord, deck: Staged, open: () => Promise<Browser>, progress: Progress, outPath: string): Promise<void> {
+  private async renderPdf(job: ExportJobRecord, deck: Staged, open: () => Promise<Browser>, progress: Progress, outPath: string): Promise<number> {
     await progress(30, `Rendering ${job.mode} mode PDF in Chrome`);
     const browser = await open();
     try {
@@ -497,7 +501,9 @@ export class ExportQueue {
       const pdf = await page.pdf();
       const limit = this.config.exportMaxBytes;
       if (pdf.length > limit) throw new Error(`the PDF is ${pdf.length} bytes, over ${limit}, the limit of TYCHO_TALK_EXPORT_MAX_BYTES`);
+      const scenes = number(await page.evaluate(LEFT_OUT_SCENES));
       writeFileSync(outPath, pdf);
+      return scenes;
     } finally {
       await browser.close();
     }
@@ -510,7 +516,7 @@ export class ExportQueue {
     open: (options?: { wholeFrames?: boolean }) => Promise<Browser>,
     progress: Progress,
     outPath: string,
-  ): Promise<void> {
+  ): Promise<number> {
     const { exportMaxBytes: limit, exportSize: size } = this.config;
     let captured = 0;
     const keep = (bytes: number) => {
@@ -601,6 +607,7 @@ export class ExportQueue {
       }
       await progress(95, 'Writing PowerPoint file');
       writeFileSync(outPath, pptx(slides));
+      return number(await page.evaluate(LEFT_OUT_SCENES));
     } finally {
       await browser.close();
     }

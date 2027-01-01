@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
+import { leftOutOf } from '../../../../src/left-out.ts';
 import { api, type ExportJob } from '../api.ts';
 import { chooseExport, type Desktop } from '../desktop.ts';
-import { WITHOUT_RECORDINGS } from '../desktop-labels.ts';
-import { ExportRow } from './ExportRow.tsx';
+import { ExportRow, NOT_STARTED } from './ExportRow.tsx';
 import { failure, useLatest } from './ui.tsx';
 
 const STARTED = 'tycho-talk-exports';
@@ -33,8 +33,9 @@ export function useDeviceExports(projectId: string, { tell, fail }: { tell: (tex
     keep(ids.filter((id) => !ended.some((job) => job.id === id)));
     setPlaces((before) => placed(before, own.filter(pending).sort((a, b) => a.createdAt - b.createdAt)));
     const failed = ended.find((job) => job.error);
+    const leftOut = ended.map((job) => leftOutOf(job.message)).find(Boolean);
     if (failed?.error) fail(failed.error);
-    else if (WITHOUT_RECORDINGS && ended.some((job) => job.withoutRecordings)) tell(WITHOUT_RECORDINGS);
+    else if (leftOut) tell(leftOut);
   });
 
   useEffect(() => void look.current().catch(() => {}), [projectId]);
@@ -52,7 +53,7 @@ export function useDeviceExports(projectId: string, { tell, fail }: { tell: (tex
       keep([...started(), job.id]);
       await look.current();
     } catch (err) {
-      fail(failure(err, 'The export could not be started'));
+      fail(failure(err, NOT_STARTED));
     }
   };
 

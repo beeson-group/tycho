@@ -17,4 +17,7 @@ app/.data/
 /theme/vendor/*
 !/theme/vendor/agent-icons/
 !/theme/vendor/latin-modern/
+!/theme/vendor/mp-tikz-wasm/
+/theme/vendor/mp-tikz-wasm/*
+!/theme/vendor/mp-tikz-wasm/LICENSE
 dist/

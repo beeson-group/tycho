@@ -6,12 +6,19 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 
+const ENGINE = 'theme/vendor/mp-tikz-wasm';
+function linkEngine(root) {
+  mkdirSync(join(root, 'theme/vendor'), { recursive: true });
+  symlinkSync(resolve(ENGINE), join(root, ENGINE), 'junction');
+}
+
 test('the Latin Modern faces, which are committed, are kept when the vendor script is run, and the TyCHO runtime is copied from its npm package', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-vendor-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'scripts'));
   cpSync(resolve('scripts/vendor.mjs'), join(root, 'scripts/vendor.mjs'));
   symlinkSync(resolve('node_modules'), join(root, 'node_modules'), 'junction');
+  linkEngine(root);
   const runtime = join(root, 'theme/vendor/tycho/tycho.js');
   mkdirSync(join(root, 'theme/vendor/tycho'), { recursive: true });
   writeFileSync(runtime, '');
@@ -33,6 +40,7 @@ test('three.js is bundled into a classic script that defines THREE, with its lic
   mkdirSync(join(root, 'scripts'));
   cpSync(resolve('scripts/vendor.mjs'), join(root, 'scripts/vendor.mjs'));
   symlinkSync(resolve('node_modules'), join(root, 'node_modules'), 'junction');
+  linkEngine(root);
 
   execFileSync(process.execPath, [join(root, 'scripts/vendor.mjs')]);
 
@@ -56,6 +64,7 @@ test('the math font named in theme/mathjax-config.js is vendored with its licens
   mkdirSync(join(root, 'scripts'));
   cpSync(resolve('scripts/vendor.mjs'), join(root, 'scripts/vendor.mjs'));
   symlinkSync(resolve('node_modules'), join(root, 'node_modules'), 'junction');
+  linkEngine(root);
 
   execFileSync(process.execPath, [join(root, 'scripts/vendor.mjs')]);
 

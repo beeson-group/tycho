@@ -96,6 +96,15 @@ const OTHER_KEYS: Record<string, string> = {
   ArrowRight: 'Right Arrow', PageUp: 'Page Up', PageDown: 'Page Down',
 };
 
+const ELECTRON_KEYS: Record<string, string> = { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', Enter: 'Return', '+': 'Plus' };
+
+export function accelerator(value: KeyString, platform: Platform): string {
+  const c = parseKey(value, platform);
+  const key = c.key.length === 1 ? c.key.toUpperCase() : c.key;
+  const meta = platform === 'mac' ? 'Command' : 'Meta';
+  return [c.meta && meta, c.ctrl && 'Control', c.alt && 'Alt', c.shift && 'Shift', ELECTRON_KEYS[key] ?? key].filter(Boolean).join('+');
+}
+
 export function display(value: KeyString, platform: Platform): string {
   const c = parseKey(value, platform);
   const key = c.key.length === 1 ? c.key.toUpperCase() : c.key;

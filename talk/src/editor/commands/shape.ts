@@ -314,14 +314,12 @@ export function install(app: App): void {
   });
 
   const some = (a: App) => ready(a) && selectedShapes(a).length > 0;
-  const shapeMenu = (group: string, order: number) => ({ bar: 'Format', group, order, submenu: 'Shape' });
-  const family = (prefix: string, list: [string, string, string | null][], undo: string, group: string, at: number, only?: (el: Element, id: string) => boolean, read = (el: Element) => choiceOf(el, list)) =>
-    list.forEach(([id, label], i) => {
+  const family = (prefix: string, list: [string, string, string | null][], undo: string, only?: (el: Element, id: string) => boolean, read = (el: Element) => choiceOf(el, list)) =>
+    list.forEach(([id, label]) => {
       const fit = (a: App) => some(a) && (!only || selectedShapes(a).every((el) => only(el, id)));
       c.define({
         id: `shape.${prefix}.${id}`,
         label,
-        menu: shapeMenu(group, at + i),
         enabled: fit,
         checked: (a) => fit(a) && selectedShapes(a).every((el) => read(el) === id),
         undoable: true,
@@ -332,16 +330,15 @@ export function install(app: App): void {
         },
       });
     });
-  family('tone', shapeTones(), 'Shape Color', 'shape-tone', 80);
-  family('fill', FILLS, 'Shape Fill', 'shape-fill', 90);
+  family('tone', shapeTones(), 'Shape Color');
+  family('fill', FILLS, 'Shape Fill');
   const translucent = (el: Element) => el.classList.contains('fill-translucent');
-  family('weight', WEIGHTS, 'Outline', 'shape-weight', 100, (el, id) => id !== '3' || !translucent(el), (el) => (translucent(el) && choiceOf(el, WEIGHTS) === '3' ? 'none' : choiceOf(el, WEIGHTS)));
-  family('corner', CORNERS, 'Corners', 'shape-corner', 110, (el) => el.classList.contains('rounded'));
-  SHAPE_KINDS.forEach(([kind, label], i) => {
+  family('weight', WEIGHTS, 'Outline', (el, id) => id !== '3' || !translucent(el), (el) => (translucent(el) && choiceOf(el, WEIGHTS) === '3' ? 'none' : choiceOf(el, WEIGHTS)));
+  family('corner', CORNERS, 'Corners', (el) => el.classList.contains('rounded'));
+  SHAPE_KINDS.forEach(([kind, label]) => {
     c.define({
       id: `shape.kind.${kind}`,
       label,
-      menu: shapeMenu('shape-kind', 120 + i),
       enabled: some,
       checked: (a) => some(a) && selectedShapes(a).every((el) => kindOf(el) === kind),
       undoable: true,

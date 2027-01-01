@@ -266,7 +266,7 @@ export function install(client: Client): void {
     if (soonest < Infinity) timer = window.setTimeout(schedule, soonest - now + 20);
   }
 
-  app.onRefresh(['content', 'selection', 'slide', 'structure'], schedule);
+  app.onRefresh(['content', 'selection', 'slide', 'structure', 'live'], schedule);
   app.deck()?.on('resize', schedule);
   client.on('resolved', schedule);
   client.on('ended', () => {

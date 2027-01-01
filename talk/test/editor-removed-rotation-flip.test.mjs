@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, state, type, undo } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, showPane, state, type, undo } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-removed-rotation-flip.html';
 const SOURCE = readFileSync(DECK, 'utf8');
@@ -208,13 +208,12 @@ test('the editor has no command, no menu entry, no key, and no handle for a rota
   await pick(page);
   for (const id of REMOVED) await assert.rejects(state(page, id), new RegExp(`there is no command ${id.replace('.', '\\.')}`));
   if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent === 'Arrange').click()`);
-  await frames(page);
+  await showPane(page, 'arrange');
   const words = await page.evaluate(`(() => {
     const walk = (items) => items.flatMap((i) => i.command ? [window.BeesonEditor.state(i.command).label] : i.items ? [i.label, ...walk(typeof i.items === 'function' ? i.items() : i.items)] : i.label ? [i.label] : []);
     return { menu: walk(window.BeesonEditorShell.menuItems('Arrange')), panel: document.querySelector('.beeson-edit-inspector').innerText.split('\\n').map((l) => l.trim()).filter(Boolean) };
   })()`);
-  assert.ok(words.menu.includes('Reset Position') && words.panel.includes('Reset Size'), js(words));
+  assert.ok(words.menu.includes('Reset Position') && words.panel.includes('Width'), js(words));
   await exec(page, 'help.keys');
   await page.waitFor(`document.querySelectorAll('.beeson-edit-keys .row').length > 20`);
   const keys = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-keys .row')].map((r) => r.textContent)`);

@@ -78,7 +78,7 @@ async function styledIn(page, run) {
     text += part.base64Encoded ? Buffer.from(part.data, 'base64').toString('utf8') : part.data;
     eof = part.eof;
   }
-  return JSON.parse(text).traceEvents.filter((e) => e.name === 'UpdateLayoutTree').reduce((n, e) => n + e.args.elementCount, 0);
+  return JSON.parse(text).traceEvents.filter((e) => e.name === 'UpdateLayoutTree' && 'elementCount' in e.args).reduce((n, e) => n + e.args.elementCount, 0);
 }
 
 test('only the pictures in view of the list of changed slides are styled when History opens, and no row moves when the list is scrolled', { timeout: 300_000 }, async (t) => {

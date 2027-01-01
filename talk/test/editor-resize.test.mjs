@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, click, clickText, drag, press, render, saveAndReopen, selectFigure, selectPicture, state, type, undo } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, press, render, saveAndReopen, selectFigure, selectPicture, showPane, state, type, undo } from './helpers/editor.mjs';
 
 describe('pictures displayed at the size written', () => {
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -107,11 +107,7 @@ describe('pictures displayed at the size written', () => {
   }
 
   async function arrange(page) {
-    if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-    await sleep(50);
-    const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('${PANEL} button')].find((b) => [b.textContent.trim(), b.title, b.getAttribute('aria-label')].includes('Arrange')); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    await clickText(page, at);
-    await sleep(50);
+    await showPane(page, 'arrange');
     return sizeFields(page);
   }
   const sizeFields = (page) => page.evaluate(`(() => {
@@ -1098,16 +1094,13 @@ describe('locked figure menus, code line steps, and readouts', () => {
     assert.ok(m, `the readout ${text} does not give x and y`);
     return { x: m[1], y: m[2] };
   };
-  const arrangeTab = (page) => page.evaluate(`[...document.querySelectorAll('#beeson-edit-panel-format button')].find((b) => b.textContent.trim() === 'Arrange')?.click()`);
-
   for (const platform of ['other']) {
     test(`a figure moved by a drag or a nudge shows the same x and y in its readout and in the fields, and a typed X moves it there (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       await click(page, IMG);
       await frames(page);
       assert.deepEqual(await page.evaluate(`window.BeesonEditor.selection().map((e) => e.tagName)`), ['FIGURE']);
-      await arrangeTab(page);
-      await frames(page);
+      await showPane(page, 'arrange');
       const start = await cornerOf(page);
       assert.deepEqual(await positionOf(page), { x: String(start.x), y: String(start.y) }, 'the fields do not give the position of the figure in place');
       const img = await page.evaluate(`(() => { const r = [...document.querySelectorAll(${js(IMG)})].map((e) => e.getBoundingClientRect()).find((b) => b.width); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
@@ -1150,8 +1143,7 @@ describe('locked figure menus, code line steps, and readouts', () => {
       const m = await page.evaluate(`(() => { const s = document.querySelector('.reveal .slides'); const r = s.getBoundingClientRect(), k = r.width / s.offsetWidth; return { x: r.left + 550 * k, y: r.top + 903 * k }; })()`);
       await click(page, m);
       await frames(page);
-      await arrangeTab(page);
-      await frames(page);
+      await showPane(page, 'arrange');
       const { drag } = await import('./helpers/editor.mjs');
       await drag(page, m, { dx: 60, dy: -40, hold: true });
       await frames(page);

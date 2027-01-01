@@ -54,11 +54,9 @@ async function sizeAndPosition(app: App): Promise<void> {
   showFormat(app, 'arrange');
   for (let i = 0; i < 3; i++) {
     const panel = document.getElementById('beeson-edit-panel-format');
-    const field = ['width', 'x'].map((n) => panel?.querySelector<HTMLInputElement>(`#beeson-edit-num-${n}`)).find((f) => f && !f.disabled);
-    if (field) {
+    for (const field of panel?.querySelectorAll<HTMLInputElement>('.ed-places input') ?? []) {
       field.focus();
-      field.select();
-      return;
+      if (document.activeElement === field) return field.select();
     }
     await frame();
   }

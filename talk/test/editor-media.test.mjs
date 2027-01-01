@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { click, frames, press, render, state, undo } from './helpers/editor.mjs';
+import { click, frames, panes, press, render, state, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -348,7 +348,7 @@ for (const platform of PLATFORMS) {
     const page = await mediaPage(platform, slideWith('<figure class="figure-box fragment"'));
     await click(page, await centerOf(page, '.reveal section.present figure.figure-box > img'));
     await frames(page);
-    assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane ?? null`), 'image');
+    assert.deepEqual(await panes(page), ['image', 'arrange']);
     const shown = (await shownFrom(page, '.reveal section.present figure.figure-box > img')).length;
     assert.equal(shown, 2);
     const dark = await page.evaluate(`getComputedStyle(document.querySelector('.reveal section.present figure.figure-box > img.for-dark')).display !== 'none'`);
@@ -375,7 +375,7 @@ for (const platform of PLATFORMS) {
     const base = await render(page);
     await click(page, await centerOf(page, '.reveal section.present .figure-box > video'));
     await frames(page);
-    assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane ?? null`), 'video');
+    assert.deepEqual(await panes(page), ['video', 'arrange']);
     await tap(page, 'Capture Poster');
     await waitText(page, 'poster="videos/clip-dark-2.png"');
     const captured = base.replace(CLIP, CLIP.replace('poster="../../videos/clip-dark.png"', 'poster="videos/clip-dark-2.png"'));

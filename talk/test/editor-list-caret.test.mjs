@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, captured, center, click, clickText, frames, press, render, saveAndReopen, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, captured, center, click, clickText, frames, press, render, saveAndReopen, showPane, type, typeKeys } from './helpers/editor.mjs';
 
 describe('list styles and the space after the caret', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -452,20 +452,12 @@ describe('the caret after undo of Return or typing', () => {
 
   const START = '.beeson-edit-inspector input[name="Start at"]';
 
-  async function showTab(page, name) {
-    if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-    await wait(page);
-    const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === ${js(name)}); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    if (at) await clickText(page, at);
-    await wait(page);
-  }
-
   for (const platform of ['other']) {
     test(`Return in Start at with the shown number keeps the start of a cut-off list, in one entry (${platform})`, async (t) => {
       const page = await load(t, platform, LISTS, 0);
       const cut = await cutAfterBravo(page);
       await clickText(page, await pointOf(page, 'Charlie'));
-      await showTab(page, 'Text');
+      await showPane(page, 'text');
       assert.equal(await page.evaluate(`document.querySelector(${js(START)}).value`), '3');
       await click(page, START, { count: 3 });
       await type(page, '3');
@@ -495,7 +487,7 @@ describe('the caret after undo of Return or typing', () => {
   test('Start at takes 0 and negative numbers, from the field and from its arrows, and the deck counts from them', async (t) => {
     const page = await load(t, 'mac', LISTS, 0);
     await clickText(page, await pointOf(page, 'Alpha'));
-    await showTab(page, 'Text');
+    await showPane(page, 'text');
     assert.equal(await page.evaluate(`document.querySelector(${js(START)}).value`), '1');
     await click(page, START, { count: 3 });
     await type(page, '0');
@@ -785,14 +777,6 @@ describe('pastes with blank lines, and undo of Return', () => {
 
   const START = '.beeson-edit-inspector input[name="Start at"]';
 
-  async function showTab(page, name) {
-    if (!(await page.evaluate(`window.BeesonEditor.state('shell.format').checked`))) await exec(page, 'shell.format');
-    await wait(page);
-    const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === ${js(name)}); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    if (at) await clickText(page, at);
-    await wait(page);
-  }
-
   async function typedStart(page, value) {
     await caretIn(page, 'Bravo');
     await press(page, 'Enter');
@@ -801,7 +785,7 @@ describe('pastes with blank lines, and undo of Return', () => {
     const cut = await render(page);
     assert.ok(cut.includes('<ol start="3">\n    <li>Charlie</li>'));
     await clickText(page, await page.evaluate(`(() => { const r = ${find('Charlie')}.getClientRects()[0]; return { x: r.left + 30, y: r.top + r.height / 2 }; })()`));
-    await showTab(page, 'Text');
+    await showPane(page, 'text');
     assert.equal(await page.evaluate(`document.querySelector(${js(START)}).value`), '3');
     await click(page, await page.evaluate(`(() => { const r = document.querySelector(${js(START)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`), { count: 3 });
     await type(page, value);

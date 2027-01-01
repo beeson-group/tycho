@@ -6,6 +6,8 @@ import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, center, click, clickText, frames, press, render, saveAndReopen, state } from './helpers/editor.mjs';
 
 const PANEL = '#beeson-edit-panel-format';
+const STEP = `${PANEL} [aria-label="Step of the color"]`;
+const COLORS = `${PANEL} [aria-label="Color at a Step"]`;
 const LEAD = 'LaTeX in equation boxes.';
 const SPANNED = 'LaTeX in <span class="hl-equation-boxes">equation boxes</span>.';
 const STEP2 = '<p class="fragment" data-fragment-index="2">';
@@ -58,7 +60,7 @@ async function selectWords(page, words) {
 
 async function textPane(page) {
   if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-  await page.waitFor(`!!document.querySelector('${PANEL} [aria-label="Step of the color"]')`);
+  await page.waitFor(`!!document.querySelector('${STEP}')`);
 }
 
 async function choose(page, label) {
@@ -69,6 +71,7 @@ async function choose(page, label) {
   await frames(page);
 }
 
+const colors = (page) => page.evaluate(`[...document.querySelectorAll('${COLORS} button')].filter((b) => b.checkVisibility() && !b.disabled).map((b) => b.title)`);
 const listed = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-colored li')].map((l) => l.querySelector('.sym').textContent + ': ' + l.querySelector('.at').textContent)`);
 
 let saves = 0;
@@ -89,12 +92,11 @@ for (const platform of ['other']) {
     const page = await open(t, platform);
     await selectWords(page, 'equation boxes');
     await textPane(page);
-    assert.equal(await page.evaluate(`document.querySelector('${PANEL} [aria-label="Step of the color"]').textContent`), 'From the Start');
-    await click(page, `${PANEL} [aria-label="Step of the color"]`);
+    assert.equal(await page.evaluate(`document.querySelector('${STEP}').textContent`), 'From the Start');
+    await click(page, STEP);
     await choose(page, 'Step 2');
-    const dimmed = await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-swatches button:disabled')].map((b) => b.title)`);
-    assert.deepEqual(dimmed, ['Text', 'Subtle', 'Muted']);
-    await click(page, `${PANEL} .ed-swatches [data-command="text.tone.violet"]`);
+    assert.deepEqual(await colors(page), ['Accent', 'Violet', 'Blue', 'Red']);
+    await click(page, `${COLORS} [aria-label="Violet"]`);
     await page.waitFor(`!!Reveal.getCurrentSlide().querySelector('span.hl-equation-boxes')`);
     await byteExact(page, [
       [LEAD, SPANNED],
@@ -108,7 +110,9 @@ for (const platform of ['other']) {
     await roundTrip(page);
     await selectWords(page, 'equation');
     await textPane(page);
-    await page.waitFor(`!!document.querySelector('${PANEL} .ed-colored button')`);
+    await click(page, STEP);
+    await choose(page, 'Step 2');
+    assert.deepEqual(await listed(page), ['equation boxes: Violet, Step 2']);
     await click(page, `${PANEL} .ed-colored button`);
     await page.waitFor(`!Reveal.getCurrentSlide().querySelector('span.hl-equation-boxes')`);
     await byteExact(page, [
@@ -123,9 +127,9 @@ test('the remove button of words colored at a step is named after the words and 
   const page = await open(t, 'other');
   await selectWords(page, 'equation boxes');
   await textPane(page);
-  await click(page, `${PANEL} [aria-label="Step of the color"]`);
+  await click(page, STEP);
   await choose(page, 'Step 2');
-  await click(page, `${PANEL} .ed-swatches [data-command="text.tone.violet"]`);
+  await click(page, `${COLORS} [aria-label="Violet"]`);
   await page.waitFor(`!!Reveal.getCurrentSlide().querySelector('span.hl-equation-boxes')`);
   await selectWords(page, 'equation');
   await page.waitFor(`document.querySelectorAll('${PANEL} .ed-colored li').length === 1`);
@@ -136,9 +140,9 @@ test('a step chosen for the words of one slide is not kept for the words of anot
   const page = await open(t, 'mac');
   await selectWords(page, 'equation boxes');
   await textPane(page);
-  await click(page, `${PANEL} [aria-label="Step of the color"]`);
+  await click(page, STEP);
   await choose(page, 'Step 2');
-  await page.waitFor(`document.querySelector('${PANEL} [aria-label="Step of the color"]').textContent.startsWith('Step 2')`);
+  await page.waitFor(`document.querySelector('${STEP}').textContent.startsWith('Step 2')`);
   const n = await page.evaluate(`Reveal.getSlides().findIndex((s, i) => i !== Reveal.getIndices().h && !!s.querySelector(':scope > p') && !s.querySelector('.fragment'))`);
   await page.evaluate(`Reveal.slide(${n})`);
   await page.waitFor(`Reveal.getIndices().h === ${n}`);
@@ -146,8 +150,8 @@ test('a step chosen for the words of one slide is not kept for the words of anot
   await selectWords(page, words);
   await textPane(page);
   await frames(page);
-  assert.equal(await page.evaluate(`document.querySelector('${PANEL} [aria-label="Step of the color"]').textContent`), 'From the Start');
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-swatches button:disabled')].map((b) => b.title)`), []);
+  assert.equal(await page.evaluate(`document.querySelector('${STEP}').textContent`), 'From the Start');
+  assert.deepEqual(await colors(page), []);
 });
 
 test('after a color at a new step, the next color is set at the step that was made', async (t) => {
@@ -155,22 +159,22 @@ test('after a color at a new step, the next color is set at the step that was ma
   const n = await page.evaluate(`Reveal.getSlides().findIndex((s) => s.querySelector('h2')?.textContent === 'Figures are first class citizens, too')`);
   await page.evaluate(`Reveal.slide(${n})`);
   await page.waitFor(`Reveal.getIndices().h === ${n}`);
-  const button = `document.querySelector('${PANEL} [aria-label="Step of the color"]')`;
+  const button = `document.querySelector('${STEP}')`;
   const colored = `Reveal.getCurrentSlide().querySelector('[data-highlight="hl-matplotlib-figure"]')`;
   await selectWords(page, 'matplotlib figure');
   await textPane(page);
-  await click(page, `${PANEL} [aria-label="Step of the color"]`);
+  await click(page, STEP);
   await choose(page, 'New Step');
   await page.waitFor(`${button}.textContent.startsWith('New Step')`);
-  await click(page, `${PANEL} .ed-swatches [data-command="text.tone.violet"]`);
+  await click(page, `${COLORS} [aria-label="Violet"]`);
   await page.waitFor(`${colored}?.dataset.tone === 'violet'`);
   await page.waitFor(`/^Step \\d/.test(${button}.textContent)`);
-  await page.waitFor(`document.querySelector('${PANEL} .ed-swatches [data-command="text.tone.violet"]').getAttribute('aria-pressed') === 'true'`);
+  await page.waitFor(`document.querySelector('${COLORS} [aria-label="Violet"]').getAttribute('aria-pressed') === 'true'`);
   await selectWords(page, 'matplotlib figure');
-  await click(page, `${PANEL} .ed-swatches [data-command="text.tone.red"]`);
+  await click(page, `${COLORS} [aria-label="Red"]`);
   await page.waitFor(`${colored}?.dataset.tone === 'red'`);
   assert.match(await page.evaluate(`${button}.textContent`), /^Step \d/);
-  assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-swatches [data-command="text.tone.red"]').getAttribute('aria-pressed')`), 'true');
+  assert.equal(await page.evaluate(`document.querySelector('${COLORS} [aria-label="Red"]').getAttribute('aria-pressed')`), 'true');
   assert.deepEqual(page.errors, []);
 });
 

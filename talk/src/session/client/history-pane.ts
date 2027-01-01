@@ -1,9 +1,9 @@
 import { parseVersion, VERSION_NAME_MAX, type HistoryAnswer, type RestoreAnswer, type Restored, type Version, type VersionInfo } from '../protocol.ts';
-import { placesOf, withSlide, type SlideChange } from '../decks.ts';
+import { placesOf, withSlide } from '../decks.ts';
 import type { Client } from './client.ts';
 import { make, style } from './dom.ts';
-import { ChangesBox, CHANGES_CSS, type Change, type Changes, type ChangeKind, type State } from './history-changes.ts';
-import { Compare, type Opened } from './history-compare.ts';
+import { ChangesBox, CHANGES_CSS, messageFor, type Change, type Changes, type ChangeKind, type State } from './history-changes.ts';
+import { Compare, type Choice, type Opened } from './history-compare.ts';
 import { installGithub } from './history-github.ts';
 import type { HistoryEntry, HistoryHost, HistoryPane } from './history.ts';
 import { Timeline, TIMELINE_CSS } from './history-timeline.ts';
@@ -12,6 +12,7 @@ import { dayLabel, timeOf, whenOf } from './labels.ts';
 
 const RESTORE_WAIT = 5000;
 const RETRIES = 4;
+const USES: Record<Choice, 'github' | 'current'> = { other: 'github', mine: 'current' };
 
 const STYLE = `
 html.beeson-history :is(.beeson-edit-top, .beeson-edit-menubar, .beeson-edit-pane, .beeson-edit-sorter, .beeson-edit-objects, .beeson-edit-bottom) { opacity: 0.45; }
@@ -44,12 +45,13 @@ function install(client: Client, host: HistoryHost): HistoryPane {
   let view: GitView | null = null;
   let gitError = '';
   let reading: Promise<void> | null = null;
-  let again: { fetch: boolean } | null = null;
+  let next: { fetch: boolean; read: Promise<void> } | null = null;
   let on = false;
   let loaded = false;
   let selected: Selected | null = null;
-  let start: number | undefined;
-  let meeting = 0;
+  let start: { slide: number } | undefined;
+  const picks = new Map<number, Choice>();
+  let pickedFrom = '';
   let previewing = false;
   let shownTime: number | null = null;
   let midnight = 0;
@@ -91,23 +93,26 @@ function install(client: Client, host: HistoryHost): HistoryPane {
   }
 
   function load(fetch: boolean): Promise<void> {
-    if (reading) {
-      again = { fetch: fetch || !!again?.fetch };
-      return reading;
+    if (!reading) return (reading = read(fetch).finally(() => (reading = null)));
+    if (next) next.fetch ||= fetch;
+    else {
+      const wait = reading.catch(() => {}).then(() => {
+        const { fetch } = next!;
+        next = null;
+        return load(fetch);
+      });
+      next = { fetch, read: wait };
     }
-    reading = (async () => {
-      for (let next: { fetch: boolean } | null = { fetch }; next; ) {
-        again = null;
-        await Promise.all([loadVersions(), loadGit(next.fetch)]);
-        await loadBase();
-        loaded = true;
-        box.linked = !!view?.linked;
-        box.count();
-        render();
-        next = again;
-      }
-    })().finally(() => (reading = null));
-    return reading;
+    return next.read;
+  }
+
+  async function read(fetch: boolean): Promise<void> {
+    await Promise.all([loadVersions(), loadGit(fetch)]);
+    await loadBase();
+    loaded = true;
+    box.linked = !!view?.linked;
+    box.count();
+    render();
   }
 
   async function loadVersions(): Promise<void> {
@@ -126,6 +131,9 @@ function install(client: Client, host: HistoryHost): HistoryPane {
       const was = view;
       view = await git<GitView>('load', { fetch });
       if (!fetch && was?.fetchError && was.repo === view.repo) Object.assign(view, { fetchError: was.fetchError, offline: was.offline });
+      const met = view.conflicts;
+      if (met ? met.sha !== pickedFrom : !view.behind) picks.clear();
+      if (met) pickedFrom = met.sha;
       gitError = '';
     } catch (e) {
       gitError = e instanceof Error ? e.message : String(e);
@@ -177,23 +185,25 @@ function install(client: Client, host: HistoryHost): HistoryPane {
 
   function changesOf(): Changes {
     const files = (view?.linked ? view.changes : []).filter((f) => f.path !== 'index.html' || box.outside).map((f) => ({ path: f.path, kind: kindOf(f.status) }));
-    const conflicts = view?.conflicts ? box.conflicts(view.conflicts) : [];
+    const conflicts = view?.conflicts ? box.conflicts(view.conflicts, picks) : [];
     const met = new Set(conflicts.map((c) => c.slide));
     return { slides: [...conflicts, ...box.slides.filter((c) => !met.has(c.slide))].sort((a, b) => a.number - b.number), files };
   }
 
-  function stateOf({ slides, files }: Changes): State {
-    const some = slides.length + files.length > 0;
+  function stateOf(changes: Changes): State {
+    const some = changes.slides.length + changes.files.length > 0;
     if (host.git() && !view) return { label: 'Commit and Sync', line: gitError, error: true, run: null, typed: true };
     if (!view?.linked) return { label: 'Tag Version', line: '', run: some ? tag : null, typed: true };
-    const n = view.conflicts?.slides.length ?? 0;
-    if (n) return { label: 'Resolve', line: plural(n, 'conflict'), run: async () => resolve(), typed: false };
-    const commit = (message: string) => act('commit', { message, sync: true });
+    const met = view.conflicts?.slides ?? [];
+    const message = met.length || picks.size ? `Merge origin/${view.linkedBranch} into ${view.linkedBranch}` : undefined;
+    const left = met.filter((s) => !picks.has(s.slide)).length;
+    if (left) return { label: 'Resolve', line: plural(left, 'conflict'), message, run: async () => resolve(), opens: true, typed: false };
+    const commit = (text: string) => (message ? merge(text, messageFor(changes)) : act('commit', { message: text, sync: true }));
     const pull = () => act('pull');
     const dirty = some || view.changes.length > 0 || view.ahead > 0;
-    if (client.connection !== 'online' || view.offline) return { label: 'Sync', line: 'Offline', run: dirty ? commit : pull, typed: some };
+    if (client.connection !== 'online' || view.offline) return { label: 'Sync', line: 'Offline', message, run: dirty ? commit : pull, typed: some || !!message };
     const line = view.fetchError ? `GitHub could not be reached: ${view.fetchError}` : '';
-    if (dirty) return { label: 'Commit and Sync', line, error: true, run: commit, typed: some };
+    if (dirty) return { label: 'Commit and Sync', line, error: true, message, run: commit, typed: some || !!message };
     if (view.behind || line) return { label: 'Sync', line, error: true, run: pull, typed: false };
     return { label: 'Commit and Sync', line: '', run: null, typed: false };
   }
@@ -206,6 +216,21 @@ function install(client: Client, host: HistoryHost): HistoryPane {
     } finally {
       await load(false);
     }
+  }
+
+  async function merge(mergeMessage: string, message: string): Promise<void> {
+    await client.flush();
+    const met = view?.conflicts;
+    const uses = (met?.slides ?? []).map(({ slide }) => ({ slide, pick: picks.get(slide) }));
+    if (uses.some(({ pick }) => !pick)) return resolve();
+    if (selected?.kind === 'conflicts') choose(null);
+    try {
+      for (const { slide, pick } of uses) await host.git()!('resolve', { sha: met!.sha, slide, use: USES[pick!] });
+    } catch (e) {
+      await load(false);
+      throw e;
+    }
+    await act('commit', { message, mergeMessage, sync: true });
   }
 
   async function tag(message: string): Promise<void> {
@@ -229,8 +254,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
   function resolve(slide?: number): void {
     const met = view?.conflicts;
     if (!met) return;
-    if (selected?.kind !== 'conflicts') meeting = met.slides.length;
-    start = slide ?? met.slides[0].slide;
+    start = { slide: slide ?? (met.slides.find((s) => !picks.has(s.slide)) ?? met.slides[0]).slide };
     choose({ kind: 'conflicts' });
   }
 
@@ -269,7 +293,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
     if (selected.kind === 'point' && !point) return;
     const next = selected.kind === 'conflicts' ? conflictsOpened() : pointOpened(point!);
     enter();
-    compare ??= new Compare(client, shell.tab.panel, fail);
+    compare ??= new Compare(client, shell.tab.panel, fail, () => choose(null));
     void compare.open(next);
   }
 
@@ -281,13 +305,13 @@ function install(client: Client, host: HistoryHost): HistoryPane {
       read: () => textOf(p.kind, p.id),
       label: when,
       by: timeline.nameOf(p),
+      now: 'Current',
       title: () => p.title || when,
       sub: (changes) => `${plural(changes.length, 'slide')} changed since then`,
-      actions: [
-        { label: 'Close', run: () => choose(null) },
-        { label: 'Restore Slide', edits: true, slide: true, run: (at) => at ? enterText((text) => withSlide(text, at.old, at.change.before, placesOf(at.old, text)[at.change.before]), { time: p.time, slide: true }) : undefined },
-        { label: 'Restore All', edits: true, primary: true, run: (_, old) => restoreAll(p, old) },
-      ],
+      restore: {
+        slide: ({ old, change }) => enterText((text) => withSlide(text, old, change.before, placesOf(old, text)[change.before]), { time: p.time, slide: true }),
+        all: (old) => restoreAll(p, old),
+      },
     };
   }
 
@@ -295,34 +319,27 @@ function install(client: Client, host: HistoryHost): HistoryPane {
     const met = view!.conflicts!;
     const time = Date.parse(met.date);
     const by = (met.person && client.known.find((k) => k.person === met.person)?.name) || met.authorName;
-    const use = (side: 'github' | 'current') => async (at: { change: SlideChange } | null) => {
-      if (!at) return;
-      await client.flush();
-      const { conflicts } = await host.git()!<{ conflicts: GitView['conflicts'] }>('resolve', { sha: met.sha, slide: at.change.before, use: side });
-      if (view) view.conflicts = conflicts;
-      if (conflicts?.slides.length) {
-        start = conflicts.slides[0].slide;
-        render();
-        return void load(false);
-      }
-      const message = box.message.value.trim() || box.message.placeholder;
-      choose(null);
-      await act('commit', { message, sync: true });
-    };
     return {
       key: `conflicts:${met.sha}:${met.slides.map((s) => s.slide).join()}`,
       read: () => textOf('commit', met.sha),
       label: 'GitHub',
       by: `${by}, ${timeOf(time)}`,
+      now: 'Mine',
       only: met.slides,
       start,
       title: (change) => `Slide ${change?.number ?? met.slides[0].number} was changed twice`,
-      sub: (changes, change) => `${Math.max(meeting, changes.length) - changes.length + Math.max(0, changes.indexOf(change!)) + 1} of ${plural(Math.max(meeting, changes.length), 'slide')}`,
-      actions: [
-        { label: 'Later', run: () => choose(null) },
-        { label: 'Use GitHub', edits: true, slide: true, run: use('github') },
-        { label: 'Use Current', edits: true, slide: true, primary: true, run: use('current') },
-      ],
+      sub: (changes, change) => `${Math.max(0, changes.indexOf(change!)) + 1} of ${plural(changes.length, 'slide')}`,
+      picks: {
+        of: (slide) => picks.get(slide),
+        set: (slide, choice) => {
+          if (pickedFrom !== met.sha) return resolve();
+          picks.set(slide, choice);
+          const at = met.slides.findIndex((s) => s.slide === slide);
+          const open = [...met.slides.slice(at + 1), ...met.slides.slice(0, at)].find((s) => !picks.has(s.slide));
+          if (open) resolve(open.slide);
+          else render();
+        },
+      },
     };
   }
 

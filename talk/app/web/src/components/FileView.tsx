@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
-import type { Move } from '../../../../src/references.ts';
 import { api, HttpError } from '../api.ts';
 import type { Code } from '../codemirror.ts';
+import { keep, type Draft, type Edits } from '../drafts.ts';
 import { glyph } from '../../../../src/files/glyphs.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
 import { sizeOf } from '../tree.ts';
 import { failure } from './ui.tsx';
 
-export type Draft = { text: string; version: string; base: string; renames: number };
+const PAUSE = 1000;
 
 type Props = {
   projectId: string;
@@ -16,53 +16,111 @@ type Props = {
   canEdit: boolean;
   sheet: boolean;
   style?: CSSProperties;
-  drafts: Map<string, Draft>;
-  renames: readonly Move[];
+  edits: Edits;
   onClose: () => void;
   onSaved: () => void;
 };
 
-export function FileView({ projectId, path, size, canEdit, sheet, style, drafts, renames, onClose, onSaved }: Props) {
+export function FileView({ projectId, path, size, canEdit, sheet, style, edits, onClose, onSaved }: Props) {
+  const { drafts, saves, renames } = edits;
   const kind = kindOf(path);
   const name = path.slice(path.lastIndexOf('/') + 1);
   const url = api.rawFileUrl(projectId, path);
   const host = useRef<HTMLDivElement>(null);
   const code = useRef<Code | null>(null);
-  const file = useRef<Draft>({ text: '', version: '', base: '', renames: 0 });
+  const timer = useRef(0);
   const [dirty, setDirty] = useState(false);
-  const [ready, setReady] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
+
+  const followed = async (draft: Draft): Promise<boolean> => {
+    const count = renames.length;
+    const [{ rebased }, now] = await Promise.all([import('../rebased.ts'), api.readFile(projectId, path)]);
+    const theirs = now.text ?? '';
+    const text = draft.sent.has(theirs) ? draft.text : rebased(draft.base, theirs, draft.text, path, renames.slice(draft.renames, count));
+    if (text === null) return false;
+    Object.assign(draft, { text, version: now.version, base: theirs, renames: count });
+    code.current?.set(text);
+    return true;
+  };
+
+  const write = async () => {
+    const draft = drafts.get(path);
+    if (!draft) return;
+    try {
+      let sent = draft.text;
+      let known = renames.length;
+      draft.sent.add(sent);
+      await api.writeFile(projectId, path, sent, draft.version).catch(async (err: unknown) => {
+        if (!(err instanceof HttpError && err.status === 412 && (await followed(draft)))) throw err;
+        sent = draft.text;
+        known = renames.length;
+        await api.writeFile(projectId, path, sent, draft.version);
+      });
+      const now = await api.readFile(projectId, path);
+      Object.assign(draft, { version: now.text === sent ? now.version : draft.version, base: sent, renames: known });
+      draft.sent.clear();
+      if (draft.text === sent) {
+        keep(edits, path, null);
+        setDirty(false);
+      }
+      setNote({ text: `Saved ${path}`, error: false });
+      onSaved();
+    } catch (err) {
+      const changed = err instanceof HttpError && err.status === 412;
+      setNote({
+        text: changed
+          ? `${path} was changed by someone else since you opened it. Copy your text, open the file again, and redo your change.`
+          : failure(err, 'The file could not be saved'),
+        error: true,
+      });
+    }
+  };
+
+  const save = (): Promise<void> => {
+    window.clearTimeout(timer.current);
+    const saved = (saves.get(path) ?? Promise.resolve()).then(write);
+    saves.set(path, saved);
+    return saved;
+  };
 
   useEffect(() => {
     if (kind !== 'text') return;
     let live = true;
-    setReady(false);
     setNote(null);
-    const draft = drafts.get(path);
-    setDirty(!!draft);
-    const opened = draft ? Promise.resolve(draft) : api.readFile(projectId, path).then(({ text = '', version }) => ({ text, version, base: text, renames: renames.length }));
+    setDirty(drafts.has(path));
+    const opened = save().then(async (): Promise<Draft> => {
+      const draft = drafts.get(path);
+      if (draft) return draft;
+      const count = renames.length;
+      const { text = '', version } = await api.readFile(projectId, path);
+      return { text, version, base: text, renames: count, sent: new Set() };
+    });
     const editor = import('../codemirror.ts').then(async (m) => ({ mount: m.mount, language: await m.languageOf(path) }));
     Promise.all([opened, editor]).then(
-      ([loaded, { mount, language }]) => {
+      ([draft, { mount, language }]) => {
         if (!live || !host.current) return;
-        file.current = { ...loaded };
         code.current = mount(host.current, {
-          text: loaded.text,
+          text: draft.text,
           language,
           readOnly: !canEdit,
           onChange: (text) => {
-            file.current.text = text;
-            drafts.set(path, { ...file.current });
+            draft.text = text;
+            keep(edits, path, draft);
             setDirty(true);
+            window.clearTimeout(timer.current);
+            timer.current = window.setTimeout(save, PAUSE);
           },
         });
-        setReady(true);
       },
       (err: unknown) => live && setNote({ text: failure(err, `${path} could not be read`), error: true }),
     );
+    document.addEventListener('visibilitychange', save);
+    window.addEventListener('pagehide', save);
     return () => {
       live = false;
+      document.removeEventListener('visibilitychange', save);
+      window.removeEventListener('pagehide', save);
+      void save();
       code.current?.destroy();
       code.current = null;
     };
@@ -80,52 +138,6 @@ export function FileView({ projectId, path, size, canEdit, sheet, style, drafts,
       parent.replaceChildren();
     };
   }, [url, kind]);
-
-  const followed = async (): Promise<boolean> => {
-    const { base, renames: known } = file.current;
-    const count = renames.length;
-    if (count === known) return false;
-    const [{ rebased }, now] = await Promise.all([import('../rebased.ts'), api.readFile(projectId, path)]);
-    const text = rebased(base, now.text ?? '', file.current.text, path, renames.slice(known, count));
-    if (text === null) return false;
-    Object.assign(file.current, { version: now.version, base: now.text ?? '', renames: count });
-    code.current?.set(text);
-    return true;
-  };
-
-  const save = async () => {
-    if (!canEdit || !ready || busy || !drafts.has(path)) return;
-    setBusy(true);
-    setNote(null);
-    try {
-      let sent = { ...file.current };
-      let known = renames.length;
-      await api.writeFile(projectId, path, sent.text, sent.version).catch(async (err: unknown) => {
-        if (!(err instanceof HttpError && err.status === 412 && (await followed()))) throw err;
-        sent = { ...file.current };
-        known = renames.length;
-        await api.writeFile(projectId, path, sent.text, sent.version);
-      });
-      const now = await api.readFile(projectId, path);
-      Object.assign(file.current, { version: now.text === sent.text ? now.version : sent.version, base: sent.text, renames: known });
-      if (file.current.text === sent.text) {
-        drafts.delete(path);
-        setDirty(false);
-      } else drafts.set(path, { ...file.current });
-      setNote({ text: `Saved ${path}`, error: false });
-      onSaved();
-    } catch (err) {
-      const changed = err instanceof HttpError && err.status === 412;
-      setNote({
-        text: changed
-          ? `${path} was changed by someone else since you opened it. Copy your text, open the file again, and redo your change.`
-          : failure(err, 'The file could not be saved'),
-        error: true,
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const onKeyDown = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 's') {
@@ -147,7 +159,7 @@ export function FileView({ projectId, path, size, canEdit, sheet, style, drafts,
           </span>
         )}
         {kind === 'text' && canEdit && (
-          <button type="button" className="btn primary save" disabled={!dirty || !ready || busy} onClick={() => void save()}>
+          <button type="button" className="btn primary save" disabled={!dirty} onClick={() => void save()}>
             Save
           </button>
         )}

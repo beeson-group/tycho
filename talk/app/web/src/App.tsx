@@ -179,7 +179,7 @@ function Pages() {
   if (route.name === 'project') {
     if (desktop) return <DesktopTalk desktop={desktop} user={user} id={route.id} />;
     const { preloaded, updateTheme } = opened?.id === route.id ? opened : {};
-    return <WorkspaceView user={user} projectId={route.id} preloaded={preloaded} updateTheme={updateTheme} onBack={() => { setOpened(null); navigate('/'); }} />;
+    return <WorkspaceView key={route.id} user={user} projectId={route.id} preloaded={preloaded} updateTheme={updateTheme} onBack={() => { setOpened(null); navigate('/'); }} />;
   }
 
   return (

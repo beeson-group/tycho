@@ -1,7 +1,14 @@
 import type { AsideInfo, VersionInfo } from '../protocol.ts';
 
 export type GitCommit = { hash: string; authorName: string; date: string; subject: string; person?: string | null; agent?: string | null; auto?: boolean; pushed?: boolean };
-export type GitConflicts = { sha: string; person: string | null; authorName: string; date: string; slides: { slide: number; number: number }[] };
+export type GitConflicts = {
+  sha: string;
+  person: string | null;
+  authorName: string;
+  date: string;
+  slides: { slide: number; number: number }[];
+  files?: string[];
+};
 export type GitView = {
   changes: { path: string; status: string }[];
   ahead: number;
@@ -15,6 +22,8 @@ export type GitView = {
   linked: boolean;
   conflicts?: GitConflicts | null;
   inProgress?: string | null;
+  looseCommits?: boolean;
+  backupError?: string | null;
   staged?: boolean;
   commits: GitCommit[];
   canEdit: boolean;

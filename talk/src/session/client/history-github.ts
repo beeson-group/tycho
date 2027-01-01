@@ -41,7 +41,16 @@ export function installGithub({ client, git, title, view, reload, fail }: Option
       { note: repo },
       { rule: true },
       { label: 'Open on GitHub', disabled: !v.url, run: () => window.open(v.url!, '_blank', 'noopener') },
-      { label: 'Branch', value: branch, items: names.map((name) => ({ label: name, checked: name === branch, disabled: off, run: ask('Branch', 'connect', { repo, branch: name, autoBackupMinutes }) })) },
+      {
+        label: 'Branch',
+        value: branch,
+        items: names.map((name) => ({
+          label: name,
+          checked: name === branch,
+          disabled: off || !!v.looseCommits,
+          run: ask('Branch', 'connect', { repo, branch: name, autoBackupMinutes }),
+        })),
+      },
       { label: 'Auto-Backup', value: every(autoBackupMinutes), items: minutes.map((n) => ({ label: every(n), checked: n === autoBackupMinutes, disabled: off, run: ask('Auto-Backup', 'connect', { repo, branch, autoBackupMinutes: n }) })) },
       { label: 'Change Repository…', disabled: off, run: () => void choose() },
       { rule: true },

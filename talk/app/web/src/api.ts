@@ -122,7 +122,14 @@ export type GitCommitEntry = {
   pushed: boolean;
 };
 
-export type GitConflicts = { sha: string; person: string | null; authorName: string; date: string; slides: { slide: number; number: number }[] };
+export type GitConflicts = {
+  sha: string;
+  person: string | null;
+  authorName: string;
+  date: string;
+  slides: { slide: number; number: number }[];
+  files: string[];
+};
 
 export type GitPullResult = {
   status: 'up-to-date' | 'fast-forward' | 'merged' | 'conflict' | 'no-remote';
@@ -320,6 +327,8 @@ export const api = {
     request<{
       status: GitStatusInfo;
       inProgress: string | null;
+      looseCommits: boolean;
+      backupError: string | null;
       conflicts: GitConflicts | null;
       fetchError: string | null;
       offline: boolean;
@@ -333,7 +342,7 @@ export const api = {
   gitLog: (projectId: string) => request<{ commits: GitCommitEntry[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/log?limit=100`),
   gitBranches: (projectId: string) => request<{ branches: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/branches`),
   gitDeck: (projectId: string, ref: string) => request<{ text: string }>(`/api/projects/${encodeURIComponent(projectId)}/git/deck?ref=${encodeURIComponent(ref)}`),
-  gitResolve: (projectId: string, body: { sha: string; slide: number; use: string }) =>
+  gitResolve: (projectId: string, body: { sha: string; slide?: number; path?: string; use: string }) =>
     request<{ conflicts: GitConflicts | null }>(`/api/projects/${encodeURIComponent(projectId)}/git/resolve`, { method: 'POST', body: JSON.stringify(body) }),
   gitRepositories: (projectId: string, query: string) =>
     request<{ owner: string; repositories: Repository[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/repositories?q=${encodeURIComponent(query)}`),

@@ -135,6 +135,18 @@ test('the answer of the engine is used, and the tools of the computer run only w
   assert.deepEqual(out, { errors: [{ file: null, line: null, message: 'latex is not found' }], untried: true });
 });
 
+test('on a server without confinement, the tools of the computer do not run after the engine has failed', async (t) => {
+  const dir = folder(t);
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  t.after(() => Object.defineProperty(process, 'platform', platform));
+  Object.defineProperty(process, 'platform', { value: 'linux' });
+  const compile = (answer) => compileFigure({ dir, name: 'orbit', box: JOB.box, tools: NATIVE, isolated: true, engine: async () => answer });
+  const failed = await compile(null);
+  assert.deepEqual([failed.unsupported, failed.untried, failed.errors.length], [true, true, 1]);
+  assert.doesNotMatch(failed.errors[0].message, /nonexistent|ENOENT|does not run/);
+  assert.ok((await compile({ ...GOOD, incomplete: true })).figure, 'an incomplete figure is better than none');
+});
+
 test('a figure is compiled when the first page that has the engine opens, and it is not compiled when the last one is closed', async (t) => {
   const dir = folder(t);
   const here = new Set(['host']);

@@ -34,12 +34,14 @@ export const MAX_ZOOM = 4;
 
 const BOX = ['--ed-slide-x', '--ed-slide-y', '--ed-slide-w', '--ed-slide-h', '--ed-slide-shown', '--ed-clip'];
 const CELL = '--ed-cell-clip';
+const SCALE = '--slide-scale';
 const CSS = `
 ${[...BOX, CELL].map((p) => `@property ${p} { syntax: '*'; inherits: false; }`).join('\n')}
 html.beeson-editor .beeson-edit-canvas { grid-area: canvas; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--ed-canvas); color-scheme: inherit; }
 html.beeson-editor .beeson-edit-canvas.zoomed { overflow: scroll; }
 html.beeson-editor .beeson-edit-canvas > .spacer { width: 1px; height: 1px; pointer-events: none; }
 html.beeson-editor .beeson-badges { clip-path: var(--ed-cell-clip, none) !important; }
+html.beeson-editor body { ${SCALE}: 1 !important; }
 html.beeson-editing .reveal .slides section :is(.fragment, .r-stack > *) { visibility: visible !important; opacity: 1 !important; transition: none !important; }
 html.beeson-editing .reveal .slides section :is(.fragment, .r-stack > *).beeson-off { visibility: hidden !important; }
 html.beeson-editing .reveal .slides section > .refs[data-generated] { pointer-events: none; }
@@ -70,7 +72,7 @@ export function install(app: App): void {
   const sheet = injectStyle('canvas-box', '');
   const write = (next: Record<string, string>) => {
     Object.assign(vars, next);
-    const text = `.reveal:not(.beeson-peek), .beeson-presence { ${BOX.filter((p) => vars[p]).map((p) => `${p}: ${vars[p]};`).join(' ')} }\n.beeson-badges, .beeson-presence-cell { ${CELL}: ${vars[CELL] ?? 'none'}; }`;
+    const text = `.reveal:not(.beeson-peek), .beeson-presence { ${[...BOX, SCALE].filter((p) => vars[p]).map((p) => `${p}: ${vars[p]};`).join(' ')} }\n.beeson-badges, .beeson-presence-cell { ${CELL}: ${vars[CELL] ?? 'none'}; }`;
     if (sheet.textContent !== text) sheet.textContent = text;
   };
 
@@ -151,6 +153,7 @@ export function install(app: App): void {
     const notes = document.documentElement.classList.contains('beeson-notes') ? document.querySelector('.beeson-edit-pane')?.getBoundingClientRect() : null;
     const bottom = notes && notes.height ? notes.bottom : v.bottom;
     write({
+      [SCALE]: `${app.deck()?.getScale() ?? 1}`,
       [CELL]: `inset(${v.top}px ${innerWidth - v.right}px ${innerHeight - v.bottom}px ${v.left}px)`,
       '--ed-clip': `inset(${v.top - box.y}px ${box.x + box.w - v.right}px ${box.y + box.h - bottom}px ${v.left - box.x}px)`,
     });

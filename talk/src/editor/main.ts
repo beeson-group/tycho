@@ -213,7 +213,7 @@ async function init(): Promise<void> {
     d.on('resize', () => {
       if (app.stage?.zooming) return;
       app.emit('resize');
-      app.invalidate();
+      app.invalidate('layout');
     });
     app.relayout();
   }

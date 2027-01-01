@@ -271,6 +271,7 @@ export function install(client: Client): void {
   }
 
   app.onRefresh(['content', 'selection', 'slide', 'structure'], schedule);
+  app.deck()?.on('resize', schedule);
   client.on('resolved', schedule);
   client.on('ended', () => {
     cell.remove();

@@ -9,6 +9,7 @@ import { deliver } from '../../app/server/deliver.ts';
 import { startDeviceServer } from '../../app/server/device-server.ts';
 import { recordAnimation } from '../../scripts/animations.mjs';
 import { deckUrl, launch, printView } from '../../scripts/chrome.mjs';
+import { LEFT_OUT } from '../../src/left-out.ts';
 import { decodePng } from '../../test/helpers/png.mjs';
 import { unzip } from '../../test/helpers/pptx.mjs';
 import { SMALL } from '../../test/helpers/small.mjs';
@@ -36,12 +37,11 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const SENTENCE = 'Something was left out.';
 const GB = 2 ** 30;
 
 async function server(t, launchExport) {
   const dataDir = mkdtempSync(join(dir, 'data-'));
-  const { running, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: TALK, userName: 'Ann', log: () => {}, launchExport, exportSize: SMALL, leftOut: SENTENCE });
+  const { running, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: TALK, userName: 'Ann', log: () => {}, launchExport, exportSize: SMALL });
   t.after(() => running.close());
   const { host, port } = new URL(origin);
   const ask = async (path, body) => {
@@ -150,7 +150,7 @@ test('a PowerPoint file of the app has the slides, the texts, and the pictures o
 test('without an H.264 encoder, a PowerPoint file has a picture of each step and no recording, and its message says so', LIMIT, async (t) => {
   const run = await server(t, withoutEncoder(launchApp));
   const { file, job } = await run({ title: 'Plain', template: 'blank', format: 'pptx' });
-  assert.equal(job.message, `Ready to download. ${SENTENCE}`);
+  assert.equal(job.message, `Ready to download. ${LEFT_OUT}`);
   const names = [...unzip(file).keys()];
   assert.ok(names.includes('ppt/slides/slide1.xml') && names.some((name) => name.endsWith('.png')));
   assert.ok(!names.some((name) => name.endsWith('.mp4')));

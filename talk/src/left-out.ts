@@ -1,3 +1,3 @@
-export const LEFT_OUT = '';
+export const LEFT_OUT = 'Some of the media could not be exported.';
 
-export const leftOutOf = (message = '', leftOut = LEFT_OUT): string => (leftOut && message.includes(leftOut) ? leftOut : '');
+export const leftOutOf = (message = ''): string => (message.includes(LEFT_OUT) ? LEFT_OUT : '');

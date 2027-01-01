@@ -1019,7 +1019,15 @@ textarea.field {
 }
 
 .export .row {
-  min-height: 28px;
+  min-height: 36px;
+}
+
+.export .left-out {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: normal;
 }
 
 .export .btn {
@@ -1034,7 +1042,7 @@ textarea.field {
   display: none;
 }
 
-.export > p {
+.export > .error {
   margin: 4px 0;
   overflow-wrap: anywhere;
 }
@@ -2069,6 +2077,10 @@ button:focus-visible > .home-logo .home {
     width: 100%;
     max-height: calc(100dvh - 24px);
     padding: 16px;
+  }
+
+  .dialog .export .row {
+    min-height: 52px;
   }
 
   .dialog.share-dialog {

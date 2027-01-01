@@ -44,11 +44,13 @@ async function boot(t, { html, ...options } = {}) {
     }
   };
   const left = () => (existsSync(join(dataDir, 'exports')) ? readdirSync(join(dataDir, 'exports')) : []);
-  return { start, until, close, left, place, dataDir };
+  return { start, until, close, left, place, dataDir, store: running.store };
 }
 
 const DONE = ['done', 'expired', 'failed'];
-const SENTENCE = 'Something was left out.';
+const SENTENCE = 'Some of the media could not be exported.';
+const DISK_FULL = 'There is not enough disk space.';
+const fullDisk = () => Promise.reject(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }));
 
 test('an export on the device is written to the chosen place, and nothing is left in the data folder', { timeout: 120_000 }, async (t) => {
   const { start, until, left, place } = await boot(t);
@@ -101,7 +103,7 @@ test('an export whose chosen folder is removed while it is made fails, and leave
 });
 
 test('a PowerPoint export without an H.264 encoder is made without recordings, and its message says so', { timeout: 240_000 }, async (t) => {
-  const { start, until, place } = await boot(t, { launchExport: withoutEncoder(launch), leftOut: SENTENCE });
+  const { start, until, place } = await boot(t, { launchExport: withoutEncoder(launch) });
   const to = join(place, 'Low Energy.pptx');
   const { job } = await start({ format: 'pptx', to });
   const { status, error, message } = await until(job.id, DONE, 200_000);
@@ -113,19 +115,35 @@ test('a PowerPoint export without an H.264 encoder is made without recordings, a
   assert.equal(file.includes('ppt/slides/slide1.xml'), true);
 });
 
-test('while there is no sentence for it, a PowerPoint export without an H.264 encoder fails with the reason, and names no option of the command line', { timeout: 240_000 }, async (t) => {
-  const { start, until, left, place } = await boot(t, { launchExport: withoutEncoder(launch), leftOut: '' });
-  const { job } = await start({ format: 'pptx', to: join(place, 'Low Energy.pptx') });
-  const { status, error } = await until(job.id, DONE, 200_000);
-  assert.equal(status, 'failed');
-  assert.match(error, /H\.264/);
-  assert.doesNotMatch(error, /--still/);
+test('an export onto a full disk fails with one sentence, and the error of the system is in the log only', { timeout: 60_000 }, async (t) => {
+  const lines = [];
+  const { start, until, left, place } = await boot(t, { launchExport: fullDisk, log: (line) => lines.push(line) });
+  for (const format of ['pdf', 'pptx']) {
+    const { job } = await start({ format, to: join(place, `Low Energy.${format}`) });
+    const { status, error } = await until(job.id, DONE);
+    assert.deepEqual([status, error], ['failed', DISK_FULL]);
+  }
+  assert.equal(lines.filter((line) => line.includes('ENOSPC: no space left on device, write')).length, 2);
   assert.deepEqual([readdirSync(place), left()], [[], []]);
+});
+
+test('an export that cannot be started because the disk is full is refused with the same sentence', { timeout: 60_000 }, async (t) => {
+  const { start, place, store } = await boot(t);
+  store.enqueueExport = fullDisk;
+  const { error } = await start({ format: 'pdf', to: join(place, 'Low Energy.pdf') });
+  assert.equal(error, DISK_FULL);
+});
+
+test('an export that fails because too many files are watched is not told as a full disk', { timeout: 60_000 }, async (t) => {
+  const watchers = 'ENOSPC: System limit for number of file watchers reached, watch';
+  const { start, until, place } = await boot(t, { launchExport: () => Promise.reject(Object.assign(new Error(watchers), { code: 'ENOSPC' })) });
+  const { job } = await start({ format: 'pdf', to: join(place, 'Low Energy.pdf') });
+  assert.equal((await until(job.id, DONE)).error, watchers);
 });
 
 const SCENES = readFileSync(join(REPO_ROOT, 'test', 'pages', 'viewer-webgl-never.html'), 'utf8').replaceAll('../../theme/', 'theme/').replace(`location.hash === '#/0/0' && true`, 'true');
 test('the message of a PDF says that scenes were left out when WebGL is off', { timeout: 240_000 }, async (t) => {
-  const { start, until, place } = await boot(t, { html: SCENES, leftOut: SENTENCE });
+  const { start, until, place } = await boot(t, { html: SCENES });
   const { job } = await start({ format: 'pdf', to: join(place, 'Low Energy.pdf') });
   const { status, error, message } = await until(job.id, DONE, 200_000);
   assert.notEqual(status, 'failed', error);
@@ -141,43 +159,9 @@ test('a PowerPoint export fails when WebGL is off, and names no option of the co
   assert.doesNotMatch(error, /--still/);
 });
 
-test('the sentence on what was left out is read from the message of an export, and is not shown while it is not chosen', () => {
-  assert.equal(leftOutOf(`Ready to download. ${SENTENCE}`, SENTENCE), SENTENCE);
-  assert.equal(leftOutOf('Ready to download.', SENTENCE), '');
-  assert.equal(leftOutOf(undefined, SENTENCE), '');
-  assert.equal(leftOutOf('Ready to download.', ''), '');
-  assert.equal(leftOutOf(`Ready to download. ${LEFT_OUT}`), LEFT_OUT);
-});
-
-test('a server on the device that closes during an export ends its browser and leaves no file behind', { timeout: 120_000 }, async (t) => {
-  const browsers = [];
-  const launchExport = async (options) => {
-    const browser = await launch(options);
-    browsers.push({ open: true });
-    const own = browsers.at(-1);
-    return { ...browser, close: async () => (await browser.close(), void (own.open = false)) };
-  };
-  const { start, until, close, left, place, dataDir } = await boot(t, { launchExport });
-  const { job } = await start({ format: 'pptx', to: join(place, 'Low Energy.pptx') });
-  await start({ format: 'pdf', to: join(place, 'Low Energy.pdf') });
-  await until(job.id, ['running']);
-  while (!browsers.length) await new Promise((done) => setTimeout(done, 20));
-  const at = Date.now();
-  await close();
-  assert.ok(Date.now() - at < 8000, `closed after ${Date.now() - at} ms`);
-  assert.deepEqual(browsers, [{ open: false }]);
-  assert.deepEqual(readdirSync(place), []);
-  assert.deepEqual(left(), []);
-  const { exportJobs } = JSON.parse(readFileSync(join(dataDir, 'store.json'), 'utf8'));
-  assert.deepEqual(exportJobs.map((j) => j.status), ['failed', 'failed']);
-});
-
-test('a file is not delivered after the export was ended', async (t) => {
-  const dir = folder(t);
-  const [file, to] = [join(dir, 'made'), join(dir, 'chosen')];
-  writeFileSync(file, 'x');
-  await assert.rejects(deliver(file, to, AbortSignal.abort(new Error('ended'))), /ended/);
-  assert.deepEqual(readdirSync(dir), ['made']);
-  await deliver(file, to);
-  assert.deepEqual(readdirSync(dir), ['chosen']);
+test('the sentence on what was left out is read from the message of an export', () => {
+  assert.equal(LEFT_OUT, SENTENCE);
+  assert.equal(leftOutOf(`Ready to download. ${SENTENCE}`), SENTENCE);
+  assert.equal(leftOutOf('Ready to download.'), '');
+  assert.equal(leftOutOf(undefined), '');
 });

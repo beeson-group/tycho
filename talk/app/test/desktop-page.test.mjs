@@ -488,6 +488,7 @@ for (const [desktop, screens] of [
   );
 
 const FULL_DISK = 'ENOSPC: no space left on device, write';
+const DISK_FULL = 'There is not enough disk space.';
 async function exportsPage(t, options) {
   const ends = [];
   let over = false;
@@ -599,7 +600,7 @@ for (const [width, scheme] of [
     ends.shift()();
     await shows('', 'PDF, darkBuilding');
     assert.equal(await at('PDF, darkBuilding'), second);
-    await page.waitFor(`document.querySelector('.toast.error span')?.textContent === ${JSON.stringify(FULL_DISK)}`);
+    await page.waitFor(`document.querySelector('.toast.error span')?.textContent === ${JSON.stringify(DISK_FULL)}`);
     assert.deepEqual(await around(), before);
     await press(page, '.toast button', 'Dismiss');
     ends.shift()();
@@ -621,7 +622,7 @@ test('an export that failed while another talk was open is told once, when its t
   await new Promise((done) => setTimeout(done, 500));
   assert.equal(await page.evaluate(`document.querySelectorAll('.toast, .exports').length`), 0);
   await page.goto(talk);
-  await page.waitFor(`document.querySelector('.toast.error span')?.textContent === ${JSON.stringify(FULL_DISK)}`);
+  await page.waitFor(`document.querySelector('.toast.error span')?.textContent === ${JSON.stringify(DISK_FULL)}`);
   await page.goto(talk);
   await page.waitFor(`!!document.querySelector('iframe')`);
   await new Promise((done) => setTimeout(done, 500));

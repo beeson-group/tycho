@@ -10,6 +10,7 @@ import { recordScenes, showFirstFrames } from '../../scripts/scenes.mjs';
 import { externalOf, singleOf, SingleTooLarge } from '../../src/edit/single.ts';
 import { deriveTex } from '../../src/edit/tex.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
+import { LEFT_OUT } from '../../src/left-out.ts';
 import type { ServerConfig } from './config.ts';
 import { deliver } from './deliver.ts';
 import type { ProjectPool } from './pool.ts';
@@ -194,9 +195,12 @@ function refuseNetwork(external: string[]): void {
   if (external.length) throw new Error(`This export would fetch from the network at show time, so it was not made.${listed('addresses need the network at show time', external)} Put these files into the project and link them from there.`);
 }
 
-export function readyMessage(missing: string[], external: string[], leftOut = ''): string {
-  return `Ready to download.${listed('files could not be included', missing)}${listed('addresses need the network at show time', external)}${leftOut && ` ${leftOut}`}`;
+export function readyMessage(missing: string[], external: string[], leftOut = false): string {
+  return `Ready to download.${listed('files could not be included', missing)}${listed('addresses need the network at show time', external)}${leftOut ? ` ${LEFT_OUT}` : ''}`;
 }
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const reasonOf = (e: unknown): string => (messageOf(e).includes('no space left on device') ? 'There is not enough disk space.' : messageOf(e));
 
 async function writePieces(path: string, size: number, piece: (at: number, length: number) => Promise<Buffer>): Promise<void> {
   const part = `${path}.part`;
@@ -319,7 +323,7 @@ export class ExportQueue {
   private fail(jobId: string, error: string): Promise<void> {
     return this.store
       .updateExportJob(jobId, { status: 'failed', progress: 0, error })
-      .catch((e: unknown) => this.log(`export ${jobId}: could not mark it failed: ${e instanceof Error ? e.message : String(e)}`));
+      .catch((e: unknown) => this.log(`export ${jobId}: could not mark it failed: ${messageOf(e)}`));
   }
 
   async reconcile(): Promise<void> {
@@ -340,7 +344,9 @@ export class ExportQueue {
   admit(create: () => Promise<ExportJobRecord>, rest: Omit<QueuedTask, 'job'>): Promise<ExportJobRecord | null> {
     if (this.closed) return Promise.resolve(null);
     const admitted = (async () => {
-      const job = await create();
+      const job = await create().catch((e: unknown) => {
+        throw new Error(reasonOf(e));
+      });
       if (this.closed) {
         await this.fail(job.id, 'Server shutting down');
         return null;
@@ -451,13 +457,12 @@ export class ExportQueue {
       const progress = (progress: number, message: string) =>
         ended.signal.aborted ? Promise.resolve() : this.store.updateExportJob(job.id, { status: 'running', progress, message });
       let withoutRecordings = false;
-      const { leftOut } = this.config;
       const render = async (): Promise<number> => {
         if (job.format === 'pdf') return this.renderPdf(job, deck, open, progress, outPath);
         try {
           return await this.renderPptx(job, task.still === true, deck, open, progress, outPath);
         } catch (e) {
-          if (!leftOut || !(e instanceof NoEncoder)) throw e;
+          if (!(e instanceof NoEncoder)) throw e;
           withoutRecordings = true;
           return this.renderPptx(job, true, deck, open, progress, outPath);
         }
@@ -469,7 +474,7 @@ export class ExportQueue {
         stop,
         `the export did not finish within ${seconds} s, hence it was stopped`,
       );
-      const message = readyMessage([], await externalOf(root, html, resolved.overlays), withoutRecordings || scenes ? leftOut : '');
+      const message = readyMessage([], await externalOf(root, html, resolved.overlays), withoutRecordings || scenes > 0);
       if (scenes) this.log(`export ${job.id}: ${scenes} scenes were left out`);
       if (task.to !== undefined) {
         await deliver(outPath, task.to, ended.signal);
@@ -477,16 +482,15 @@ export class ExportQueue {
       }
       await this.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName, message });
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
-      this.log(`export ${job.id} failed: ${message}`);
+      this.log(`export ${job.id} failed: ${messageOf(e)}`);
       rmSync(outDir, { recursive: true, force: true });
-      await this.fail(job.id, message);
+      await this.fail(job.id, reasonOf(e));
     } finally {
       this.stops.delete(stop);
       try {
         staged?.cleanup();
       } catch (e) {
-        this.log(`export staging cleanup failed for ${job.id}: ${e instanceof Error ? e.message : String(e)}`);
+        this.log(`export staging cleanup failed for ${job.id}: ${messageOf(e)}`);
       }
     }
   }

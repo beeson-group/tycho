@@ -10,7 +10,7 @@ import { GLYPHS, ICON_GRID, OCTICONS } from '../../../web/src/runtime/icons.ts';
 import { launch } from '../../scripts/chrome.mjs';
 import { BOT_EMAIL, BOT_NAME } from '../server/git.ts';
 import { contrast, GROUND, INK } from '../../test/helpers/editor.mjs';
-import { recordToasts } from '../../test/helpers/history.mjs';
+import { MOVED, recordToasts, SLOW_PAGE, WATCH_PLACES } from '../../test/helpers/history.mjs';
 import { callIn } from '../../test/helpers/apply.mjs';
 import { call, deckWith, gitAs, openTalk, rig, slide, SLIDES } from './helpers/history.mjs';
 
@@ -201,6 +201,56 @@ test('commits and versions are on one rail by day, automatic versions are folded
   await at.run(`pointOf('6:30 PM').click()`);
   await at.until(`!!${Q('.beeson-session-history .point.version[data-key^="commit:"]')}`);
   assert.equal(await at.run(`!!${Q('.beeson-session-history .point.version[data-key^="commit:"] .right [aria-label="Not pushed"]')}`), true, 'the automatic commit has no arrow');
+  assert.deepEqual(at.page.errors, []);
+  await at.page.close();
+});
+
+for (const [where, size] of [['at desktop width', {}], ['on a phone', { width: 390, height: 844, mobile: true }]]) {
+  for (const [first, last] of [['the versions', 'the commits'], ['the commits', 'the versions']]) {
+    test(`${where}, no row of the panel is moved when ${first} arrive before ${last}`, TIME, async (t) => {
+      const v = (id, d, name) => ({ id, time: d.getTime(), name });
+      const talk = await rig(t, { versions: [v('a1', day(2, 9, 15)), v('b0', day(1, 9, 0), 'Tagged')] });
+      const ben = await talk.invite('Ben');
+      edit(talk, 'The text of slide 5', 'Text 5');
+      writeFileSync(join(talk.dir, 'notes.txt'), 'a\n');
+      const at = await openTalk(browser, talk, { script: SLOW_PAGE, ...size });
+      await settled(at, 'Text 5');
+      await at.until(`!!${Q('.beeson-session-clock')}`);
+      const pages = { 'the versions': [at.run, '/.session/history?'], 'the commits': [(code) => at.page.evaluate(code), '/git/'] };
+      for (const [run, part] of Object.values(pages)) await run(`window.holdAnswer('${part}')`);
+      const release = async (name) => {
+        const [run, part] = pages[name];
+        await run(`window.releaseAnswer('${part}')`);
+        await at.run(`new Promise((done) => setTimeout(() => done(true), 700))`);
+      };
+      await at.run(WATCH_PLACES);
+      await at.run(`${Q('.beeson-session-clock')}.click()`);
+      await release(first);
+      const hello = new URL('.session/hello', await at.run('location.href')).pathname;
+      assert.equal((await call(talk.app.url, hello, { method: 'POST', cookie: ben, body: { name: 'Ben' } })).status, 200);
+      await at.until(`window.BeesonSession.client().known.some((k) => k.name === 'Ben')`);
+      await release(last);
+      await at.until(`document.querySelectorAll('.beeson-session-history .change').length === 2 && ['commit:', 'version:', 'fold:'].every((kind) => !!document.querySelector('.beeson-session-history [data-key^="' + kind + '"]'))`);
+      await at.run(`new Promise((done) => setTimeout(() => done(true), 700))`);
+      assert.deepEqual(await at.run(MOVED), []);
+      assert.deepEqual(at.page.errors, []);
+      await at.page.close();
+    });
+  }
+}
+
+test('a new commit and the changes that it ends are displayed in one step', TIME, async (t) => {
+  const talk = await rig(t);
+  edit(talk, 'The text of slide 5', 'Text 5');
+  const at = await opened(talk, { script: `${FINDERS}${SLOW_PAGE}` });
+  await at.shows('Commit and Sync', '', 'Slide 5');
+  await at.run(WATCH_PLACES);
+  const rows = await at.run('__places.size');
+  await at.run(`${Q(GO)}.click()`);
+  await at.until(`!!pointOf('Slide 5')?.matches('.marked') && !${Q('.beeson-session-history .change')}`, 60_000);
+  await at.run(`new Promise((done) => setTimeout(() => done(true), 700))`);
+  assert.ok(rows > 1);
+  assert.deepEqual(await at.run(`[...__places.values()].map((tops) => tops.length)`), [...Array(rows).fill(2), 1]);
   assert.deepEqual(at.page.errors, []);
   await at.page.close();
 });

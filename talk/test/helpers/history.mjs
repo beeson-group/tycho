@@ -104,3 +104,42 @@ export const recordToasts = (page) => page.evaluate(`(() => {
   return true;
 })()`);
 
+export const SLOW_PAGE = `{
+  const held = new Map();
+  window.holdAnswer = (part) => {
+    let release;
+    const wait = new Promise((done) => (release = done));
+    held.set(part, { wait, release });
+    return true;
+  };
+  window.releaseAnswer = (part) => {
+    held.get(part).release();
+    return held.delete(part);
+  };
+  const fetched = window.fetch;
+  window.fetch = async function (input, init) {
+    const answer = await fetched.call(this, input, init);
+    const url = input instanceof Request ? input.url : String(input);
+    await Promise.all([...held].filter(([part]) => url.includes(part)).map(([, { wait }]) => wait));
+    return answer;
+  };
+  window.requestIdleCallback = (fn) => setTimeout(fn, 300);
+}`;
+
+export const WATCH_PLACES = `(() => {
+  const places = (window.__places = new Map());
+  const look = () => {
+    if (window.__places !== places) return;
+    for (const row of document.querySelectorAll('${PANE} .timeline [data-key]')) {
+      if (!row.getClientRects().length) continue;
+      const tops = places.get(row.dataset.key) ?? [];
+      const top = Math.round(row.getBoundingClientRect().top);
+      if (tops.at(-1) !== top) places.set(row.dataset.key, [...tops, top]);
+    }
+    requestAnimationFrame(look);
+  };
+  look();
+  return true;
+})()`;
+
+export const MOVED = `[...window.__places].filter(([, tops]) => tops.length > 1).map(([key, tops]) => key.split(':')[0] + ' from ' + tops.join(' to '))`;

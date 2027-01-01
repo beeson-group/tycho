@@ -58,7 +58,7 @@ import {
   writeProjectFile,
 } from './files.ts';
 import { findGit } from './device-git.ts';
-import { authorizeRepoLink, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitInProgress, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, leavesCommits, linkGitRepo, linkTarget, listRepositories, mayRunGit, redact, resolveFile, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult } from './git.ts';
+import { authorizeRepoLink, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitInProgress, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, leavesCommits, linkGitRepo, linkTarget, listRepositories, mayRunGit, redact, resolveFile, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, versionsOfFile, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult } from './git.ts';
 import { APP_KEY_HEADER } from './key.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { pictured } from './picture.ts';
@@ -1647,6 +1647,14 @@ export async function startAppServer(
           if (text === null) return writeJson(res, 404, { error: 'the commit has no index.html' });
           writeJson(res, 200, { text: session ? session.short(text.replace(/^\ufeff/, '')) : text });
         });
+        return;
+      }
+
+      if (sub === 'git/file' && method === 'GET') {
+        const [sha, path] = ['sha', 'path'].map((name) => url.searchParams.get(name) ?? '');
+        await withGit(anyRole, async ({ project: current }, session) =>
+          writeJson(res, 200, await versionsOfFile(dir, { branch: current.githubBranch || 'main', sha, path, session })),
+        );
         return;
       }
 

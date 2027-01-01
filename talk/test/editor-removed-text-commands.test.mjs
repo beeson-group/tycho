@@ -133,7 +133,7 @@ for (const [name, id] of [['struck words', 'struck'], ['words in a box', 'boxed'
     await frames(page);
     assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((el) => el.id)'), [id]);
     await press(page, 'ArrowRight');
-    await byteExact(page, [edit, [markup, markup.replace(/>/, ' style="translate: 1px 0px">')]]);
+    await byteExact(page, [edit, [markup, markup.replace(/^([^>]*)>/, '$1 style="translate: 1px 0px">')]]);
     await undo(page);
     await byteExact(page, [edit]);
     await press(page, 'Backspace');

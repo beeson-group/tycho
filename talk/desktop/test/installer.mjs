@@ -45,16 +45,23 @@ const updateItself = async (program, offered, file) => {
     const { stdout, stderr } = await promisify(execFile)(program, [], { env, timeout: 2 * START_MS }).catch((e) => {
       throw new Error(`${e.message}\n${e.stdout}\n${asked().join('\n')}`);
     });
-    const states = stdout.split('\n').flatMap((line) => (line.startsWith('{"status"') ? [JSON.parse(line).status] : []));
-    const [, reason] = /^the update to \S+ failed: (.+)$/m.exec(stderr) ?? [];
-    return { states: [...new Set(states)], asked: asked(), ...(reason && { reason }) };
+    const told = stdout.split('\n').flatMap((line) => (line.startsWith('{"') ? [JSON.parse(line)] : []));
+    const states = told.flatMap(({ status }) => status ?? []);
+    const reasons = [...stderr.matchAll(/^the update to \S+ failed: (.+)$/gm)].map((found) => found[1]);
+    const keptEdits = told.flatMap(({ edited, text }) => (edited ? [readFileSync(edited, 'utf8').includes(text)] : []));
+    return { states: states.filter((status, k) => status !== 'downloading' || states[k - 1] !== status), asked: asked(), reasons, keptEdits };
   } finally {
     close();
     await until(() => (rmSync(dir, { recursive: true, force: true, maxRetries: 10 }), !existsSync(dir)), 'the end of the files of the app');
   }
 };
-const NOT_UPDATED = { states: ['none'], asked: throughRedirects(VERSION_FILE, 'latest') };
-const updatedFrom = (name) => ({ states: ['newer', 'downloading', 'ready'], asked: [...throughRedirects(VERSION_FILE, 'latest'), ...throughRedirects(name)] });
+const NOT_UPDATED = { states: ['none'], asked: throughRedirects(VERSION_FILE, 'latest'), reasons: [], keptEdits: [] };
+const updatedFrom = (name) => ({
+  states: ['newer', 'downloading', 'ready'],
+  asked: [...throughRedirects(VERSION_FILE, 'latest'), ...throughRedirects(name)],
+  reasons: [],
+  keptEdits: [true],
+});
 
 describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
   let dir;
@@ -117,14 +124,19 @@ describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
       signForUpdate(app);
     });
 
-    test('an app with a lower version in its bundle than the installed one is refused by macOS, also when a newer version is offered', async () => {
-      const { reason, ...refused } = await updateItself(programOf(app), NEWER, zipOf(OLDER));
-      assert.deepEqual(refused, { ...updatedFrom(updateFileOf(NEWER)), states: ['newer', 'downloading', 'ready', 'failed'] });
-      assert.match(reason, /downgrade/i);
+    test('an app with a lower version in its bundle than the installed one is refused by macOS, also at a second try, and when a newer version is offered', async () => {
+      const { reasons, ...refused } = await updateItself(programOf(app), NEWER, zipOf(OLDER));
+      const { states, asked } = updatedFrom(updateFileOf(NEWER));
+      assert.deepEqual(refused, { states: [...states, 'installFailed', 'installFailed'], asked, keptEdits: [] });
+      assert.deepEqual(
+        reasons.map((reason) => /downgrade/i.test(reason)),
+        [true, true],
+        reasons.join('\n'),
+      );
       assert.equal(existsSync(started()), false);
     });
 
-    test('the universal app installs a newer version for its processor through the redirects of a release, and is started again', async () => {
+    test('the universal app installs a newer version for its processor through the redirects of a release, and is started again with the last edit on the disk', async () => {
       const zip = zipOf(NEWER);
       assert.deepEqual(await updateItself(programOf(app), OLDER, zip), NOT_UPDATED);
       assert.deepEqual(await updateItself(programOf(app), NEWER, zip), updatedFrom(updateFileOf(NEWER)));
@@ -176,7 +188,7 @@ describe('on Windows', { skip: process.platform !== 'win32' || !process.env.CI }
     await until(isEnded, 'the end of the app');
   });
 
-  test('the app updates itself to a newer version through the redirects of a release, which is then started, also at login', async () => {
+  test('the app updates itself to a newer version through the redirects of a release, which is then started with the last edit on the disk, also at login', async () => {
     const [program] = programs();
     const source = join(installed, program.slice(installed.length + 1).split('\\')[0], 'resources', 'app');
     cpSync(join(import.meta.dirname), join(source, 'desktop', 'test'), { recursive: true });

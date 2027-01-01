@@ -83,7 +83,7 @@ function textElementsIn(app: App, els: Element[]): Element[] {
   if (!pairing) return [];
   return els.flatMap((el) => {
     if (pairing.byLive.has(el)) return el.matches('aside.notes') ? [] : [el];
-    if (el.matches('div.shape')) return [...el.querySelectorAll(':scope > p, :scope > ul > li, :scope > ol > li')].filter((p) => pairing.byLive.has(p));
+    if (el.matches('div.shape')) return [...el.querySelectorAll(':scope > :is(p, h3, .foot), :scope > :is(ul, ol) > li')].filter((p) => pairing.byLive.has(p));
     return el.matches(LIST) && pairing.elements.has(el) ? [...el.querySelectorAll('li')].filter((li) => pairing.byLive.has(li)) : [];
   });
 }
@@ -158,7 +158,7 @@ const trimEnd = (el: Element) => {
 
 const blank = (r: Range) => !r.toString().trim() && !r.cloneContents().querySelector(ATOM);
 
-const PLAIN = /^(small|center|faint|fragment|fade-[\w-]+|semi-fade-out|current-visible|grow|shrink|strike|highlight-[\w-]+)$/;
+const PLAIN = /^(small|center|left|faint|fragment|fade-[\w-]+|semi-fade-out|current-visible|grow|shrink|strike|highlight-[\w-]+)$/;
 const plainClass = (c: string): boolean => PLAIN.test(c) || isRuntimeClass(c);
 
 type Item = {
@@ -209,9 +209,11 @@ function placeOf(app: App, el: Element): [string, string][] {
   return start?.type === 'start' ? Object.entries(stateOf(start.attrs).style).filter(([n]) => PLACE.includes(n)) : [];
 }
 
+const leftOf = (el: Element): string => (el.classList.contains('left') ? ' class="left"' : '');
+
 function placedList(app: App, el: Element, kind: ListKind): { open: string; li: string } {
   const style = placeOf(app, el).map(([n, v]) => `${n}: ${v}`).join('; ').replace(/"/g, '&quot;');
-  return { open: style ? openList(kind).replace(/>$/, ` style="${style}">`) : openList(kind), li: startTag(app, el, 'li', { classes: { small: false }, style: { width: null, translate: null } }) };
+  return { open: `<${kind}${leftOf(el)}${style ? ` style="${style}"` : ''}>`, li: startTag(app, el, 'li', { classes: { small: false, left: false }, style: { width: null, translate: null } }) };
 }
 
 function partsOf(li: Element): Element[] {
@@ -254,7 +256,7 @@ function dropRuntime(parts: Element[]): void {
 function paragraphsOf(app: App, li: Element, list: Element, parts = partsOf(texCopy(li))): string[] {
   const own = placeOf(app, li).map(([n]) => n);
   const style = Object.fromEntries(placeOf(app, list).filter(([n]) => !own.includes(n)));
-  const open = startTag(app, li, 'p', { style });
+  const open = startTag(app, li, 'p', { style, classes: list.classList.contains('left') ? { left: true } : {} });
   dropRuntime(parts);
   if (parts.length === 1 && isPlain(parts[0])) return [`${open}${htmlIn(parts[0]).trim()}</p>`];
   const texts = parts.map((el) => (isPlain(el) ? `<p>${htmlIn(el).trim()}</p>` : htmlOf(el)));
@@ -361,23 +363,23 @@ export async function removeJoining(app: App, els: Element[], label: string): Pr
   }
 }
 
-const listEdit = (kind: ListKind): TagEdit => ({ ...(kind === 'ol' ? {} : { attrs: { start: null } }), classes: { dots: kind === 'dots', dashes: kind === 'dashes' } });
+const listEdit = (kind: ListKind): TagEdit => ({ ...(kind === 'ol' ? {} : { attrs: { start: null } }), classes: { dots: false, dashes: false } });
 
 async function relist(app: App, el: Element, kind: ListKind): Promise<Element> {
-  if (el.localName !== tagOf(kind)) return app.doc.retag(el, tagOf(kind), listEdit(kind), 'list');
+  if (el.localName !== kind) return app.doc.retag(el, kind, listEdit(kind), 'list');
   app.doc.setTag(el, listEdit(kind), 'list');
   return el;
 }
 
 function markList(list: Element, kind: ListKind): void {
   let out = list;
-  if (list.localName !== tagOf(kind)) {
-    out = document.createElement(tagOf(kind));
+  if (list.localName !== kind) {
+    out = document.createElement(kind);
     for (const a of list.attributes) out.setAttribute(a.name, a.value);
     out.append(...list.childNodes);
     list.replaceWith(out);
   }
-  for (const m of MARKS) out.classList.toggle(m, m === kind);
+  out.classList.remove(...MARKS);
   if (!out.classList.length) out.removeAttribute('class');
   if (kind !== 'ol') out.removeAttribute('start');
 }
@@ -435,7 +437,7 @@ export async function split(app: App): Promise<void> {
     const move = list.querySelector(':scope > li') !== item && (list as HTMLElement).style.translate;
     const place = move ? placeOf(app, list) : [];
     if (move && !place.some(([n]) => n === 'translate')) place.push(['translate', move]);
-    const texts = [move ? `<p style="${place.map(([n, v]) => `${n}: ${v}`).join('; ').replace(/"/g, '&quot;')}"></p>` : '<p></p>'];
+    const texts = [`<p${leftOf(list)}${move ? ` style="${place.map(([n, v]) => `${n}: ${v}`).join('; ').replace(/"/g, '&quot;')}"` : ''}></p>`];
     let to = item;
     const kept = app.history.keep(() => caretAt(app, to));
     if (followers.length) {
@@ -731,7 +733,7 @@ function childList(item: Element, from: Element, indent: Indent | null): Element
   trimEnd(item);
   const list = document.createElement(from.localName);
   const mark = kindOf(from);
-  if (tagOf(mark) !== mark) list.className = mark;
+  if (mark !== from.localName) list.className = mark;
   if (indent) item.append(`${indent.eol}${indent.base}${indent.step}`, list, `${indent.eol}${indent.base}`);
   else item.append(list);
   return list;
@@ -824,8 +826,6 @@ export async function outdent(app: App): Promise<void> {
 
 export type ListKind = 'none' | 'ul' | 'dots' | 'dashes' | 'ol';
 const MARKS = ['dots', 'dashes'] as const;
-const tagOf = (kind: ListKind): string => (kind === 'dots' || kind === 'dashes' ? 'ul' : kind);
-export const openList = (kind: ListKind): string => (tagOf(kind) === kind ? `<${kind}>` : `<ul class="${kind}">`);
 
 export function kindOf(list: Element): ListKind {
   if (list.localName === 'ol') return 'ol';
@@ -903,7 +903,7 @@ export async function setList(app: App, kind: ListKind): Promise<void> {
   if (now === 'none') {
     const content = rangeTex(item, rangeOf(item, null, null));
     const { open, li } = placedList(app, item, kind);
-    const [list] = await app.doc.insert(`${open}${eol}${base}${step}${li}${content}</li>${eol}${base}</${tagOf(kind)}>`, parent, item, 'list');
+    const [list] = await app.doc.insert(`${open}${eol}${base}${step}${li}${content}</li>${eol}${base}</${kind}>`, parent, item, 'list');
     await app.doc.remove(item, 'list');
     const first = list.querySelector('li');
     if (first) selectIn(first, offset, stop);
@@ -969,7 +969,7 @@ async function spanParagraphs(app: App, run: Element[], p: [flow.Place, flow.Pla
   if (kind === 'none') return true;
   const { base, step, eol } = indentOf(app, run[0]);
   const items = run.map((el) => `${eol}${base}${step}${placedList(app, el, kind).li}${rangeTex(el, rangeOf(el, null, null))}</li>`).join('');
-  const [list] = await app.doc.insert(`${placedList(app, run[0], kind).open}${items}${eol}${base}</${tagOf(kind)}>`, run[0].parentElement!, run[0], 'list');
+  const [list] = await app.doc.insert(`${placedList(app, run[0], kind).open}${items}${eol}${base}</${kind}>`, run[0].parentElement!, run[0], 'list');
   for (const el of run) await app.doc.remove(el, 'list');
   const made = [...list.children].filter((c) => c.localName === 'li');
   const [a, f] = p.map(([el, at]) => [made[run.indexOf(el)], at] as const);
@@ -993,7 +993,7 @@ async function listAsWhole(app: App, textEls: Element[], kind: ListKind): Promis
       const { base, step, eol } = indentOf(app, el);
       const { open, li } = placedList(app, el, kind);
       const content = rangeTex(el, rangeOf(el, null, null));
-      made.push(...(await app.doc.insert(`${open}${eol}${base}${step}${li}${content}</li>${eol}${base}</${tagOf(kind)}>`, el.parentElement!, el, 'list')));
+      made.push(...(await app.doc.insert(`${open}${eol}${base}${step}${li}${content}</li>${eol}${base}</${kind}>`, el.parentElement!, el, 'list')));
       await app.doc.remove(el, 'list');
     } else if (kind !== 'none') made.push(await relist(app, el, kind));
     else {
@@ -1001,17 +1001,17 @@ async function listAsWhole(app: App, textEls: Element[], kind: ListKind): Promis
       made.push(...(await app.doc.insert(texts, el.parentElement!, nextOf(app, el), 'list')));
       await app.doc.remove(el, 'list');
     }
-    if (tagOf(kind) === 'ul') await markNested(app, made.at(-1)!, kind);
+    if (kind === 'ul') await markNested(app, made.at(-1)!);
   }
   const slide = app.current();
   app.selection.set('elements', [...shapes, ...made.filter((el) => !shapes.some((s) => s.contains(el)) && !!slide?.contains(el))]);
 }
 
-async function markNested(app: App, textEl: Element, kind: ListKind): Promise<void> {
+async function markNested(app: App, textEl: Element): Promise<void> {
   for (const li of textEl.querySelectorAll(':scope > li')) {
-    if ([...li.querySelectorAll('ul')].every((ul) => kindOf(ul) === kind)) continue;
+    if ([...li.querySelectorAll('ul')].every((ul) => kindOf(ul) === 'ul')) continue;
     const copy = texCopy(li);
-    for (const ul of copy.querySelectorAll('ul')) markList(ul, kind);
+    for (const ul of copy.querySelectorAll('ul')) markList(ul, 'ul');
     await app.doc.setContent(li, htmlIn(copy), 'list');
   }
 }
@@ -1032,8 +1032,6 @@ export type ParagraphStyle = 'body' | 'small' | 'subheading' | 'caption' | 'foot
 export const PARAGRAPH_STYLES: ParagraphStyle[] = ['body', 'small', 'subheading', 'caption', 'footnote'];
 const STYLE_TAG: Record<ParagraphStyle, string> = { body: 'p', small: 'p', subheading: 'h3', caption: 'p', footnote: 'div' };
 const STYLE_CLASSES = { small: 'small', caption: 'caption', footnote: 'foot' } as const;
-const LADDER: ParagraphStyle[] = ['footnote', 'small', 'body', 'subheading'];
-const rank = (s: ParagraphStyle) => (s === 'caption' ? 1 : LADDER.indexOf(s));
 
 export function styleOf(app: App, el: Element): ParagraphStyle | null {
   const pairing = app.pairing;
@@ -1075,7 +1073,7 @@ async function restyle(app: App, el: Element, style: ParagraphStyle, kept: [numb
   return node;
 }
 
-export async function setStyle(app: App, style: ParagraphStyle | ((s: ParagraphStyle) => ParagraphStyle)): Promise<void> {
+export async function setStyle(app: App, style: ParagraphStyle): Promise<void> {
   const spanned = flow.active() ? flow.places(app) : null;
   const t = spanned ? null : textTarget(app);
   const kept: [number, number] | null = t && [offsetIn(t.host, t.range.startContainer, t.range.startOffset), offsetIn(t.host, t.range.endContainer, t.range.endOffset)];
@@ -1083,9 +1081,7 @@ export async function setStyle(app: App, style: ParagraphStyle | ((s: ParagraphS
   const each = async () => {
     const made: Element[] = [];
     for (const el of textEls) {
-      const now = styleOf(app, el)!;
-      const next = typeof style === 'function' ? style(now) : style;
-      made.push(next !== now && fits(el, next) ? await restyle(app, el, next, kept) : el);
+      made.push(styleOf(app, el) !== style && fits(el, style) ? await restyle(app, el, style, kept) : el);
     }
     return made;
   };
@@ -1096,32 +1092,21 @@ export async function setStyle(app: App, style: ParagraphStyle | ((s: ParagraphS
   }
   if (t) return void (await each());
   await app.history.selecting('Paragraph Style', async () => {
+    const els = app.selection.elements();
     const made = await each();
-    if (made.length) app.selection.set('elements', made);
+    app.selection.set('elements', els.map((el) => made[textEls.indexOf(el)] ?? el));
   });
 }
 
-export function styleWhy(app: App, label: string, up?: boolean): string | null {
+export function styleWhy(app: App, label: string): string | null {
   const t = textTarget(app);
   const el = t?.host ?? selectedTextElements(app)[0] ?? app.selection.elements()[0];
   if (!el) return null;
   if (el.matches('h1, h2, h4')) return `${label} is not available on a heading, since the theme sets its size`;
   if (el.matches('td, th')) return `${label} is not available in a table, since the theme sets the size of its cells`;
   if (el.matches('aside.notes')) return `${label} is not available in the notes, which take only bold and italic`;
-  const s = styleOf(app, el);
-  if (!s) return `${label} is not available on this text element, since only a paragraph or a list item takes a style of the type scale`;
-  if (up === undefined) return null;
-  if (el.localName === 'li') return `${label} is not available, since a list item takes only Body and Small`;
-  return `${label} is not available, since ${up ? 'Subheading is the largest' : 'Footnote is the smallest'} style of the type scale`;
+  return styleOf(app, el) ? null : `${label} is not available on this text element, since only a paragraph or a list item takes a style of the type scale`;
 }
-
-export const stepped = (s: ParagraphStyle, up: boolean): ParagraphStyle => LADDER[Math.min(LADDER.length - 1, Math.max(0, rank(s) + (up ? 1 : -1)))];
-
-export const canStep = (app: App, up: boolean): boolean => styled(app).some((el) => {
-  const s = styleOf(app, el)!;
-  const next = stepped(s, up);
-  return next !== s && fits(el, next);
-});
 
 function ownNodes(el: Element): { own: Node[]; list: Element | null } {
   const list = [...el.children].find((c) => c.matches(LIST)) ?? null;

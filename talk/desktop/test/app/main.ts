@@ -169,6 +169,29 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
+    'a talk whose page failed to load is displayed after a second click',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const page = window.webContents;
+      const id = await makeTalk(home, 'Fails Once');
+      cached.home();
+      const requests = session.defaultSession.webRequest;
+      let failed = false;
+      const look = (_event: unknown, _code: number, _text: string, url: string) => void (failed ||= url.endsWith(id));
+      page.on('did-fail-load', look);
+      requests.onBeforeRequest({ urls: [`http://*/project/${id}`] }, (_details, answer) => answer({ cancel: true }));
+      cached.open(id);
+      await until(() => failed, 'the failed load');
+      page.off('did-fail-load', look);
+      requests.onBeforeRequest(null);
+      await sleep(200);
+      assert.equal(inFront(desktop), 'home');
+      cached.open(id);
+      await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(id), 'the talk after the second click', 5000);
+      cached.home();
+    },
+  ],
+  [
     'a talk is not left before its edits are saved, and the talk that was opened last is then displayed once',
     async (desktop) => {
       const { window, home, cached } = desktop;

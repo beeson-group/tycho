@@ -1,7 +1,7 @@
 import type { App } from '../app.ts';
 import { hasText } from '../canvas/hit.ts';
 import { install as installAlign } from '../commands/align.ts';
-import { install as installFigure, onAltRequest, paneImageOf, paneVideoOf, qrOf } from '../commands/figure.ts';
+import { install as installFigure, paneImageOf, paneVideoOf, qrOf } from '../commands/figure.ts';
 import { make } from '../ui/dom.ts';
 import { arrangePane } from './arrange.ts';
 import { installStyle, keepFocus, runner, type Control } from './controls.ts';
@@ -168,11 +168,5 @@ export function install(app: App): void {
       pending = false;
       if (shown?.root.isConnected) for (const p of shown.parts) p.sync();
     });
-  });
-  onAltRequest(() => {
-    showFormat(app, 'image');
-    const field = document.querySelector<HTMLTextAreaElement>('#beeson-edit-panel-format textarea[name="alt"]');
-    field?.focus();
-    field?.select();
   });
 }

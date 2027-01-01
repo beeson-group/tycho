@@ -4,6 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, center, click, clickText, frames, press, render, saveAndReopen, type, undo } from './helpers/editor.mjs';
+import { clickRow } from './helpers/steps.mjs';
 
 describe('Return on an empty item mid-list', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -181,13 +182,6 @@ describe('Return on an empty item mid-list', () => {
     });
   }
 
-  async function modShift(page, platform, key, code, keyCode) {
-    const base = { key, code, windowsVirtualKeyCode: keyCode, modifiers: (platform === 'mac' ? 4 : 2) | 8 };
-    await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
-    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-  }
-  const SMALLER = ['<', 'Comma', 188];
-  const BIGGER = ['>', 'Period', 190];
 
   async function selectBoth(page) {
     await clickText(page, await pointOf(page, PARA, 'figure', 2));
@@ -198,23 +192,6 @@ describe('Return on an empty item mid-list', () => {
   }
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`Smaller and Bigger on a paragraph and a list selected as objects act on every block, as one entry each (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await selectBoth(page);
-      await modShift(page, platform, ...SMALLER);
-      await frames(page);
-      const text = await render(page);
-      assert.ok(text.includes('<p class="small">Export your matplotlib figure'), 'Smaller does not set Small on the paragraph');
-      for (const li of SMALL_ITEMS) assert.ok(text.includes(li), `Smaller does not set Small on ${li.slice(0, 70)}`);
-      await roundTrip(page);
-      await selectBoth(page);
-      await modShift(page, platform, ...BIGGER);
-      await frames(page);
-      assert.equal(await render(page), readFileSync('test-deck.html', 'utf8'), 'Bigger does not set Body on every block');
-      await undo(page);
-      assert.equal(await render(page), page.source);
-    });
-
     if (platform === 'other') test(`a paragraph style of the Text pane on a paragraph and a list selected as objects acts on every block (${platform})`, async (t) => {
       const page = await load(t, platform);
       await selectBoth(page);
@@ -227,25 +204,22 @@ describe('Return on an empty item mid-list', () => {
       await roundTrip(page);
     });
 
-    for (const [name, how] of [['Smaller', 'key'], ['Small', 'pane']]) {
-      if (platform === 'other') test(`${name} on a text selected over two items acts on both items and keeps the selection (${platform})`, async (t) => {
-        const page = await load(t, platform);
-        await clickText(page, await pointOf(page, ITEM, 'toggle', 2));
-        await caretAt(page, ITEM, 'slide.', 2);
-        for (let i = 0; i < 8; i++) await press(page, 'Shift+ArrowRight');
-        if (how === 'key') await modShift(page, platform, ...SMALLER);
-        else await exec(page, 'text.style.small');
-        await frames(page);
-        const text = await render(page);
-        assert.equal(line(text, 'Dark and'), ITEMS[0], 'the item before the selection is changed');
-        assert.equal(line(text, 'You might'), SMALL_ITEMS[1], 'the first item of the selection is not Small');
-        assert.equal(line(text, 'You should'), SMALL_ITEMS[2], 'the last item of the selection is not Small');
-        await press(page, 'Backspace');
-        assert.equal(line(await render(page), 'You might'), SMALL_ITEMS[1].replace('slide.</li>', 'sl should give black-on-white plots the class <code>invert</code> to invert them in dark mode.</li>'), 'the selection over the two items is not kept');
-        await undo(page);
-        await roundTrip(page);
-      });
-    }
+    if (platform === 'other') test(`Small on a text selected over two items acts on both items and keeps the selection (${platform})`, async (t) => {
+      const page = await load(t, platform);
+      await clickText(page, await pointOf(page, ITEM, 'toggle', 2));
+      await caretAt(page, ITEM, 'slide.', 2);
+      for (let i = 0; i < 8; i++) await press(page, 'Shift+ArrowRight');
+      await exec(page, 'text.style.small');
+      await frames(page);
+      const text = await render(page);
+      assert.equal(line(text, 'Dark and'), ITEMS[0], 'the item before the selection is changed');
+      assert.equal(line(text, 'You might'), SMALL_ITEMS[1], 'the first item of the selection is not Small');
+      assert.equal(line(text, 'You should'), SMALL_ITEMS[2], 'the last item of the selection is not Small');
+      await press(page, 'Backspace');
+      assert.equal(line(await render(page), 'You might'), SMALL_ITEMS[1].replace('slide.</li>', 'sl should give black-on-white plots the class <code>invert</code> to invert them in dark mode.</li>'), 'the selection over the two items is not kept');
+      await undo(page);
+      await roundTrip(page);
+    });
 
     for (const [from, to, way] of [['toggle', 'plots', 'forward'], ['plots', 'toggle', 'backward']]) {
       if (platform === 'other') test(`a Shift+click in another item extends the selection from the caret across the items, ${way} (${platform})`, async (t) => {
@@ -328,19 +302,15 @@ describe('Return on an empty item mid-list', () => {
     });
   }
 
-  const ROW = (text) => `[...document.querySelectorAll('.beeson-edit-side .rows .row')].find((r) => r.querySelector('.text').textContent.startsWith(${js(text)}))`;
-  const pointIn = (page, el, fx = 0.5) => page.evaluate(`(() => { const el = ${el}; el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width * ${fx}, y: r.top + r.height / 2 }; })()`);
   const openSteps = async (page) => {
     if (!(await page.evaluate(`window.BeesonEditor.state('view.steps').checked`))) await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
     await frames(page);
   };
-  const DELAY = '.beeson-edit-side input.delay';
   const LI = (k) => `document.querySelectorAll('.reveal section.present ul > li')[${k}]`;
-  const field = (page) => page.evaluate(`(() => { const f = document.querySelector(${js(DELAY)}); return { value: f.value, placeholder: f.placeholder, disabled: f.disabled }; })()`);
   const [TWO, LAST] = ['Two elements wi', 'When exporting '];
 
   for (const platform of ['other']) {
-    test(`a delay typed with several rows selected is written into each row, as one entry, and a mixed delay shows Multiple (${platform})`, async (t) => {
+    test(`a delay set with several rows selected is written into each row, as one entry (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await openSteps(page);
       await exec(page, 'steps.start', `{ start: 'after', el: ${LI(1)} }`);
@@ -349,20 +319,14 @@ describe('Return on an empty item mid-list', () => {
       await exec(page, 'steps.delay', `{ delay: 2, el: ${LI(2)} }`);
       page.source = await render(page);
       assert.ok(page.source.includes('data-fragment-index="1" data-autoslide="1000"') && page.source.includes('data-fragment-index="2" data-autoslide="2000"'), 'the delays are not set up');
-      await clickText(page, await pointIn(page, ROW(TWO), 0.7));
-      await click(page, await pointIn(page, ROW(LAST), 0.7), { modifiers: 'Shift' });
+      await clickRow(page, TWO);
+      await clickRow(page, LAST, { modifiers: 'Shift' });
       await frames(page);
-      const mixed = await field(page);
-      await clickText(page, DELAY);
-      await page.evaluate(`document.querySelector(${js(DELAY)}).select()`);
-      await type(page, '3');
-      await press(page, 'Enter');
+      await exec(page, 'steps.delay', '{ delay: 3 }');
       await frames(page);
       const text = await render(page);
       assert.ok(text.includes('data-fragment-index="1" data-autoslide="3000"'), 'the delay is not written into the first selected row');
       assert.ok(text.includes('data-fragment-index="2" data-autoslide="3000"'), 'the delay is not written into the second selected row');
-      assert.deepEqual(mixed, { value: '', placeholder: 'Multiple', disabled: false }, 'the field does not show a mixed delay');
-      assert.deepEqual(await field(page), { value: '3', placeholder: '', disabled: false });
       await roundTrip(page);
     });
   }

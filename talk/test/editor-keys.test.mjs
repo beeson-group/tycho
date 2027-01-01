@@ -484,26 +484,16 @@ describe('command keys that act in a text', () => {
   }
 
   const KEYS = {
-    mac: { hide: 'Mod+Shift+H', zoom: 'Mod+Shift+0' },
-    other: { hide: 'Ctrl+Shift+H', zoom: null },
+    mac: { hide: 'Mod+Shift+H' },
+    other: { hide: 'Ctrl+Shift+H' },
   };
 
   for (const platform of PLATFORMS) {
     const K = KEYS[platform];
 
-    test(`the keys of New Slide, Hide Slide, and Zoom to Selection act with the caret in a paragraph (${platform})`, async (t) => {
+    test(`the keys of New Slide and Hide Slide act with the caret in a paragraph (${platform})`, async (t) => {
       const page = await load(t, platform);
       await watchKeys(page);
-      if (K.zoom) {
-        await caret(page);
-        assert.equal((await state(page, 'zoom.fit')).checked, true);
-        await press(page, K.zoom);
-        await wait(page, 300);
-        assert.equal((await state(page, 'zoom.fit')).checked, false, `${K.zoom} in a text does not zoom to the block`);
-        assert.equal(await prevented(page, '0'), true);
-        await exec(page, 'zoom.fit');
-        await wait(page);
-      }
       const n = await slides(page);
       await caret(page);
       await press(page, 'Ctrl+M');
@@ -796,7 +786,7 @@ describe('keys after an undo frames a block', () => {
     const out = await page.evaluate(`(() => {
     const c = (l) => (${findItem})(l)?.getAttribute('aria-checked');
     const drawn = (s) => !!document.querySelector(s)?.getClientRects().length;
-    return { navigator: c('Navigator'), slideOnly: c('Slide Only'), nav: drawn('.beeson-edit-nav'), inspector: drawn('.beeson-edit-inspector') };
+    return { navigator: c('Navigator'), nav: drawn('.beeson-edit-nav'), inspector: drawn('.beeson-edit-inspector') };
   })()`);
     await closeMenus(page);
     return out;
@@ -804,18 +794,16 @@ describe('keys after an undo frames a block', () => {
 
   for (const platform of ['other']) {
     test(`View > Navigator in a narrow window with the navigator off and the inspector open shows the navigator in one choice (${platform})`, async (t) => {
-      const OFF = { navigator: 'false', slideOnly: 'true', nav: false, inspector: true };
-      const ON = { navigator: 'true', slideOnly: 'false', nav: true, inspector: false };
+      const OFF = { navigator: 'false', nav: false, inspector: true };
+      const ON = { navigator: 'true', nav: true, inspector: false };
       const page = await load(t, platform, 1, 'test-deck.html', { width: 800, height: 900 });
       await choose(page, 'View', 'Navigator');
-      for (const item of ['Slide Only', 'Navigator']) {
-        await choose(page, 'View', 'Navigator');
-        assert.deepEqual(await view(page), OFF, 'the navigator is not off with the inspector open');
-        await choose(page, 'View', item);
-        assert.deepEqual(await view(page), ON, `one choice of ${item} does not show the navigator in place of the inspector`);
-        assert.equal(await render(page), page.source);
-        assert.deepEqual(page.errors, []);
-      }
+      await choose(page, 'View', 'Navigator');
+      assert.deepEqual(await view(page), OFF, 'the navigator is not off with the inspector open');
+      await choose(page, 'View', 'Navigator');
+      assert.deepEqual(await view(page), ON, 'one choice of Navigator does not show the navigator in place of the inspector');
+      assert.equal(await render(page), page.source);
+      assert.deepEqual(page.errors, []);
     });
   }
 });

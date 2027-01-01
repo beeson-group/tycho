@@ -5,15 +5,15 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { arrange, kindOf, relayout, shift } from '../src/editor/commands/layout.ts';
-import { byteExact, center, click, drag, press, render, saveAndReopen, state } from './helpers/editor.mjs';
+import { byteExact, click, drag, editorPage, openTurned, press, render, saveAndReopen, state } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
 const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
 const PANEL = '#beeson-edit-panel-format';
 const KEYS = {
-  mac: { front: 'Mod+Shift+F', back: 'Mod+Shift+B', group: 'Mod+Alt+G', ungroup: 'Mod+Alt+Shift+G', lock: 'Mod+L', unlock: 'Mod+Alt+L' },
-  other: { front: 'Mod+Shift+ArrowUp', back: 'Mod+Shift+ArrowDown', group: 'Mod+G', ungroup: 'Mod+Shift+G', lock: 'Mod+L', unlock: 'Mod+Shift+L' },
+  mac: { front: 'Mod+Shift+F', back: 'Mod+Shift+B', lock: 'Mod+L', unlock: 'Mod+Alt+L' },
+  other: { front: 'Mod+Shift+ArrowUp', back: 'Mod+Shift+ArrowDown', lock: 'Mod+L', unlock: 'Mod+Shift+L' },
 };
 
 const SECTIONS = [...readFileSync(LAYOUTS, 'utf8').matchAll(/<section[\s\S]*?<\/section>/g)].map((m) => m[0]);
@@ -54,11 +54,7 @@ const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.s
 const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
 const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-const shownFrames = (page) => page.evaluate(`(() => {
-  const frames = [...document.querySelectorAll('.beeson-frame.selected')].filter((f) => !f.hidden && f.getBoundingClientRect().width).length;
-  const group = [...document.querySelectorAll('.beeson-frame.union.group')].some((f) => !f.hidden);
-  return group ? window.BeesonEditor.selection().filter((e) => e.getBoundingClientRect().width).length : frames;
-})()`);
+const shownFrames = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-frame.selected')].filter((f) => !f.hidden && f.getBoundingClientRect().width).length`);
 
 const drawnOver = (page) => page.evaluate(`(() => {
   const s = Reveal.getCurrentSlide(), q = s.querySelector(':scope > .qr'), style = q.getAttribute('style');
@@ -192,26 +188,19 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`a grouped pair is selected, moved, and deleted together, and a locked element is not dragged on ${platform}`, async () => {
+  if (platform === 'other') test(`two selected elements are moved and deleted together, and a locked element is not dragged on ${platform}`, async () => {
     const page = await layoutPage(platform, TITLE);
     await click(page, '.reveal section.present h1', { modifiers: 'Shift' });
     await click(page, '.reveal section.present > .qr', { modifiers: 'Shift' });
     assert.equal(await shownFrames(page), 2);
-    await press(page, KEYS[platform].group);
-    await frames(page);
-    const grouped = [['<h1>Every layout</h1>', '<h1 data-group="g1">Every layout</h1>'], [QR, '<div class="qr" data-qr="https://github.com/beeson-group/slides" data-group="g1"></div>']];
-    await roundTrip(page, grouped);
-    await exec(page, 'selection.clear');
-    await click(page, '.reveal section.present > .qr');
-    assert.equal(await shownFrames(page), 2, 'a click on a member does not select its group');
     const scale = await page.evaluate(`(() => { const s = document.querySelector('.reveal .slides'); return s.getBoundingClientRect().width / s.offsetWidth; })()`);
     await drag(page, '.reveal section.present > .qr', { dx: -100 * scale, dy: -50 * scale, modifiers: platform === 'mac' ? 'Meta' : 'Alt' });
     await frames(page);
     const moved = [
-      ['<h1>Every layout</h1>', '<h1 style="translate: -100px -50px" data-group="g1">Every layout</h1>'],
-      [QR, '<div class="qr" data-qr="https://github.com/beeson-group/slides" style="translate: -100px -50px" data-group="g1"></div>'],
+      ['<h1>Every layout</h1>', '<h1 style="translate: -100px -50px">Every layout</h1>'],
+      [QR, '<div class="qr" data-qr="https://github.com/beeson-group/slides" style="translate: -100px -50px"></div>'],
     ];
-    await roundTrip(page, moved, grouped);
+    await roundTrip(page, moved);
     await press(page, 'Delete');
     await frames(page);
     await byteExact(page, [['    <h1>Every layout</h1>\n', ''], [`  ${QR}\n`, '']]);
@@ -219,13 +208,9 @@ for (const platform of PLATFORMS) {
     await byteExact(page, moved);
     await saved(page, moved);
     await click(page, '.reveal section.present > .qr');
-    await press(page, KEYS[platform].ungroup);
-    await exec(page, 'selection.clear');
-    await click(page, '.reveal section.present > .qr');
     assert.equal(await shownFrames(page), 1);
     await press(page, KEYS[platform].lock);
-    const qr = '<div class="qr" data-qr="https://github.com/beeson-group/slides" style="translate: -100px -50px" data-locked></div>';
-    const locked = [['<h1 style="translate: -100px -50px" data-group="g1">', '<h1 style="translate: -100px -50px">'], ['<div class="qr" data-qr="https://github.com/beeson-group/slides" style="translate: -100px -50px" data-group="g1"></div>', qr]];
+    const locked = [[moved[1][1], moved[1][1].replace('></div>', ' data-locked></div>')]];
     await byteExact(page, locked);
     assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-grip:not([hidden])').length`), 0, 'a locked element shows grips');
     assert.equal(await page.evaluate(`document.querySelector('.beeson-lock:not([hidden])')?.getAttribute('aria-label')`), 'Unlock', 'the padlock of a locked element is not closed');
@@ -233,47 +218,45 @@ for (const platform of PLATFORMS) {
     await press(page, 'ArrowLeft');
     await byteExact(page, locked);
     await press(page, KEYS[platform].unlock);
-    await byteExact(page, [locked[0], [locked[1][0], locked[1][0].replace(' data-group="g1"', '')]]);
-    assert.deepEqual(page.errors, []);
-  });
-
-  if (platform === 'other') test(`a rotation by the rotate handle with Shift snaps to 15 degrees, and the angle is shown on ${platform}`, async () => {
-    const page = await layoutPage(platform, TITLE);
-    await click(page, '.reveal section.present > .qr');
-    const c = await center(page, '.reveal section.present > .qr');
-    const knob = await center(page, '.beeson-rotor');
-    assert.ok(Math.abs(knob.x - c.x) < 1 && knob.y < c.y, 'the rotate handle is not above the middle of the QR code');
-    const r = c.y - knob.y;
-    const a = (37 * Math.PI) / 180;
-    await drag(page, knob, { dx: r * Math.sin(a), dy: r - r * Math.cos(a), modifiers: 'Shift', hold: true });
-    assert.equal(await page.evaluate(`document.querySelector('.beeson-offset').textContent`), '30°');
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: knob.x + r * Math.sin(a), y: knob.y + r - r * Math.cos(a), button: 'left', clickCount: 1, modifiers: 8 });
-    await frames(page);
-    const turned = [[QR, '<div class="qr" data-qr="https://github.com/beeson-group/slides" style="rotate: 30deg"></div>']];
-    await roundTrip(page, turned);
-    if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-    await exec(page, 'arrange.setRotation', { deg: 37 });
-    await byteExact(page, [[QR, '<div class="qr" data-qr="https://github.com/beeson-group/slides" style="rotate: 37deg"></div>']]);
-    await undo(page);
-    await byteExact(page, turned);
-    await saved(page, turned);
+    await byteExact(page);
     assert.deepEqual(page.errors, []);
   });
 
   if (platform === 'other') test(`Reset Slide takes the rotation off a QR code and gives back its layout on ${platform}`, async () => {
     const page = await layoutPage(platform, TITLE);
     assert.equal((await state(page, 'slide.reset')).enabled, false, 'a slide in its layout can be reset');
-    await click(page, '.reveal section.present > .qr');
-    await exec(page, 'arrange.setRotation', { deg: 37 });
-    const turned = [[QR, '<div class="qr" data-qr="https://github.com/beeson-group/slides" style="rotate: 37deg"></div>']];
-    await byteExact(page, turned);
+    const upright = [[' style="rotate: 37deg"', '']];
+    await openTurned(page, '.reveal section.present > .qr', QR.replace('</div>', ''), 'rotate: 37deg');
     assert.equal((await state(page, 'slide.reset')).enabled, true);
     await exec(page, 'slide.reset');
     await frames(page);
-    await byteExact(page);
+    await byteExact(page, upright);
     await undo(page);
-    await byteExact(page, turned);
+    await byteExact(page);
     await redo(page);
+    await byteExact(page, upright);
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+for (const mode of ['dark', 'light']) {
+  test(`the text of a panel fitted by Change Layout to Split is displayed in the color of the panel in ${mode} mode`, async (t) => {
+    const page = await editorPage(browser, { query: `edit&still&theme=${mode}&edit-platform=other`, page: { width: 1600, height: 1000 } });
+    t.after(() => page.close().catch(() => {}));
+    await page.evaluate('Reveal.slide(4)');
+    await frames(page);
+    await exec(page, 'slide.layout.split');
+    await frames(page);
+    const seen = await page.evaluate(`(() => {
+      const panel = document.querySelector('.reveal section.present > .text-column');
+      const small = [...panel.querySelectorAll('.small')];
+      const texts = [...small, ...small.flatMap((s) => [...s.querySelectorAll('li')])];
+      return { panel: getComputedStyle(panel).color, small: small.length, colors: texts.map((e) => [e.localName, e.textContent.trim().slice(0, 24), getComputedStyle(e).color]) };
+    })()`);
+    assert.ok(seen.small > 0, 'the text of the panel is not fitted with the style Small');
+    for (const [tag, words, color] of seen.colors) assert.equal(color, seen.panel, `the ${tag} "${words}" of the fitted panel is drawn in ${color}, and not in ${seen.panel} as the panel`);
+    assert.equal(seen.panel, 'rgb(242, 242, 239)', 'the text color of the panel is not #f2f2ef');
+    await undo(page);
     await byteExact(page);
     assert.deepEqual(page.errors, []);
   });

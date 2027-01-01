@@ -84,6 +84,19 @@ test('an early exit of Chrome is reported', (t) => {
   assert.equal(status, 1);
 });
 
+test('the export to PowerPoint launches Chrome without the switch with which a page with a video can get no frames', { skip: process.platform === 'win32' }, (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-switches-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const chrome = join(root, 'chrome');
+  writeFileSync(chrome, `#!/bin/sh\nprintf '%s\\n' "$@" > '${join(root, 'switches')}'\n`, { mode: 0o755 });
+
+  spawnSync(process.execPath, ['scripts/export-pptx.mjs', 'test/pages/video-steps.html', join(root, 'slides.pptx')], { env: { ...process.env, CHROME_PATH: chrome } });
+
+  const switches = readFileSync(join(root, 'switches'), 'utf8').split('\n');
+  assert.ok(switches.includes('--headless=new'));
+  assert.ok(!switches.includes('--run-all-compositor-stages-before-draw'), switches.join(' '));
+});
+
 test('a Chrome that does not answer is reported', { skip: process.platform === 'win32', timeout: 5000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-silent-'));
   t.after(() => {
@@ -97,7 +110,7 @@ test('a Chrome that does not answer is reported', { skip: process.platform === '
 });
 
 test('a call to a closed page fails at once, and a call in flight at the close fails with it', { timeout: 60000 }, async (t) => {
-  const browser = await launch({ timeout: 10000 });
+  const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
   const inFlight = page.evaluate('new Promise(() => {})');
@@ -309,13 +322,13 @@ test('a program is started in place of Chrome, which is not looked for, and it a
   process.env.CHROME_PATH = join(root, 'missing');
   const [file, seen] = [join(root, 'program.mjs'), join(root, 'args.json')];
   writeFileSync(file, PROGRAM);
-  const browser = await launch({ program: { command: process.execPath, args: [file, seen] }, wholeFrames: true, proxy: 'http://127.0.0.1:9' });
+  const browser = await launch({ program: { command: process.execPath, args: [file, seen] }, proxy: 'http://127.0.0.1:9' });
   const page = await browser.newPage();
   assert.equal(await page.evaluate('1'), 'from the program');
   await browser.close();
   const args = JSON.parse(readFileSync(seen, 'utf8'));
   for (const arg of ['--headless=new', '--remote-debugging-pipe']) assert.ok(!args.includes(arg), arg);
-  for (const arg of ['--run-all-compositor-stages-before-draw', '--proxy-server=http://127.0.0.1:9']) assert.ok(args.includes(arg), arg);
+  for (const arg of ['--disable-lcd-text', '--proxy-server=http://127.0.0.1:9']) assert.ok(args.includes(arg), arg);
   const profile = args.find((arg) => arg.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
   assert.equal(existsSync(profile), false);
 });
@@ -324,6 +337,12 @@ test('chromeArgs disables MacAppCodeSignClone on macOS only, in the one --disabl
   const { chromeArgs } = await import('../scripts/chrome.mjs');
   const features = (platform) => chromeArgs({ profile: 'p', platform }).filter((arg) => arg.startsWith('--disable-features='));
   assert.deepEqual(features('darwin'), ['--disable-features=MacAppCodeSignClone']);
+});
+
+test('chromeArgs replaces the keychain by a mock on macOS only', async () => {
+  const { chromeArgs } = await import('../scripts/chrome.mjs');
+  const mocked = (platform) => chromeArgs({ profile: 'p', platform }).includes('--use-mock-keychain');
+  assert.deepEqual(['darwin', 'linux', 'win32'].map(mocked), [true, false, false]);
 });
 
 function codeSignClones() {

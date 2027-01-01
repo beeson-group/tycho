@@ -137,7 +137,7 @@ test('Open Folder… takes a folder as it is, once', { timeout: 60_000 }, async 
   mkdirSync(join(place, 'other'));
   const other = await app.post('/api/device/open', { folder: join(place, 'other') });
   assert.equal(other.status, 400);
-  assert.match(other.data.error, /not a talk/);
+  assert.equal(other.data.error, 'other is not a talk');
   assert.equal((await app.remove(`/api/projects/${first.data.id}`)).status, 200);
   assert.equal((await app.post('/api/device/open', { folder: plain })).data.id, first.data.id);
   assert.equal((await talks()).length, 2);

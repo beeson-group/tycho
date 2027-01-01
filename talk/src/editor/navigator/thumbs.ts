@@ -224,7 +224,7 @@ export function cloneSlide(slide: Element, scale: number): HTMLElement {
   const size = () => ({
     sizes: from.map((c) => [c.offsetWidth, c.offsetHeight]),
     boxes: backdrops.map((b) => ({ left: b.offsetLeft, top: b.offsetTop, width: b.offsetWidth, height: b.offsetHeight })),
-    whole: { width: (slide as HTMLElement).offsetWidth, height: (slide as HTMLElement).offsetHeight },
+    whole: backdrops.length ? { width: (slide as HTMLElement).offsetWidth, height: (slide as HTMLElement).offsetHeight } : { width: 0, height: 0 },
   });
   let { sizes, boxes, whole } = size();
   if (sizes.some(([w]) => !w) && slide instanceof HTMLElement) ({ sizes, boxes, whole } = laidOut(slide, size));
@@ -436,6 +436,16 @@ function rawTex(slide: Element): boolean {
   return false;
 }
 
+function soonest(step: () => void): () => void {
+  if (!('scheduler' in window)) {
+    const timer = setTimeout(step, 0);
+    return () => clearTimeout(timer);
+  }
+  const stopped = new AbortController();
+  scheduler.postTask(step, { priority: 'user-blocking', signal: stopped.signal }).catch((e) => stopped.signal.aborted || reportError(e));
+  return () => stopped.abort();
+}
+
 type CanvasWatch = { timer: number; lastHash: number | null; stable: number };
 
 abstract class Pictures {
@@ -444,6 +454,8 @@ abstract class Pictures {
   protected readonly hosts = new Map<Element, HTMLElement>();
   protected readonly inView = new Set<HTMLElement>();
   protected readonly shown = new Set<HTMLElement>();
+  protected readonly folded = new Set<HTMLElement>();
+  protected listShown = true;
   protected width: number;
   protected readonly seenBy: IntersectionObserver[];
 
@@ -457,6 +469,9 @@ abstract class Pictures {
           const host = e.target as HTMLElement;
           if (e.isIntersecting) hosts.add(host);
           else hosts.delete(host);
+          this.listShown = !!e.rootBounds?.width;
+          if (this.listShown && !e.boundingClientRect.width) this.folded.add(host);
+          else this.folded.delete(host);
           host.toggleAttribute('data-away', !this.inView.has(host));
         }
         this.fill();
@@ -474,7 +489,7 @@ abstract class Pictures {
 
   protected deck(): Size {
     const s = this.app.slides() as HTMLElement;
-    return { width: s.offsetWidth || 1920, height: s.offsetHeight || 1080 };
+    return { width: parseFloat(s.style.width) || s.offsetWidth || 1920, height: parseFloat(s.style.height) || s.offsetHeight || 1080 };
   }
 
   sees(slide: Element): boolean {
@@ -493,6 +508,7 @@ abstract class Pictures {
       for (const seen of this.seenBy) seen.unobserve(host);
       this.inView.delete(host);
       this.shown.delete(host);
+      this.folded.delete(host);
       this.hosts.delete(slide);
       this.dropped(slide, host);
     }
@@ -503,6 +519,13 @@ abstract class Pictures {
       for (const seen of this.seenBy) seen.observe(host);
     }
     this.fill();
+  }
+
+  lookAgain(host: HTMLElement): void {
+    for (const seen of this.seenBy) {
+      seen.unobserve(host);
+      seen.observe(host);
+    }
   }
 
   setWidth(width: number): void {
@@ -584,6 +607,7 @@ export class Thumbs extends Pictures {
   private readonly waits = new Map<Element, number>();
   private readonly scenes = new WeakSet<Element>();
   private wanted = new Set<Element>();
+  private deckShown: boolean | null = null;
   private later: { rank: number; stop: () => void } | null = null;
   private ready = !('__slidesDefer' in window);
 
@@ -623,7 +647,7 @@ export class Thumbs extends Pictures {
 
   ahead(slides: Element[]): void {
     this.wanted = new Set(slides);
-    this.drawDue();
+    this.fill();
   }
 
   private restoreViewers(slide: Element, retry = true): void {
@@ -819,39 +843,48 @@ export class Thumbs extends Pictures {
     return this.sees(slide) || [...this.copies].some((copy) => copy.sees(slide));
   }
 
+  private expected(slide: Element): boolean {
+    return slide === this.app.current() && !this.picture(slide) && this.app.nav.shown && !this.hosts.get(slide)?.hasAttribute('data-away');
+  }
+
   private turn(slide: Element): number {
-    if (this.shows(slide) || [...this.copies].some((copy) => copy.shows(slide))) return this.picture(slide) ? 1 : 0;
+    if (this.shows(slide) || this.expected(slide) || [...this.copies].some((copy) => copy.shows(slide))) return this.picture(slide) ? 1 : 0;
     return this.urgent(slide) ? 2 : 3;
   }
 
-  private next(due: [Element, HTMLElement][]): Element {
-    const turns = due.map(([slide]) => this.turn(slide));
-    return due[turns.indexOf(Math.min(...turns))][0];
+  private next(due: Element[]): Element {
+    const turns = due.map((slide) => this.turn(slide));
+    return due[turns.indexOf(Math.min(...turns))];
   }
 
-  private due(): [Element, HTMLElement][] {
+  private due(): { slides: Element[]; rank: number } {
+    const waiting = [...this.hosts].filter(([slide]) => this.dirty.has(slide));
+    const urgent = waiting.map(([slide]) => slide).filter((slide) => this.urgent(slide) || this.expected(slide));
+    if (urgent.length) return { slides: urgent, rank: urgent.some((slide) => this.turn(slide) === 0) ? 3 : 2 };
     const current = this.app.current();
-    const early = (slide: Element) => this.wanted.has(slide) && !(slide === current && this.drawings.has(slide)) && this.app.slides().checkVisibility();
-    const placed = (host: HTMLElement) => this.inView.has(host) || host.hasAttribute('data-away');
-    return [...this.hosts].filter(([slide, host]) => this.dirty.has(slide) && placed(host) && (this.urgent(slide) || early(slide) || host.checkVisibility()));
+    const rendered = (host: HTMLElement) => this.listShown && !this.folded.has(host);
+    const early = (slide: Element) => this.wanted.has(slide) && !(slide === current && this.drawings.has(slide)) && (this.deckShown ??= this.app.slides().checkVisibility());
+    const due = waiting.filter(([slide, host]) => host.hasAttribute('data-away') && (rendered(host) || early(slide)));
+    return { slides: due.map(([slide]) => slide), rank: due.some(([, host]) => rendered(host)) ? 1 : 0 };
   }
 
   protected fill(): void {
+    this.deckShown = null;
     this.drawDue();
   }
 
   drawDue(): void {
     if (!this.ready) return;
-    for (const [slide] of this.due()) if (this.themeOnly.has(slide) && this.urgent(slide) && isCssOnly(slide)) this.draw(slide);
-    const due = this.due();
-    if (!due.length) return;
-    const rank = due.some(([slide]) => this.urgent(slide)) ? 2 : due.some(([, host]) => host.checkVisibility()) ? 1 : 0;
+    for (const slide of this.themeOnly) if (this.dirty.has(slide) && this.urgent(slide) && isCssOnly(slide)) this.draw(slide);
+    const { slides, rank } = this.due();
+    if (!slides.length) return;
     if (this.later) {
       if (this.later.rank >= rank) return;
       this.later.stop();
     }
     const step = () => this.step();
-    if (rank === 2 || typeof requestIdleCallback !== 'function') {
+    if (rank === 3) this.later = { rank, stop: soonest(step) };
+    else if (rank === 2 || typeof requestIdleCallback !== 'function') {
       const timer = window.setTimeout(step, rank === 2 ? 0 : 16);
       this.later = { rank, stop: () => clearTimeout(timer) };
     } else {
@@ -862,8 +895,8 @@ export class Thumbs extends Pictures {
 
   private step(): void {
     this.later = null;
-    for (let due = this.due(); due.length; due = this.due()) {
-      if (!this.draw(this.next(due))) continue;
+    for (let { slides } = this.due(); slides.length; { slides } = this.due()) {
+      if (!this.draw(this.next(slides))) continue;
       this.drawDue();
       return;
     }

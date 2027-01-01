@@ -64,7 +64,7 @@ function leaveProfile(profile, error) {
 
 export const sandboxRefused = (text) => /No usable sandbox|Running as root without --no-sandbox|SUID sandbox helper binary was found, but is not configured correctly/.test(text);
 
-export function chromeArgs({ profile, offline = true, wholeFrames = false, proxy = null, trust = null, sandbox = true, headless = true, platform = process.platform, ci = Boolean(process.env.CI) } = {}) {
+export function chromeArgs({ profile, offline = true, proxy = null, trust = null, sandbox = true, headless = true, platform = process.platform, ci = Boolean(process.env.CI) } = {}) {
   return [
     ...(headless ? ['--headless=new', '--remote-debugging-pipe'] : []),
     `--user-data-dir=${profile}`,
@@ -76,13 +76,12 @@ export function chromeArgs({ profile, offline = true, wholeFrames = false, proxy
     ...(ci && headless && platform === 'darwin' ? ['--use-angle=swiftshader'] : []),
     ...(ci && headless && platform === 'win32' ? ['--use-angle=d3d11-warp', '--disable-gpu-compositing'] : []),
     ...(sandbox ? [] : ['--no-sandbox']),
-    ...(platform === 'darwin' ? ['--disable-features=MacAppCodeSignClone'] : []),
+    ...(platform === 'darwin' ? ['--disable-features=MacAppCodeSignClone', '--use-mock-keychain'] : []),
     ...(platform === 'win32' ? ['--disable-features=TcpPortRandomizationWin'] : []),
     `--host-resolver-rules=MAP * ~NOTFOUND${offline && !proxy ? '' : ', EXCLUDE 127.0.0.1, EXCLUDE *.localhost'}`,
     ...(proxy ? [`--proxy-server=${proxy}`, '--proxy-bypass-list=<-loopback>'] : []),
     ...(trust ? [`--ignore-certificate-errors-spki-list=${trust}`] : []),
-    ...(wholeFrames ? ['--run-all-compositor-stages-before-draw'] : []),
-    ...(wholeFrames ? ['--disable-lcd-text'] : []),
+    '--disable-lcd-text',
     'about:blank',
   ];
 }
@@ -152,10 +151,10 @@ export async function launch({ probe = 10000, ...options } = {}) {
 
 const WITHOUT_CORE_DUMP = 'ulimit -c 0; exec "$0" "$@"';
 
-async function start({ offline = true, timeout = 120000, setup = 15000, wholeFrames = false, proxy = null, trust = null, sandbox = true, low = false, program = null } = {}) {
+async function start({ offline = true, timeout = 120000, setup = 15000, proxy = null, trust = null, sandbox = true, low = false, program = null } = {}) {
   const chrome = program?.command ?? findChrome();
   const profile = mkdtempSync(join(tmpdir(), 'beeson-chrome-'));
-  const args = [...(program?.args ?? []), ...chromeArgs({ profile, offline, wholeFrames, proxy, trust, sandbox, headless: !program })];
+  const args = [...(program?.args ?? []), ...chromeArgs({ profile, offline, proxy, trust, sandbox, headless: !program })];
   const [command, ...rest] = process.platform === 'linux' ? ['/bin/sh', '-c', WITHOUT_CORE_DUMP, chrome, ...args] : [chrome, ...args];
   const child = spawn(command, rest, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   if (low && child.pid) setPriority(child.pid, constants.priority.PRIORITY_LOW);
@@ -507,4 +506,27 @@ export async function printView(page, url) {
     && [...document.querySelectorAll('tycho-viewer')].every((viewer) => viewer.shadowRoot?.querySelector('.status.error'))
     && [...document.images].every((image) => image.complete)`, 60000);
   await page.waitFor(deckSettled);
+}
+
+export async function showStep(page, top, limit = 15000) {
+  await page.evaluate(`(async () => {
+    const step = [...document.querySelectorAll('.pdf-page')].find((other) => Math.abs(window.scrollY + other.getBoundingClientRect().top - ${top}) < 1);
+    let timer;
+    const late = new Promise((_, fail) => {
+      timer = setTimeout(() => fail(new Error('no frame of the page was displayed within ${limit / 1000} s')), ${limit});
+    });
+    const displayed = async () => {
+      for (let n = 0; n < 2; n++) await Promise.race([new Promise((done) => requestAnimationFrame(done)), late]);
+    };
+    try {
+      step.style.contentVisibility = 'hidden';
+      window.scrollTo(0, ${top});
+      await displayed();
+      step.style.contentVisibility = '';
+      await displayed();
+    } finally {
+      clearTimeout(timer);
+      step.style.contentVisibility = '';
+    }
+  })()`);
 }

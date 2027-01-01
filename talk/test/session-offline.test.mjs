@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { readFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -9,6 +8,7 @@ import { startRelay } from '../scripts/relay.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, STATE, talk, TALK, TEXT } from './helpers/client.mjs';
 import { click, press as key, type } from './helpers/editor.mjs';
+import { firefoxSkip } from './helpers/firefox.mjs';
 import { ACTION, CONFLICTS, copied, crash, downloads, dropFiles, edit, el, goOffline, goOnline, press, released, ROWS, rows, SHOWN, tab } from './helpers/offline.mjs';
 import { guestKey, post, raw, until } from './helpers/session.mjs';
 import { PAGE_KEY, pageKey, sealed } from './helpers/page-key.mjs';
@@ -919,10 +919,9 @@ test('a word typed offline right before the page is closed reaches index.html at
   clean(again);
 });
 
-const geckodriver = !!process.env.GECKOWEBDRIVER || !spawnSync('geckodriver', ['--version']).error;
 for (const [name, skip] of [
   ['safari', process.platform !== 'darwin' && 'Safari runs on a Mac only'],
-  ['firefox', !geckodriver && 'geckodriver is not installed'],
+  ['firefox', firefoxSkip()],
 ]) {
   for (const left of ['closed', 'left for another address in the same tab']) {
     test(`a word typed offline in ${name} right before the page is ${left} reaches index.html at the next join`, { timeout: 180_000, skip }, async (t) => {

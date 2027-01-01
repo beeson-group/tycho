@@ -330,6 +330,27 @@ for (const [width, scheme] of [
     assert.deepEqual(await page.evaluate(others), before);
   });
 
+const hold = async (page, selector, during) => {
+  const [x, y] = await page.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const button = (type) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  await mouse(page, x, y);
+  await button('mousePressed');
+  await during();
+  await button('mouseReleased');
+};
+
+test('a click on the update icon is not lost when its picture changes before the button of the mouse is released', { timeout: 60_000 }, async (t) => {
+  const { open } = await boot(t);
+  const page = await open();
+  const shows = async (k) => {
+    await update(page, STATES[k][1]);
+    await page.waitFor(`document.querySelector('.update > button')?.getAttribute('aria-label') === '${STATES[k][2]}'`);
+  };
+  await shows(2);
+  await hold(page, '.update > button > .icon', () => shows(5));
+  assert.equal(await page.evaluate(`!!document.querySelector('.dialog')`), true);
+});
+
 test('a click on the update icon downloads, retries, and asks before the installation, which is started once', { timeout: 60_000 }, async (t) => {
   const { open } = await boot(t);
   const page = await open();

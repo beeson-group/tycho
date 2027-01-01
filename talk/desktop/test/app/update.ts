@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { mock } from 'node:test';
 import type { Offer, Update } from '../../../app/web/src/desktop.ts';
 import { versionFile } from '../../publish.mjs';
-import { isNewer, macApp, updateFileOf, VERSION_FILE } from '../../releases.ts';
+import { diskImage, isNewer, macApp, updateFileOf, VERSION_FILE } from '../../releases.ts';
 import { checkRegularly, createUpdate, updateFolder } from '../../update.ts';
 import { serveRelease, throughRedirects } from '../release-server.mjs';
 import { dir, trustReleaseServer, until } from '../stand-in.ts';
@@ -420,7 +420,7 @@ export const checks: [string, () => Promise<void>][] = [
           await offering(async ({ check, download, install, files, asked, statuses }) => {
             const about = JSON.parse(files[VERSION_FILE] as string);
             const [file] = Object.values(about.files);
-            files[VERSION_FILE] = JSON.stringify({ ...about, files: { [intel]: file, [silicon]: file, [macApp('universal')]: file } });
+            files[VERSION_FILE] = JSON.stringify({ ...about, files: { [intel]: file, [silicon]: file, [diskImage('universal')]: file } });
             files[intel] = files[silicon] = CONTENT;
             await check();
             await download();

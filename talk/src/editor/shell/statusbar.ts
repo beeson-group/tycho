@@ -29,7 +29,9 @@ export function install(app: App): void {
   const nextButton = button('›', 'Next slide', 'Next slide');
 
   const modeButton = button('', 'Flip the slide between dark and light mode, D', 'Flip the mode of the slide');
-  modeButton.append(icon('contrast', 14));
+  const moon = icon('contrast', 14);
+  moon.classList.add('theme-twin');
+  modeButton.append(moon);
 
   bottom.append(prevButton, countEl, nextButton, make('span', 'gap'), app.notes.button, make('span', 'rule'), modeButton);
   const fail = (e: unknown) => app.fail(e);

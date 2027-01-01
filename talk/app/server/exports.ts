@@ -2,9 +2,9 @@ import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmS
 import { once } from 'node:events';
 import { basename, join } from 'node:path';
 import { finished } from 'node:stream/promises';
-import { deckUrl, launch, printView } from '../../scripts/chrome.mjs';
+import { deckUrl, launch, printView, showStep } from '../../scripts/chrome.mjs';
 import { listAnimations, recordAnimation } from '../../scripts/animations.mjs';
-import { pptx } from '../../scripts/pptx.mjs';
+import { notesOf, pptx } from '../../scripts/pptx.mjs';
 import { NoEncoder, recorder } from '../../scripts/record.mjs';
 import { recordScenes, showFirstFrames } from '../../scripts/scenes.mjs';
 import { externalOf, singleOf, SingleTooLarge } from '../../src/edit/single.ts';
@@ -29,17 +29,6 @@ export type ListedExport = Omit<ExportJobRecord, 'status'> & { status: ExportJob
 
 const LIST_STEPS = (still: boolean) => `[...document.querySelectorAll('.pdf-page')].map((step) => {
   const page = step.getBoundingClientRect();
-  const notes = [...step.querySelectorAll('aside.notes')]
-    .flatMap((aside) => {
-      const copy = aside.cloneNode(true);
-      for (const li of copy.querySelectorAll('li')) {
-        li.prepend('\\n\\n– ');
-        li.append('\\n\\n');
-      }
-      return copy.textContent.split(/\\n\\s*\\n/);
-    })
-    .map((text) => text.replace(/\\s+/g, ' ').trim())
-    .filter(Boolean);
   const videos = [...step.querySelectorAll(${JSON.stringify(still ? 'video' : 'video, .viewer-still')})]
     .filter((video) => video.getClientRects().length && getComputedStyle(video).visibility !== 'hidden'
       && !video.closest('.fragment:not(.visible)'))
@@ -66,7 +55,7 @@ const LIST_STEPS = (still: boolean) => `[...document.querySelectorAll('.pdf-page
     top: window.scrollY + page.y,
     continues: !!step.querySelector('.fragment.visible'),
     name: step.querySelector('h1, h2')?.textContent ?? '',
-    notes,
+    notes: (${notesOf})(step),
     videos,
   };
 })`;
@@ -225,7 +214,7 @@ async function writePieces(path: string, size: number, piece: (at: number, lengt
 
 type Browser = Awaited<ReturnType<typeof launch>>;
 export type Program = { command: string; args: string[] };
-export type LaunchExport = (options: { wholeFrames?: boolean; proxy: string; program?: Program; low?: boolean }) => Promise<Browser>;
+export type LaunchExport = (options: { proxy: string; program?: Program; low?: boolean }) => Promise<Browser>;
 
 type Progress = (progress: number, message: string) => Promise<unknown>;
 
@@ -446,9 +435,9 @@ export class ExportQueue {
       const deck = stage(root, html, tex, resolved.overlays);
       staged = deck;
       const proxy = await stageProxy();
-      const open = async (options: { wholeFrames?: boolean } = {}): Promise<Browser> => {
+      const open = async (): Promise<Browser> => {
         ended.signal.throwIfAborted();
-        const browser = offline(await this.launchExport({ ...options, proxy }), deck);
+        const browser = offline(await this.launchExport({ proxy }), deck);
         browsers.push(browser);
         if (ended.signal.aborted) await browser.close();
         ended.signal.throwIfAborted();
@@ -517,7 +506,7 @@ export class ExportQueue {
     job: ExportJobRecord,
     still: boolean,
     deck: Staged,
-    open: (options?: { wholeFrames?: boolean }) => Promise<Browser>,
+    open: () => Promise<Browser>,
     progress: Progress,
     outPath: string,
   ): Promise<number> {
@@ -528,7 +517,7 @@ export class ExportQueue {
       if (captured > limit) throw new Error(`the PowerPoint file would be over ${limit} bytes, the limit of TYCHO_TALK_EXPORT_MAX_BYTES`);
     };
     await progress(25, `Opening ${job.mode} mode deck in Chrome`);
-    const browser = await open({ wholeFrames: true });
+    const browser = await open();
     try {
       const page = await browser.newPage({ scale: size.scale, motion: true } as Parameters<Browser['newPage']>[0]);
       await printView(page, deckUrl(deck.url, `print-pdf&still&pdfPageHeightOffset=0&theme=${job.mode}`));
@@ -569,10 +558,6 @@ export class ExportQueue {
         });
       }
       await page.send('Page.bringToFront');
-      const scrollTo = async (top: number) => {
-        await page.evaluate(`window.scrollTo(0, ${top})`);
-        await page.waitFor(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
-      };
       for (const [idx, slide] of slides.entries()) {
         const pct = 50 + Math.round(((idx + 1) / Math.max(1, slides.length)) * 40);
         await progress(pct, `Capturing slide ${idx + 1} of ${slides.length}`);
@@ -584,11 +569,11 @@ export class ExportQueue {
           } = await rec.record(page, slide.steps);
           keep(capturedBytes([data, poster, image]));
           Object.assign(slide, { images: [image], recording: { data, poster, duration, loop }, tops });
-          await scrollTo(slide.offsets.at(-1));
+          await showStep(page, slide.offsets.at(-1));
         } else {
           slide.images = [];
           for (const top of slide.offsets) {
-            await scrollTo(top);
+            await showStep(page, top);
             const image = await page.screenshot();
             keep(image.length);
             slide.images.push(image);

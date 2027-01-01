@@ -157,7 +157,7 @@ export function install(app: App): void {
     title: 'Do you want to revert to the most recently saved version?',
     text: 'Your current changes will be lost.',
     buttons: [
-      { label: 'Revert', title: 'Forget the edits since the last save, and show the deck as it is saved in its file', value: 'revert', primary: true },
+      { label: 'Revert', title: 'Forget the edits since the last save, and show the deck as it is saved in its file', value: 'revert', danger: true },
       { label: 'Cancel', title: 'Go on editing', value: 'cancel' },
     ],
     className: 'revert',
@@ -334,7 +334,7 @@ export function install(app: App): void {
     ask.text.textContent = words.text;
     ask.setButtons([
       { label: words.save[0], title: words.save[1], value: 'save', primary: true },
-      { label: words.discard[0], title: words.discard[1], value: 'discard' },
+      { label: words.discard[0], title: words.discard[1], value: 'discard', danger: action === 'open' || action === 'present' },
       { label: 'Cancel', title: 'Go on editing', value: 'cancel' },
     ]);
     const choice = await ask.open('cancel');

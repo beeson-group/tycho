@@ -1,9 +1,11 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { createWindowsInstaller } from 'electron-winstaller';
+import { makeDiskImage } from './disk-image.mjs';
 import { APPS, DIST, NAME, TALK_PACKAGE } from './package.mjs';
-import { FULL_VERSION, macApp, TEAM_ID, WINDOWS_SETUP } from './releases.ts';
+import { diskImage, FULL_VERSION, macApp, TEAM_ID, WINDOWS_SETUP } from './releases.ts';
 
 export const FOLDER = join(DIST, 'installer');
 const TEMPLATE = join(import.meta.dirname, 'node_modules', 'electron-winstaller', 'template.nuspectemplate');
@@ -20,10 +22,13 @@ function checkSignature(app, team) {
 }
 
 const MAKE = {
-  darwin: (folder, version, apps) => {
-    for (const [kind, app] of Object.entries(apps))
-      execFileSync('/usr/bin/ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, join(folder, macApp(kind))]);
-  },
+  darwin: (folder, version, apps) =>
+    Promise.all(
+      Object.entries(apps).flatMap(([kind, app]) => [
+        makeDiskImage(app, NAME, join(folder, diskImage(kind))),
+        ...(kind === 'universal' ? [] : [promisify(execFile)('/usr/bin/ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, join(folder, macApp(kind))])]),
+      ]),
+    ),
   win32: async (folder, version, { x64: app }) => {
     const template = join(folder, 'template');
     writeFileSync(template, readFileSync(TEMPLATE, 'utf8').replace(/^.*<iconUrl>.*\n/m, ''));

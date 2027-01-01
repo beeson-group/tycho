@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<title>Editor row heights deck</title>
+<title>A locked element under another</title>
 <link rel="stylesheet" href="../../theme/vendor/reveal/reset.css">
 <link rel="stylesheet" href="../../theme/vendor/reveal/reveal.css">
 <link rel="stylesheet" href="../../theme/vendor/fonts/stix-two-text.css">
@@ -15,15 +15,9 @@
 <div class="slides">
 
 <section>
-  <h2>A high row</h2>
-  <table>
-    <tbody>
-      <tr><th>Family</th><th>Period</th></tr>
-      <tr style="height: 240px"><td>Halo</td><td>14.8</td></tr>
-      <tr><td>Distant retrograde</td><td>2.92</td></tr>
-      <tr><td>Lyapunov</td><td>2.69</td></tr>
-    </tbody>
-  </table>
+  <h2>A heading</h2>
+  <div  data-own=kept class='shape' style="width:300px; height: 200px; translate: 900px 500px;z-index: 1"  data-locked><p>Under &amp; locked</p></div>
+  <div class="shape" style="width: 400px; height: 300px; translate: 850px 450px; z-index: 2"><p>Over</p></div>
 </section>
 
 </div>

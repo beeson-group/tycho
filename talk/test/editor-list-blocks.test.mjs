@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckUrl, launch } from '../scripts/chrome.mjs';
 import { launch as launchDriver, serve } from '../scripts/webdriver.mjs';
 import { editorPage, frames, press, render, undo } from './helpers/editor.mjs';
+import { firefoxSkip } from './helpers/firefox.mjs';
 
 const DECK = 'test/pages/editor-list-blocks.html';
 const SOURCE = readFileSync(DECK, 'utf8');
-const geckodriver = !!process.env.GECKOWEBDRIVER || !spawnSync('geckodriver', ['--version']).error;
 const KEYS = {
   Backspace: '\ue003',
   Enter: '\ue007',
@@ -47,7 +46,7 @@ const CASES = [
 
 const SKIP = {
   chrome: false,
-  firefox: !geckodriver && 'geckodriver is not installed',
+  firefox: firefoxSkip(),
   safari: (process.platform !== 'darwin' || !existsSync('/usr/bin/safaridriver')) && 'Safari runs on macOS only',
 };
 

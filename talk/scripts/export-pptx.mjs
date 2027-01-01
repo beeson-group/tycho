@@ -1,8 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { deckUrl, launch, printView } from './chrome.mjs';
+import { deckUrl, launch, printView, showStep } from './chrome.mjs';
 import { serveTalk } from './folder.mjs';
-import { pptx, stepsOf } from './pptx.mjs';
+import { notesOf, pptx, stepsOf } from './pptx.mjs';
 import { FULL_SIZE, recorder } from './record.mjs';
 import { recordScenes, showFirstFrames } from './scenes.mjs';
 import { listAnimations, recordAnimation } from './animations.mjs';
@@ -38,17 +38,6 @@ const [deck = 'index.html', output = 'slides.pptx'] = positionals;
 
 const listSteps = `[...document.querySelectorAll('.pdf-page')].map((step) => {
   const page = step.getBoundingClientRect();
-  const notes = [...step.querySelectorAll('aside.notes')]
-    .flatMap((aside) => {
-      const copy = aside.cloneNode(true);
-      for (const li of copy.querySelectorAll('li')) {
-        li.prepend('\\n\\n– ');
-        li.append('\\n\\n');
-      }
-      return copy.textContent.split(/\\n\\s*\\n/);
-    })
-    .map((text) => text.replace(/\\s+/g, ' ').trim())
-    .filter(Boolean);
   const videos = [...step.querySelectorAll(${JSON.stringify(still ? 'video' : 'video, .viewer-still')})]
     .filter((video) => video.getClientRects().length && getComputedStyle(video).visibility !== 'hidden'
       && !video.closest('.fragment:not(.visible)'))
@@ -75,7 +64,7 @@ const listSteps = `[...document.querySelectorAll('.pdf-page')].map((step) => {
     top: window.scrollY + page.y,
     continues: !!step.querySelector('.fragment.visible'),
     name: step.querySelector('h1, h2')?.textContent ?? '',
-    notes,
+    notes: (${notesOf})(step),
     videos,
   };
 })`;
@@ -130,7 +119,7 @@ const traced = `[...document.querySelectorAll('.pdf-page .backdrop')].some((el) 
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 
 const talk = await serveTalk(deck);
-const browser = await launch({ wholeFrames: true, proxy: talk.proxy });
+const browser = await launch({ proxy: talk.proxy });
 let failed = false;
 try {
   const page = await browser.newPage({ scale: size.scale, motion: true });
@@ -171,10 +160,6 @@ try {
   if (animations.size) console.log(`recorded surfaces and plots: ${animations.size} in ${seconds(Date.now() - start)}`);
   await page.send('Page.bringToFront');
   let backdrops = 0, recording = 0;
-  const scrollTo = async (top) => {
-    await page.evaluate(`window.scrollTo(0, ${top})`);
-    await page.waitFor(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
-  };
   for (const slide of slides) {
     if (slide.recorded) {
       start = Date.now();
@@ -182,11 +167,11 @@ try {
       Object.assign(slide, { images: [image], recording: { data, poster, duration, loop }, tops });
       backdrops++;
       recording += Date.now() - start;
-      await scrollTo(slide.offsets.at(-1));
+      await showStep(page, slide.offsets.at(-1));
     } else {
       slide.images = [];
       for (const top of slide.offsets) {
-        await scrollTo(top);
+        await showStep(page, top);
         slide.images.push(await page.screenshot());
       }
     }

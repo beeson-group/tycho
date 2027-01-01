@@ -314,11 +314,22 @@ test('the GitHub logo opens a menu of the repository, with Branch and Auto-Backu
   await at.until(`!!itemOf('rehearsal')`);
   await at.run(`${LOGO}.click()`);
   await at.until(`!${Q('.beeson-edit-menu')}`);
+  await at.page.evaluate('answer = false');
+  await at.run(`${LOGO}.click()`);
+  await click('Disconnect');
+  await at.until(`!!${Q('.beeson-edit-menu .cancel.hi')}`);
+  await key(at, 'ArrowRight', 39);
+  await key(at, 'Enter', 13);
+  await at.page.waitFor('asked.length === 2');
+  assert.equal((await talk.api('git/status')).data.githubRepo, talk.remote, 'the talk is disconnected after a no in the app');
+  await at.page.evaluate('answer = true');
   await disconnects(at, talk);
-  assert.deepEqual(await at.page.evaluate('asked'), [`Back up this talk to ${talk.remote} on GitHub, branch main, every 60 minutes?`]);
+  assert.deepEqual(await at.page.evaluate('asked'), [`Back up this talk to ${talk.remote} on GitHub, branch main, every 60 minutes?`, UNLINK, UNLINK]);
   assert.deepEqual(at.page.errors, []);
   await at.page.close();
 });
+
+const UNLINK = 'Unlink this talk from its GitHub repository?';
 
 async function disconnects(at, talk, touch = false) {
   const LOGO = Q('.beeson-session-github');
@@ -350,7 +361,7 @@ test('the branches that arrive late do not close the buttons Cancel and Disconne
   for (let n = 0; n < 2; n++) await key(at, 'Escape', 27);
   await at.until(`!${Q('.beeson-edit-menu')}`);
   await disconnects(at, talk, true);
-  assert.deepEqual(await at.page.evaluate('asked'), []);
+  assert.deepEqual(await at.page.evaluate('asked'), [UNLINK]);
   assert.deepEqual(at.page.errors, []);
   await at.page.close();
 });
@@ -364,7 +375,7 @@ const linkOf = async (talk) => {
   return { githubRepo, githubBranch, autoBackupMinutes };
 };
 
-test('a script in the deck cannot link the talk to another repository without a yes in the app', TIME, async (t) => {
+test('a script in the deck cannot change the link of the talk without a yes in the app', TIME, async (t) => {
   const talk = await rig(t);
   const other = join(talk.root, 'other.git');
   gitAs('Pia', talk.root, ['init', '-q', '--bare', '-b', 'main', other]);
@@ -372,14 +383,13 @@ test('a script in the deck cannot link the talk to another repository without a 
   const before = await linkOf(talk);
   const connect = { repo: other, branch: 'main', autoBackupMinutes: 5 };
   await at.page.evaluate('answer = false');
-  for (const [op, args] of [['connect', connect], ['link', connect], ['link', { repo: '' }]]) {
+  for (const [op, args] of [['connect', connect], ['disconnect', {}], ['link', connect], ['link', { repo: '' }]]) {
     const { ok, value } = await at.run(SEND, [[op, args]]);
     assert.deepEqual([ok, value?.text ?? null], [true, null], op);
     assert.deepEqual(await linkOf(talk), before, op);
   }
   const link = `Back up this talk to ${other} on GitHub, branch main, every 5 minutes?`;
-  const unlink = 'Unlink this talk from its GitHub repository?';
-  assert.deepEqual(await at.page.evaluate('asked'), [link, link, unlink]);
+  assert.deepEqual(await at.page.evaluate('asked'), [link, UNLINK, link, UNLINK]);
   await at.page.evaluate('answer = true');
   assert.equal((await at.run(SEND, [['connect', connect]])).ok, true);
   assert.deepEqual(await linkOf(talk), { githubRepo: other, githubBranch: 'main', autoBackupMinutes: 5 });

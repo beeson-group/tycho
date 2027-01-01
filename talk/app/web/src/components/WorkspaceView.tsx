@@ -538,6 +538,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       return true;
     },
     disconnect: async () => {
+      if (!window.confirm('Unlink this talk from its GitHub repository?')) return false;
       await api.gitUnlink(projectId);
       await loadMeta();
       return true;
@@ -556,7 +557,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     push: async () => ({ text: `Pushed ${(await api.gitPush(projectId)).pushed.branch}` }),
     link: async (args) => {
       const target = typeof args.repo === 'string' ? args.repo.trim() : '';
-      const done = target ? await GIT.connect!({ ...args, repo: target }) : window.confirm('Unlink this talk from its GitHub repository?') && (await GIT.disconnect!({}));
+      const done = await (target ? GIT.connect!({ ...args, repo: target }) : GIT.disconnect!({}));
       return { text: !done ? null : target ? `Linked ${target}` : 'Unlinked' };
     },
   };

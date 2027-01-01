@@ -1336,6 +1336,10 @@ button:focus-visible > .home-logo .home {
   cursor: default;
 }
 
+.update > button > * {
+  pointer-events: none;
+}
+
 .update > button > .icon {
   width: 16px;
   height: 16px;

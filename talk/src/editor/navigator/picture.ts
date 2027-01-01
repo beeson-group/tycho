@@ -108,12 +108,12 @@ function boxesOf(wrap: HTMLElement, root: ShadowRoot): Map<Element, Box> {
 
 type Loaded = { data: string; width: number; height: number; density: number };
 async function loaded(url: string, box: Box, scale: number): Promise<Loaded> {
-  const answer = await fetch(url);
-  if (!answer.ok) throw new Error(`${url} is missing`);
-  const blob = await answer.blob();
   const image = new Image();
   image.src = url;
   await image.decode();
+  const answer = await fetch(url, { cache: 'force-cache' });
+  if (!answer.ok) throw new Error(`${url} is missing`);
+  const blob = await answer.blob();
   const { naturalWidth: width, naturalHeight: height } = image;
   const most = Math.max(1, scale * Math.max(box.width, (box.height * width) / height));
   if (width <= most || blob.type === 'image/svg+xml') return { data: await dataOf(blob), width, height, density: 1 };

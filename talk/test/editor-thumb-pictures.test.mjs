@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { front } from './helpers/apply.mjs';
-import { C, clean, converge, open, sessionUrl, show, talk } from './helpers/client.mjs';
+import { C, clean, converge, open, sessionUrl, show, TALK, talk } from './helpers/client.mjs';
 import { center, click, frames, LIVE_THUMBS, press, type } from './helpers/editor.mjs';
 
 let browser;
@@ -292,6 +294,25 @@ test('a slide that waits for its picture is drawn again after a change of the st
   const colors = await page.evaluate(`[...document.querySelectorAll('${NAV}')].map((pic) => { const canvas = document.createElement('canvas'); [canvas.width, canvas.height] = [1, 1]; const pen = canvas.getContext('2d'); pen.drawImage(pic.shadowRoot.querySelector('.beeson-picture'), -2, -2); return [...pen.getImageData(0, 0, 1, 1).data].join(' '); })`);
   assert.deepEqual(colors, colors.map(() => '0 0 255 255'));
   assert.deepEqual(page.errors, []);
+});
+
+test('a figure that is displayed is in the picture of its slide without a second request, e.g. while another person renames its file', async (t) => {
+  const server = await talk(t, { deck: TALK.replace('<p>First slide</p>', '<img src="figures/blue.svg" alt="" style="position: absolute; left: 0; top: 0">') });
+  const figure = join(server.talk, 'figures/blue.svg');
+  mkdirSync(dirname(figure), { recursive: true });
+  writeFileSync(figure, '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900"><rect width="900" height="900" fill="#00f"/></svg>');
+  const acting = `if (window === top) { dispatchEvent(new Event('scroll')); window.acting = setInterval(() => dispatchEvent(new Event('scroll')), 100); }`;
+  const page = await open(browser, sessionUrl(server.edit), { script: `${COUNTED}document.addEventListener('DOMContentLoaded', () => { ${acting} }, { once: true });` });
+  t.after(() => page.close().catch(() => {}));
+  await page.waitFor(`${live()}.length === 2 && document.querySelector('${NAV}').shadowRoot.querySelector('img').naturalWidth === 900`);
+  await sleep(500);
+  assert.equal(await page.evaluate('window.written'), 0, 'a picture is made before the file is removed');
+  rmSync(figure);
+  await page.evaluate('(clearInterval(window.acting), true)');
+  await settled(page);
+  const color = await page.evaluate(`(() => { const canvas = document.createElement('canvas'); [canvas.width, canvas.height] = [1, 1]; const pen = canvas.getContext('2d'); pen.drawImage(document.querySelector('${NAV}').shadowRoot.querySelector('.beeson-picture'), -20, -20); return [...pen.getImageData(0, 0, 1, 1).data].join(' '); })()`);
+  assert.equal(color, '0 0 255 255');
+  clean(page);
 });
 
 test('an edit of another person is in the picture of its slide and of no other', async (t) => {

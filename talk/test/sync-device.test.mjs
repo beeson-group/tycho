@@ -633,12 +633,18 @@ for (const [fate, applied, open, text] of [
 test('a flight that is open after an older copy of the server was put back is at its place, also when it is taken back', () => {
   const ann = new Device('ann', new Order(DECK, 5));
   typed(ann, 'Slide 3', 'The last ');
-  ann.takeOff();
+  ann.takeOff().answer = 7;
   ann.follow([{ n: 6, client: 'ben', seq: 1, base: 5, content: { patches: [{ start: 0, end: 0, text: '<!doctype html>' }] } }], 6);
   ann.moveTo(new Order(DECK, 5), true, true);
   assert.equal(ann.text, DECK.replace('Slide 3', 'The last Slide 3'));
+  ann.follow(
+    [6, 7].map((n) => ({ n, client: 'ben', seq: n, base: n - 1, content: { patches: [{ start: 0, end: 0, text: '<!-- -->' }] } })),
+    7,
+  );
+  assert.equal(ann.flight?.answer, null);
+  assert.equal(ann.asides.length, 1);
   ann.recall();
-  assert.equal(apply(DECK, ann.takeOff().patches), ann.text);
+  assert.equal(apply(ann.order.text, ann.takeOff().patches), `<!-- --><!-- -->${DECK.replace('Slide 3', 'The last Slide 3')}`);
 });
 
 test('a flight is sent again after an older copy of the server was put back, when its table has an earlier change of this device', () => {

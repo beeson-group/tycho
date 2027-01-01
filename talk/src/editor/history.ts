@@ -317,7 +317,7 @@ export class History {
     refreshHeads(host);
   }
 
-  afterTyping(host: Element): boolean {
+  afterTyping(host: Element, letter = false): boolean {
     if (this.busy) return false;
     const now = performance.now();
     if (!this.typing || this.typing.host !== host || now - this.typing.at >= PAUSE) {
@@ -340,7 +340,7 @@ export class History {
     if (!this.open) for (const fn of this.typers) fn(typing.entry);
     if (same && !typing.entry.touches?.length) this.unrecord(typing.entry);
     refreshHeads(host);
-    const more = last === typing.entry && last === this.last;
+    const more = letter && last === typing.entry && last === this.last;
     if (!more) this.onChange();
     return more;
   }

@@ -838,7 +838,7 @@ export function install(app: App): void {
     if (deletion && type.startsWith('delete')) dropNewBreaks(host, deletion.breaks);
     deletion = null;
     if (cut) smartCut();
-    const more = history.afterTyping(host);
+    const more = history.afterTyping(host, true);
     if (cut) history.break();
     app.markDirty();
     app.invalidate(more ? 'live' : 'content');

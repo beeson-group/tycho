@@ -142,6 +142,22 @@ test('an entry of typing is kept when another person writes into its text elemen
   assert.equal(el.content, 'Now: Plan the complete slide first.');
 });
 
+test('each change of a text is told, except a letter that goes on with the typing of the last entry', () => {
+  const { h, changes } = texts();
+  const el = textEl('');
+  h.track(el);
+  const type = (content, letter) => {
+    h.beforeTyping(el);
+    el.content = content;
+    return h.afterTyping(el, letter);
+  };
+  assert.deepEqual([type('a', true), changes.count], [false, 1]);
+  assert.deepEqual([type('ab', true), changes.count], [true, 1]);
+  assert.deepEqual([type('a<sup>b</sup>'), changes.count], [false, 2]);
+  h.break();
+  assert.deepEqual([type('a<sup>b</sup>c', true), changes.count], [false, 3]);
+});
+
 test('the entries of typing, done and undone, follow a file that is renamed', async () => {
   const { h } = texts();
   const link = (name) => `<a href="figures/${name}.svg">Plot</a>`;

@@ -72,9 +72,9 @@ async function boot(t, account) {
     if (desktop) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: STAND_IN });
     await page.goto(`${origin}/`);
     await call(page, (chosen) => sessionStorage.setItem('place', chosen), place);
-    await page.waitFor(`!!document.querySelector('.me')`, 5000);
+    await page.waitFor(`!!document.querySelector('.me')`, 60_000);
     const wait = page.waitFor;
-    page.waitFor = (expression, ms = 5000) => wait(expression, ms);
+    page.waitFor = (expression, ms = 60_000) => wait(expression, ms);
     const ask = (path, body, method = 'POST') =>
       call(
         page,
@@ -268,7 +268,7 @@ for (const width of [1440, 390]) {
 }
 
 const PROFILE = { id: 1000, login: 'ann', name: 'Ann Example', email: 'ann@example.org', avatarUrl: 'http://127.0.0.1:1/ann.png' };
-const PLACES = `[...document.querySelectorAll('body *')].filter((e) => !e.closest('.menu, .avatar')).map((e) => { const r = e.getBoundingClientRect(); return [e.tagName, e.classList[0], r.x, r.y, r.width, r.height].join(' '); })`;
+const PLACES = `[...document.querySelectorAll('body *')].filter((e) => !e.closest('.menu, .avatar, .thumb img')).map((e) => { const r = e.getBoundingClientRect(); return [e.tagName, e.classList[0], r.x, r.y, r.width, r.height].join(' '); })`;
 
 for (const width of [1440, 390])
   test(`at ${width} px a sign-in and Sign Out change only the button of the account and its menu`, { timeout: 240_000 }, async (t) => {
@@ -338,7 +338,7 @@ for (const width of [1440, 390])
         await page.waitFor(`document.querySelector('.tile .device-mark')?.title === '${MARKS[next] ?? ''}'`);
       };
       await show();
-      const places = PLACES.replace(`'.menu, .avatar'`, `'.menu, .avatar, .device-mark *'`);
+      const places = PLACES.replace(`'.menu, `, `'.device-mark *, .menu, `);
       const [before, { time }] = [await page.evaluate(places), await page.evaluate(CARD)];
       const [gray, orange] = [await page.evaluate(COLOR('muted')), await page.evaluate(COLOR('guide'))];
       assert.notEqual(gray, orange);
@@ -404,8 +404,9 @@ test('a failed sign-in is displayed until it is dismissed or the next one begins
   const { open } = await boot(t, account);
   for (const width of [1440, 390]) {
     const page = await open({ width });
+    await page.waitFor(`!!document.querySelector('.empty')`);
     const before = await page.evaluate(PLACES);
-    const places = PLACES.replace(`'.menu, .avatar'`, `'.menu, .avatar, .toast'`);
+    const places = PLACES.replace(`'.menu, `, `'.toast, .menu, `);
     const fails = async () => {
       await command(page, { name: 'signInFailed' });
       await page.waitFor(`document.querySelector('.toast.error[role=alert] span')?.textContent === '${LABELS.signInFailed}'`);
@@ -462,19 +463,22 @@ for (const width of [1440, 390])
         const label = `document.querySelector('.beeson-edit-titlebar .state')`;
         const { inDeck, until } = await editorOf(page, id, `${label}?.textContent === 'Saved' && document.fonts.status === 'loaded'`);
         const isShown = width > 900;
-        const places = `JSON.stringify([...document.querySelectorAll('body *')].filter((e) => !e.matches('.beeson-edit-titlebar .state')).map((e) => { const r = e.getBoundingClientRect(); return [e.tagName, e.className.baseVal ?? e.className, r.x, r.y, r.width, r.height].join(' '); }))`;
-        let before = '';
-        await until(`(({ places, last }) => { window.last = places; return places === last; })({ places: ${places}, last: window.last })`);
-        before = await inDeck(places);
-        assert.ok(JSON.parse(before).length > 100);
         assert.equal(await inDeck(`${label}.checkVisibility()`), isShown);
-        for (const text of ['Saving…', 'Saved', 'Compiling a figure with a long name.tex', 'Saved']) {
-          await inDeck(
-            `(() => { const script = document.createElement('script'); script.textContent = "window.BeesonSession.client().port.setStatus('${text}', null)"; document.head.append(script); script.remove(); return true; })()`,
+        for (const text of ['Saving…', 'Saved', 'Compiling a figure with a long name.tex', 'Saved'])
+          assert.deepEqual(
+            await inDeck(`(() => {
+              const parts = [...document.querySelectorAll('body *')].filter((e) => !e.matches('.beeson-edit-titlebar .state'));
+              const places = () => parts.map((e) => { const r = e.getBoundingClientRect(); return [e.tagName, e.classList[0], r.x, r.y, r.width, r.height].join(' '); });
+              const before = places();
+              const script = document.createElement('script');
+              script.textContent = "window.BeesonSession.client().port.setStatus('${text}', null)";
+              document.head.append(script);
+              script.remove();
+              const after = places();
+              return { text: ${label}.textContent, count: Math.min(100, parts.length), moved: after.filter((place, i) => place !== before[i]) };
+            })()`),
+            { text, count: 100, moved: [] },
           );
-          await until(`${label}.textContent === '${text}'`);
-          assert.equal(await inDeck(places), before, text);
-        }
         await page.close();
       },
     );

@@ -1,7 +1,7 @@
 const PREFIX = 'tycho-talk-';
 const FORMER_PREFIX = 'beeson-slides-';
-const SHELL_CACHE = `${PREFIX}shell-v2`;
-const SHELL_URLS = ['/', '/index.html', '/manifest.webmanifest', '/api/config', '/brand/favicon-192x192.png'];
+const SHELL_CACHE = `${PREFIX}shell-v3`;
+const SHELL_URLS = ['/index.html', '/manifest.webmanifest', '/api/config', '/brand/favicon-192x192.png'];
 
 const noStore = (res) => /no-store/i.test(res.headers.get('Cache-Control') || '');
 const storable = (res) => res.ok && res.type === 'basic' && !noStore(res);
@@ -10,8 +10,8 @@ function publicShell(pathname) {
   return pathname === '/' || pathname === '/index.html' || pathname === '/manifest.webmanifest';
 }
 
-function accountPath(pathname) {
-  return pathname.startsWith('/api/') || pathname.startsWith('/p/') || pathname.startsWith('/s/');
+function networkOnly(pathname) {
+  return pathname.startsWith('/api/') || pathname.startsWith('/landing/') || pathname.startsWith('/p/') || pathname.startsWith('/s/');
 }
 
 self.addEventListener('install', (event) => {
@@ -59,7 +59,7 @@ async function cacheFirst(event) {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
+  if (req.method !== 'GET' || req.headers.has('Range')) return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   const path = url.pathname;
@@ -71,7 +71,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(networkFirst(event));
     return;
   }
-  if (accountPath(path)) return;
+  if (networkOnly(path)) return;
   if (req.mode === 'navigate' || publicShell(path)) {
     event.respondWith(
       fetch(req).then(

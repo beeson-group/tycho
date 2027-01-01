@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
-import { cpSync, existsSync, globSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -81,12 +81,19 @@ describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
     }
   });
 
-  test('the archive of a full version is not made from an app without a Developer ID signature', async () => {
+  test('in the run of a tag, the archive of a full version is made only from an app that is signed by the team of tycho.talk', async () => {
     const folder = join(dir, 'unsigned');
+    const signed = { version: '1.2.3', isTagged: true };
     for (const [kind, app] of Object.entries(APPS)) {
-      await assert.rejects(makeInstaller(folder, { version: '1.2.3', apps: { [kind]: app } }), /is not signed with a Developer ID and notarized/);
+      const notSigned = /is not signed by the team ABCDE12345 and notarized.*failed to satisfy specified code requirement/s;
+      await assert.rejects(makeInstaller(folder, { ...signed, apps: { [kind]: app }, team: 'ABCDE12345' }), notSigned);
       assert.deepEqual(readdirSync(folder), []);
     }
+    const apps = { arm64: join(dir, 'small', `${NAME}.app`) };
+    mkdirSync(apps.arm64, { recursive: true });
+    await assert.rejects(makeInstaller(folder, { ...signed, apps, team: '' }), /TEAM_ID in releases\.ts is empty/);
+    await makeInstaller(folder, { ...signed, apps, team: '', isTagged: false });
+    assert.deepEqual(readdirSync(folder), [macApp('arm64')]);
   });
 
   describe('the update of the app', { skip: !process.env.CI }, () => {

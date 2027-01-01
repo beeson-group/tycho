@@ -156,5 +156,5 @@ jobs:
           if [[ "$version" == *-* ]]; then
             echo "The installers of $version are only artifacts of this run, since prereleases are not offered to the installed apps." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "The installers of $version are not published yet. Merge the pull request of beeson-group/tycho-talk that sets the themeVersion to $version, then run \`node talk/desktop/publish.mjs $version $GITHUB_RUN_ID\` in a checkout of $TAG." >> "$GITHUB_STEP_SUMMARY"
+            echo "The installers of $version are not published yet. Merge the pull request of beeson-group/tycho-talk that sets the themeVersion to $version, then run \`node talk/desktop/publish.mjs $version $GITHUB_RUN_ID\` in a checkout of $TAG. It makes a draft of the release and prints the command that publishes the draft." >> "$GITHUB_STEP_SUMMARY"
           fi

@@ -274,6 +274,10 @@ test('the command that publishes is written only for a pushed tag, whose run is 
   assert.deepEqual(EVENTS.filter(ruleOf(publishing)), ['push']);
 });
 
+test('a run that was started by a push is the one of a tag, hence only its app has to be signed', () => {
+  assert.match(release, /^  push:\n    tags:\n      - talk-v\*\n  pull_request:$/m);
+});
+
 test('the summary of a release run has the command with the version and the number of the run, and the job has no secret', { skip: process.platform === 'win32' && 'the job is run on Linux' }, (t) => {
   assert.doesNotMatch(publishing, /secrets\./);
   const script = /^      - run: \|\n([\s\S]+)$/m.exec(publishing)[1];

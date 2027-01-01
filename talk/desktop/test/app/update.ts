@@ -30,6 +30,7 @@ const HEADERS = {
   'sec-fetch-dest': 'empty',
 };
 const folder = updateFolder();
+const updateProgram = join(folder, '..', 'Update.exe');
 const kept = () => (existsSync(folder) ? readdirSync(folder) : []);
 
 function contentOf(version: string): Buffer {
@@ -59,11 +60,13 @@ const offering =
   (run: (offered: Awaited<ReturnType<typeof offer>>) => Promise<void>, version = NEWER, content: Content = CONTENT) =>
   async () => {
     const offered = await offer(version, content);
+    if (process.platform === 'win32') writeFileSync(updateProgram, '');
     try {
       await run(offered);
     } finally {
       offered.close();
       autoUpdater.removeAllListeners();
+      rmSync(updateProgram, { force: true });
     }
   };
 const half = (answer: ServerResponse) => answer.writeHead(200, { 'content-length': CONTENT.length }).write(CONTENT.subarray(0, HALF));
@@ -367,7 +370,8 @@ export const checks: [string, () => Promise<void>][] = [
         await assert.rejects(check(), `${files[VERSION_FILE]}`);
       }
       assert.deepEqual(states, []);
-      files[VERSION_FILE] = JSON.stringify({ ...valid, titles: ['x'.repeat(150), '<tycho-viewer> \u{1f680}'], more: 1 });
+      const unused = { 'source.tar.gz': { size: 600_000_000, sha256: '' }, other: null };
+      files[VERSION_FILE] = JSON.stringify({ ...valid, files: { ...unused, ...valid.files }, titles: ['x'.repeat(150), '<tycho-viewer> \u{1f680}'], more: 1 });
       assert.equal((await check()).status, 'newer');
     }),
   ],
@@ -461,6 +465,23 @@ export const checks: [string, () => Promise<void>][] = [
         assert.deepEqual(sent, HEADERS);
       }
     }),
+  ],
+  [
+    'update: a Windows app outside the folder of Squirrel does not ask for a newer version, and leaves the files beside it',
+    async () => {
+      if (process.platform !== 'win32') return;
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'of the person'), '');
+      try {
+        await offering(async ({ check, statuses, asked }) => {
+          rmSync(updateProgram);
+          assert.deepEqual(await check(), { status: 'none' });
+          assert.deepEqual([statuses(), asked(), kept()], [[], [], ['of the person']]);
+        })();
+      } finally {
+        rmSync(folder, { recursive: true });
+      }
+    },
   ],
   [
     'update: the check is run one minute after the home page is displayed, and then every six hours',

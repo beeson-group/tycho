@@ -4,10 +4,11 @@ import { existsSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
 const INSTALLED_APPS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall';
-const folder = resolve(process.execPath, '..', '..');
+export const folder = resolve(process.execPath, '..', '..');
 const program = basename(process.execPath);
 const programOfEveryVersion = join(folder, program);
-const update = (change: string) => spawnSync(join(folder, 'Update.exe'), [change, program]);
+const updateProgram = join(folder, 'Update.exe');
+const update = (change: string) => spawnSync(updateProgram, [change, program]);
 const install = () => {
   update('--createShortcut');
   const reg = join(process.env.SystemRoot!, 'System32', 'reg.exe');
@@ -24,6 +25,7 @@ const EVENTS = new Map([
   ['--squirrel-obsolete', () => {}],
 ]);
 
+export const isInstalled = () => existsSync(updateProgram);
 export const LOGIN_ITEM = { path: existsSync(programOfEveryVersion) ? programOfEveryVersion : process.execPath };
 
 export function isSquirrelEvent(argument = ''): boolean {

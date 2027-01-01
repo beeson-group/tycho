@@ -126,7 +126,7 @@ export type Run = ReturnType<typeof runner>;
 
 const stateOf = (app: App, id: string) => (app.commands.get(id) ? app.commands.state(id) : null);
 
-export type Item = { command: string; arg?: unknown; icon?: string; text?: string | (() => Node); title?: string; pressed?: () => boolean | 'mixed' | null; off?: () => string | null; click?: () => unknown };
+export type Item = { command: string; arg?: unknown; icon?: string; text?: string | (() => Node); title?: string; pressed?: () => boolean | 'mixed' | null };
 
 function itemButton(app: App, run: Run, item: Item, className: string): { el: HTMLButtonElement; sync(): void } {
   const b = make('button', className);
@@ -137,11 +137,10 @@ function itemButton(app: App, run: Run, item: Item, className: string): { el: HT
   else if (item.text) b.append(make('span', '', item.text));
   if (item.title && typeof item.text !== 'string') b.setAttribute('aria-label', item.title);
   keepFocus(b);
-  b.addEventListener('click', () => void (item.click ? item.click() : run(item.command, item.arg)));
+  b.addEventListener('click', () => void run(item.command, item.arg));
   const sync = () => {
     const s = stateOf(app, item.command);
-    const off = item.off?.() ?? null;
-    b.disabled = !s?.enabled || !!off;
+    b.disabled = !s?.enabled;
     const on = item.pressed ? item.pressed() : s?.checked;
     if (on === null || on === undefined) b.removeAttribute('aria-pressed');
     else b.setAttribute('aria-pressed', on === 'mixed' && !b.disabled ? 'mixed' : String(on === true && !b.disabled));
@@ -149,14 +148,14 @@ function itemButton(app: App, run: Run, item: Item, className: string): { el: HT
     const name = item.title ?? (s && typeof item.text !== 'string' ? s.label : '');
     const c = app.commands.get(item.command);
     const keys = name && c ? commandKeys(c, app.platform) : '';
-    b.title = s?.why ?? off ?? (keys ? `${name} (${keys})` : name);
+    b.title = s?.why ?? (keys ? `${name} (${keys})` : name);
   };
   sync();
   return { el: b, sync };
 }
 
-export function segmented(app: App, run: Run, items: Item[], label: string, className = ''): Control {
-  const el = make('div', `ed-seg ${className}`.trim());
+export function segmented(app: App, run: Run, items: Item[], label: string): Control {
+  const el = make('div', 'ed-seg');
   el.setAttribute('role', 'group');
   el.setAttribute('aria-label', label);
   return group(el, items.map((item) => itemButton(app, run, item, '')));

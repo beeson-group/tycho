@@ -10,7 +10,7 @@ const OF_SLIDES = new Set(['edit.cut', 'element.delete']);
 const OF_TEXT = new Set(['element.delete', 'text.indent', 'text.outdent', 'text.joinBackward', 'text.joinForward', 'text.newParagraph']);
 const OF_SPAN = new Set(['text.flow.delete', 'text.flow.newParagraph']);
 const BESIDE = new Set(['text.joinBackward', 'text.joinForward', 'text.indent']);
-const PASS = /^(view|zoom|go|help|window|file|navigate|selection|shell|toolbar)\.|^edit\.(copy|spelling|startSpeaking|stopSpeaking)$|^find\.(open|next|previous|close|useSelection|matchCase|wholeWords|tex|scope\w+)$|^slide\.(new|newAfter|newSection|copy|selectAll|previewTransition|duplicate|gallery)$|^slide\.(new|transition)\.|^notes\.zoom|^(preview\.(slide|steps|backdrop|selectBackdrop)|steps\.(preview|playFrom)|backdrop\.preview)$|^play(\.(presenter|customizePresenter|rehearse|useTimings|clearTimings))?$|^insert\.(?!citation$)|^text\.(copyStyle|bold|italic|code|strike|tone\.[\w-]+|link|removeLink|clear)$|^table\.(selectRow|selectColumn|selectTable|editCell)$/;
+const PASS = /^(view|zoom|go|help|window|file|navigate|selection|shell|toolbar)\.|^edit\.(copy|spelling)$|^find\.(open|next|previous|close|useSelection|matchCase|wholeWords|tex|scope\w+)$|^slide\.(new|newAfter|newSection|copy|selectAll|previewTransition|duplicate|gallery)$|^slide\.(new|transition)\.|^notes\.zoom|^(preview\.(slide|steps|backdrop|selectBackdrop)|steps\.(preview|playFrom)|backdrop\.preview)$|^play(\.(presenter|customizePresenter|rehearse|useTimings|clearTimings))?$|^insert\.(?!citation$)|^text\.(bold|italic|code|tone\.[\w-]+|link|removeLink|clear)$|^table\.(selectRow|selectColumn|selectTable|editCell)$/;
 
 export const refusal = (by: Resolved): (string | Node)[] => [bdi(by.name), ' is typing here. You can do this once they leave it or stop for 30 s.'];
 
@@ -102,7 +102,7 @@ function refused(app: App, presence: Presence, spanned: () => Element[], c: Comm
   const table = (cell instanceof Element ? cell : sel.kind === 'text' ? sel.items[0] : null)?.closest('table');
   const cells = c.id === 'edit.paste' && (cell instanceof Element || (typeof arg === 'string' && arg.includes('\t')));
   if (table && ((c.undoable && c.id.startsWith('table.')) || cells)) return presence.holderOf(table);
-  const retags = ((c.id.startsWith('text.style.') || c.id.startsWith('text.list.')) && c.id !== 'text.list.start') || c.id === 'text.pasteStyle';
+  const retags = (c.id.startsWith('text.style.') || c.id.startsWith('text.list.')) && c.id !== 'text.list.start';
   if (sel.kind === 'text' && (OF_SPAN.has(c.id) || OF_TEXT.has(c.id) || retags)) {
     for (const el of spanned()) {
       const by = presence.holderOf(el);

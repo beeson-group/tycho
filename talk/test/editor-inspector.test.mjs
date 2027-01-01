@@ -642,7 +642,7 @@ describe('the Text and Code panes in new boxes', () => {
       await caretAtEnd(page, '.reveal section.present .foot');
       await frames(page);
       const live = await liveControls(page);
-      for (const title of ['Bold', 'Italic', 'Strikethrough', 'Paragraph Style']) assert.ok(live.includes(title), `${title} is dimmed in a footnote`);
+      for (const title of ['Bold', 'Italic', 'Underline', 'Paragraph Style']) assert.ok(live.includes(title), `${title} is dimmed in a footnote`);
       await tap(page, 'Italic');
       await typeKeys(page, ' ok');
       const edits = [[FOOT, '<div class="foot">A footnote of a content slide. <em>ok</em></div>']];

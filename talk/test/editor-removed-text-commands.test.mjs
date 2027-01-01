@@ -3,16 +3,36 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, editorPage, frames, press, render, state, typeKeys, undo } from './helpers/editor.mjs';
+import { byteExact, click, editorPage, frames, press, render, saveAndReopen, state, typeKeys, undo } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-removed-text-commands.html';
 const SOURCE = readFileSync(DECK, 'utf8');
-const REMOVED = { 'text.superscript': 'Superscript', 'text.subscript': 'Subscript', 'text.bigger': 'Bigger', 'text.smaller': 'Smaller', 'text.list.dots': 'Dots' };
-const KEYS = {
-  mac: ['Ctrl+Mod++', 'Ctrl+Mod+=', 'Ctrl+Mod+-', 'Mod+Shift+>', 'Mod+Shift+<'],
-  other: ['Mod+.', 'Mod+,', 'Mod+Shift+>', 'Mod+Shift+<'],
+const REMOVED = {
+  'text.superscript': 'Superscript',
+  'text.subscript': 'Subscript',
+  'text.bigger': 'Bigger',
+  'text.smaller': 'Smaller',
+  'text.list.dots': 'Dots',
+  'text.list.dashes': 'Dashes',
+  'text.strike': 'Strikethrough',
+  'text.boxed': 'Boxed',
+  'text.case.cycle': 'Change Case',
+  'text.case.sentence': 'Sentence case.',
+  'text.case.lower': 'lowercase',
+  'text.case.upper': 'UPPERCASE',
+  'text.case.title': 'Capitalize Each Word',
+  'text.case.toggle': 'tOGGLE cASE',
+  'text.copyStyle': 'Copy Style',
+  'text.pasteStyle': 'Paste Style',
+  'text.formatPainter': 'Format Painter',
+  'edit.startSpeaking': 'Start Speaking',
+  'edit.stopSpeaking': 'Stop Speaking',
 };
-const [SCRIPTS, SIZES, WORDS, DOTS] = SOURCE.split('<section').slice(1).keys();
+const KEYS = {
+  mac: ['Ctrl+Mod++', 'Ctrl+Mod+=', 'Ctrl+Mod+-', 'Mod+Shift+>', 'Mod+Shift+<', 'Mod+Shift+X', 'Shift+F3', 'Mod+Alt+C', 'Mod+Alt+V'],
+  other: ['Mod+.', 'Mod+,', 'Mod+Shift+>', 'Mod+Shift+<', 'Shift+F3', 'Mod+Shift+C', 'Mod+Shift+V'],
+};
+const [SCRIPTS, SIZES, WORDS, DOTS, OLD] = SOURCE.split('<section').slice(1).keys();
 const PANEL = '#beeson-edit-panel-format';
 const DESKTOP = { width: 1600, height: 1000 };
 const PHONE = { width: 390, height: 844, mobile: true };
@@ -82,6 +102,9 @@ const DISPLAYED = [
   ['Smaller on a list item', SIZES, 'li', ['fontSize'], [['36px'], ['48px']]],
   ['Smaller on the words of a cell', WORDS, 'td .small', ['fontSize'], [['26px']]],
   ['Smaller on a code box', WORDS, 'pre', ['fontSize'], [['18px']]],
+  ['Strikethrough', OLD, ':is(s, del)', ['textDecorationLine'], [['line-through'], ['line-through']]],
+  ['Boxed', OLD, '.boxed', ['borderTopWidth', 'borderTopLeftRadius', 'paddingLeft'], [['1px', '5px', '8px']]],
+  ['Dashes', OLD, 'ul.dashes > li', ['mark'], [['28px 0px'], ['28px 0px'], ['28px 0px']]],
   ['Dots', DOTS, 'ul.dots > li', ['mark'], [['14px 50%'], ['14px 50%'], ['14px 50%']]],
 ];
 
@@ -93,6 +116,29 @@ for (const [name, slide, selector, names, expected] of DISPLAYED) {
       assert.deepEqual(page.errors, []);
       if (page.source) await byteExact(page);
     }
+  });
+}
+
+for (const [name, id] of [['struck words', 'struck'], ['words in a box', 'boxed'], ['the items of a list with dashes', 'dashed']]) {
+  test(`${name} of a deck are written back byte for byte after another text is edited and saved, and are selected, moved, and deleted`, async (t) => {
+    const page = await editor(t, { slide: OLD });
+    const edit = ['Another text', 'Another texts'];
+    await select(page, '#beside');
+    await typeKeys(page, 's');
+    await page.waitFor(`window.BeesonEditor.render().includes('Another texts')`);
+    await saveAndReopen(page);
+    await byteExact(page, [edit]);
+    const [markup] = new RegExp(`  <(\\w+) id="${id}"[^]*?\\n(?=  <\\w)`).exec(SOURCE);
+    await click(page, `.reveal section.present #${id}`);
+    await frames(page);
+    assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((el) => el.id)'), [id]);
+    await press(page, 'ArrowRight');
+    await byteExact(page, [edit, [markup, markup.replace(/>/, ' style="translate: 1px 0px">')]]);
+    await undo(page);
+    await byteExact(page, [edit]);
+    await press(page, 'Backspace');
+    await byteExact(page, [edit, [markup, '']]);
+    assert.deepEqual(page.errors, []);
   });
 }
 
@@ -118,20 +164,20 @@ test('a text typed beside a number, a size, or a list with dots that a deck has 
   assert.deepEqual(page.errors, []);
 });
 
-test('Superscript, Subscript, Bigger, Smaller, and Dots are not commands of the editor, and the menus and the Format column do not have them', async (t) => {
+test('the removed commands are not commands of the editor, and the menus and the Format column do not have them', async (t) => {
   const page = await editor(t);
   for (const id of Object.keys(REMOVED)) await assert.rejects(state(page, id), new RegExp(`there is no command ${id.replaceAll('.', '\\.')}`));
   await select(page, '#plain');
   await openFormat(page);
   const menu = await page.evaluate(`(() => {
     const walk = (items) => items.flatMap((i) => i.rule ? [] : i.command ? [window.BeesonEditor.state(i.command).label] : [i.label, ...(i.items ? walk(typeof i.items === 'function' ? i.items() : i.items) : [])]);
-    return walk(window.BeesonEditorShell.menuItems('Format'));
+    return ['Edit', 'Format'].flatMap((bar) => walk(window.BeesonEditorShell.menuItems(bar)));
   })()`);
-  assert.ok(menu.includes('Bold') && menu.includes('Small') && menu.includes('Dashes'), menu.join(' | '));
+  assert.ok(menu.includes('Paste') && menu.includes('Bold') && menu.includes('Small') && menu.includes('Arrows'), menu.join(' | '));
   const controls = await page.evaluate(`[...document.querySelectorAll('${PANEL} [data-command], ${PANEL} [role="group"]')].map((e) => e.dataset.command ?? e.getAttribute('aria-label'))`);
-  assert.ok(controls.includes('text.bold') && controls.includes('text.list.dashes'), controls.join(' | '));
-  assert.deepEqual(menu.filter((label) => [...Object.values(REMOVED), 'Baseline'].includes(label)), []);
-  assert.deepEqual(controls.filter((id) => id in REMOVED || id === 'Size'), []);
+  assert.ok(controls.includes('text.bold') && controls.includes('text.list.ul'), controls.join(' | '));
+  assert.deepEqual(menu.filter((label) => [...Object.values(REMOVED), 'Baseline', 'Speech'].includes(label)), []);
+  assert.deepEqual(controls.filter((id) => id in REMOVED || ['Size', 'Bullet'].includes(id)), []);
   assert.deepEqual(page.errors, []);
 });
 
@@ -149,43 +195,55 @@ for (const platform of Object.keys(KEYS)) {
   });
 }
 
-test('a list with dots is a bulleted list in the Format column, and Arrows and Dashes replace its dots', async (t) => {
-  const page = await editor(t, { slide: DOTS });
-  const pressed = () => page.evaluate(`[...document.querySelectorAll('${PANEL} :is([aria-label="List"], [aria-label="Bullet"]) button')].map((b) => [b.textContent, b.getAttribute('aria-pressed'), b.disabled])`);
-  const list = (bullets, arrows, dashes) => [['Paragraphs', 'false', true], ['Bullets', bullets, false], ['Numbers', 'false', false], ['Arrows', arrows, false], ['Dashes', dashes, false]];
-  await select(page, 'ul.dots ul.dots > li');
-  await openFormat(page);
-  await frames(page);
-  assert.deepEqual(await pressed(), list('true', 'false', 'false'));
-  const inner = '<ul class="dots">\n        <li>Inner';
-  for (const [id, tag, state] of [['text.list.dashes', '<ul class="dashes">', ['false', 'true']], ['text.list.ul', '<ul>', ['true', 'false']]]) {
-    await exec(page, id);
+for (const [mark, slide, inner] of [['dots', DOTS, '<ul class="dots">\n        <li>Inner dot'], ['dashes', OLD, '<ul class="dashes">\n        <li>Inner dash']]) {
+  test(`no kind is marked in the Format column for a list with ${mark}, and each kind replaces the ${mark}`, async (t) => {
+    const page = await editor(t, { slide });
+    const pressed = () => page.evaluate(`[...document.querySelectorAll('${PANEL} [aria-label="List"] button')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent)`);
+    const nested = `ul.${mark} ul.${mark} > li`;
+    await select(page, nested);
+    await openFormat(page);
     await frames(page);
-    await byteExact(page, [[inner, inner.replace('<ul class="dots">', tag)]]);
-    assert.deepEqual(await pressed(), list('true', ...state));
-  }
+    assert.deepEqual(await pressed(), []);
+    await exec(page, 'text.list.ul');
+    await frames(page);
+    await byteExact(page, [[inner, inner.replace(` class="${mark}"`, '')]]);
+    assert.deepEqual(await pressed(), ['Bullets']);
+    await undo(page);
+    await select(page, nested);
+    await exec(page, 'text.list.ol');
+    await frames(page);
+    const list = `${inner}</li>\n      </ul>`;
+    await byteExact(page, [[list, list.replace(`<ul class="${mark}">`, '<ol>').replace('</ul>', '</ol>')]]);
+    assert.deepEqual(await pressed(), ['Numbers']);
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test('Arrows on a selected list with dashes replaces the dashes at both levels', async (t) => {
+  const page = await editor(t, { slide: OLD });
+  await click(page, '.reveal section.present #dashed');
+  await exec(page, 'text.list.ul');
+  await frames(page);
+  await byteExact(page, [['<ul id="dashed" class="dashes">', '<ul id="dashed">'], ['<ul class="dashes">\n        <li>Inner dash', '<ul>\n        <li>Inner dash']]);
   assert.deepEqual(page.errors, []);
 });
 
-test('Copy Style and Clear Formatting still set and remove a raised number, a lowered number, and small words', async (t) => {
+test('Clear Formatting still removes a raised number, a lowered number, small words, struck words, and a box', async (t) => {
   const page = await editor(t);
-  const plain = '<p id="plain">A plain text</p>';
-  const lowered = '<p id="sub">Water is H<sub>2</sub>O</p>';
-  await select(page, '#sup sup', 0, 1);
-  await exec(page, 'text.copyStyle');
-  await select(page, '#plain', 2, 7);
-  await exec(page, 'text.pasteStyle');
-  await byteExact(page, [[plain, plain.replace('plain text', '<sup>plain</sup> text')]]);
-  await select(page, '#sub sub', 0, 1);
-  await exec(page, 'text.pasteStyle');
-  await byteExact(page, [[plain, plain.replace('plain text', '<sup>plain</sup> text')], [lowered, lowered.replaceAll('sub>', 'sup>')]]);
-  await select(page, '#plain sup', 0, 5);
-  await exec(page, 'text.clear');
-  await byteExact(page, [[lowered, lowered.replaceAll('sub>', 'sup>')]]);
-  await slideTo(page, WORDS);
-  await select(page, 'td .small', 0, 5);
-  await exec(page, 'text.clear');
-  await byteExact(page, [[lowered, lowered.replaceAll('sub>', 'sup>')], ['<span class="small">north</span>', 'north']]);
+  const edits = [];
+  for (const [slide, selector, was, now] of [
+    [SCRIPTS, '#sup sup', '<sup>2,3</sup>', '2,3'],
+    [SCRIPTS, '#sub sub', '<sub>2</sub>', '2'],
+    [WORDS, 'td .small', '<span class="small">north</span>', 'north'],
+    [OLD, '#struck s', '<s>old</s>', 'old'],
+    [OLD, '#boxed .boxed', '<span class="tone-accent"><span class="boxed">framed</span></span>', 'framed'],
+  ]) {
+    await slideTo(page, slide);
+    await select(page, selector, 0, null);
+    await exec(page, 'text.clear');
+    edits.push([was, now]);
+    await byteExact(page, edits);
+  }
   assert.deepEqual(page.errors, []);
 });
 
@@ -226,14 +284,16 @@ for (const [screen, size] of [['a phone of 390 px', PHONE], ['a desktop', DESKTO
       assert.deepEqual(await places(), start, `after ${key}`);
     }
     await page.waitFor(`window.BeesonEditor.render().includes('A plain text<sup>12</sup> a')`);
-    for (const id of ['text.list.ul', 'text.list.dashes', 'text.list.ol', 'text.list.none']) {
+    for (const id of ['text.list.ul', 'text.list.ol', 'text.list.none']) {
       await exec(page, id);
       await frames(page);
       assert.deepEqual(await places(), start, `after ${id}`);
     }
-    await slideTo(page, DOTS);
-    await select(page, 'ul.dots ul.dots > li');
-    assert.deepEqual(await places(), start, 'in a list with dots');
+    for (const [slide, mark] of [[DOTS, 'dots'], [OLD, 'dashes']]) {
+      await slideTo(page, slide);
+      await select(page, `ul.${mark} ul.${mark} > li`);
+      assert.deepEqual(await places(), start, `in a list with ${mark}`);
+    }
     assert.deepEqual(page.errors, []);
   });
 }

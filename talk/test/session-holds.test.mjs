@@ -159,21 +159,19 @@ async function whole(page, expression) {
   await frame(page);
 }
 
-test('a paragraph style, a list style, or Paste Style over a text selection from a locked paragraph into the one before it is refused, and over two paragraphs that are not locked it is taken', { timeout: 240_000 }, async (t) => {
+test('a paragraph style or a list style over a text selection from a locked paragraph into the one before it is refused, and over two paragraphs that are not locked it is taken', { timeout: 240_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: [['    <li>Beta</li>\n  </ul>', '    <li>Beta</li>\n  </ul>\n  <p>Third</p>\n  <p>Fourth</p>\n  <p>Fifth</p>\n  <p>Sixth</p>']] });
   await show(ana, 'Two');
   await show(ben, 'Two');
   await kept(ana, ben, FOURTH, ' typed');
   const before = await ben.evaluate(HEAD);
-  await caretAtEnd(ben, ALPHA);
-  await ben.evaluate(`${C}.app.commands.run('text.copyStyle')`);
   const fromStart = (page, expression) => spanUp(page, expression, 0);
   const cases = [
     ['text.list.ol', spanUp],
     ['text.list.none', spanUp],
     ['text.style.subheading', spanUp],
-    ['text.pasteStyle', fromStart],
-    ['text.pasteStyle', whole],
+    ['text.style.small', fromStart],
+    ['text.style.caption', whole],
   ];
   for (const [id, put] of cases) {
     const what = `${id} over ${put === whole ? 'the whole text' : 'a text selection up into the paragraph before'}`;
@@ -580,7 +578,7 @@ test('Caption off, Delete of a footnote, and a layout of the slide are refused w
 
 const PREVIEWS = ['slide.previewTransition', 'steps.preview', 'steps.playFrom', 'backdrop.preview', 'preview.backdrop', 'preview.selectBackdrop'];
 
-test('a locked paragraph selected as an element takes Enter, Escape, Tab, PageUp, New Slide, Text Box, Copy Style, Format, Comment, and a preview', { timeout: 420_000 }, async (t) => {
+test('a locked paragraph selected as an element takes Enter, Escape, Tab, PageUp, New Slide, Text Box, Format, Comment, and a preview', { timeout: 420_000 }, async (t) => {
   const { pages: [ana, ben] } = await session(t);
   await show(ana, 'Two');
   await show(ben, 'Two');
@@ -601,7 +599,6 @@ test('a locked paragraph selected as an element takes Enter, Escape, Tab, PageUp
       await ben.evaluate(`window.__boxes = Reveal.getCurrentSlide().querySelectorAll('p').length`);
       await ben.evaluate(`${C}.app.commands.run('insert.text')`);
     }, () => ben.evaluate(`Reveal.getCurrentSlide().querySelectorAll('p').length === window.__boxes + 1`)],
-    ['text.copyStyle', () => ben.evaluate(`${C}.app.commands.run('text.copyStyle')`), () => ben.evaluate(`${C}.app.commands.enabled('text.pasteStyle')`)],
     ['shell.format', async () => {
       await ben.evaluate(`window.__format = ${C}.app.commands.state('shell.format').checked`);
       await ben.evaluate(`${C}.app.commands.run('shell.format')`);
@@ -625,7 +622,7 @@ test('a locked paragraph selected as an element takes Enter, Escape, Tab, PageUp
   clean(ben);
 });
 
-const TAKEN = ['insert.shape.rectangle', 'insert.line', 'insert.arrow', 'insert.table', 'insert.tableSize', 'insert.formula', 'insert.code', 'insert.theorem', 'insert.qr', 'insert.image', 'insert.video', 'insert.file', 'insert.footnote', 'insert.backdrop', 'find.matchCase', 'find.wholeWords', 'find.tex', 'find.scopeAll', 'find.scopeNotes', 'find.scopeAlt', 'notes.zoomIn', 'notes.zoomOut', 'notes.zoomReset', 'slide.duplicate', 'slide.gallery', 'slide.transition.fade', 'play.rehearse', 'play.useTimings', 'play.clearTimings', 'text.bold', 'text.italic', 'text.code', 'text.strike', 'text.tone.text', 'text.link', 'text.removeLink', 'text.clear'];
+const TAKEN = ['insert.shape.rectangle', 'insert.line', 'insert.arrow', 'insert.table', 'insert.tableSize', 'insert.formula', 'insert.code', 'insert.theorem', 'insert.qr', 'insert.image', 'insert.video', 'insert.file', 'insert.footnote', 'insert.backdrop', 'find.matchCase', 'find.wholeWords', 'find.tex', 'find.scopeAll', 'find.scopeNotes', 'find.scopeAlt', 'notes.zoomIn', 'notes.zoomOut', 'notes.zoomReset', 'slide.duplicate', 'slide.gallery', 'slide.transition.fade', 'play.rehearse', 'play.useTimings', 'play.clearTimings', 'text.bold', 'text.italic', 'text.code', 'text.tone.text', 'text.link', 'text.removeLink', 'text.clear'];
 const KEPT = ['steps.add', 'insert.citation', 'element.delete', 'arrange.nudge.right.far', 'find.replaceAll', 'text.style.small', 'slide.magicMove'];
 
 test('a locked paragraph selected as an element takes a new shape, table, or slide, the options of Find, the zoom of the notes, a transition, the timings, and the formats of text, and refuses a step, a citation, and a delete', { timeout: 480_000 }, async (t) => {

@@ -2,7 +2,7 @@ import { COMMENT_MAX, inkOf, MENTION, toneOf, type Comment } from '../protocol.t
 import type { Client, Connection } from './client.ts';
 import { Badges } from './comments-badges.ts';
 import { Comments, itemsOf, stamp, type Item, type Place, type Spot } from './comments.ts';
-import { bdi, make, style } from './dom.ts';
+import { arrange, bdi, make, style } from './dom.ts';
 import { stopFollowing } from './follow.ts';
 import { dayLabel, whenOf } from './labels.ts';
 import type { OpenMenu } from '../../editor/ui/menu.ts';
@@ -941,21 +941,6 @@ function newGroup(slide: Element | null): Group {
   head.append(...(picture ? [picture] : []), title);
   box.append(head, threads);
   return { box, picture, title, threads };
-}
-
-function arrange(parent: HTMLElement, want: HTMLElement[]): void {
-  const keep = new Set<Element>(want);
-  for (const child of [...parent.children]) if (!keep.has(child)) child.remove();
-  const put = (nodes: HTMLElement[], at: Element | null) => {
-    for (const node of nodes) {
-      if (node === at) at = at.nextElementSibling;
-      else parent.insertBefore(node, at);
-    }
-  };
-  const pin = want.findIndex((n) => n.parentNode === parent && n.contains(document.activeElement));
-  if (pin < 0) return put(want, parent.firstElementChild);
-  put(want.slice(0, pin), parent.firstElementChild);
-  put(want.slice(pin + 1), want[pin].nextElementSibling);
 }
 
 const whenIn = (t: number): string => (dayLabel(t) === 'Yesterday' ? 'Yesterday' : whenOf(t));

@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { userInfo } from 'node:os';
+import { totalmem, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { startDeviceServer, type DeviceServer } from '../app/server/device-server.ts';
+import { exportSizeFor } from './export-size.ts';
 import { openJournals } from './journal.ts';
+import { launchWith } from './launch-export.ts';
 import { watchMemory } from './memory.ts';
 import { launchPages } from './page.ts';
 import type { PageCall, ServerMessage, ServerRequest } from './protocol.ts';
@@ -35,13 +37,16 @@ let journals: ReturnType<typeof openJournals> | null = null;
 
 port.on('message', ({ data }) => {
   if (data.name === 'start') {
-    journals = openJournals(join(data.dataDir, 'journal'), (message) => process.stderr.write(`${message}\n`));
+    const { dataDir, repoRoot, exportProgram: program } = data;
+    journals = openJournals(join(dataDir, 'journal'), (message) => process.stderr.write(`${message}\n`));
     started = startDeviceServer({
-      dataDir: data.dataDir,
-      repoRoot: data.repoRoot,
+      dataDir,
+      repoRoot,
       userName: userName(),
       journals,
       launchBrowser: launchPages(callPage),
+      launchExport: launchWith(program),
+      exportSize: exportSizeFor(totalmem()),
     });
     watchMemory((short) => port.postMessage({ name: 'memory', short }));
     started.then(

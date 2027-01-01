@@ -35,6 +35,7 @@ const FINDERS = `
 const PLACES = 'placesOf(given[0])';
 const SHELL = ['.beeson-edit-titlebar', '.beeson-edit-top', '.beeson-edit-canvas', '.beeson-edit-nav', '.panel.history', '.beeson-session-github', '.beeson-edit-bottom'];
 const BOX = [...SHELL, MESSAGE, GO, LINE, '.beeson-session-history .scroll'];
+const BACK = `window.dispatchEvent(new Event('focus'))`;
 const CHANGES = `[...document.querySelectorAll('.beeson-session-history .change')].map((e) => [e.querySelector('.name').textContent, e.querySelector('.what')?.textContent ?? null, e.querySelector('.kind').textContent])`;
 const STATE = `${Q(GO)}?.textContent === given[0] && ${Q(LINE)}.textContent === given[1] && (given[2] === null || ${Q(MESSAGE)}.placeholder === given[2])`;
 
@@ -107,6 +108,24 @@ test('one button has the names Commit and Sync, Sync, Resolve, and Tag Version, 
   assert.equal(gitAs('Pia', talk.dir, ['log', '-1', '--format=%s']), 'Slides 3 and 11');
   assert.equal(await at.run(PLACES, SHELL), shell);
   assert.equal(gitAs('Pia', talk.remote, ['branch', '--format=%(refname:short)']), 'main', 'a branch was made on GitHub');
+  await at.page.close();
+});
+
+test('a click with which a person comes back to the window opens the slide also when a changed file is listed before the release', TIME, async (t) => {
+  const talk = await rig(t);
+  const at = await opened(talk);
+  await at.shows('Commit and Sync', '', 'No changes');
+  edit(talk, 'The text of slide 11', 'Text 11');
+  await at.shows('Commit and Sync', '', 'Slide 11');
+  const [left, top] = await at.page.evaluate(`(() => { const r = document.querySelector('iframe').getBoundingClientRect(); return [r.x, r.y]; })()`);
+  const [x, y] = await at.run(`(() => { const r = document.querySelector('button.change .text').getBoundingClientRect(); return [r.x + 10, r.y + r.height / 2]; })()`);
+  const button = (type) => at.page.send('Input.dispatchMouseEvent', { type, x: left + x, y: top + y, button: 'left', clickCount: 1 });
+  writeFileSync(join(talk.dir, 'notes.txt'), 'a\n');
+  await button('mousePressed');
+  await at.run(BACK);
+  await at.until(`document.querySelectorAll('.beeson-session-history .change').length === 2`);
+  await button('mouseReleased');
+  await at.until(`document.querySelector('.reveal .slides > section.present').textContent.includes('Text 11')`, 5_000);
   await at.page.close();
 });
 
@@ -416,7 +435,6 @@ const octicon = (name, size, ink) => {
 };
 const LINK = `${CONNECT}.querySelector('.end a')`;
 const CREATE = (name) => `https://github.com/new?owner=beeson-group&name=${name}&visibility=private`;
-const BACK = `window.dispatchEvent(new Event('focus'))`;
 const BUTTON = `function (label) { [...document.querySelectorAll('.connect-dialog .end button')].find((b) => b.textContent === label).click(); }`;
 const TYPE = `function (label, text) {
   const input = document.querySelector('.connect-dialog input[aria-label="' + label + '"]');

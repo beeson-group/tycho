@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
+import { every, MINUTES } from '../../../../src/session/client/history-types.ts';
 import { api, type DeviceSettings } from '../api.ts';
 import type { Desktop } from '../desktop.ts';
 import { LABELS, SYSTEM_LABELS } from '../desktop-labels.ts';
-import { Dialog, failure } from './ui.tsx';
+import { Dialog, Dropdown, failure } from './ui.tsx';
 
 export function SettingsDialog({ desktop, onClose }: { desktop: Desktop; onClose: () => void }) {
   const [settings, setSettings] = useState<DeviceSettings | null>(null);
@@ -50,14 +51,40 @@ export function SettingsDialog({ desktop, onClose }: { desktop: Desktop; onClose
       }}
     >
       <div className="stack">
-        <label htmlFor="device-location">{LABELS.location}</label>
-        <button id="device-location" type="button" className="field path" aria-describedby="device-location-path" disabled={!settings} title={settings?.location} onClick={() => void attempt(choose, 'The setting could not be saved')}>
-          <bdi id="device-location-path">{settings?.location}</bdi>
-        </button>
+        <span id="device-location">{LABELS.location}</span>
+        <div className="row">
+          <span id="device-location-path" className="field path">
+            <bdi>{settings?.location}</bdi>
+          </span>
+          <button
+            type="button"
+            className="btn"
+            aria-describedby="device-location device-location-path"
+            disabled={!settings}
+            onClick={() => void attempt(choose, 'The setting could not be saved')}
+          >
+            {desktop.platform === 'darwin' ? LABELS.choose : LABELS.browse}
+          </button>
+        </div>
       </div>
       <div className="stack">
         <label htmlFor="device-name">{LABELS.name}</label>
         <input id="device-name" className="field" value={name} disabled={!settings} spellCheck={false} onChange={(e) => setName(e.target.value)} onBlur={() => void saveName()} />
+      </div>
+      <div className="stack" role="group" aria-labelledby="device-backup">
+        <span id="device-backup">{LABELS.autoBackup}</span>
+        <Dropdown
+          label={LABELS.autoBackup}
+          className="boxed"
+          items={MINUTES.map((n) => ({
+            label: every(n),
+            checked: n === settings?.autoBackupMinutes,
+            disabled: !settings,
+            onSelect: () => save({ autoBackupMinutes: n }),
+          }))}
+        >
+          <span>{settings && every(settings.autoBackupMinutes)}</span>
+        </Dropdown>
       </div>
       <label className="check">
         <input

@@ -33,15 +33,17 @@ export type Project = {
   role: ProjectRole;
   thumbRev?: string | null;
   folder?: string;
+  saved?: Saved | null;
   thumbOld?: string | null;
   owner: { name: string; avatarUrl?: string };
   shared: boolean;
   present: { name: string; color: number; avatarUrl?: string }[];
 };
 
-export type DeviceSettings = { location: string; name: string };
+export type DeviceSettings = { location: string; name: string; autoBackupMinutes: number };
 export type Repository = { repo: string; time: number; private?: boolean };
 
+export type Repositories = { owner: string; repositories: Repository[] };
 export type Covers = { cover: number; slides: { slide: string; at: string; old?: string | null }[] };
 
 export type DeletedProject = { id: string; title: string; deletedAt: number };
@@ -107,6 +109,7 @@ export type GitStatusInfo = {
   dirty: boolean;
   ahead: number;
   behind: number;
+  staged: boolean;
   files: { path: string; status: string }[];
 };
 
@@ -121,7 +124,18 @@ export type GitCommitEntry = {
   pushed: boolean;
 };
 
-export type GitConflicts = { sha: string; person: string | null; authorName: string; date: string; slides: { slide: number; number: number }[] };
+export type GitConflicts = {
+  sha: string;
+  person: string | null;
+  authorName: string;
+  date: string;
+  slides: { slide: number; number: number }[];
+  files: string[];
+};
+
+export type Saved = 'saved' | 'waiting' | 'unsaved' | 'failed';
+
+export type FileVersion = { size: number; text: string | null };
 
 export type GitPullResult = {
   status: 'up-to-date' | 'fast-forward' | 'merged' | 'conflict' | 'no-remote';
@@ -210,8 +224,14 @@ export const api = {
   revokeCliToken: (id: string) => request<{ ok: true }>(`/api/auth/cli-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   deviceSettings: () => request<DeviceSettings>('/api/device'),
+  hasGit: (id: string) => request<{ git: boolean; untrusted?: string }>(`/api/projects/${encodeURIComponent(id)}/git`),
+  trustFolder: (id: string) => request<{ git: boolean }>(`/api/projects/${encodeURIComponent(id)}/git/trust`, { method: 'POST', body: '{}' }),
   changeDeviceSettings: (change: Partial<DeviceSettings>) => request<DeviceSettings>('/api/device', { method: 'PATCH', body: JSON.stringify(change) }),
+  saved: (again: boolean) => request<Record<string, Saved | null>>(`/api/device/saved${again ? '?again' : ''}`),
   openFolder: (folder: string) => request<{ id: string }>('/api/device/open', { method: 'POST', body: JSON.stringify({ folder }) }),
+  cloneRepository: (repo: string, folder: string, signal: AbortSignal) =>
+    request<{ id: string }>('/api/device/clone', { method: 'POST', body: JSON.stringify({ repo, folder }), signal }),
+  deviceRepositories: (query: string) => request<Repositories>(`/api/device/repositories?q=${encodeURIComponent(query)}`),
   moveProject: (id: string, to: string) =>
     request<{ folder: string }>(`/api/projects/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify({ to }) }),
 
@@ -311,21 +331,34 @@ export const api = {
   listExports: (projectId: string) => request<{ jobs: ExportJob[] }>(`/api/projects/${encodeURIComponent(projectId)}/exports`),
   exportAgain: (projectId: string, jobId: string) =>
     request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports/${encodeURIComponent(jobId)}/again`, { method: 'POST' }),
-  startExport: (projectId: string, format: 'pdf' | 'pptx' | 'single' | 'zip', mode: 'dark' | 'light') =>
-    request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports`, { method: 'POST', body: JSON.stringify({ format, mode }) }),
+  startExport: (projectId: string, format: 'pdf' | 'pptx' | 'single' | 'zip', mode: 'dark' | 'light', to?: string) =>
+    request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports`, { method: 'POST', body: JSON.stringify({ format, mode, to }) }),
 
   gitStatus: (projectId: string, fetch = false) =>
-    request<{ status: GitStatusInfo; conflicts: GitConflicts | null; fetchError: string | null; offline: boolean; githubRepo: string | null; githubUrl: string | null; githubBranch: string; autoBackupMinutes: number; githubAppEnabled: boolean }>(
-      `/api/projects/${encodeURIComponent(projectId)}/git/status${fetch ? '?fetch=1' : ''}`,
-    ),
+    request<{
+      status: GitStatusInfo;
+      inProgress: string | null;
+      looseCommits: boolean;
+      backupError: string | null;
+      conflicts: GitConflicts | null;
+      fetchError: string | null;
+      offline: boolean;
+      githubRepo: string | null;
+      githubUrl: string | null;
+      githubBranch: string;
+      autoBackupMinutes: number;
+      githubAppEnabled: boolean;
+    }>(`/api/projects/${encodeURIComponent(projectId)}/git/status${fetch ? '?fetch=1' : ''}`),
   gitDiff: (projectId: string) => request<{ diff: string; truncated: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/git/diff`),
   gitLog: (projectId: string) => request<{ commits: GitCommitEntry[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/log?limit=100`),
   gitBranches: (projectId: string) => request<{ branches: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/branches`),
   gitDeck: (projectId: string, ref: string) => request<{ text: string }>(`/api/projects/${encodeURIComponent(projectId)}/git/deck?ref=${encodeURIComponent(ref)}`),
-  gitResolve: (projectId: string, body: { sha: string; slide: number; use: string }) =>
+  gitFile: (projectId: string, sha: string, path: string) =>
+    request<Record<'current' | 'github', FileVersion | null>>(`/api/projects/${encodeURIComponent(projectId)}/git/file?${new URLSearchParams({ sha, path })}`),
+  gitResolve: (projectId: string, body: { sha: string; slide?: number; path?: string; use: string }) =>
     request<{ conflicts: GitConflicts | null }>(`/api/projects/${encodeURIComponent(projectId)}/git/resolve`, { method: 'POST', body: JSON.stringify(body) }),
   gitRepositories: (projectId: string, query: string) =>
-    request<{ owner: string; repositories: Repository[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/repositories?q=${encodeURIComponent(query)}`),
+    request<Repositories>(`/api/projects/${encodeURIComponent(projectId)}/git/repositories?q=${encodeURIComponent(query)}`),
   gitLink: (projectId: string, body: { repo: string; branch?: string; autoBackupMinutes?: number }) =>
     request<{ githubRepo: string | null; githubBranch: string; autoBackupMinutes: number; status: GitStatusInfo }>(
       `/api/projects/${encodeURIComponent(projectId)}/git/link`,

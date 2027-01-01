@@ -1,7 +1,12 @@
-import { createHash } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
 import { join, sep } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream } from 'node:stream/web';
 import type { Overlays } from '../../src/edit/http.ts';
 import type { ProjectMeta, ProjectSession } from '../../src/edit/project.ts';
 import { tokenize } from '../../src/editor/tokens.ts';
@@ -127,6 +132,38 @@ export function resolveTheme(config: ServerConfig, pinnedVersion?: string, broug
       brand: join(config.repoRoot, 'brand'),
     },
   };
+}
+
+const DOWNLOAD_MS = 300_000;
+const downloads = new Map<string, Promise<void>>();
+
+const ordered = (version: string): string => (version.includes('-') ? version : `${version}-released`);
+const isOlder = (a: string, b: string): boolean => ordered(a).localeCompare(ordered(b), 'en', { numeric: true }) < 0;
+
+async function download(config: ServerConfig, version: string): Promise<void> {
+  const staging = join(config.themesDir, `.${randomBytes(6).toString('hex')}`);
+  try {
+    const answer = await fetch(`${config.githubHost}/beeson-group/tycho/releases/download/talk-v${version}/tycho-talk-theme-${version}.tar.gz`, {
+      signal: AbortSignal.timeout(DOWNLOAD_MS),
+    });
+    if (!answer.ok || !answer.body) return;
+    await mkdir(staging, { recursive: true });
+    const tar = spawn('tar', ['-xzf', '-'], { cwd: staging, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
+    const [ended, sent] = await Promise.allSettled([once(tar, 'close'), pipeline(Readable.fromWeb(answer.body as ReadableStream), tar.stdin)]);
+    const unpacked = ended.status === 'fulfilled' && ended.value[0] === 0 && sent.status === 'fulfilled';
+    if (unpacked && existsSync(join(staging, 'theme'))) await rename(staging, join(config.themesDir, version));
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
+
+export async function installOlderTheme(config: ServerConfig, version: string): Promise<void> {
+  if (!VERSION.test(version) || version.includes('..') || !isOlder(version, config.currentThemeVersion)) return;
+  const to = join(config.themesDir, version);
+  const running = downloads.get(to) ?? download(config, version).catch(() => {});
+  downloads.set(to, running);
+  await running;
+  downloads.delete(to);
 }
 
 const themeListings = new Map<string, Promise<Map<string, string>>>();

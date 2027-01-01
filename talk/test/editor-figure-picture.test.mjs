@@ -6,7 +6,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { tokenize } from '../src/editor/tokens.ts';
-import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, selectPicture, state, type, undo } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, panes, press, render, saveAndReopen, selectPicture, showPane, state, type, undo } from './helpers/editor.mjs';
 
 describe('the first click selects the figure', () => {
   const DECK = 'test/pages/editor-figure.html';
@@ -54,11 +54,6 @@ describe('the first click selects the figure', () => {
   const underBox = (now) => near(now.bx, 0) && near(now.by, 16 * now.k);
   const shownFrames = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-frame.selected')].filter((f) => !f.hidden && f.getBoundingClientRect().width).map((f) => { const r = f.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })`);
   const shownGrips = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-grip')].filter((g) => !g.hidden && g.getBoundingClientRect().width).length`);
-  const tabs = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].map((b) => b.textContent)`);
-  const showTab = async (page, name) => {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === ${js(name)})?.click()`);
-    await frames(page);
-  };
   const gripAt = (page, handle) => rectOf(page, `.beeson-grip[data-handle="${handle}"]:not([hidden])`);
 
   function startTags(html) {
@@ -213,7 +208,7 @@ describe('the first click selects the figure', () => {
   }
 
   async function typeField(page, id, value) {
-    await showTab(page, 'Arrange');
+    await showPane(page, 'arrange');
     const input = `#beeson-edit-num-${id}`;
     assert.equal(await page.evaluate(`!!document.querySelector('${input}') && !document.querySelector('${input}').disabled`), true, `the field ${id} is not enabled`);
     await page.evaluate(`(() => { const i = document.querySelector('${input}'); i.focus(); i.select(); })()`);
@@ -222,7 +217,7 @@ describe('the first click selects the figure', () => {
     await frames(page);
   }
   async function fieldValue(page, id) {
-    await showTab(page, 'Arrange');
+    await showPane(page, 'arrange');
     return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
   }
 
@@ -261,12 +256,11 @@ describe('the first click selects the figure', () => {
       const holds = (f, b) => f.left <= b.left + 1 && f.top <= b.top + 1 && f.right >= b.right - 1 && f.bottom >= b.bottom - 1;
       assert.ok(holds(shown[0], pic) && holds(shown[0], cap), `the frame ${js(shown[0])} does not hold the picture ${js(pic)} and the caption ${js(cap)}`);
       assert.equal(await shownGrips(page), 8, 'the figure is not drawn with one set of grips');
-      const figureTabs = await tabs(page);
-      assert.ok(figureTabs.includes('Image') && figureTabs.includes('Arrange'), `the tabs of the figure are ${js(figureTabs)}`);
+      assert.deepEqual(await panes(page), ['image', 'arrange']);
       await clickText(page, IMG);
       await frames(page);
       assert.deepEqual(await selected(page), [page.parts.pic], 'a second click on the picture does not select it alone');
-      assert.ok((await tabs(page)).includes('Image'), 'the picture does not have the Image pane');
+      assert.ok((await panes(page)).includes('image'), 'the picture does not have the Image pane');
       await press(page, 'Escape');
       await frames(page);
       assert.deepEqual(await selected(page), ['figure.figure-box'], 'Esc on the picture does not select its figure');
@@ -564,13 +558,6 @@ describe('the caption moved with its image', () => {
   return { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
 })()`);
   const canvasOf = (page) => page.evaluate('(() => { const v = window.BeesonEditorShell.stage.viewport; return { left: v.left, top: v.top, right: v.right, bottom: v.bottom }; })()');
-  const pane = (page) => page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`);
-  const tabs = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].map((b) => b.textContent)`);
-  const showTab = async (page, name) => {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === ${js(name)})?.click()`);
-    await frames(page);
-  };
-
   async function load(t, platform, { deck = 'test-deck.html', n = FIGURE } = {}) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
     t.after(() => page.close().catch(() => {}));
@@ -740,7 +727,7 @@ describe('the caption moved with its image', () => {
       await selectPicture(page, IMG);
       assert.deepEqual(await selected(page), ['img.for-dark']);
       assert.deepEqual(await states(), figure, 'the order commands of the image are not those of its figure');
-      await showTab(page, 'Arrange');
+      await showPane(page, 'arrange');
       const buttons = await page.evaluate(`Object.fromEntries(${js(orders)}.map((o) => [o, !document.querySelector('${PANEL} button[data-command="arrange.order.' + o + '"]')?.disabled]))`);
       assert.deepEqual(buttons, figure, 'the order buttons of the Arrange pane are not live as for the figure');
       await openBar(page, 'Arrange');
@@ -770,18 +757,18 @@ describe('the caption moved with its image', () => {
       await selectPicture(page, IMG);
       await frames(page);
       assert.deepEqual(await selected(page), ['img.for-dark']);
-      assert.equal(await pane(page), 'image');
+      assert.deepEqual(await panes(page), ['image', 'arrange']);
       await press(page, 'Escape');
       await frames(page);
       assert.deepEqual(await selected(page), ['figure.figure-box'], 'Esc on the selected image does not select its figure');
-      assert.ok((await tabs(page)).includes('Image'), `the inspector does not offer the Image pane for the figure: ${js(await tabs(page))}`);
+      assert.deepEqual(await panes(page), ['image', 'arrange']);
       await click(page, '.reveal section.present h2');
       await press(page, 'Escape');
       await selectPicture(page, IMG);
       await exec(page, 'selection.container');
       await frames(page);
       assert.deepEqual(await selected(page), ['figure.figure-box']);
-      assert.ok((await tabs(page)).includes('Image'));
+      assert.deepEqual(await panes(page), ['image', 'arrange']);
       await press(page, 'Escape');
       await frames(page);
       assert.deepEqual(await selected(page), []);

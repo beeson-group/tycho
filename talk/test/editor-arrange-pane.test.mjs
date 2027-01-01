@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, drag, frames, openTurned, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, openTurned, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
 
 describe('a figure with a caption in the fields', () => {
   const DECK = 'test-deck.html';
@@ -29,8 +29,7 @@ describe('a figure with a caption in the fields', () => {
 
   const PANEL = '#beeson-edit-panel-format';
   async function fieldValue(page, id) {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Arrange')?.click()`);
-    await frames(page);
+    await showPane(page, 'arrange');
     return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
   }
   async function typeField(page, id, value) {
@@ -497,8 +496,7 @@ describe('Height typed into the Arrange pane', () => {
   }
 
   async function fieldValue(page, id) {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Arrange')?.click()`);
-    await frames(page);
+    await showPane(page, 'arrange');
     return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
   }
   async function typeField(page, id, value) {
@@ -642,8 +640,7 @@ describe('a Height that no whole width gives', () => {
   }
 
   async function fieldValue(page, id) {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Arrange')?.click()`);
-    await frames(page);
+    await showPane(page, 'arrange');
     return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
   }
   async function typeField(page, id, value) {
@@ -782,8 +779,7 @@ describe('Width or Height typed and typed back', () => {
   }
 
   async function fieldValue(page, id) {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Arrange')?.click()`);
-    await frames(page);
+    await showPane(page, 'arrange');
     return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
   }
   async function typeField(page, id, value) {
@@ -1008,8 +1004,7 @@ describe('a typed Height read at a collapsed width', () => {
   }
 
   async function fieldValue(page, id) {
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Arrange')?.click()`);
-    await frames(page);
+    await showPane(page, 'arrange');
     return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
   }
   async function typeField(page, id, value) {

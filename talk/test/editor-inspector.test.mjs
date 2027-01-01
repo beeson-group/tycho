@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, captured, click, clickText, editorPage, frames, openFormula, press, render, saveAndReopen, selectFigure, state, type, typeKeys, undo } from './helpers/editor.mjs';
+import { byteExact, captured, click, clickText, editorPage, frames, openFormula, panes, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys, undo } from './helpers/editor.mjs';
 import { substitution } from '../src/editor/text/substitute.ts';
 import { besidePlace } from '../src/editor/ui/dialog.ts';
 
@@ -53,7 +53,6 @@ async function inspectorPage(platform, n) {
 
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-const pane = (page) => page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane ?? null`);
 
 const slideWith = (selector) => {
   const sections = readFileSync(LAYOUTS, 'utf8').split('<section').slice(1);
@@ -138,12 +137,9 @@ for (const platform of PLATFORMS) {
     const page = await inspectorPage(platform, slideWith(FIGURE));
     await selectFigure(page, IMG);
     assert.deepEqual(await framed(page, [FIGURE_BOX]), [FIGURE_BOX], 'the figure is not selected by a click on its image and Esc');
-    assert.equal(await pane(page), 'image');
-    await tap(page, 'Arrange');
-    assert.equal(await pane(page), 'arrange');
-    await tap(page, 'Slide');
-    assert.deepEqual(await framed(page, [FIGURE_BOX]), [FIGURE_BOX], 'a click on Align to Slide clears the selection');
-    await tap(page, 'Selection');
+    assert.deepEqual(await panes(page), ['image', 'arrange']);
+    await showPane(page, 'arrange');
+    assert.deepEqual(await framed(page, [FIGURE_BOX]), [FIGURE_BOX], 'a click on Arrange clears the selection');
     const field = (n) => page.evaluate(`Number(document.querySelector('${PANEL} #beeson-edit-num-${n}').value)`);
     const x0 = await field('x'), y0 = await field('y');
     await typeInto(page, '#beeson-edit-num-x', String(x0 + 40));
@@ -156,7 +152,8 @@ for (const platform of PLATFORMS) {
     await byteExact(page, [both]);
     await undo(page);
     await byteExact(page, [moved]);
-    await tap(page, 'Reset Position');
+    await exec(page, 'arrange.resetPosition');
+    await frames(page);
     await byteExact(page);
     await undo(page);
     await byteExact(page, [moved]);
@@ -178,7 +175,7 @@ for (const platform of PLATFORMS) {
     })()`);
     await frames(page);
     await frames(page);
-    assert.equal(await pane(page), 'text');
+    assert.deepEqual(await panes(page), ['text', 'arrange']);
     assert.equal(await page.evaluate(`document.querySelector('${PANEL} [data-command="text.bold"]').disabled`), false);
     await tap(page, 'Bold');
     const bold = ['<p>A paragraph with', '<p>A <strong>paragraph</strong> with'];
@@ -201,8 +198,7 @@ for (const platform of PLATFORMS) {
     await selectFigure(page, IMG);
     await click(page, { x: p.right + 3, y: (p.top + p.bottom) / 2 }, { modifiers: 'Shift' });
     assert.deepEqual(await framed(page, [P, FIGURE_BOX]), [P, FIGURE_BOX]);
-    assert.equal(await pane(page), 'arrange');
-    await tap(page, 'Slide');
+    assert.deepEqual(await panes(page), ['arrange']);
     await tap(page, 'Align Left');
     assert.deepEqual(await framed(page, [P, FIGURE_BOX]), [P, FIGURE_BOX], 'Align Left clears the selection');
     const text = await page.evaluate('window.BeesonEditor.render()');
@@ -229,7 +225,7 @@ for (const platform of PLATFORMS) {
 
   if (platform === 'other') test(`Narrow in the Slide pane writes the class of the section on ${platform}`, async () => {
     const page = await inspectorPage(platform, 2);
-    assert.equal(await pane(page), 'slide');
+    assert.deepEqual(await panes(page), ['slide']);
     await tap(page, 'Narrow');
     const narrow = ['<section data-timing="40">', '<section data-timing="40" class="narrow">'];
     await roundTrip(page, [narrow]);
@@ -248,7 +244,7 @@ for (const platform of PLATFORMS) {
 test('the text of a QR code is written into its data-qr and displayed again, also after an undo', async () => {
   const page = await inspectorPage('mac', 0);
   await click(page, '.reveal section.present .qr');
-  assert.equal(await pane(page), 'qr');
+  assert.deepEqual(await panes(page), ['qr', 'arrange']);
   const modules = () => page.evaluate(`document.querySelector('.reveal section.present .qr svg')?.outerHTML.length ?? 0`);
   const before = await modules();
   await typeInto(page, 'textarea[name="qr"]', 'https://example.com/a/much/longer/address/for/a/larger/code');
@@ -302,7 +298,7 @@ describe('panes kept across a change they depend on', () => {
   const root = document.querySelector('${PANEL} .ed-panes');
   const shown = (el) => !el.hidden && el.getClientRects().length > 0 && getComputedStyle(el).display !== 'none';
   return {
-    pane: root?.dataset.pane ?? null,
+    panes: [...(root?.children ?? [])].map((el) => el.dataset.pane),
     sections: [...(root?.querySelectorAll('.ed-sec') ?? [])].filter(shown).map((s) => s.querySelector(':scope > h5')?.textContent ?? '(untitled)'),
     card: root?.querySelector('.ed-chooser .what > span:last-child')?.textContent ?? null,
     notes: [...(root?.querySelectorAll('.ed-note') ?? [])].filter(shown).map((n) => n.textContent),
@@ -409,7 +405,7 @@ describe('panes kept across a change they depend on', () => {
         const read = () => page.evaluate(`(() => {
         const root = document.querySelector('${PANEL} .ed-panes');
         const shown = [...document.querySelectorAll('section.present ${tag}')].find((m) => m.getClientRects().length > 0);
-        return { pane: root?.dataset.pane, file: root?.querySelector('.ed-well .name')?.textContent,
+        return { pane: root?.firstElementChild.dataset.pane, file: root?.querySelector('.ed-well .name')?.textContent,
           shown: shown?.getAttribute('src').split('/').pop() };
       })()`);
         let was = await read();
@@ -499,7 +495,7 @@ describe('the Text pane with several text blocks', () => {
 
   const inspector = (page) =>
     page.evaluate(`({
-    tabs: [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].map((t) => t.textContent + (t.getAttribute('aria-selected') === 'true' ? '*' : '')),
+    panes: [...document.querySelectorAll('.beeson-edit-inspector [data-pane]')].map((el) => el.dataset.pane),
     style: document.querySelector('.beeson-edit-inspector [aria-label="Paragraph Style"]')?.textContent ?? null,
     on: [...document.querySelectorAll('.beeson-edit-inspector [data-command^="text."][aria-pressed]')].filter((b) => b.getAttribute('aria-pressed') !== 'false').map((b) => b.dataset.command + '=' + b.getAttribute('aria-pressed')),
   })`);
@@ -515,7 +511,7 @@ describe('the Text pane with several text blocks', () => {
 
     test(`the Text pane shows the values that several text blocks do not share as mixed, and Bold sets bold on each (${platform})`, async () => {
       const page = await mixedBlocks();
-      assert.deepEqual(await inspector(page), { tabs: ['Text*', 'Arrange'], style: 'Mixed', on: ['text.bold=mixed', 'text.tone.text=mixed', 'text.tone.accent=mixed', 'text.align.left=true'] });
+      assert.deepEqual(await inspector(page), { panes: ['text', 'arrange'], style: 'Mixed', on: ['text.bold=mixed', 'text.tone.text=mixed', 'text.tone.accent=mixed', 'text.align.left=true'] });
       const base = await render(page);
       await click(page, '.beeson-edit-inspector button[data-command="text.bold"]');
       assert.equal((await inspector(page)).on[0], 'text.bold=true');
@@ -539,12 +535,12 @@ describe('the Text pane with several text blocks', () => {
     test(`the paragraph style and the kind of list of several blocks that differ are mixed (${platform})`, async () => {
       const page = await mathPage(platform);
       await shiftClick(page, TITLE);
-      assert.deepEqual(await inspector(page), { tabs: ['Text*', 'Arrange'], style: 'Mixed', on: ['text.tone.text=true', 'text.align.left=true'] });
+      assert.deepEqual(await inspector(page), { panes: ['text', 'arrange'], style: 'Mixed', on: ['text.tone.text=true', 'text.align.left=true'] });
       await shiftClick(page, TITLE);
       await shiftClick(page, `${SLIDE} > ol > li`);
       assert.deepEqual((await inspector(page)).on, ['text.tone.text=true', 'text.align.left=true', 'text.list.none=mixed', 'text.list.ol=mixed']);
       await shiftClick(page, `${SLIDE} > div.math`);
-      assert.deepEqual((await inspector(page)).tabs, []);
+      assert.deepEqual((await inspector(page)).panes, ['arrange']);
       await byteExact(page);
       assert.deepEqual(page.errors, []);
     });
@@ -630,7 +626,7 @@ describe('the Text and Code panes in new boxes', () => {
   }
 
   const liveControls = (page) =>
-    page.evaluate(`[...document.querySelectorAll('#beeson-edit-panel-format .ed-panes button')].filter((b) => !b.disabled && !b.closest('.ed-tabs')).map((b) => b.getAttribute('aria-label') || b.title || b.textContent)`);
+    page.evaluate(`[...document.querySelectorAll('#beeson-edit-panel-format .ed-panes button')].filter((b) => !b.disabled).map((b) => b.getAttribute('aria-label') || b.title || b.textContent)`);
 
   async function tap(page, title) {
     const at = await page.evaluate(`(() => {
@@ -688,8 +684,6 @@ describe('the Text and Code panes in new boxes', () => {
     test(`the formats that a code box cannot take are dimmed in the Text pane on ${platform}`, async () => {
       const page = await editor(platform, 5);
       await caretAtEnd(page, '.reveal section.present pre code');
-      await frames(page);
-      await page.evaluate(`document.querySelector('#beeson-edit-panel-format .ed-tabs [role=tab]:nth-child(2)')?.click()`);
       await frames(page);
       const live = await liveControls(page);
       assert.ok(!live.includes('Bold') && !live.includes('Accent'), 'a format that a code box cannot hold is live');
@@ -1078,7 +1072,7 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
       const { mode, video, clip } = await videoOfSlide(page);
       await clickText(page, video);
       await settle(page);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'video');
+      assert.deepEqual(await panes(page), ['video', 'arrange']);
       await page.waitFor(`!document.querySelector(${js(SLIDER)}).disabled`);
       const length = await page.evaluate(`document.querySelector(${js(video)}).duration`);
       await slideTo(page, 0.5);

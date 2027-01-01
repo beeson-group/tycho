@@ -581,7 +581,7 @@ describe('the section Backdrop of the Slide pane', () => {
   const sec = [...(pane?.querySelectorAll('.ed-sec') ?? [])].find((s) => s.querySelector('h5')?.textContent === 'Backdrop');
   const shown = (el) => !el.hidden && el.getClientRects().length > 0;
   return {
-    pane: pane?.dataset.pane ?? null,
+    pane: pane?.querySelector('[data-pane]')?.dataset.pane ?? null,
     name: sec ? [...sec.querySelectorAll('.ed-note')].filter(shown).map((n) => n.textContent).join(' ') : null,
     buttons: sec ? [...sec.querySelectorAll('button')].filter(shown).map((b) => b.textContent) : null,
     backdrop: !!document.querySelector('section.present > .backdrop'),

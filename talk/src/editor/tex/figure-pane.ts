@@ -33,6 +33,7 @@ export function figurePane(host: TexHost, figure: HTMLElement): Control {
   let columns: string[] = [];
   let seen: string | null = null;
   let said = '';
+  let turns = 0;
   let writing: Promise<void> = Promise.resolve();
   let fields: Control[] = [];
   const on = (): boolean => !!shape && !host.why() && !figure.hasAttribute('data-locked');
@@ -160,14 +161,19 @@ export function figurePane(host: TexHost, figure: HTMLElement): Control {
   }
 
   async function refresh(): Promise<void> {
+    const turn = ++turns;
+    const was = base;
     const source = await sourceOf(name).catch(() => null);
-    if (source === base) return;
+    if (source === base || turn !== turns) return;
+    const next = source === null ? null : readFigure(source);
+    const header = next ? headerOf((await textOf(next.data)) ?? '') : columns;
+    if (turn !== turns) return;
+    if (base !== was) return refresh();
+    if (base !== undefined && shape && writeFigure(shape) !== base) return void write();
     base = source;
-    shape = source === null ? null : readFigure(source);
-    if (shape) {
-      last = shape;
-      columns = headerOf((await textOf(shape.data)) ?? '');
-    }
+    shape = next;
+    last = next ?? last;
+    columns = header;
     draw(!!source?.startsWith(`${MARK}\n`));
   }
 

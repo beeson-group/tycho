@@ -170,3 +170,59 @@ test('the TikZ Figure pane shows the file and the state of a figure, and writes 
   assert.ok(!shown.off.includes(false), 'a field of a changed source can be used');
   assert.deepEqual(page.errors.filter((e) => !/tikz\/[\w-]+\.js/.test(e)), []);
 });
+
+test('an edit made while the source of another person is read is not lost without a message', { timeout: 120000 }, async (t) => {
+  const folder = talkFolder(t, DECK);
+  for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
+  for (const name of ['tikz', 'data', 'empty']) mkdirSync(join(folder.talk, name));
+  for (const [name, text] of [['data/decay.csv', CSV], ['tikz/decay.tex', DECAY]]) writeFileSync(join(folder.talk, name), text);
+  const edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config, TYCHO_TALK_TEXBIN: join(folder.talk, 'empty') } });
+  t.after(async () => {
+    await stopEdit(edit);
+    rmSync(folder.root, { recursive: true, force: true });
+  });
+  const read = () => readFileSync(join(folder.talk, 'tikz/decay.tex'), 'utf8');
+  const page = await open(browser, sessionUrl(edit), { name: 'Ann', width: 1600, height: 1000 });
+  t.after(() => page.close());
+  await front(page);
+  await page.evaluate(`(() => {
+    const client = window.BeesonSession.client();
+    let state = client.figures;
+    window.compiled = {};
+    Object.defineProperty(client, 'figures', { get: () => ({ ...state, compiler: 'found', compiled: window.compiled }), set: (s) => { state = s; } });
+    const fetched = window.fetch;
+    window.held = null;
+    window.fetch = async (url, init) => {
+      if (window.held && String(url).endsWith('data/decay.csv')) await new Promise((go) => window.held.push(go));
+      return fetched(url, init);
+    };
+  })()`);
+  await page.evaluate(`${E}.state('shell.format').checked || ${E}.exec('shell.format')`);
+  await click(page, await center(page, `.reveal .slides > section.present .tikz[data-figure="decay"]`));
+  await page.waitFor(`${GROUPS} === 'Curve 1,Curve 2,X Axis,Y Axis'`);
+  assert.deepEqual((await pane(page)).warnings, ['', '']);
+
+  const figure = fromHeader('data/decay.csv', ['t', 'x', 'y pos']);
+  figure.axes.y.label = 'of another person';
+  writeFileSync(join(folder.talk, 'tikz/decay.tex'), writeFigure(figure));
+  await page.evaluate(`(() => {
+    const client = window.BeesonSession.client();
+    window.held = [];
+    window.compiled = { decay: 1 };
+    client.emit('figures', client.figures);
+  })()`);
+  await page.waitFor('window.held.length === 1');
+  await set(page, 'Curve 1', 'Curve 1', 'lost');
+  await page.waitFor(`document.querySelector('${PANEL} .ed-warn').title.startsWith('Someone else changed tikz/decay.tex')`);
+  await page.evaluate('(() => { const all = window.held; window.held = null; all.forEach((go) => go()); })()');
+  await page.waitFor(`document.querySelector('${field('Y Axis', 'Y Axis')}').value === 'of another person'`);
+  assert.equal(await page.evaluate(`document.querySelector('${field('Curve 1', 'Curve 1')}').value`), 'x');
+  assert.equal(read(), writeFigure(figure));
+
+  await set(page, 'Curve 1', 'Curve 1', 'kept');
+  figure.curves[0].label = 'kept';
+  await until(() => read() === writeFigure(figure), 'the next edit to be written');
+  await wait(page);
+  assert.deepEqual((await pane(page)).warnings, ['', '']);
+  assert.equal(await page.evaluate(`document.querySelector('${field('Curve 1', 'Curve 1')}').value`), 'kept');
+});

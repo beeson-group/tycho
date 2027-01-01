@@ -61,6 +61,7 @@ const deck = {
   },
   still: () => Orbits.reduced() || (window.parent !== window && moving(document)),
   layers: ghosts,
+  twin: () => document.querySelector<SVGElement>('.theme-twin'),
 };
 const part = new ThemeToggle(deck);
 

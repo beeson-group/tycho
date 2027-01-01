@@ -13,6 +13,7 @@ export interface Themed {
   show(theme: ThemeName): void;
   still(): boolean;
   layers?(at: Point): { lift(): void; undo(): void } | null;
+  twin?(): SVGElement | null;
 }
 
 const SWEEP_MS = 900;
@@ -41,6 +42,9 @@ html.to-dark::view-transition-old(root) { animation: flip-close 400ms ease-out 5
 ::view-transition-group(theme-moon) { --flip-x: var(--moon-x); --flip-y: var(--moon-y); z-index: 10000; animation: flip-close 400ms ease-out 50ms both; }
 ::view-transition-old(theme-moon) { display: none; }
 ::view-transition-new(theme-moon) { animation: none; }
+::view-transition-group(theme-twin) { z-index: 10000; animation: none; }
+::view-transition-old(theme-twin) { display: none; }
+::view-transition-new(theme-twin) { animation: none; }
 @keyframes flip-open {
   from { clip-path: circle(0px at var(--flip-x) var(--flip-y)); }
   to { clip-path: circle(var(--flip-r) at var(--flip-x) var(--flip-y)); }
@@ -111,9 +115,11 @@ export class ThemeToggle {
     classList.toggle('to-light', theme === 'light');
     const layers = this.page.layers?.({ x, y });
     const moon = theme === 'dark' ? this.liftMoon({ x, y }) : null;
+    const undoTwin = this.nameTwin();
     this.undo = () => {
       layers?.undo();
       moon?.undo();
+      undoTwin?.();
     };
     const flip = document.startViewTransition(() => {
       for (const [name, value] of Object.entries({ x, y, r })) style.setProperty(`--flip-${name}`, `${value}px`);
@@ -164,6 +170,15 @@ export class ThemeToggle {
     };
   }
 
+  private nameTwin(): (() => void) | null {
+    const twin = this.page.twin?.();
+    if (!twin) return null;
+    const { left, top, width, height } = twin.getBoundingClientRect();
+    if (width === 0 || !twin.parentElement!.contains(document.elementFromPoint(left + width / 2, top + height / 2))) return null;
+    twin.style.setProperty('view-transition-name', 'theme-twin');
+    return () => twin.style.removeProperty('view-transition-name');
+  }
+
   private sweepMoon(): void {
     const sweep = ++this.sweep;
     const from = (this.left += Math.PI);
@@ -182,7 +197,8 @@ export class ThemeToggle {
 
   private paintMoon(): void {
     const angle = MOON_ANGLE - this.left;
-    this.button.querySelector('path:last-child')!.setAttribute('d', this.left === 0 ? MOON : moonPath(angle));
+    for (const moon of [this.button.firstElementChild!, this.page.twin?.()])
+      moon?.lastElementChild!.setAttribute('d', this.left === 0 ? MOON : moonPath(angle));
     this.oldMoon?.lastElementChild!.setAttribute('d', moonPath(angle + Math.PI));
   }
 

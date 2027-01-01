@@ -84,6 +84,19 @@ test('an early exit of Chrome is reported', (t) => {
   assert.equal(status, 1);
 });
 
+test('the export to PowerPoint launches Chrome without the switch with which a page with a video can get no frames', { skip: process.platform === 'win32' }, (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'slides-switches-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const chrome = join(root, 'chrome');
+  writeFileSync(chrome, `#!/bin/sh\nprintf '%s\\n' "$@" > '${join(root, 'switches')}'\n`, { mode: 0o755 });
+
+  spawnSync(process.execPath, ['scripts/export-pptx.mjs', 'test/pages/video-steps.html', join(root, 'slides.pptx')], { env: { ...process.env, CHROME_PATH: chrome } });
+
+  const switches = readFileSync(join(root, 'switches'), 'utf8').split('\n');
+  assert.ok(switches.includes('--headless=new'));
+  assert.ok(!switches.includes('--run-all-compositor-stages-before-draw'), switches.join(' '));
+});
+
 test('a Chrome that does not answer is reported', { skip: process.platform === 'win32', timeout: 5000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-silent-'));
   t.after(() => {

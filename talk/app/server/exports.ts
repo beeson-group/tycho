@@ -2,7 +2,7 @@ import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmS
 import { once } from 'node:events';
 import { basename, join } from 'node:path';
 import { finished } from 'node:stream/promises';
-import { deckUrl, launch, printView } from '../../scripts/chrome.mjs';
+import { deckUrl, launch, printView, showStep } from '../../scripts/chrome.mjs';
 import { listAnimations, recordAnimation } from '../../scripts/animations.mjs';
 import { pptx } from '../../scripts/pptx.mjs';
 import { recorder } from '../../scripts/record.mjs';
@@ -426,9 +426,9 @@ export class ExportQueue {
       const proxy = await stageProxy();
       let stopped = false;
       const browsers: Browser[] = [];
-      const open = async (options: { wholeFrames?: boolean } = {}): Promise<Browser> => {
-        const launchBrowser = launch as (opts?: { wholeFrames?: boolean; proxy?: string }) => ReturnType<typeof launch>;
-        const browser = offline(await launchBrowser({ ...options, proxy }), deck);
+      const open = async (): Promise<Browser> => {
+        const launchBrowser = launch as (opts?: { proxy?: string }) => ReturnType<typeof launch>;
+        const browser = offline(await launchBrowser({ proxy }), deck);
         browsers.push(browser);
         if (stopped) {
           await browser.close();
@@ -487,7 +487,7 @@ export class ExportQueue {
   private async renderPptx(
     task: QueuedTask,
     deck: Staged,
-    open: (options?: { wholeFrames?: boolean }) => Promise<Browser>,
+    open: () => Promise<Browser>,
     progress: Progress,
     outPath: string,
   ): Promise<void> {
@@ -500,7 +500,7 @@ export class ExportQueue {
       if (captured > limit) throw new Error(`the PowerPoint file would be over ${limit} bytes, the limit of TYCHO_TALK_EXPORT_MAX_BYTES`);
     };
     await progress(25, `Opening ${job.mode} mode deck in Chrome`);
-    const browser = await open({ wholeFrames: true });
+    const browser = await open();
     try {
       const page = await browser.newPage({ scale: size.scale, motion: true } as Parameters<Browser['newPage']>[0]);
       await printView(page, deckUrl(deck.url, `print-pdf&still&pdfPageHeightOffset=0&theme=${job.mode}`));
@@ -541,10 +541,6 @@ export class ExportQueue {
         });
       }
       await page.send('Page.bringToFront');
-      const scrollTo = async (top: number) => {
-        await page.evaluate(`window.scrollTo(0, ${top})`);
-        await page.waitFor(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))`);
-      };
       for (const [idx, slide] of slides.entries()) {
         const pct = 50 + Math.round(((idx + 1) / Math.max(1, slides.length)) * 40);
         await progress(pct, `Capturing slide ${idx + 1} of ${slides.length}`);
@@ -556,11 +552,11 @@ export class ExportQueue {
           } = await rec.record(page, slide.steps);
           keep(capturedBytes([data, poster, image]));
           Object.assign(slide, { images: [image], recording: { data, poster, duration, loop }, tops });
-          await scrollTo(slide.offsets.at(-1));
+          await showStep(page, slide.offsets.at(-1));
         } else {
           slide.images = [];
           for (const top of slide.offsets) {
-            await scrollTo(top);
+            await showStep(page, top);
             const image = await page.screenshot();
             keep(image.length);
             slide.images.push(image);

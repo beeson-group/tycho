@@ -175,10 +175,13 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       const id = await makeTalk(home, 'Fails Once');
       cached.home();
       const requests = session.defaultSession.webRequest;
-      const failed = new Promise<void>((done) => page.once('did-fail-load', () => done()));
+      let failed = false;
+      const look = (_event: unknown, _code: number, _text: string, url: string) => void (failed ||= url.endsWith(id));
+      page.on('did-fail-load', look);
       requests.onBeforeRequest({ urls: [`http://*/project/${id}`] }, (_details, answer) => answer({ cancel: true }));
       cached.open(id);
-      await failed;
+      await until(() => failed, 'the failed load');
+      page.off('did-fail-load', look);
       requests.onBeforeRequest(null);
       await sleep(200);
       assert.equal(inFront(desktop), 'home');

@@ -77,6 +77,7 @@ const inTheMenuBar: [string, (desktop: Desktop) => Promise<void>][] = [
       cached.home();
       assert.deepEqual(names(), HOME);
       const hidden = await makeTalk(desktop.home, 'Hidden Menus');
+      cached.shortOfMemory(false);
       cached.cache(hidden);
       await until(() => window.webContents.getURL().endsWith(hidden), 'the cached talk');
       await editorOf(window);

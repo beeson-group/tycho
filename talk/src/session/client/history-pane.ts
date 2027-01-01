@@ -46,6 +46,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
   let reading: Promise<void> | null = null;
   let again: { fetch: boolean } | null = null;
   let on = false;
+  let loaded = false;
   let selected: Selected | null = null;
   let start: number | undefined;
   let meeting = 0;
@@ -99,6 +100,9 @@ function install(client: Client, host: HistoryHost): HistoryPane {
         again = null;
         await Promise.all([loadVersions(), loadGit(next.fetch)]);
         await loadBase();
+        loaded = true;
+        box.linked = !!view?.linked;
+        box.count();
         render();
         next = again;
       }
@@ -231,7 +235,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
   }
 
   function render(): void {
-    if (!el || !on) return;
+    if (!el || !on || (reading && !loaded)) return;
     const versions = answer?.versions ?? [];
     points = pointsOf(versions, (view?.commits ?? []).map((c) => (view!.linked ? c : { ...c, pushed: true })), answer?.aside ?? []);
     let merged: number | null = null;
@@ -423,7 +427,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
     if (on) return;
     on = box.on = true;
     arm();
-    box.soon(0);
+    box.count();
     render();
     void load(false).then(() => (on && view?.linked ? load(true) : undefined));
   }

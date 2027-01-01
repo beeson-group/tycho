@@ -71,6 +71,7 @@ export class ChangesBox {
   private state: State = { label: 'Commit and Sync', line: '', run: null, typed: false };
   private busy = false;
   on = false;
+  linked = false;
   outside = false;
   changed = () => {};
 
@@ -104,7 +105,7 @@ export class ChangesBox {
     } finally {
       this.busy = false;
       this.go.removeAttribute('aria-busy');
-      this.soon(0);
+      this.update();
     }
   }
 
@@ -112,13 +113,12 @@ export class ChangesBox {
     if (text === this.base) return;
     this.base = text;
     this.read = '';
-    this.soon(0);
   }
 
-  soon(wait = WAIT): void {
+  soon(): void {
     clearTimeout(this.timer);
     this.timer = 0;
-    if (this.on) this.timer = window.setTimeout(() => idle(() => this.count()), wait);
+    if (this.on) this.timer = window.setTimeout(() => idle(() => this.update()), WAIT);
   }
 
   stop(): void {
@@ -127,10 +127,14 @@ export class ChangesBox {
 
   slides: Change[] = [];
 
-  private count(): void {
-    if (this.busy) return;
+  private update(): void {
+    if (this.count()) this.changed();
+  }
+
+  count(): boolean {
+    if (this.busy && this.linked) return false;
     const text = this.client.snapshot()?.mine;
-    if (!this.on || text === undefined || this.base === null || text === this.read) return;
+    if (!this.on || text === undefined || this.base === null || text === this.read) return false;
     this.read = text;
     const { slides, outside } = deckChanges(this.base, text);
     const [was, now] = [slidesOf(this.base), slidesOf(text)];
@@ -139,7 +143,7 @@ export class ChangesBox {
       const body = c.after >= 0 ? text.slice(now[c.after].start, now[c.after].end) : this.base!.slice(was[c.before].start, was[c.before].end);
       return { kind: c.kind, number: c.number, title: titleOf(body), slide: c.after, text: body };
     });
-    this.changed();
+    return true;
   }
 
   conflicts(c: GitConflicts): Change[] {

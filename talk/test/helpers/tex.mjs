@@ -10,7 +10,7 @@ const boxes = readdirSync('test/tex/graphics/tikz').filter((file) => file.endsWi
 export const FIGURES = ['plain', 'plot', 'circuit'].map(sample);
 export const MORE_FIGURES = [
   { dir: resolve('.'), name: 'cr3bp', box: { width: 604, height: 396 } },
-  ...['cancel', 'physics', 'siunitx', 'tcolorbox', 'xfrac'].map(sample),
+  ...['cancel', 'fontawesome5', 'libertine', 'physics', 'siunitx', 'tcolorbox', 'text-fonts', 'xfrac'].map(sample),
   ...boxes.map((file) => ({ dir: resolve('test/tex/graphics'), name: basename(file, '.tex') })),
 ];
 

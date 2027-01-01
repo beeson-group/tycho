@@ -58,7 +58,7 @@ const CASES = {
   pst: `${LINE}\\special{pst: newpath 0 0 moveto 72 72 lineto 4 setlinewidth stroke}\n`,
   narrow: `\\scalebox{2}{${LINE}\\kern-5cm}\n`,
   family: '\\begin{tikzpicture}\\node {\\usefont{OT1}{nosuch}{m}{n}a};\\end{tikzpicture}\n',
-  outline: '\\begin{tikzpicture}\\node {\\font\\x=ecrm1000 \\x a};\\end{tikzpicture}\n',
+  outline: '\\begin{tikzpicture}\\node {\\font\\x=eurmo10 \\x a};\\end{tikzpicture}\n',
   shape: '\\begin{tikzpicture}\\node {\\textbf{\\textsc{a}}};\\end{tikzpicture}\n',
   blended: '\\begin{tikzpicture}\\fill[blend mode=multiply] (0,0) circle (1);\\end{tikzpicture}\n',
   wheel: '\\usetikzlibrary{shadings}\\begin{tikzpicture}\\shade[shading=color wheel] (0,0) circle (1);\\end{tikzpicture}\n',

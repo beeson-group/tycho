@@ -18,7 +18,11 @@ const TEX_LIVE = [
 ].map((mirror) => `${mirror}/systems/texlive/2025/tlnet-final/archive`);
 const TEX_PACKAGES = {
   cancel: 'cafcfd7cd2474146d44c56d14bf075acf59c5745d0cafe09e873c0bb36f79c64',
+  'cm-super': '70867904e38451ab1a11ba4677dd5891914f128170b53fac26d3e9dca9d326e4',
+  fontawesome5: '1af05661507967ed1eb952187fa1bcd59f1d7e23d9aa8e4362bfde27570c1143',
+  libertine: 'ac0e5f04203a61a8c119cd3c7268cc4c2d3eb7d6d5f78d16588497bd245ecbc1',
   listingsutf8: '8b87e920a918c7e4a43cf599dea5ca8523154a5f4ac20ed4dbe2d50d6b4f4a2f',
+  mweights: '1e8862b120eca1e05de7a85809ca405c1facc7709a8d69b6a0172906b6247738',
   physics: 'f68d3c7af9989d448e87e49525358c7b9ae0c32376e8f3e71be9c73b0bca040f',
   siunitx: '4d086f43a39f82d5281ec7bdf45ea1d8e274910a9f46dda44c90424cde020076',
   translations: '92ee72f9a2e074bc53cf343f79524982e032398b4ffd899cfd365f2ffdce0b4d',
@@ -27,14 +31,16 @@ const TEX_PACKAGES = {
 };
 const BUNDLES = ['core', 'latex-core', 'latex-extra', 'latex-doc', 'tex-plain', 'lm-fonts', 'cm-tfm', 'cm-type1', 'ps-fonts'];
 const READ = /^(?:tex\/(?:generic|latex)\/|fonts\/(?:enc|tfm|type1|vf)\/|fonts\/map\/ps2pk\.map$|web2c\/(?:latex\.fmt|texmf\.cnf)$)/;
+const MAP = 'fonts/map/ps2pk.map';
+const MAPS = /^fonts\/map\/dvips\/(?:cm-super\/cm-super-ts?1|fontawesome5\/fontawesome5|libertine\/libertine)\.map$/;
 const LEFT_OUT = [
   /\/(?:graphdrawing|hyph-utf8|lua)\/|\.(?:lua|png)$|pgfmanual|\/pgfplotsoldpgfsupp_(?!loader|pgfutil-common-lists)/,
   /\/(?:expl3-code\.tex|latex\.ltx|latexrelease\.sty|siunitx-v2\.sty)$|\d{4}-\d\d-\d\d\.sty$|\/(?!article\.)[^/]+\.cls$/,
-  /\/(?:cs|l7x|qx|t5|texnansi)-lm\w+\.tfm$|\/(?:\w+-)?lm(?:bo?10|dun|ss(?:dc|do|q)|t[kl]|u10|vt)\w*\.(?:pfb|tfm)$/,
-  /\/(?:cm(?!bsy|ex|mi|r\d|sy)|ec(?!rm1000\.)|i[cel]|lcm|logo|manfnt|tc)\w*\.(?:pfb|tfm)$/,
+  /\/(?:cs|l7x|qx|t5|texnansi)-lm\w+\.tfm$|\/(?:\w+-)?lm(?:bo?10|dun|ss(?:dc|do|q)|tl|u10|vt)\w*\.(?:pfb|tfm)$/,
+  /\/(?:(?:ec|sf|tc)(?!(?:b[ilx]|cc|it|r[bm]|s[ilostx]|t[cit]|xc)\d)|i[cels]|lcm|logo|manfnt)\w*\.(?:pfb|tfm)$|\/cm-super-(?:t2\w|x2)\.enc$/,
   /\/(?:[pu](?:ag|bk|nc)\w+|phv\w+n|uhv\w+(?:8ac|-105))\.(?:pfb|tfm|vf)$/,
 ];
-const FIRST = /^(?:fonts\/(?:enc|map)|web2c)\/|^fonts\/tfm\/(?:\w+-lm|lm|ms[ab]m|ecrm)|^tex\/(?:generic|latex)\/(?:ams\w+|base|graphics[\w-]*|l3backend|lm|pgf|pgfplots|tools|xcolor)\//;
+const FIRST = /^(?:fonts\/(?:enc|map)|web2c)\/|^fonts\/tfm\/(?:\w+-lm|lm|ms[ab]m|ecrm1000)|^tex\/(?:generic|latex)\/(?:ams\w+|base|graphics[\w-]*|l3backend|lm|pgf|pgfplots|tools|xcolor)\//;
 
 async function download({ urls, sha256 }, dir) {
   const refused = [];
@@ -86,9 +92,11 @@ export async function vendorEngine(root) {
     for (const folder of [...BUNDLES.map((name) => join(from, 'dist/bundles', name, 'files')), ...packages]) {
       for (const path of filesBelow(folder)) if (READ.test(path) && !LEFT_OUT.some((left) => left.test(path)) && !tree.has(path)) tree.set(path, readFileSync(join(folder, path)));
     }
+    const maps = packages.flatMap((folder) => filesBelow(folder).filter((path) => MAPS.test(path)).map((path) => readFileSync(join(folder, path), 'utf8')));
+    tree.set(MAP, Buffer.from([tree.get(MAP), ...maps].join('\n')));
     tree.set('web2c/latex.fmt', gunzipSync(tree.get('web2c/latex.fmt')));
 
-    const packOf = (path) => (path.endsWith('.pfb') ? `fonts/${basename(path, '.pfb')}` : FIRST.test(path) ? 'tex' : path.startsWith('fonts/') ? 'metrics' : 'packages');
+    const packOf = (path) => (path.endsWith('.pfb') ? `fonts/${basename(path, '.pfb')}` : path.includes('/libertine/') ? 'libertine' : FIRST.test(path) ? 'tex' : path.startsWith('fonts/') ? 'metrics' : 'packages');
     const packs = Map.groupBy([...tree.keys()].sort(), packOf);
     const names = [...packs.keys()].sort();
     const files = {};

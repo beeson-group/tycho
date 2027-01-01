@@ -4,7 +4,8 @@ works, and they are not under the license of tycho.talk. The texts of the
 licenses are in the folder licenses/, or at the end of this file. For a work
 under GPL-2.0-or-later or LGPL-2.1-or-later, the text is version 3 of the
 license. The files of TeX Live are packed together and compressed, and their
-content is not changed.
+content is not changed, apart from fonts/map/ps2pk.map, to which the maps of
+cm-super, libertine, and fontawesome5 are appended.
 
 Programs
 
@@ -31,7 +32,8 @@ Files of TeX, which are read by the programs
 
   LaTeX, amsmath, amscls, graphics, tools, l3kernel, l3packages, siunitx 3.4.14,
   physics 1.3, xfrac, tcolorbox 6.7.1, translations, listings, listingsutf8,
-  xstring, and the other macro packages      LPPL-1.3c, or an earlier LPPL-1
+  xstring, mweights, and the other macro packages
+                                             LPPL-1.3c, or an earlier LPPL-1
   preview 14.0.6                             GPL-3.0-or-later
   pgf                                        LPPL-1.3c
     pgflibraryprofiler.code.tex              GPL-3.0-or-later
@@ -40,10 +42,14 @@ Files of TeX, which are read by the programs
   cancel 2.2                                 public domain
   enumitem, titlesec                         MIT
   the fonts of amsfonts                      OFL-1.1
+  the fonts of libertine 5.3.0               OFL-1.1
+  the fonts of fontawesome5 5.15.4           OFL-1.1
   Latin Modern                               GUST Font License 1.0
   Computer Modern, plain TeX                 the terms of Donald E. Knuth
-  the metrics of an EC font, which are       the terms of the EC fonts
-  the file ecrm1000.tfm
+  the metrics of the EC fonts, which are     the terms of the EC fonts
+  the files ec*.tfm and tc*.tfm
+  CM-Super 0.3.4, with the outlines of the   GPL-2.0-or-later, with an exception
+  EC fonts, which are the files sf*.pfb      for documents
   the base fonts of URW                      GPL, without a version, and with an
                                              exception for documents
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { click, contrast, editorPage, frames, GROUND, panes, places, press, render, showPane, state } from './helpers/editor.mjs';
+import { click, contrast, editorPage, frames, GROUND, panes, places, press, render, showPane, state, type, undo } from './helpers/editor.mjs';
 
 const PANEL = '#beeson-edit-panel-format';
 const DECK = 'test/pages/editor-locks.html';
@@ -209,7 +209,7 @@ const SPOT = /(?: -?[\d.]+){4}$/;
 const spots = async (page) => (await places(page, 'svg')).map((part) => part.match(SPOT)[0]);
 const pressed = (page) => page.evaluate(`document.querySelector('${LOCK}')?.getAttribute('aria-pressed')`);
 const fields = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-places .ed-line')].map((el) => { const r = el.getBoundingClientRect(); return [el.querySelector('.label').textContent, r.left, r.width, r.height].join(' '); })`);
-const hidden = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-places .ed-line')].filter((el) => getComputedStyle(el).visibility === 'hidden').map((el) => el.querySelector('.label').textContent)`);
+const shown = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-places .ed-line')].filter((el) => el.checkVisibility({ visibilityProperty: true })).map((el) => [el.querySelector('.label').textContent, el.querySelector('input').value])`);
 
 for (const [name, size] of [['a desktop', WIDE], ['a phone', PHONE]]) test(`Lock does not move a part of the Format column for any kind of object on ${name}`, async (t) => {
   const page = await open(t, size);
@@ -271,28 +271,67 @@ for (const [name, size] of [['a desktop', { width: 1440, height: 700 }], ['a pho
   assert.deepEqual(page.errors, []);
 });
 
-test('a field without one value for all selected objects is hidden in its place, and Distribute is displayed for more than two objects', async (t) => {
+async function add(page, selector, n) {
+  await click(page, await pointOf(page, selector), { modifiers: 'Shift' });
+  await frames(page);
+  assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), n, `${selector} is not added to the selection`);
+}
+
+test('Distribute is displayed for more than two objects, and the fields of several objects keep their places', async (t) => {
   const page = await open(t, WIDE);
   const distribute = () => page.evaluate(`[...document.querySelectorAll('${PANEL} [aria-label="Distribute"] button')].map((b) => b.title)`);
-  const add = async (selector, n) => {
-    await click(page, await pointOf(page, selector), { modifiers: 'Shift' });
-    await frames(page);
-    assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), n, `${selector} is not added to the selection`);
-  };
   await select(page, '.reveal .said');
   await showPane(page, 'arrange');
   const one = await fields(page);
-  assert.deepEqual([await hidden(page), await distribute()], [[], []]);
+  assert.deepEqual(await distribute(), []);
   await page.evaluate(`window.BeesonEditor.exec('selection.clear').then(() => true)`);
-  await add('.reveal .said', 1);
-  await add('.reveal .listed li', 2);
-  assert.deepEqual(await hidden(page), ['Width', 'Height', 'Y']);
+  await add(page, '.reveal .said', 1);
+  await add(page, '.reveal .listed li', 2);
   assert.deepEqual(await fields(page), one, 'a field is moved or removed');
   assert.deepEqual(await distribute(), []);
-  await add('.reveal .tabled td', 3);
+  await add(page, '.reveal .tabled td', 3);
   assert.deepEqual(await fields(page), one, 'a field is moved or removed');
   assert.deepEqual(await distribute(), ['Distribute Horizontally', 'Distribute Vertically', 'Distribute Evenly']);
   assert.equal(await render(page), page.source);
+  assert.deepEqual(page.errors, []);
+});
+
+const SHAPES = ['.shape-a', '.shape-b', '.shape-c'];
+
+for (const [name, size] of [['a desktop', WIDE], ['a phone', PHONE]]) test(`a field without one value for all selected objects is empty, and a typed number is set for all of them on ${name}`, async (t) => {
+  const page = await open(t, size);
+  const boxes = () => page.evaluate(`${JSON.stringify(SHAPES)}.map((s) => {
+    const el = document.querySelector('.reveal ' + s), [x, y] = getComputedStyle(el).translate.split(' ').map(parseFloat);
+    return { Width: el.offsetWidth, X: x, Height: el.offsetHeight, Y: y };
+  })`);
+  await select(page, `.reveal ${SHAPES[0]}`);
+  await showPane(page, 'arrange');
+  assert.deepEqual(await shown(page), [['Width', '250'], ['X', '200'], ['Height', '120'], ['Y', '150']]);
+  const one = await fields(page);
+  for (const [i, selector] of SHAPES.entries()) if (i) await add(page, `.reveal ${selector}`, i + 1);
+  assert.deepEqual(await shown(page), [['Width', ''], ['X', ''], ['Height', ''], ['Y', '']]);
+  assert.deepEqual(await fields(page), one, 'a field is moved or removed');
+  await page.evaluate(`document.querySelector('${PANEL} .ed-places').scrollIntoView({ block: 'end' })`);
+  const before = await places(page);
+  const expected = await boxes();
+  for (const [i, [label, value]] of [['Width', 280], ['X', 400], ['Height', 130], ['Y', 300]].entries()) {
+    await click(page, `#beeson-edit-num-${label.toLowerCase()}`);
+    await page.evaluate('document.activeElement.select()');
+    await type(page, String(value));
+    await press(page, 'Enter');
+    await frames(page);
+    for (const box of expected) box[label] = value;
+    assert.deepEqual(await boxes(), expected, `${label} is not set for the three shapes`);
+    assert.deepEqual((await shown(page))[i], [label, String(value)]);
+    assert.deepEqual(await places(page), before, `a part is moved by ${label}`);
+    assert.deepEqual(await fields(page), one, `a field is moved by ${label}`);
+  }
+  await page.evaluate('document.activeElement.blur()');
+  for (let i = 0; i < 4; i++) await undo(page);
+  await frames(page);
+  assert.equal(await render(page), page.source);
+  assert.deepEqual(await shown(page), [['Width', ''], ['X', ''], ['Height', ''], ['Y', '']]);
+  assert.deepEqual(await places(page), before, 'a part is moved by the undo');
   assert.deepEqual(page.errors, []);
 });
 

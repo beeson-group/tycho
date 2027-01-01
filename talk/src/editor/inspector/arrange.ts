@@ -3,7 +3,7 @@ import { captionHeight, heightSet, positionOf, resizable, selectedTargets, sizeO
 import { lockedSelection } from '../commands/order.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
-import { group, iconButton, icons, keepFocus, kept, numberField, row, type Control, type Run } from './controls.ts';
+import { group, iconButton, icons, keepFocus, numberField, row, type Control, type Run } from './controls.ts';
 
 const CSS = `
 .beeson-edit-inspector .ed-arrange { padding: 8px 16px 0; }
@@ -24,10 +24,8 @@ function rows(app: App, run: Run): Control[] {
   const selected = selectedTargets(app);
   const live = () => els.filter((el) => el.isConnected);
   const whole = (el: Element) => (selected.includes(el) ? el : sizedTarget(el));
-  const place = (label: string, of: (el: Element) => number, commit: (v: number) => unknown, enabled: () => boolean, min?: number) => {
-    const value = () => shared(live().map(of));
-    return kept(numberField(app, { label, value, commit, enabled, min }), () => value() !== null);
-  };
+  const place = (label: string, of: (el: Element) => number, commit: (v: number) => unknown, enabled: () => boolean, min?: number) =>
+    numberField(app, { label, value: () => shared(live().map(of)), commit, enabled, min });
   const set = (label: string, of: string, names: string[], glyph = of) => icons(app, run, names.map((name) => ({ command: `arrange.${of}.${name}`, icon: `${glyph}-${name}` })), label);
   return [
     row([set('Align horizontally', 'align', ['left', 'center', 'right']), set('Align vertically', 'align', ['top', 'middle', 'bottom'])]),

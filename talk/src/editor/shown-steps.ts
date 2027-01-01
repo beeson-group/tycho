@@ -343,9 +343,10 @@ export function startOf(plan: Plan, i: number): Start | null {
   return plan.finals.includes(i) ? 'click' : null;
 }
 
+export const numbersOf = (items: Item[]): number[] => items.flatMap((it) => (it.fragment && it.index !== null ? [it.index] : []));
+
 export function itemsOf(items: Item[], plan: Plan): Item[] {
-  const given = items.filter((it) => it.fragment && it.index !== null).map((it) => it.index as number);
-  const base = given.length ? Math.min(1, ...given) : 1;
+  const base = Math.min(1, ...numbersOf(items));
   return items.map((_, i) => {
     const g = plan.groups.findIndex((g) => g.includes(i));
     if (g >= 0) return { fragment: true, index: base + g, final: false };
@@ -429,9 +430,12 @@ export function shift(plan: Plan, i: number, by: -1 | 1): Plan {
   return p;
 }
 
-export function oneByOne(plan: Plan, eligible: boolean[]): Plan {
-  const finals = plan.finals.filter((i) => eligible[i]);
-  return { groups: eligible.flatMap((ok, i) => (ok && !finals.includes(i) ? [[i]] : [])), finals };
+export function oneByOne(items: Item[], eligible: boolean[], taken: number[] = []): Plan {
+  const finals = planOf(items).finals.filter((i) => eligible[i]);
+  const groups = eligible.flatMap((ok, i) => (ok && !finals.includes(i) ? [[i]] : []));
+  const base = Math.min(1, ...numbersOf(items));
+  for (const n of [...new Set(taken)].sort((a, b) => a - b)) if (n >= base) groups.splice(n - base, 0, []);
+  return { groups, finals };
 }
 
 export function remapKeep(n: number, before: Item[], after: Item[]): number {

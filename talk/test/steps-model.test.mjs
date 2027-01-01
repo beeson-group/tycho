@@ -72,8 +72,17 @@ test('the arrows of a row swap its step with a neighbor, or give it a step of it
 
 test('One by one gives each eligible element a step in reading order and keeps the finals', () => {
   const items = [none, at(2), none, last, loose];
-  const plan = oneByOne(planOf(items), [false, true, true, true, true]);
+  const plan = oneByOne(items, [false, true, true, true, true]);
   assert.deepEqual(written(items, plan), ['', 1, 2, 'last', 3]);
+});
+
+test('One by one leaves out the steps that are taken', () => {
+  const given = (items, taken) => written(items, oneByOne(items, items.map(() => true), taken));
+  assert.deepEqual(given([none, none, none], [2]), [1, 3, 4]);
+  assert.deepEqual(given([none, none, none], [2, 1, 2]), [3, 4, 5]);
+  assert.deepEqual(given([none, at(2)], [7]), [1, 2]);
+  assert.deepEqual(given([at(0), none], [1]), [0, 2]);
+  assert.deepEqual(given([none, none], [0]), [1, 2]);
 });
 
 test('a data-keep of a number follows its step to the new index', () => {

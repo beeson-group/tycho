@@ -191,20 +191,20 @@ for (const platform of PLATFORMS) {
     await saved(page, `r37-1-${++saves}.html`);
   });
 
-  if (platform === 'other') test(`${platform}: Start on a click of the Video pane sets the effect Play of a video without a pair, and dims Play while the slide is shown`, async (t) => {
+  if (platform === 'other') test(`${platform}: Start on a click of the Video pane sets the effect Play of a video without a pair, and dims Autoplay`, async (t) => {
     const page = await open(t, platform, { pane: 'format' });
     const source = page.source;
     await selectVideo(page);
     const list = await checks(page);
     const at = list.findIndex((c) => c.command === 'figure.autoplay');
-    assert.deepEqual(list[at], { command: 'figure.autoplay', text: 'Play while the slide is shown', checked: true, disabled: false });
+    assert.deepEqual(list[at], { command: 'figure.autoplay', text: 'Autoplay', checked: true, disabled: false });
     assert.deepEqual(list[at + 1], { command: 'figure.startOnClick', text: 'Start on a click', checked: false, disabled: false });
 
     await toggle(page, 'figure.startOnClick');
     const played = source.replace(CLIP, clip(' class="fragment play" data-fragment-index="3"'));
     sameText(await rendered(page), played);
     assert.equal((await checkOf(page, 'figure.startOnClick')).checked, true);
-    assert.deepEqual(await checkOf(page, 'figure.autoplay'), { command: 'figure.autoplay', text: 'Play while the slide is shown', checked: false, disabled: true });
+    assert.deepEqual(await checkOf(page, 'figure.autoplay'), { command: 'figure.autoplay', text: 'Autoplay', checked: false, disabled: true });
     assert.equal(await undoLabel(page), 'Undo Start on a Click');
     await undoRedo(page, platform, source, played);
     assert.equal((await checkOf(page, 'figure.startOnClick')).checked, true);
@@ -213,7 +213,7 @@ for (const platform of PLATFORMS) {
     const faded = source.replace(CLIP, clip(' class="fragment" data-fragment-index="3"'));
     sameText(await rendered(page), faded);
     assert.equal((await checkOf(page, 'figure.startOnClick')).checked, false);
-    assert.deepEqual(await checkOf(page, 'figure.autoplay'), { command: 'figure.autoplay', text: 'Play while the slide is shown', checked: false, disabled: false });
+    assert.deepEqual(await checkOf(page, 'figure.autoplay'), { command: 'figure.autoplay', text: 'Autoplay', checked: false, disabled: false });
     await undoRedo(page, platform, played, faded);
     await saved(page, `r37-1-${++saves}.html`);
   });
@@ -223,7 +223,7 @@ for (const platform of PLATFORMS) {
     const source = page.source;
     await selectVideo(page);
     assert.equal((await checkOf(page, 'figure.startOnClick')).checked, true);
-    assert.deepEqual(await checkOf(page, 'figure.autoplay'), { command: 'figure.autoplay', text: 'Play while the slide is shown', checked: false, disabled: true });
+    assert.deepEqual(await checkOf(page, 'figure.autoplay'), { command: 'figure.autoplay', text: 'Autoplay', checked: false, disabled: true });
     await toggle(page, 'figure.startOnClick');
     const faded = withPair(source, pairOf(' fragment" data-fragment-index="1'));
     sameText(await rendered(page), faded);

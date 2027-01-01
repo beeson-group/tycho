@@ -101,7 +101,7 @@ test('White Figure, Oval, Faint, Constrain Proportions, Keep Through the Next St
   const page = await editor(t);
   for (const id of REMOVED) await assert.rejects(state(page, id), new RegExp(`there is no command ${id.replace('.', '\\.')}`));
   const image = await pane(page, WHITE, 'img', 'image');
-  assert.ok(image.labels.includes('Caption') && image.labels.some((l) => l.startsWith('Invert in dark mode')), image.labels.join(' | '));
+  assert.ok(image.labels.includes('Caption') && image.labels.includes('Invert'), image.labels.join(' | '));
   const arrange = await pane(page, WHITE, 'img', 'arrange');
   assert.ok(arrange.labels.includes('Width') && arrange.labels.includes('Height'), arrange.labels.join(' | '));
   const formula = await pane(page, KEPT, 'div.math', 'formula');

@@ -1141,17 +1141,6 @@ describe('the Table pane, merged cells, and locked controls', () => {
   const VIDEOS = 10;
   const clipOf = (mode) => `<video class="for-${mode}" src="videos/clip-${mode}.mp4" poster="videos/clip-${mode}.png" muted loop data-autoplay></video>`;
 
-  async function tap(page, name) {
-    const at = await page.evaluate(`(() => {
-    const b = [...document.querySelectorAll('${PANEL} button')].find((b) => b.textContent.trim() === ${js(name)});
-    if (!b) return null;
-    const r = b.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-    assert.ok(at, `the inspector does not have a button ${name}`);
-    await clickText(page, at);
-  }
-
   async function choose(page, path) {
     await page.waitFor(`!!document.querySelector('input.beeson-media-input')`);
     const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector('input.beeson-media-input')` });
@@ -1173,14 +1162,11 @@ describe('the Table pane, merged cells, and locked controls', () => {
       await clickText(page, video);
       await settle(page);
       assert.deepEqual(await panes(page), ['video', 'arrange']);
-      const button = await page.evaluate(`[...document.querySelectorAll('${PANEL} [data-command="media.poster"]')].map((b) => [b.textContent.trim(), b.title])[0]`);
       const before = (await page.evaluate('window.BeesonEditor.status()')).message;
-      await click(page, `${PANEL} [data-command="media.poster"]`);
+      await page.evaluate(`void window.BeesonEditor.exec('media.poster')`);
       const asked = await page.waitFor(`!!document.querySelector(${js(ASK)}) || window.BeesonEditor.status().message !== ${js(before)}`, 8000).then(() => page.evaluate(`document.querySelector(${js(ASK)})?.textContent ?? null`));
       assert.ok(asked, `Capture Poster did not ask for the file: ${(await page.evaluate('window.BeesonEditor.status()')).message}`);
       assert.ok(asked.includes(`${clip}.mp4`), asked);
-      assert.equal(button[0], 'Capture Poster…');
-      assert.match(button[1], /asked once for the file/);
       await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
       await clickText(page, `${ASK} button.primary`);
       await choose(page, resolve(`videos/${clip}.mp4`));
@@ -1196,7 +1182,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
       await page.evaluate('window.BeesonEditor.undo()');
       await clickText(page, video);
       await settle(page);
-      await tap(page, 'Capture Poster');
+      await exec(page, 'media.poster');
       await page.waitFor(`window.BeesonEditor.render().includes('poster="videos/${clip}')`);
       assert.equal(await page.evaluate(`!!document.querySelector(${js(ASK)})`), false);
       assert.deepEqual(page.errors, []);

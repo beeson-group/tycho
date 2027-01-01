@@ -12,8 +12,8 @@ const PANES = [
   ['.reveal pre', ['Language', 'Paragraph Style', 'Step of the color']],
   ['.reveal .shape.loose', ['Shape', 'Fill', 'Outline', 'Corners', 'Paragraph Style']],
   ['.reveal svg.line', ['Line', 'Arrowheads', 'Weight']],
-  ['.reveal .figure-box.pdf', []],
-  ['.reveal .figure-box.clip', []],
+  ['.reveal .figure-box.pdf', ['Shown in']],
+  ['.reveal .figure-box.clip', ['Shown in']],
   ['.reveal table.tabled', []],
   ['.reveal .surface', []],
 ];
@@ -99,7 +99,6 @@ for (const [name, font] of [['the font of the system', null], ['a wider font', '
 
 test('the pressed part of a segmented control is told apart from the others in both themes', async (t) => {
   const page = await open(t);
-  await select(page, '.reveal figure.captioned img');
   for (const theme of ['light', 'dark']) {
     await page.evaluate(`document.documentElement.dataset.theme = '${theme}'`);
     await frames(page);

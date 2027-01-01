@@ -171,7 +171,7 @@ export function install(app: App): void {
     },
     {
       id: 'media.matchMode',
-      label: 'Match the Mode',
+      label: 'Dynamic Light/Dark Mode',
       menu: { bar: 'Format', group: 'file', order: 7, submenu: 'Image' },
       context: ['element'],
       enabled: (a) => !!pdfFigureOf(a),
@@ -181,7 +181,7 @@ export function install(app: App): void {
       },
       run: async (a, arg) => {
         const el = pdfFigureOf(a, arg);
-        if (el) await rerenderPdf(a, el, { own: !ownColors(el) }, 'Match the Mode');
+        if (el) await rerenderPdf(a, el, { own: !ownColors(el) }, 'Dynamic Light/Dark Mode');
       },
     },
     {

@@ -404,7 +404,7 @@ export class Client {
           const whole = this.fresh;
           const ops = this.inbox.splice(0);
           if (sync.settle(whole, ops, wins) !== null) stale = true;
-          if (whole || sync.version !== was.v) this.uncompared = null;
+          if (whole || sync.version !== was.v) this.compareLater();
           this.fresh = null;
           if (whole) this.tellApart(whole, was.mine);
           if (sync.version !== was.v) this.emit('base', was.text, was.v, whole ? null : ops);
@@ -443,7 +443,7 @@ export class Client {
     const before = sync.mine;
     const dropped: Patch[] = [];
     const out = sync.receive(ops, dropped, false);
-    if (sync.version !== was.v) this.uncompared = sync.needsResync ? null : { sum: new SlicedChecksum(sync.base), expected: sync.sum };
+    if (sync.version !== was.v) this.compareLater();
     this.emit('rebased', before);
     if (dropped.length) this.emit('dropped', before);
     if (sync.version !== was.v) this.emit('base', was.text, was.v, ops);
@@ -576,6 +576,11 @@ export class Client {
     }
     await dropped(this);
     location.reload();
+  }
+
+  private compareLater(): void {
+    const { base, needsResync, sum } = this.sync!;
+    this.uncompared = needsResync || !sum ? null : { sum: new SlicedChecksum(base), expected: sum };
   }
 
   private compare(ms: number): boolean {

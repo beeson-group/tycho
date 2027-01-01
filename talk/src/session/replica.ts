@@ -187,6 +187,7 @@ export class Replica {
     this.base = text;
     this.epoch = parsed.epoch;
     this.n = parsed.n;
+    this.sum = '';
     this.flight = null;
     this.waitFor = -1;
     this.needsResync = false;

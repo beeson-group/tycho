@@ -1388,7 +1388,10 @@ const SUMS = `{
 }`;
 const LONG = TALK.replace('</body>', `<!-- ${'The orbit is long. '.repeat(160_000)} -->\n</body>`);
 
-test('a page whose text has another sum than the text of the edit command reads the whole text again before it sends an edit', { timeout: 180_000 }, async (t) => {
+for (const [when, change] of [
+  ['', ''],
+  [', also when the operation arrives twice and a conflict is decided', `answer.ops.push(answer.ops[answer.ops.length - 1]); ${C}.hooks.side = () => Promise.resolve('ours');`],
+]) test(`a page whose text has another sum than the text of the edit command reads the whole text again before it sends an edit${when}`, { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t, { deck: LONG });
@@ -1400,6 +1403,7 @@ test('a page whose text has another sum than the text of the edit command reads 
     window.__change = (answer) => {
       window.__change = null;
       answer.ops[answer.ops.length - 1].sum = '1-00000000';
+      ${change}
       const stop = ${C}.on('ops', () => {
         stop?.();
         window.__order.push('wrong sum');

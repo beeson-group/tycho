@@ -78,13 +78,16 @@ type Tracker = {
 };
 
 const trackers = new WeakMap<Pairing, Tracker>();
-const rootObservers = new WeakMap<Element, MutationObserver>();
+const unwatch = new WeakMap<Element, () => void>();
 
-const WATCH_QUIET = new Set(['contenteditable', 'tabindex', 'aria-hidden', 'hidden', 'inert', 'role', 'aria-label']);
+export function distrust(pairing: Pairing): void {
+  const tracker = trackers.get(pairing);
+  if (tracker) tracker.all = true;
+}
 
 export function watchPairing(pairing: Pairing, liveSlides: Element): void {
   if (typeof MutationObserver !== 'function' || typeof Node === 'undefined' || !(liveSlides instanceof Node)) return;
-  rootObservers.get(liveSlides)?.disconnect();
+  unwatch.get(liveSlides)?.();
   const tracker: Tracker = {
     dirty: new Set(),
     all: true,
@@ -92,7 +95,7 @@ export function watchPairing(pairing: Pairing, liveSlides: Element): void {
       note(observer.takeRecords());
     },
   };
-  const keptClasses = (v: string | null) => (v ?? '').split(/\s+/).filter((c) => c && !isRuntimeClass(c)).sort().join(' ');
+  const keptClasses = (v: string | null) => (v ?? '').split(/\s+/).filter((c) => c && !isRuntimeClass(c)).join(' ');
   const note = (records: MutationRecord[]) => {
     if (tracker.all) return;
     for (const m of records) {
@@ -104,11 +107,9 @@ export function watchPairing(pairing: Pairing, liveSlides: Element): void {
         continue;
       }
       if (m.type === 'attributes') {
-        const name = m.attributeName ?? '';
-        const target = m.target as Element;
-        if (WATCH_QUIET.has(name) || isRuntimeAttr(target, name)) continue;
-        if (name === 'style' && target.localName === 'section') continue;
-        if (name === 'class' && keptClasses(m.oldValue) === keptClasses(target.getAttribute('class'))) continue;
+        const name = m.attributeName!, target = m.target as Element, now = target.getAttributeNS(m.attributeNamespace, name);
+        if (target.localName === 'section' || m.oldValue === now) continue;
+        if (name === 'class' && keptClasses(m.oldValue) === keptClasses(now)) continue;
       }
       const el = m.target instanceof Element ? m.target : m.target.parentElement;
       const sec = el?.closest('section');
@@ -121,8 +122,11 @@ export function watchPairing(pairing: Pairing, liveSlides: Element): void {
   };
   const observer = new MutationObserver(note);
   observer.observe(liveSlides, { subtree: true, childList: true, characterData: true, attributes: true, attributeOldValue: true });
-  rootObservers.set(liveSlides, observer);
   trackers.set(pairing, tracker);
+  unwatch.set(liveSlides, () => {
+    observer.disconnect();
+    trackers.delete(pairing);
+  });
 }
 
 export function pair(source: Source, liveSlides: Element, math: MathLookup): Pairing {

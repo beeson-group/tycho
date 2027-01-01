@@ -280,7 +280,7 @@ describe('the keys after a click on a control', () => {
       await exec(page, 'arrange.setSize', { w: 400 });
       await frames(page);
       const style = 'style="object-fit: contain; width: 400px; height: 533px"';
-      await byteExact(page, [['<figure class="figure-box">', '<figure class="figure-box" style="translate: 0px 13px">'], [DARK_TAG, DARK_TAG.replace('>', ` ${style}>`)], [LIGHT_TAG, LIGHT_TAG.replace('>', ` ${style}>`)]]);
+      await byteExact(page, [['<figure class="figure-box">', '<figure class="figure-box" style="translate: 0px 13px">'], [DARK_TAG, withAttr(DARK_TAG, style)], [LIGHT_TAG, withAttr(LIGHT_TAG, style)]]);
       await roundTrip(page);
       await page.evaluate(`Reveal.slide(${FIGURE})`);
       await clickText(page, IMG);

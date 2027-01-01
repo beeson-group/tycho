@@ -459,7 +459,7 @@ describe('fast layer commands and new elements in front', () => {
       const state = () => page.evaluate(`(() => { const d = document.querySelector('.beeson-edit-objects .drop'); return { drop: !!d && !d.hidden, dragged: document.querySelectorAll('.beeson-edit-objects .row.dragged').length }; })()`);
       const rows = await names();
       assert.ok(rows.length >= 3, `the rows are ${js(rows)}`);
-      const box = (n) => page.evaluate(`(() => { const r = document.querySelectorAll(${js(ROW)})[${n}].getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2, bottom: r.bottom }; })()`);
+      const box = (n) => page.evaluate(`(() => { const r = document.querySelectorAll('${ROW}')[${n}].getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2, bottom: r.bottom }; })()`);
       const a = await box(0), z = await box(rows.length - 1);
       const label = await undoLabel(page);
       await drag(page, a, { dy: z.bottom + 10 - a.y, steps: 8, hold: true });
@@ -480,7 +480,7 @@ describe('fast layer commands and new elements in front', () => {
       const THUMB = '.beeson-edit-nav .rows .row';
       const n = await page.evaluate(`document.querySelectorAll(${js(THUMB)}).length`);
       assert.ok(n >= 4, `the navigator shows ${n} thumbnails`);
-      const box = (i) => page.evaluate(`(() => { const r = document.querySelectorAll(${js(THUMB)})[${i}].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height }; })()`);
+      const box = (i) => page.evaluate(`(() => { const r = document.querySelectorAll('${THUMB}')[${i}].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, h: r.height }; })()`);
       const a = await box(1), z = await box(3);
       const label = await undoLabel(page);
       await drag(page, a, { dy: z.y + z.h / 2 - a.y, steps: 8, hold: true });

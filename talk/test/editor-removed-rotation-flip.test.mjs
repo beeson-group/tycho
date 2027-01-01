@@ -80,10 +80,10 @@ async function frameOf(page) {
 
 async function pick(page) {
   await page.evaluate(`window.BeesonEditor.exec('selection.clear')`);
-  const at = await page.evaluate(`(() => { const r = document.querySelector(${js(OLD)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const at = await page.evaluate(`(() => { const r = document.querySelector('${OLD}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   await click(page, at);
   await frames(page);
-  const on = await page.evaluate(`(() => { const s = window.BeesonEditor.selection(), el = document.querySelector(${js(OLD)}); return s.length === 1 && (s[0].contains(el) || el.contains(s[0])); })()`);
+  const on = await page.evaluate(`(() => { const s = window.BeesonEditor.selection(), el = document.querySelector('${OLD}'); return s.length === 1 && (s[0].contains(el) || el.contains(s[0])); })()`);
   assert.ok(on, 'the element of the old deck is not selected');
   return at;
 }

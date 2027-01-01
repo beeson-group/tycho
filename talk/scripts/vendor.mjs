@@ -234,6 +234,7 @@ async function vendorEngine() {
   }
 }
 await vendorEngine();
+cpSync(join(out, 'pdfjs/LICENSE'), join(root, 'vendor/mp-tikz-wasm/licenses/Apache-2.0.txt'));
 
 function size(path) {
   const stat = statSync(path);

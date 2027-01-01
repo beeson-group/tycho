@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
@@ -7,6 +6,7 @@ import { launch as launchDriver } from '../scripts/webdriver.mjs';
 import { COVER_LIMIT } from '../src/cover-limit.ts';
 import { TALK } from './helpers/client.mjs';
 import { press } from './helpers/editor.mjs';
+import { firefoxSkip } from './helpers/firefox.mjs';
 import { managed } from './helpers/managed.mjs';
 import { decodePng } from './helpers/png.mjs';
 import { until } from './helpers/session.mjs';
@@ -53,10 +53,9 @@ const COVERED = `!document.querySelector('.beeson-edit-show iframe.finished')`;
 const GONE = `!document.querySelector('.beeson-edit-show')`;
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-const geckodriver = !!process.env.GECKOWEBDRIVER || !spawnSync('geckodriver', ['--version']).error;
 const SKIP = {
   chrome: false,
-  firefox: !geckodriver && 'geckodriver is not installed',
+  firefox: firefoxSkip(),
   safari: !process.env.SAFARI && 'Safari opens a window, hence it is tested only with SAFARI=1',
 };
 

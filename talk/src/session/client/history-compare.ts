@@ -400,7 +400,7 @@ export class Compare {
   }
 
   refresh(): void {
-    if (!this.opened || this.then.text === null || this.client.snapshot()?.mine === this.now.text) return;
+    if (!this.opened || this.then.text === null || this.current() === this.now.text) return;
     const { before, after } = this.at;
     this.compute();
     const change = this.changes.find((c) => (before >= 0 ? c.before === before : c.after === after));
@@ -408,9 +408,13 @@ export class Compare {
     else this.choose(Math.min(Math.max(0, before >= 0 ? this.to[before] : after), this.now.slides.length - 1));
   }
 
+  private current(): string | undefined {
+    return this.client.reloading ? this.client.port.text() : this.client.snapshot()?.mine;
+  }
+
   private compute(): void {
     const old = this.then.text!;
-    const text = this.client.snapshot()?.mine ?? old;
+    const text = this.current() ?? old;
     this.now.write(text, this.href());
     this.to = placesOf(old, text);
     const only = this.opened?.only;

@@ -27,7 +27,7 @@ async function deckPage(platform, slide = 0) {
 const SELECTION = `window.BeesonEditor.selection().map((e) => (e.localName === 'img' ? 'img.' + e.className.split(' ')[0] : e.textContent.trim()) + (!e.isConnected ? ' (detached)' : e.getClientRects().length ? '' : ' (hidden)'))`;
 const selection = async (page) => { await frames(page); return page.evaluate(SELECTION); };
 
-const stepRow = async (page) => ({ text: await page.evaluate(`${ROW('A figure')}.title`), ...(await rowAt(page, 'A figure', { x: 0.6 })) });
+const stepRow = async (page) => ({ text: await page.evaluate(`${ROW('figure-')}.title`), ...(await rowAt(page, 'figure-', { x: 0.6 })) });
 
 const MARKED = `({
 shown: [...document.querySelectorAll('section.present img')].filter((i) => i.getClientRects().length).map((i) => 'img.' + i.className.split(' ')[0]),
@@ -35,10 +35,13 @@ steps: [...document.querySelectorAll('.beeson-edit-side .rows .row.selected')].m
 badge: [...document.querySelectorAll('.beeson-badge')].map((b) => b.owner?.localName === 'img' ? 'img.' + b.owner.className.split(' ')[0] : null).filter(Boolean),
 })`;
 
-async function pairBound(page, twin, alt) {
+const DARK = 'figure-dark.png';
+const LIGHT = 'figure-light.png';
+
+async function pairBound(page, twin, file) {
   await frames(page);
   const at = await stepRow(page);
-  assert.ok(at.text.startsWith(alt), `the Steps row reads ${at.text}`);
+  assert.ok(at.text.startsWith(file), `the Steps row reads ${at.text}`);
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
   await frames(page);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-hover')].map((e) => e.localName + '.' + [...e.classList].find((c) => /^for-/.test(c)))`), [twin], 'the hover on the Steps row marks the hidden twin');
@@ -54,25 +57,25 @@ async function pairBound(page, twin, alt) {
   assert.deepEqual(await selection(page), [twin]);
   const on = await page.evaluate(MARKED);
   assert.equal(on.steps.length, 1, 'a click on the shown picture does not mark its Steps row');
-  assert.ok(on.steps[0].startsWith(alt));
+  assert.ok(on.steps[0].startsWith(file));
 }
 
 for (const platform of PLATFORMS) {
-  for (const [slide, dark, light] of [[0, 'A figure', 'A figure'], [2, 'A figure, dark', 'A figure, light']]) {
+  for (const slide of [0, 2]) {
     if (platform === 'other') test(`the rows of the Steps pane follow the twin shown after a flip of the mode, on slide ${slide + 1} (${platform})`, async () => {
       const page = await deckPage(platform, slide);
-      await pairBound(page, 'img.for-dark', dark);
+      await pairBound(page, 'img.for-dark', DARK);
       await press(page, 'Escape');
       await click(page, 'section.present img');
       await press(page, 'D');
       await frames(page);
       assert.equal(await page.evaluate('document.documentElement.dataset.theme'), 'light');
-      await pairBound(page, 'img.for-light', light);
+      await pairBound(page, 'img.for-light', LIGHT);
       await press(page, 'Escape');
       await exec(page, 'view.slideDark');
       await frames(page);
       assert.equal(await page.evaluate('document.documentElement.dataset.theme'), 'dark');
-      await pairBound(page, 'img.for-dark', dark);
+      await pairBound(page, 'img.for-dark', DARK);
       assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
     });
 
@@ -80,7 +83,7 @@ for (const platform of PLATFORMS) {
       const page = await deckPage(platform, slide);
       await click(page, { x: 100, y: 950 });
       await click(page, 'section.present img');
-      for (const [flip, theme, twin, alt] of [['D', 'light', 'img.for-light', light], ['view.slideDark', 'dark', 'img.for-dark', dark]]) {
+      for (const [flip, theme, twin, file] of [['D', 'light', 'img.for-light', LIGHT], ['view.slideDark', 'dark', 'img.for-dark', DARK]]) {
         if (flip === 'D') await press(page, 'D');
         else await exec(page, flip);
         await frames(page);
@@ -89,7 +92,7 @@ for (const platform of PLATFORMS) {
         const marked = await page.evaluate(MARKED);
         assert.deepEqual(marked.shown, [twin]);
         assert.equal(marked.steps.length, 1, `after ${flip}, the Steps row of the selected picture is not marked`);
-        assert.ok(marked.steps[0].startsWith(alt));
+        assert.ok(marked.steps[0].startsWith(file));
         assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-badge.on').length`), 1, `after ${flip}, the number of the step is not marked`);
       }
       assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);

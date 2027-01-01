@@ -432,16 +432,16 @@ describe('New Slide, Select All, and Delete on tiles', () => {
 
   for (const platform of ['other']) {
     for (const [what, field] of [
-      ['the Description field of the Format pane', () => `document.querySelector('#beeson-edit-panel-format textarea[name="alt"]')`],
+      ['the Text field of the Format pane', () => `document.querySelector('#beeson-edit-panel-format textarea[name="qr"]')`],
     ]) {
-      test(`Edit > Delete and Edit > Select All with the caret in ${what} act on its text, and not on the figure selected on the canvas (${platform})`, async (t) => {
+      test(`Edit > Delete and Edit > Select All with the caret in ${what} act on its text, and not on the QR code selected on the canvas (${platform})`, async (t) => {
         const page = await load(t, platform);
-        const n = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('figure.figure-box'))`);
+        const n = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('.qr'))`);
         await page.evaluate(`Reveal.slide(${n})`);
         await settle(page);
         const at = field(n);
-        const figure = () => rect(page, `[...document.querySelectorAll('.reveal section.present figure.figure-box img')].find((i) => i.getClientRects().length)`);
-        const figures = (text) => text.split('<figure').length;
+        const code = () => rect(page, `document.querySelector('.reveal section.present .qr')`);
+        const codes = (text) => text.split('data-qr=').length;
         const textOf = () => page.evaluate(`(() => { const f = ${at}; return 'value' in f ? f.value : f.textContent; })()`);
         const choose = async (label) => {
           await openBar(page, 'Edit');
@@ -451,7 +451,7 @@ describe('New Slide, Select All, and Delete on tiles', () => {
           await closeMenus(page);
           return state;
         };
-        await click(page, await figure());
+        await click(page, await code());
         await settle(page);
         await click(page, await rect(page, at));
         await settle(page);
@@ -459,7 +459,7 @@ describe('New Slide, Select All, and Delete on tiles', () => {
         const text = await textOf();
         assert.ok(text.length > 3, `${what} does not have a text`);
         const caret = await choose('Delete');
-        assert.equal(figures(await render(page)), figures(page.source), `Edit > Delete at a caret in ${what} deleted the figure`);
+        assert.equal(codes(await render(page)), codes(page.source), `Edit > Delete at a caret in ${what} deleted the QR code`);
         assert.equal(caret.disabled, true, `Edit > Delete is not dimmed at a caret in ${what}`);
         await choose('Select All');
         const selected = await page.evaluate(`(() => { const f = ${at}; return document.activeElement === f && ('value' in f ? f.value.slice(f.selectionStart, f.selectionEnd) : getSelection().toString()); })()`);
@@ -467,17 +467,17 @@ describe('New Slide, Select All, and Delete on tiles', () => {
         const range = await choose('Delete');
         assert.equal(range.disabled, false, `Edit > Delete is dimmed on a selected text in ${what}`);
         assert.equal(await textOf(), '', `Edit > Delete does not delete the selected text of ${what}`);
-        assert.equal(figures(await render(page)), figures(page.source), `Edit > Delete on a selected text in ${what} deleted the figure`);
+        assert.equal(codes(await render(page)), codes(page.source), `Edit > Delete on a selected text in ${what} deleted the QR code`);
         await page.evaluate(`Promise.resolve(window.BeesonEditor.exec('edit.paste', 'One\\n two')).then(() => true)`);
         await settle(page);
         assert.equal(await textOf(), 'One\n two', `Paste does not put the text into ${what}`);
-        assert.equal(figures(await render(page)), figures(page.source), `Paste with the caret in ${what} changed the figures of the slide`);
-        await click(page, await figure(), { button: 'right' });
+        assert.equal(codes(await render(page)), codes(page.source), `Paste with the caret in ${what} changed the QR codes of the slide`);
+        await click(page, await code(), { button: 'right' });
         await settle(page);
-        assert.equal((await itemState(page, 'Delete'))?.disabled, false, 'Delete is dimmed in the menu of the figure');
+        assert.equal((await itemState(page, 'Delete'))?.disabled, false, 'Delete is dimmed in the menu of the QR code');
         await click(page, await item(page, 'Delete'));
         await settle(page);
-        assert.equal(figures(await render(page)), figures(page.source) - 1, 'Delete in the menu of the figure does not delete it');
+        assert.equal(codes(await render(page)), codes(page.source) - 1, 'Delete in the menu of the QR code does not delete it');
         assert.deepEqual(page.errors, []);
       });
     }

@@ -16,7 +16,6 @@ const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
 
 const FIGURE = '<figure class="figure-box fragment" data-fragment-index="2">';
 const LEAD = '<p>The lead-in of a display</p>';
-const WHITE_FIGURE = '<img class="white-figure" src="../../figures/figure-light.png" alt="A white raster figure">';
 
 const P = '.reveal section.present > p';
 const FIGURE_BOX = '.reveal section.present .figure-box';
@@ -244,37 +243,7 @@ for (const platform of PLATFORMS) {
     await saved(page, [narrow]);
     assert.deepEqual(page.errors, []);
   });
-
-  test(`the description typed into the Image pane is written into the alt of the image on ${platform}`, async () => {
-    const page = await inspectorPage(platform, slideWith(WHITE_FIGURE));
-    await click(page, '.reveal section.present .plate > img');
-    assert.equal(await pane(page), 'image');
-    await typeInto(page, 'textarea[name="alt"]', 'Zero-velocity curves, with "quotes" & an ampersand');
-    assert.deepEqual(await framed(page, ['.reveal section.present .plate']), ['.reveal section.present .plate'], 'a description typed clears the selection');
-    const alt = [WHITE_FIGURE, '<img class="white-figure" src="../../figures/figure-light.png" alt="Zero-velocity curves, with &quot;quotes&quot; &amp; an ampersand">'];
-    await roundTrip(page, [alt]);
-    await tap(page, 'Decorative');
-    await byteExact(page, [[WHITE_FIGURE, '<img class="white-figure" src="../../figures/figure-light.png" alt>']]);
-    assert.equal(await page.evaluate(`document.querySelector('${PANEL} textarea[name="alt"]').disabled`), true);
-    await undo(page);
-    await byteExact(page, [alt]);
-    await saved(page, [alt]);
-    assert.deepEqual(page.errors, []);
-  });
 }
-
-test('Edit Alt Text… of the context menu shows the Image pane with its description focused', async () => {
-  const page = await inspectorPage('other', slideWith(WHITE_FIGURE));
-  await click(page, '.reveal section.present .plate > img');
-  await tap(page, 'Arrange');
-  await exec(page, 'figure.alt');
-  await frames(page);
-  assert.equal(await pane(page), 'image');
-  assert.equal(await page.evaluate(`document.activeElement?.getAttribute('name')`), 'alt');
-  await press(page, 'ArrowLeft');
-  await byteExact(page);
-  assert.deepEqual(page.errors, []);
-});
 
 test('the text of a QR code is written into its data-qr and displayed again, also after an undo', async () => {
   const page = await inspectorPage('mac', 0);
@@ -440,8 +409,8 @@ describe('panes kept across a change they depend on', () => {
         const read = () => page.evaluate(`(() => {
         const root = document.querySelector('${PANEL} .ed-panes');
         const shown = [...document.querySelectorAll('section.present ${tag}')].find((m) => m.getClientRects().length > 0);
-        return { pane: root?.dataset.pane, file: root?.querySelector('.ed-well .name')?.textContent, alt: root?.querySelector('textarea[name="alt"]')?.value ?? null,
-          shown: shown?.getAttribute('src').split('/').pop(), shownAlt: shown?.getAttribute('alt') ?? null };
+        return { pane: root?.dataset.pane, file: root?.querySelector('.ed-well .name')?.textContent,
+          shown: shown?.getAttribute('src').split('/').pop() };
       })()`);
         let was = await read();
         assert.equal(was.pane, kind);
@@ -455,25 +424,7 @@ describe('panes kept across a change they depend on', () => {
           assert.equal(now.pane, kind);
           assert.notEqual(now.shown, was.shown, 'the flip shows the other twin');
           assert.equal(now.file, now.shown, `the ${kind} pane names the twin shown after the flip (${flip})`);
-          if (kind === 'image') assert.equal(now.alt, now.shownAlt, `the description is that of the twin shown (${flip})`);
           was = now;
-        }
-        if (kind === 'image') {
-          await press(page, 'D');
-          await frames(page);
-          await sleep(100);
-          assert.equal((await read()).shown, 'figure-light.png');
-          await click(page, `${PANEL} textarea[name="alt"]`);
-          await page.evaluate(`document.querySelector('${PANEL} textarea[name="alt"]').select()`);
-          await type(page, 'Light curves');
-          await page.evaluate(`document.querySelector('${PANEL} textarea[name="alt"]').blur()`);
-          await frames(page);
-          assert.deepEqual(await page.evaluate(`['dark', 'light'].map((m) => document.querySelector('section.present img.for-' + m).getAttribute('alt'))`),
-            ['Zero-velocity curves of the Earth–Moon system, dark version', 'Light curves']);
-          await exec(page, 'edit.undo');
-          assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
-          await press(page, 'D');
-          await frames(page);
         }
       }
     });

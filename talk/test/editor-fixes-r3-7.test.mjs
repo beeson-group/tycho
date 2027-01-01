@@ -463,7 +463,7 @@ for (const platform of PLATFORMS) {
       assert.ok(i >= 0, `${label} is not offered on an image: ${labels.join(', ')}`);
       return i;
     };
-    const kind = Math.max(at('Replace Image…'), at('Edit Alt Text…'));
+    const kind = Math.max(at('Replace Image…'), at('Edit Mask'));
     const arrange = Math.min(at('Bring to Front'), at('Send to Back'));
     assert.ok(kind < arrange, `the items of an image do not come before the arrange items: ${labels.join(', ')}`);
     assert.ok(!labels.includes('Edit Text'), `Edit Text is offered on an image: ${labels.join(', ')}`);

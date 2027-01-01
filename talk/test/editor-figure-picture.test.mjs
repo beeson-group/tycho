@@ -502,15 +502,6 @@ describe('the first click selects the figure', () => {
         assert.match(styles[0] ?? '', re);
         assert.ok(styles.every((s) => s === styles[0]), `the images of the pair are given the styles ${js(styles)}`);
       };
-      await check(page, 'Edit Mask', async () => {
-        await exec(page, 'image.editMask');
-        await page.waitFor(`!!document.querySelector('${BAR}[open]')`);
-        await clickText(page, `${BAR} button[title="Edit Mask"]`);
-        await drag(page, await rectOf(page, '.beeson-mask-window i[data-handle=se]'), { dx: -120, dy: -120 });
-        await press(page, 'Enter');
-        await frames(page);
-        assert.equal(await page.evaluate(`!!document.querySelector('${BAR}[open]')`), false, 'Enter does not close Edit Mask');
-      }, styled(/clip-path: inset\(/), { froms: ['picture'] });
       const shownOnly = (re) => (edited) => {
         const c = changedTags(page.source, edited);
         assert.deepEqual(Object.keys(c), [imgs[0]], `the edit changes ${js(c)}`);
@@ -522,7 +513,15 @@ describe('the first click selects the figure', () => {
     })()`), shownOnly(/ src="figures\/replaced[^"]*\.png"/), {
         same: (text) => text.replace(/figures\/replaced(-\d+)?\.png/g, 'figures/replaced.png'),
       });
-      const last = await check(page, 'an alt text', () => exec(page, 'figure.alt', { value: 'A new alt text' }), shownOnly(/ alt="A new alt text"/));
+      const last = await check(page, 'Edit Mask', async () => {
+        await exec(page, 'image.editMask');
+        await page.waitFor(`!!document.querySelector('${BAR}[open]')`);
+        await clickText(page, `${BAR} button[title="Edit Mask"]`);
+        await drag(page, await rectOf(page, '.beeson-mask-window i[data-handle=se]'), { dx: -120, dy: -120 });
+        await press(page, 'Enter');
+        await frames(page);
+        assert.equal(await page.evaluate(`!!document.querySelector('${BAR}[open]')`), false, 'Enter does not close Edit Mask');
+      }, styled(/clip-path: inset\(/), { froms: ['picture'] });
       await saved(page, last);
     });
   }

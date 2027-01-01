@@ -2,13 +2,12 @@ import type { App } from './app.ts';
 import { mathLookup, type MathInfo, type MathLookup } from './math.ts';
 import { display } from './keymap.ts';
 import { htmlIn } from './render.ts';
-import { paired } from './review/transitions.ts';
 import { injectStyle, make, paintRanges } from './ui/dom.ts';
 import { icon } from './ui/icons.ts';
 import { closeMenus, openMenu, type MenuItem } from './ui/menu.ts';
 import { type FindOptions, type Span, pattern, spans, splice } from './find-match.ts';
 
-export type Scope = 'all' | 'notes' | 'alt';
+export type Scope = 'all' | 'notes';
 
 export const MARK = '￼';
 
@@ -272,7 +271,6 @@ export function createFinder(app: App, keys: Keys): Finder {
     { rule: true },
     { command: 'find.scopeAll' },
     { command: 'find.scopeNotes' },
-    { command: 'find.scopeAlt' },
     { rule: true },
     { command: 'find.tex' },
   ];
@@ -315,19 +313,14 @@ export function createFinder(app: App, keys: Keys): Finder {
   });
 
   function textEls(): Element[] {
-    if (scope === 'alt') return [...app.slides().querySelectorAll('section img[alt]')].filter((img) => img.getAttribute('alt') && !img.closest('aside.notes') && isPaired(img));
     const list = (app.pairing?.texts ?? []).map((b) => b.live).filter((el) => el.isConnected && app.slides().contains(el) && (scope !== 'notes' || !!el.closest('aside.notes')));
     return list.sort((a, b) => (a === b ? 0 : before(a, b) ? -1 : 1));
   }
 
-  const isPaired = (el: Element) => paired(app, el);
-
-  const altIndex = (img: Element): Indexed => ({ textEl: img, text: img.getAttribute('alt') ?? '', pieces: [] });
-
   function compute(): void {
     const re = pattern(search.input.value, options);
-    const lookup = re && scope !== 'alt' ? mathLookup() : null;
-    indexed = re ? textEls().map((b) => (scope === 'alt' ? altIndex(b) : index(b, lookup, options.tex))) : [];
+    const lookup = re ? mathLookup() : null;
+    indexed = re ? textEls().map((b) => index(b, lookup, options.tex)) : [];
     matches = indexed.flatMap((idx) => spans(idx.text, re).map((s) => ({ ...s, textEl: idx.textEl })));
   }
 
@@ -389,12 +382,6 @@ export function createFinder(app: App, keys: Keys): Finder {
     app.showSlide(m.textEl);
     if (m.textEl.closest('aside.notes') && !app.notes.shown()) app.notes.toggle();
     app.flush();
-    if (m.textEl.matches('img')) {
-      if (m.textEl.getClientRects().length) app.selection.set('elements', [m.textEl]);
-      app.invalidate('layout');
-      if (keep && keep.isConnected && document.activeElement !== keep) keep.focus({ preventScroll: true });
-      return;
-    }
     const idx = indexedOf(m.textEl);
     const r = idx && rangeOf(idx, m);
     const scroller = m.textEl.closest('aside.notes');
@@ -436,7 +423,7 @@ export function createFinder(app: App, keys: Keys): Finder {
 
   function setScope(next: Scope): void {
     scope = next;
-    search.input.placeholder = next === 'notes' ? 'Find in Notes' : next === 'alt' ? 'Find in Alt Texts' : 'Find';
+    search.input.placeholder = next === 'notes' ? 'Find in Notes' : 'Find';
     if (panel.hidden) sync();
     else research();
   }
@@ -504,11 +491,6 @@ export function createFinder(app: App, keys: Keys): Finder {
   async function write(textEl: Element, list: Span[], label: string): Promise<void> {
     const idx = indexedOf(textEl);
     if (!idx || !list.length) return;
-    if (textEl.matches('img')) {
-      app.doc.setTag(textEl, { attrs: { alt: splice(idx.text, 0, list, replace.input.value) } }, label);
-      app.invalidate('content');
-      return;
-    }
     await app.doc.setContent(textEl, replaced(idx, list, replace.input.value), label);
   }
 

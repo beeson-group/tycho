@@ -3,14 +3,12 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, contrast, drag, editorPage, GROUND, INK, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { center, click, clickText, contrast, drag, editorPage, GROUND, INK, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 
 describe('Find scopes', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const PLATFORMS = ['mac', 'other'];
-  const DARK = 'alt="A figure, dark version"';
-  const LIGHT = 'alt="A figure, light version"';
 
   let browser;
   let server;
@@ -43,19 +41,6 @@ describe('Find scopes', () => {
     return page;
   }
 
-  let saves = 0;
-  async function roundTrip(page, edits) {
-    await byteExact(page, edits);
-    const edited = await render(page);
-    await page.evaluate('window.BeesonEditor.undo()');
-    await byteExact(page);
-    await page.evaluate('window.BeesonEditor.redo()');
-    assert.equal(await render(page), edited);
-    const { text } = await saveAndReopen(page, `r7-6-${++saves}.html`);
-    assert.equal(text, edited);
-    page.source = text;
-  }
-
   const menuLabels = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => i.querySelector('.label')?.textContent ?? '')`);
 
   async function choose(page, label) {
@@ -73,7 +58,7 @@ describe('Find scopes', () => {
   }
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`the gear menu of Find sets the scope to the slides and notes, the notes only, or the alt texts (${platform})`, async (t) => {
+    if (platform === 'other') test(`the gear menu of Find sets the scope to the slides and notes or to the notes only (${platform})`, async (t) => {
       const page = await load(t, platform);
       await press(page, 'Mod+F');
       await type(page, 'slide');
@@ -85,8 +70,8 @@ describe('Find scopes', () => {
       await click(page, '.beeson-find .gear');
       await frames(page);
       const labels = await menuLabels(page);
-      for (const l of ['Slides and Notes', 'Notes Only', 'Alt Texts']) assert.ok(labels.includes(l), `the gear menu has no ${l}`);
-      assert.ok(labels.indexOf('Alt Texts') < labels.indexOf('Search TeX of Formulas'));
+      for (const l of ['Slides and Notes', 'Notes Only']) assert.ok(labels.includes(l), `the gear menu has no ${l}`);
+      assert.ok(labels.indexOf('Notes Only') < labels.indexOf('Search TeX of Formulas'));
       await choose(page, 'Notes Only');
       assert.equal(total(await count()), notes);
       assert.equal((await state(page, 'find.scopeNotes')).checked, true);
@@ -95,26 +80,9 @@ describe('Find scopes', () => {
       assert.equal(await page.evaluate(`!!getSelection().anchorNode?.parentElement?.closest('aside.notes') || [...CSS.highlights.get('beeson-find-current') ?? []].some((r) => r.startContainer.parentElement.closest('aside.notes'))`), true);
 
       await click(page, '.beeson-find .gear');
-      await choose(page, 'Alt Texts');
-      assert.equal((await state(page, 'find.tex')).enabled, false);
-      await click(page, '.beeson-find .search .clear');
-      await type(page, 'version');
-      assert.equal(await count(), '1 of 2');
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-find .search input').placeholder`), 'Find in Alt Texts');
-      const slide = await page.evaluate(`Reveal.getIndices().h`);
-      assert.equal(slide, await page.evaluate(`Reveal.getIndices(document.querySelector('.reveal img[alt="A figure, dark version"]').closest('section')).h`));
-      await exec(page, 'find.replace');
-      await page.evaluate(`document.querySelector('.beeson-find .replace input').focus()`);
-      await type(page, 'variant');
-      await click(page, '.beeson-find .actions button:first-child');
-      await page.waitFor(`window.BeesonEditor.render() !== ${js(page.source)}`);
-      assert.equal(await count(), '2 replaced');
-      await roundTrip(page, [[DARK, 'alt="A figure, dark variant"'], [LIGHT, 'alt="A figure, light variant"']]);
-      await click(page, '.beeson-find .gear');
       await choose(page, 'Slides and Notes');
-      await click(page, '.beeson-find .search .clear');
-      await type(page, 'variant');
-      assert.equal(await count(), 'Not found');
+      assert.equal(total(await count()), all);
+      assert.equal(await page.evaluate(`document.querySelector('.beeson-find .search input').placeholder`), 'Find');
       assert.deepEqual(page.errors, []);
     });
   }

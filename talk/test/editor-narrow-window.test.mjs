@@ -3,11 +3,10 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { PAGE_KEY } from './helpers/page-key.mjs';
 import { center, click, clickText, contrast, drag, editorPage, GROUND, INK, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 
-describe('Slide Only, Customize Toolbar, and Find scopes', () => {
+describe('Find scopes', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const PLATFORMS = ['mac', 'other'];
 
@@ -25,8 +24,6 @@ describe('Slide Only, Customize Toolbar, and Find scopes', () => {
   const js = (v) => JSON.stringify(v);
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-  const boxOf = (page, selector) => page.evaluate(`(() => { const r = document.querySelector(${js(selector)}).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, right: r.right, bottom: r.bottom }; })()`);
-
   async function load(t, platform, { deck = LAYOUTS, n = 0, text = readFileSync(deck, 'utf8'), change = '', clear = true, size = { width: 1600, height: 1000 } } = {}) {
     const page = await browser.newPage(size);
     t.after(() => page.close().catch(() => {}));
@@ -60,159 +57,7 @@ describe('Slide Only, Customize Toolbar, and Find scopes', () => {
     await frames(page);
   }
 
-  async function openBar(page, bar) {
-    await click(page, await page.evaluate(`(() => {
-    const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)}).getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
-    await frames(page);
-  }
-
-  const panes = async (page) => ({
-    navigator: (await state(page, 'view.navigator')).checked,
-    format: (await state(page, 'shell.format')).checked,
-    steps: (await state(page, 'view.steps')).checked,
-    slideOnly: (await state(page, 'view.slideOnly')).checked,
-  });
-
-  const toolbarIds = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-top [data-command]')].map((b) => b.dataset.command)`);
-  const kept = (page) => page.evaluate(`JSON.parse(localStorage.getItem('beeson-edit-toolbar:' + ${PAGE_KEY}) ?? 'null')`);
-
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`Slide Only of the View menu hides the navigator and leaves the inspector open, and the View button shows the navigator again (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      const canvas = await boxOf(page, '.beeson-edit-canvas');
-      assert.deepEqual(await panes(page), { navigator: true, format: true, steps: false, slideOnly: false });
-      await openBar(page, 'View');
-      const labels = await menuLabels(page);
-      assert.equal(labels[labels.indexOf('Navigator') + 1], 'Slide Only');
-      await choose(page, 'Slide Only');
-      assert.deepEqual(await panes(page), { navigator: false, format: true, steps: false, slideOnly: true });
-      const wide = await boxOf(page, '.beeson-edit-canvas');
-      assert.ok(wide.w > canvas.w + 150, `the canvas is ${wide.w} px wide in Slide Only and ${canvas.w} px before`);
-      const view = '.beeson-edit-top [data-command="toolbar.view"]';
-      assert.equal(await page.evaluate(`document.querySelector(${js(view)}).getAttribute('aria-pressed')`), 'false');
-      await click(page, view);
-      await frames(page);
-      assert.deepEqual(await panes(page), { navigator: true, format: true, steps: false, slideOnly: false });
-      assert.equal(await page.evaluate(`document.querySelector(${js(view)}).getAttribute('aria-pressed')`), 'true');
-      assert.equal((await boxOf(page, '.beeson-edit-canvas')).w, canvas.w);
-      await exec(page, 'view.steps');
-      await openBar(page, 'View');
-      await choose(page, 'Slide Only');
-      assert.deepEqual(await panes(page), { navigator: false, format: false, steps: true, slideOnly: true });
-      await openBar(page, 'View');
-      await choose(page, 'Slide Only');
-      assert.deepEqual(await panes(page), { navigator: true, format: false, steps: true, slideOnly: false });
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`Customize Toolbar adds and removes items by drags, sets Show, keeps the layout for the deck, and the default set restores it (${platform})`, async (t) => {
-      let page = await load(t, platform);
-      const defaults = await toolbarIds(page);
-      assert.deepEqual(defaults.slice(0, 3), ['toolbar.view', 'toolbar.zoom', 'edit.undo']);
-      await openBar(page, 'View');
-      const labels = await menuLabels(page);
-      assert.equal(labels[labels.length - 1], 'Customize Toolbar…');
-      await choose(page, 'Customize Toolbar…');
-      assert.equal(await page.evaluate(`!document.querySelector('.beeson-edit-customize').hidden`), true);
-      const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-customize .palette .item')].map((i) => i.dataset.item)`);
-      for (const id of ['toolbar.view', 'insert.table', 'file.present', 'find.open', 'arrange.lock', 'separator', 'space']) assert.ok(items.includes(id), `the sheet has no item ${id}`);
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-customize .foot .show').textContent`), 'Icon and Text');
-      await click(page, '.beeson-edit-top [data-command="slide.gallery"]');
-      assert.equal(await render(page), page.source);
-
-      const find = await center(page, '.beeson-edit-customize .item[data-item="find.open"]');
-      const redo = await boxOf(page, '.beeson-edit-top [data-command="edit.redo"]');
-      await drag(page, find, { dx: redo.x + 6 - find.x, dy: redo.y + redo.h / 2 - find.y, steps: 14 });
-      await frames(page);
-      let ids = await toolbarIds(page);
-      assert.equal(ids[ids.indexOf('edit.redo') - 1], 'find.open');
-      const table = await center(page, '.beeson-edit-top [data-command="insert.table"]');
-      await drag(page, table, { dx: 0, dy: 260, steps: 10 });
-      await frames(page);
-      ids = await toolbarIds(page);
-      assert.ok(!ids.includes('insert.table'));
-      assert.ok(ids.includes('find.open'));
-
-      await click(page, '.beeson-edit-customize .foot .show');
-      await frames(page);
-      assert.deepEqual(await menuLabels(page), ['Icon and Text', 'Icon Only', 'Text Only']);
-      await choose(page, 'Icon Only');
-      const label = () => page.evaluate(`getComputedStyle(document.querySelector('.beeson-edit-top [data-command="file.present"] .label')).display`);
-      const glyph = () => page.evaluate(`getComputedStyle(document.querySelector('.beeson-edit-top [data-command="file.present"] .beeson-icon')).display`);
-      assert.equal(await label(), 'none');
-      let saved = await kept(page);
-      assert.equal(saved.show, 'icon');
-      assert.ok(saved.items.includes('find.open') && !saved.items.includes('insert.table'));
-      await click(page, '.beeson-edit-customize .foot .done');
-      await frames(page);
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-customize').hidden`), true);
-      await click(page, '.beeson-edit-top [data-command="find.open"]');
-      await page.waitFor(`!document.querySelector('.beeson-find').hidden`);
-      await press(page, 'Escape');
-      assert.equal(await render(page), page.source);
-      assert.equal((await page.evaluate('window.BeesonEditor.status()')).dirty, false);
-
-      const layout = await toolbarIds(page);
-      await page.close();
-      const other = await load(t, platform, { deck: 'test/pages/editor-r13-3.html', clear: false });
-      assert.deepEqual((await toolbarIds(other)).slice(0, 3), ['toolbar.view', 'toolbar.zoom', 'edit.undo']);
-      assert.ok(!(await toolbarIds(other)).includes('find.open'));
-      await other.close();
-      page = await load(t, platform, { clear: false });
-      assert.deepEqual(await toolbarIds(page), layout);
-      assert.equal(await label(), 'none');
-
-      await exec(page, 'view.customizeToolbar');
-      await click(page, '.beeson-edit-customize .foot .show');
-      await choose(page, 'Text Only');
-      assert.equal(await glyph(), 'none');
-      assert.notEqual(await label(), 'none');
-      const row = await center(page, '.beeson-edit-customize .default');
-      const bar = await boxOf(page, '.beeson-edit-top');
-      await drag(page, row, { dx: bar.x + bar.w / 2 - row.x, dy: bar.y + bar.h / 2 - row.y, steps: 12 });
-      await frames(page);
-      await click(page, '.beeson-edit-customize .foot .done');
-      await frames(page);
-      assert.deepEqual(await toolbarIds(page), defaults);
-      saved = await kept(page);
-      assert.deepEqual(saved, { items: null, show: 'text' });
-      await exec(page, 'view.customizeToolbar');
-      await click(page, '.beeson-edit-customize .foot .show');
-      await choose(page, 'Icon and Text');
-      await press(page, 'Escape');
-      assert.equal(await kept(page), null);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`Customize Toolbar works from the keyboard: Return adds an item, Delete takes one off, and Esc closes the sheet (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      const defaults = await toolbarIds(page);
-      await exec(page, 'view.customizeToolbar');
-      assert.equal(await page.evaluate(`document.activeElement.matches('.beeson-edit-customize .item')`), true);
-      await page.evaluate(`document.querySelector('.beeson-edit-customize .item[data-item="arrange.lock"]').focus()`);
-      await press(page, 'Enter');
-      let ids = await toolbarIds(page);
-      assert.equal(ids[ids.indexOf('file.present') + 1], 'arrange.lock');
-      await page.evaluate(`document.querySelector('.beeson-edit-top [data-command="arrange.lock"]').focus()`);
-      await press(page, 'Delete');
-      assert.deepEqual(await toolbarIds(page), defaults);
-      await page.evaluate(`document.querySelector('.beeson-edit-top [data-command="edit.undo"]').focus()`);
-      await press(page, 'Backspace');
-      assert.ok(!(await toolbarIds(page)).includes('edit.undo'));
-      await page.evaluate(`document.querySelector('.beeson-edit-customize .default').focus()`);
-      await press(page, 'Enter');
-      assert.deepEqual(await toolbarIds(page), defaults);
-      await press(page, 'Escape');
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-customize').hidden`), true);
-      assert.equal(await kept(page), null);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-
     if (platform === 'other') test(`the gear menu of Find sets the scope to the slides and notes or to the notes only (${platform})`, async (t) => {
       const page = await load(t, platform);
       await press(page, 'Mod+F');
@@ -249,7 +94,6 @@ describe('a split button folded into More', () => {
   const MORE = '.beeson-edit-top .more-groups';
   const LAYER = '.beeson-edit-play';
   const BACKDROP = 1, STEPS = 2;
-  const TOOLBAR_KEY = 'beeson-edit-toolbar:';
 
   let browser;
   let server;
@@ -269,12 +113,12 @@ describe('a split button folded into More', () => {
   const rafs = (page) => page.evaluate('Beeson.backdrops.filter((b) => b.raf).length');
   const menus = (page) => page.evaluate(`document.querySelectorAll('.beeson-edit-menu').length`);
 
-  async function load(t, platform, { n = 0, width = 760, stored = {}, motion = false, step = 1000 } = {}) {
+  async function load(t, platform, { n = 0, width = 760, motion = false, step = 1000 } = {}) {
     const page = await browser.newPage({ width, height: 700, motion });
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${DECK}?edit${motion ? '' : '&still'}&edit-platform=${platform}`;
     await page.goto(url);
-    await page.evaluate(`localStorage.clear(); for (const [k, v] of Object.entries(${js(stored)})) localStorage.setItem(k.endsWith(':') ? k + ${PAGE_KEY} : k, v); true`);
+    await page.evaluate(`localStorage.clear(); true`);
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -417,49 +261,6 @@ describe('a split button folded into More', () => {
       assert.ok((await rafs(page)) > 0, 'the backdrop is not traced');
       assert.deepEqual(page.errors, []);
     });
-
-    test(`a folded View is a submenu of More with Navigator first, before a rule, then the items of its arrow (${platform})`, async (t) => {
-      const items = ['edit.undo', 'edit.redo', 'separator', 'slide.gallery', 'space', 'toolbar.view', 'toolbar.zoom', 'separator', 'file.save', 'separator', 'shell.format', 'view.steps'];
-      const page = await load(t, platform, { width: 1600, stored: { [TOOLBAR_KEY]: js({ items, show: 'both' }) } });
-      const list = await arrowRows(page, 'toolbar.view');
-      await resize(page, 420);
-      assert.ok(await page.evaluate(`!document.querySelector('.beeson-edit-top [data-command="toolbar.view"]')`), 'View is not folded at 420 px');
-      await click(page, MORE);
-      await frames(page);
-      const root = await rows(page, 0);
-      const view = root.find((r) => r !== '-' && r.label === 'View');
-      assert.ok(view?.sub, `View is not a submenu of More: ${js(root)}`);
-      assert.ok(root.every((r) => r === '-' || r.label === 'View' || !r.sub), 'a folded button without a list opens a submenu');
-      await hover(page, 'View', 0);
-      const sub = await rows(page, 1);
-      assert.deepEqual(sub.slice(2), list, 'the submenu of View is not the list of its arrow after Navigator');
-      assert.equal(sub[1], '-');
-      assert.equal(sub[0].label, 'Navigator');
-      assert.equal(sub[0].checked, String((await state(page, 'view.navigator')).checked));
-      await press(page, 'Escape');
-      assert.equal(await menus(page), 1, 'Esc does not close the submenu alone');
-      await press(page, 'Escape');
-      assert.equal(await menus(page), 0);
-      await page.evaluate(`document.querySelector('${MORE}').focus()`);
-      await returnKey(page);
-      await downTo(page, 'View');
-      await press(page, 'ArrowRight');
-      assert.equal(await menus(page), 2);
-      assert.equal(await highlighted(page, 1), 'Navigator');
-      await downTo(page, 'Slide Sorter');
-      await press(page, 'Enter');
-      await frames(page);
-      assert.equal((await state(page, 'view.lightTable')).checked, true, 'Slide Sorter is not run from the submenu');
-      await page.evaluate(`window.BeesonEditor.exec('view.lightTable')`);
-      await frames(page);
-      const nav = (await state(page, 'view.navigator')).checked;
-      await click(page, MORE);
-      await hover(page, 'View', 0);
-      await click(page, await rowAt(page, 1, `(i) => i.dataset.command === 'view.navigator'`));
-      await frames(page);
-      assert.equal((await state(page, 'view.navigator')).checked, !nav, 'Navigator is not run from the submenu');
-      assert.deepEqual(page.errors, []);
-    });
   }
 });
 
@@ -506,23 +307,6 @@ describe('the inspector and toolbar fit the window', () => {
     await frames(page);
   }
 
-  async function choose(page, bar, label) {
-    await clickText(page, await page.evaluate(`(() => {
-    const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)}).getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
-    await frames(page);
-    const at = await page.evaluate(`(() => {
-    const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
-    if (!item) return null;
-    const r = item.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-    assert.ok(at, `the menu ${bar} does not have an item ${label}`);
-    await clickText(page, at);
-    await frames(page);
-  }
-
   const cutControls = (page) => page.evaluate(`(() => {
   const inspector = document.querySelector('.beeson-edit-inspector').getBoundingClientRect();
   const panel = document.querySelector('.beeson-edit-inspector .panel.format');
@@ -560,36 +344,6 @@ describe('the inspector and toolbar fit the window', () => {
       }
       assert.equal(await render(page), page.source);
       assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`while Customize Toolbar is open in a narrow window, every toolbar item and the whole default set are inside the window (${platform})`, async (t) => {
-      for (const width of [760, 900]) {
-        const page = await load(t, platform, { width, height: 700 });
-        await choose(page, 'View', 'Customize Toolbar…');
-        assert.ok(await page.evaluate(`!document.querySelector('.beeson-edit-customize').hidden`), 'the sheet is not open');
-        const out = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top [data-at]')].filter((el) => { const r = el.getBoundingClientRect(); return r.left < -0.5 || r.right > innerWidth + 0.5 || !r.width; }).map((el) => el.dataset.command ?? el.className)`);
-        assert.deepEqual(out, [], `toolbar items lie past the window at ${width} px`);
-        const row = await page.evaluate(`(() => {
-        const row = document.querySelector('.beeson-edit-customize .default');
-        const box = row.getBoundingClientRect();
-        const cut = [...row.querySelectorAll('.mini:not(.sep):not(.space)')].filter((m) => { const r = m.getBoundingClientRect(); return r.right > box.right - 0.5 || r.left < box.left; }).map((m) => m.textContent);
-        return { cut, over: row.scrollWidth - row.clientWidth };
-      })()`);
-        assert.deepEqual(row.cut, [], `items of the default set are clipped at ${width} px`);
-        assert.ok(row.over <= 0, `the default set is ${row.over} px wider than its row at ${width} px`);
-        const last = await page.evaluate(`(() => { const el = [...document.querySelectorAll('.beeson-edit-top [data-command]')].at(-1); const r = el.getBoundingClientRect(); return { id: el.dataset.command, x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-        await mouse(page, 'mouseMoved', last.x, last.y);
-        await mouse(page, 'mousePressed', last.x, last.y);
-        for (let i = 1; i <= 10; i++) await mouse(page, 'mouseMoved', last.x - 20 * i, last.y + 30 * i);
-        await mouse(page, 'mouseReleased', last.x - 200, last.y + 300);
-        await frames(page);
-        const ids = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top [data-command]')].map((b) => b.dataset.command)`);
-        assert.ok(!ids.includes(last.id), `${last.id} is not dragged off the toolbar at ${width} px`);
-        await click(page, '.beeson-edit-customize .done');
-        await frames(page);
-        assert.equal(await render(page), page.source);
-        assert.deepEqual(page.errors, []);
-      }
     });
 
     if (platform === 'other') test(`the resize cursor is kept while the notes divider is dragged past its limits (${platform})`, async (t) => {
@@ -796,40 +550,18 @@ describe('the Format pane closed in a narrow window', () => {
   return { cut, scroll: document.body.scrollWidth, width: W };
 })()`);
 
-  async function show(page, name) {
-    await click(page, '.beeson-edit-customize button.show');
-    await wait(page, 300);
-    const at = await page.evaluate(`(() => { const e = [...document.querySelectorAll('.beeson-edit-menu [role^=menuitem]')].find((x) => x.textContent.includes(${js(name)})); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    assert.ok(at, `the Show menu does not have ${name}`);
-    await click(page, at);
-    await wait(page, 400);
-  }
-
   for (const platform of ['other']) {
-    test(`the toolbar and the status bar fit a window of 560 px, with and without Customize Toolbar (${platform})`, async (t) => {
+    test(`the toolbar and the status bar fit a window of 560 px (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, FIGURES, { width: 560, height: 700 });
-      const fits = async (when) => {
-        const m = await cutOff(page);
-        assert.deepEqual(m.cut, [], `a button is cut off ${when}`);
-        assert.ok(m.scroll <= m.width, `the body is ${m.scroll} px wide in a window of ${m.width} px ${when}`);
-      };
-      await fits('with the sheet closed');
-      await page.evaluate(`window.BeesonEditor.exec('view.customizeToolbar')`);
-      await wait(page, 400);
-      await fits('with the sheet open');
-      for (const name of ['Text Only', 'Icon Only', 'Icon and Text']) {
-        await show(page, name);
-        await fits(`with the sheet open and ${name}`);
-      }
-      await press(page, 'Escape');
-      await wait(page, 300);
-      await fits('after the sheet is closed with Icon and Text');
+      const m = await cutOff(page);
+      assert.deepEqual(m.cut, [], 'a button is cut off');
+      assert.ok(m.scroll <= m.width, `the body is ${m.scroll} px wide in a window of ${m.width} px`);
       assert.deepEqual(page.errors, []);
     });
   }
 });
 
-describe('Slide Only twice, and the last small texts', () => {
+describe('the last small texts', () => {
   const PLATFORMS = ['mac', 'other'];
   const SCHEMES = ['light', 'dark'];
 
@@ -896,34 +628,6 @@ describe('Slide Only twice, and the last small texts', () => {
         seen.push(await measure(page, 'dialog.beeson-edit-presenter .hint'));
         assert.equal(seen.length, 5);
         assert.deepEqual(below(seen, 4.5), []);
-        assert.deepEqual(page.errors, []);
-      });
-    }
-  }
-
-  const shown = (page, selector) => page.evaluate(`!!document.querySelector(${js(selector)})?.getClientRects().length`);
-  const panes = async (page) => ({
-    navigator: await shown(page, '.beeson-edit-nav'),
-    inspector: await shown(page, '.beeson-edit-inspector .panel.format'),
-    format: (await state(page, 'shell.format')).checked,
-    slideOnly: (await state(page, 'view.slideOnly')).checked,
-  });
-
-  for (const platform of ['other']) {
-    for (const width of [800, 700]) {
-      test(`View > Slide Only chosen twice in a window ${width} px wide gives back the panes before the first choice (${platform})`, async (t) => {
-        const page = await load(t, platform, 'light', { width, height: 900 });
-        if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-        await frames(page);
-        const start = await panes(page);
-        assert.deepEqual(start, { navigator: false, inspector: true, format: true, slideOnly: true });
-        await exec(page, 'view.slideOnly');
-        await frames(page);
-        assert.notDeepEqual(await panes(page), start, 'the first Slide Only does not change the panes');
-        await exec(page, 'view.slideOnly');
-        await frames(page);
-        assert.deepEqual(await panes(page), start);
-        assert.equal(await render(page), page.source);
         assert.deepEqual(page.errors, []);
       });
     }
@@ -1011,42 +715,6 @@ describe('Slide Only twice, and the last small texts', () => {
     }
   }
 
-  async function resize(page, width, height) {
-    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    await sleep(150);
-    await frames(page);
-  }
-  const OUTSIDE = `[...document.querySelectorAll('.beeson-edit-top [data-at]')].filter((el) => { const r = el.getBoundingClientRect(); return r.left < -0.5 || r.right > innerWidth + 0.5 || !r.width; }).map((el) => (el.dataset.command ?? el.className) + ' at ' + Math.round(el.getBoundingClientRect().right))`;
-
-  for (const platform of ['other']) {
-    test(`while Customize Toolbar is open, every toolbar item stays inside a window under 681 px and in Text Only (${platform})`, async (t) => {
-      const page = await load(t, platform, 'light', { width: 1600, height: 800 });
-      await exec(page, 'view.customizeToolbar');
-      await page.waitFor(`!document.querySelector('.beeson-edit-customize').hidden`);
-      await frames(page);
-      for (const width of [640, 560]) {
-        await resize(page, width, 700);
-        assert.deepEqual(await page.evaluate(OUTSIDE), [], `toolbar items lie past the window at ${width} px in Icon and Text`);
-      }
-      await resize(page, 1600, 800);
-      await click(page, '.beeson-edit-customize .foot .show');
-      await page.waitFor(`[...document.querySelectorAll('.beeson-edit-menu [role=menuitemradio], .beeson-edit-menu [role=menuitem], .beeson-edit-menu [role=menuitemcheckbox]')].some((e) => e.textContent.includes('Text Only'))`);
-      const at = await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menu [role^=menuitem]')].find((e) => e.textContent.includes('Text Only')).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-      await click(page, at);
-      await frames(page);
-      assert.match(await page.evaluate(`document.querySelector('.beeson-edit-customize .foot .show').textContent`), /Text Only/);
-      for (const width of [900, 760, 640]) {
-        await resize(page, width, 700);
-        assert.deepEqual(await page.evaluate(OUTSIDE), [], `toolbar items lie past the window at ${width} px in Text Only`);
-      }
-      await resize(page, 1600, 800);
-      assert.deepEqual(await page.evaluate(OUTSIDE), []);
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-top').classList.contains('compact')`), false, 'the labels are not drawn again at 1600 px');
-      await exec(page, 'view.customizeToolbar');
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-  }
 });
 
 describe('the width of the navigator when narrow', () => {

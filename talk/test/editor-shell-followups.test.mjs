@@ -73,12 +73,11 @@ test('a toolbar button takes its label and its split from the toolbar place of i
   const undo = await page.evaluate(`(() => { const b = document.querySelector('.beeson-edit-top [data-command="edit.undo"]'); return { text: b.textContent, title: b.title }; })()`);
   assert.equal(undo.text, 'Undo');
   assert.match(undo.title, /^Undo Typing/);
-  await define(page, `{ id: 'test.lead', label: 'Long Menu Label', toolbar: { group: 'test', order: 45, icon: 'square', label: 'Short', split: 'Test Choices' }, menu: { bar: 'Insert', group: 'test', order: 90 }, run: () => {} }`);
-  await define(page, `{ id: 'test.choice', label: 'Test Choice', menu: { bar: 'Insert', group: 'test', order: 91, submenu: 'Test Choices' }, run: () => { window.chose = true; } }`);
-  await frames(page);
-  assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-top [data-command="test.lead"]').textContent`), 'Short');
-  await click(page, await centerOf(page, '.beeson-edit-top .beeson-edit-split:has([data-command="test.lead"]) .more'));
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`), ['Test Choice']);
+  const media = await page.evaluate(`document.querySelector('.beeson-edit-top [data-command="insert.image"]').textContent`);
+  assert.equal(media, 'Media');
+  assert.equal((await page.evaluate(`window.BeesonEditor.state('insert.image')`)).label, 'Image…');
+  await click(page, await centerOf(page, '.beeson-edit-top .beeson-edit-split:has([data-command="insert.image"]) .more'));
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`), ['Image…', 'Video…', 'TikZ Figure', 'Backdrop…', 'Choose File…']);
   await press(page, 'Escape');
   assert.deepEqual(page.errors, []);
 });

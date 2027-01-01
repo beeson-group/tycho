@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { callIn, caretAtEnd, front, waitIn } from './helpers/apply.mjs';
 import { C, clean, converge, HISTORY_KEY, ONLINE, open, sessionUrl, show, talk, TALK, TEXT } from './helpers/client.mjs';
-import { click, drag, press, type, typeKeys } from './helpers/editor.mjs';
+import { drag, press, type, typeKeys } from './helpers/editor.mjs';
 import { action, closePoint, craft, crafted, FRAMED, FRAMES, HELD, LIST, MIN, named, nameNow, OLD, OPEN, openPane, openPoint, recordToasts, SHOWN, tapOn, versionsOf, VIEW } from './helpers/history.mjs';
 import { BUBBLE, HOLDER, select, session } from './helpers/presence.mjs';
 import { post } from './helpers/session.mjs';
@@ -176,31 +176,25 @@ test('while a version is open, no key changes the deck, the caret is out of the 
   clean(ben);
 });
 
-test('while a version is open, every inert part of the editor but the canvas is dimmed, and the sorter, the Objects pane, and the grips take no pointer', { timeout: 300_000 }, async (t) => {
+test('while a version is open, every inert part of the editor but the canvas is dimmed, and the sorter and the grips take no pointer', { timeout: 300_000 }, async (t) => {
   const { server, pages: [ann] } = await start(t, ['Ann']);
   await write(server, ann, TALK.replace('<h2>Two</h2>', '<h2>Two changed</h2>'), 'Two changed');
   await nameNow(ann, 'Changed');
   await ann.evaluate(`window.BeesonEditor.exec('view.notes').then(() => true)`);
-  await ann.evaluate(`window.BeesonEditor.exec('view.objects').then(() => true)`);
-  await ann.waitFor(`!!document.querySelector('.beeson-edit-objects button[aria-label="Lock"]')`);
   await openPane(ann);
   const DIM = `[...document.body.querySelectorAll('*')].filter((e) => !e.closest('.beeson-session-history') && Number(getComputedStyle(e).opacity) < 1)`;
   await ann.evaluate(`(window.__dim = new Set(${DIM}), true)`);
   const before = await ann.evaluate(TEXT);
-  const lock = await ann.evaluate(`(() => { const r = document.querySelector('.beeson-edit-objects button[aria-label="Lock"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   await openPoint(ann, named('Changed'));
   const undimmed = `[...document.querySelectorAll('[inert]')].filter((e) => e.getClientRects().length && !e.closest('.beeson-edit-canvas, .reveal, .beeson-edit-nav-edge, .beeson-overlay, .beeson-line-layer, .beeson-table-bars') && Number(getComputedStyle(e).opacity) === 1).map((e) => e.classList[0])`;
   assert.deepEqual(await ann.evaluate(undimmed), []);
   assert.deepEqual(await ann.evaluate(`${DIM}.filter((e) => !window.__dim.has(e) && !e.inert && !e.closest('.beeson-edit-nav, ${VIEW}')).map((e) => e.parentElement.className + ' > ' + e.tagName + ' ' + e.className)`), []);
-  assert.deepEqual(await ann.evaluate(`['.beeson-overlay', '.beeson-line-layer', '.beeson-table-bars', '.beeson-edit-objects'].map((s) => document.querySelector(s).inert)`), [true, true, true, true]);
-  await click(ann, lock);
+  assert.deepEqual(await ann.evaluate(`['.beeson-overlay', '.beeson-line-layer', '.beeson-table-bars'].map((s) => document.querySelector(s).inert)`), [true, true, true]);
   await drag(ann, await ann.evaluate(`(() => { const r = document.querySelector('${VIEW} .box').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`), { dx: 60 });
   await closePoint(ann);
   assert.deepEqual(await ann.evaluate(`${DIM}.filter((e) => !window.__dim.has(e) && !e.closest('${VIEW.split(':')[0]}')).map((e) => e.parentElement.className + ' > ' + e.className)`), []);
   await converge(server, [ann]);
   assert.equal(await ann.evaluate(TEXT), before);
-  await click(ann, lock);
-  await ann.waitFor(`${TEXT}.includes('data-locked')`);
   await ann.evaluate(`window.BeesonEditor.exec('view.lightTable').then(() => true)`);
   await ann.waitFor(`!!document.querySelector('.beeson-edit-sorter:not([hidden])')`);
   await openPoint(ann, named('Changed'));

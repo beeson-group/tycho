@@ -129,7 +129,6 @@ test('the description of an image is displayed nowhere in the editor, which does
   const page = await editor(t);
   for (const id of ['figure.alt', 'figure.decorative', 'find.scopeAlt']) await assert.rejects(state(page, id), new RegExp(`there is no command ${id.replace('.', '\\.')}`));
   await slideTo(page, DESCRIBED);
-  await page.evaluate(`window.BeesonEditor.exec('view.objects')`);
   await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
   await frames(page);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-side .row')].map((row) => row.title)`), ['Images with a description written earlier', 'figure-light.png', 'figure-dark.png', 'figure-light.png', 'figure-dark.png']);
@@ -146,6 +145,7 @@ test('the description of an image is displayed nowhere in the editor, which does
   await click(page, '.reveal section.present > img:nth-child(2)', { button: 'right' });
   await frames(page);
   const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((label) => label.textContent)`);
+  assert.deepEqual(await page.evaluate(TOLD), []);
   assert.ok(items.includes('Edit Mask') && !items.some((item) => /alt text|decorative/i.test(item)), items.join(' | '));
   await press(page, 'Escape');
   await page.evaluate(`window.BeesonEditor.exec('find.open', 'Curves &')`);

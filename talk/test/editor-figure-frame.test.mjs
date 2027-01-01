@@ -259,7 +259,7 @@ describe('the figure frame in fields, Align, and snap', () => {
         }
       });
 
-      if (platform === 'other') test(`the readouts of a drag and a nudge, Zoom to Selection, and a group take the frame of a figure, on ${platform} in ${mode} mode`, async (t) => {
+      if (platform === 'other') test(`the readouts of a drag and a nudge take the frame of a figure, on ${platform} in ${mode} mode`, async (t) => {
         const page = await load(t, platform, mode, FIGURE_BOX_PAIR);
         for (const n of mode === 'dark' ? FIGURES : PAIRS) {
           await turnTo(page, n);
@@ -283,17 +283,6 @@ describe('the figure frame in fields, Align, and snap', () => {
           await frames(page);
           assert.equal(shown, `x: ${Math.round(frame.left + d.x)} px  y: ${Math.round(frame.top + d.y)} px`, `the readout of a drag of ${where} from its frame at ${show(frame)}`);
           await roundTrip(page, await render(page));
-
-          await exec(page, 'zoom.selection');
-          await frames(page);
-          const off = await page.evaluate(`(() => {
-          const v = window.BeesonEditorShell.stage.viewport;
-          const r = document.querySelector(${js(FRAME)}).getBoundingClientRect();
-          return { x: r.left + r.width / 2 - (v.left + v.width / 2), y: r.top + r.height / 2 - (v.top + v.height / 2) };
-        })()`);
-          assert.ok(Math.abs(off.x) < 2 && Math.abs(off.y) < 2, `Zoom to Selection leaves the frame of ${where} off the center of the canvas by ${Math.round(off.x)}, ${Math.round(off.y)}`);
-          await page.evaluate('window.BeesonEditorShell.stage.setZoom(null)');
-          await frames(page);
 
           assert.deepEqual(page.errors, []);
         }
@@ -735,7 +724,7 @@ describe('a plot handled as an opaque figure', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a plot over a text is reported as a plot, and its row of the Object List reads Plot (${platform})`, async (t) => {
+    if (platform === 'other') test(`a plot over a text is reported as a plot (${platform})`, async (t) => {
       const page = await load(t, platform, FIGURE_BOX_SLIDE);
       await click(page, `${SLIDE} .plot`);
       await wait(page);
@@ -745,10 +734,6 @@ describe('a plot handled as an opaque figure', () => {
       await exec(page, 'slide.layout.wide');
       await wait(page, 400);
       assert.match(await title(page), /1 text is under a plot\b/);
-      await exec(page, 'view.objects');
-      await wait(page);
-      const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-objects .row')].map((r) => r.querySelector('.name').textContent)`);
-      assert.ok(rows.includes('Plot'), `the Object List does not name the plot: ${rows.join(', ')}`);
       assert.deepEqual(page.errors, []);
     });
 

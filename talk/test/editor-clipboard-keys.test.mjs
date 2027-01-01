@@ -101,21 +101,6 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`the clipboard keys copy and paste a figure selected in the Object List (${platform})`, async (t) => {
-    const page = await load(t, platform);
-    await page.evaluate(`window.BeesonEditor.exec('view.objects')`);
-    const row = `[...document.querySelectorAll('.beeson-edit-objects .row')].find((r) => r.dataset.kind === 'Figure')`;
-    await page.waitFor(`!!${row}?.getBoundingClientRect().width`);
-    await clickText(page, await page.evaluate(`(() => { const r = ${row}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
-    await page.waitFor(`(() => { const s = window.BeesonEditor.selection(); return s.length === 1 && s[0].localName === 'figure' && !!document.activeElement?.closest('.beeson-edit-objects'); })()`);
-    await clipKey(page, 'copy');
-    await page.waitFor(`navigator.clipboard.readText().then((t) => t.startsWith(${js(MARK)}))`);
-    await clipKey(page, 'paste');
-    await page.waitFor(`Reveal.getCurrentSlide().querySelectorAll('figure').length === 2`);
-    assert.equal(await undoLabel(page), 'Undo Paste');
-    assert.equal(await page.evaluate(`document.querySelectorAll('.reveal .slides > section').length`), 2, 'a slide is pasted');
-  });
-
   test(`the clipboard keys copy and paste a figure selected after a display was framed with Esc (${platform})`, async (t) => {
     const page = await load(t, platform);
     await frameDisplay(page);

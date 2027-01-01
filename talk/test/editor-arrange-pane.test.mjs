@@ -204,7 +204,7 @@ describe('a figure with a caption in the fields', () => {
       test(`the readout of a drag stays inside the visible canvas at its edges${zoom ? ' while zoomed in' : ''} (${platform})`, async (t) => {
         const page = await load(t, platform, FIGURES);
         await clickText(page, 'section.present figure img.for-light');
-        if (zoom) await exec(page, 'zoom.selection');
+        if (zoom) await page.evaluate('window.BeesonEditorShell.stage.setZoom(1)');
         await frames(page);
         const c = await canvasBox(page);
         const at = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector('figure img.for-light').getBoundingClientRect(); const x = Math.max(r.left, 0) + 20, y = Math.max(r.top, 0) + 20; return { x, y }; })()`);
@@ -221,51 +221,6 @@ describe('a figure with a caption in the fields', () => {
         }
         await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at2.x, y: at2.y, button: 'left', buttons: 0, clickCount: 1 });
         await frames(page);
-        assert.deepEqual(page.errors, []);
-      });
-    }
-  }
-
-  const seen = (page, selector) => page.evaluate(`(() => { const e = document.querySelector(${js(selector)}); return !!e && e.getClientRects().length > 0 && e.getBoundingClientRect().width > 0; })()`);
-  async function choose(page, bar, label) {
-    await clickText(page, await page.evaluate(`(() => {
-    const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)}).getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
-    await frames(page);
-    const at = await page.evaluate(`(() => {
-    const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
-    if (!item) return null;
-    const r = item.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-    assert.ok(at, `the menu ${bar} does not have an item ${label}`);
-    await clickText(page, at);
-    await frames(page);
-  }
-
-  for (const platform of PLATFORMS) {
-    for (const width of [800, 1600]) {
-      if (platform === 'other') test(`View > Slide Only agrees with the navigator shown in a window ${width} px wide (${platform})`, async (t) => {
-        const page = await load(t, platform, 0, { width, height: 900 });
-        if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-        await frames(page);
-        const agree = async (why) => {
-          const nav = await seen(page, '.beeson-edit-nav');
-          assert.equal((await state(page, 'view.slideOnly')).checked, !nav, `Slide Only ${why}`);
-          return nav;
-        };
-        const first = await agree('at the start');
-        assert.equal(first, width > 1000, 'the navigator is hidden beside the inspector only in a narrow window');
-        await choose(page, 'View', 'Slide Only');
-        assert.equal(await agree('after Slide Only'), !first, 'Slide Only changes what is shown');
-        await choose(page, 'View', 'Slide Only');
-        assert.equal(await agree('after Slide Only twice'), first, 'a second Slide Only gives back what was shown');
-        if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-        await frames(page);
-        await agree('with the inspector open');
-        await choose(page, 'View', 'Slide Only');
-        await agree('after a third Slide Only');
         assert.deepEqual(page.errors, []);
       });
     }

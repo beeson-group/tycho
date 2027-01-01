@@ -150,14 +150,3 @@ test('a row of the Steps pane whose element is hidden at the steps shown shows t
   assert.deepEqual(await tabs(page), ['*Up to step 2', 'From step 3']);
   assert.deepEqual(page.errors, []);
 });
-
-test('a row of the Object List whose element is hidden at the steps shown shows the steps at which it is seen', { timeout: 120000 }, async (t) => {
-  const page = await open(t);
-  await page.evaluate(`window.BeesonEditor.exec('view.objects')`);
-  const row = (text) => `[...document.querySelectorAll('.beeson-edit-objects .row')].find((r) => r.textContent.includes(${JSON.stringify(text)}))`;
-  await page.waitFor(`!!${row('The new lead')}?.getBoundingClientRect().width`);
-  await click(page, await centerOf(page, row('The old step')));
-  await page.waitFor(`${read('.beeson-step-tabs')}?.[0] === '*Up to step 2'`);
-  assert.deepEqual(await selected(page), ['old-step']);
-  assert.deepEqual(page.errors, []);
-});

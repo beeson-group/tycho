@@ -264,7 +264,7 @@ describe('shapes made by Insert > Shape', () => {
       await frames(page);
       all = await shapes(page);
       assert.deepEqual(all.map((s) => [s.cls, s.d]), [['shape tone-blue ellipse', null], ['shape tone-blue ellipse', null]]);
-      await clickText(page, `${PANEL} .ed-shape-kind`);
+      await clickText(page, `${PANEL} [aria-label="Shape"]`);
       await frames(page);
       const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => i.textContent.trim())`);
       for (const label of ['Rectangle', 'Rounded Rectangle', 'Ellipse', 'Triangle', 'Block Arrow', 'Double Block Arrow', 'Brace', 'Plus', 'Equals']) assert.ok(items.some((t) => t.startsWith(label)), `${label} in ${items}`);
@@ -666,14 +666,14 @@ describe('the Text pane on the words of shapes', () => {
       const tabs = () => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].map((b) => b.textContent)`);
       await clickShape(page);
       await disabledInText(page);
-      const before = await places(page, '.ed-popup span');
+      const before = await places(page, '[aria-label="Paragraph Style"] .value');
       assert.ok(before.length > 30, `only ${before.length} parts are compared`);
       for (const [style, words] of [['subheading', '<h3>Goal</h3>'], ['small', '<p class="small">Goal</p>'], ['caption', '<p class="caption">Goal</p>'], ['footnote', '<div class="foot">Goal</div>'], ['body', '<p>Goal</p>']]) {
         await chooseStyle(page, style);
         await byteExact(page, [[SHAPE_P, SHAPE_P.replace('<p>Goal</p>', words)]]);
         assert.deepEqual(await selected(page), ['div.shape.rounded.tone-accent'], `the selection after ${style}`);
         assert.deepEqual(await tabs(), ['Shape', 'Text', 'Arrange'], `the tabs after ${style}`);
-        assert.deepEqual(await places(page, '.ed-popup span'), before, `a part is moved by ${style}`);
+        assert.deepEqual(await places(page, '[aria-label="Paragraph Style"] .value'), before, `a part is moved by ${style}`);
       }
       await exec(page, 'text.style.subheading');
       await undo(page);

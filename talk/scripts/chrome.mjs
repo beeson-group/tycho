@@ -77,7 +77,7 @@ export function chromeArgs({ profile, offline = true, proxy = null, trust = null
     ...(ci && platform === 'darwin' ? ['--use-angle=swiftshader'] : []),
     ...(ci && platform === 'win32' ? ['--use-angle=d3d11-warp', '--disable-gpu-compositing'] : []),
     ...(sandbox ? [] : ['--no-sandbox']),
-    ...(platform === 'darwin' ? ['--disable-features=MacAppCodeSignClone'] : []),
+    ...(platform === 'darwin' ? ['--disable-features=MacAppCodeSignClone', '--use-mock-keychain'] : []),
     ...(platform === 'win32' ? ['--disable-features=TcpPortRandomizationWin'] : []),
     `--host-resolver-rules=MAP * ~NOTFOUND${offline && !proxy ? '' : ', EXCLUDE 127.0.0.1'}`,
     ...(proxy ? [`--proxy-server=${proxy}`, '--proxy-bypass-list=<-loopback>'] : []),

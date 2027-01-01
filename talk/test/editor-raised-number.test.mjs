@@ -211,6 +211,16 @@ describe('in Chrome alone', () => {
     await reads('nested', 'About 10 m<sup>3</sup>');
   });
 
+  test('a digit is raised after a dollar sign that a space closes, and stays as typed after $5$ before a comma', async (t) => {
+    const { keys, caret, reads } = await opened(t, browser);
+    await caret('word');
+    await keys(' $5 and $10$ for m^2');
+    await reads('word', 'Orion $5 and $10$ for m<sup>2</sup>');
+    await caret('middle');
+    await keys(' $5$, m^2');
+    await reads('middle', 'Mass in kg $5$, m^2');
+  });
+
   test('a digit after ^ is not raised in code and in the notes, and is raised with TeX Formulas off', async (t) => {
     const { page, keys, caret, reads } = await opened(t, browser);
     await page.evaluate(`Promise.resolve(window.BeesonEditor.exec('text.smart.tex')).then(() => true)`);

@@ -521,7 +521,7 @@ for (const platform of PLATFORMS) {
   });
 }
 
-const readoutOf = (page) => page.evaluate(`(() => { const o = document.querySelector('.beeson-offset:not(.beeson-guide-readout)'); if (!o || o.hidden) return null; const r = o.getBoundingClientRect(); return { text: o.textContent, left: r.left, top: r.top }; })()`);
+const readoutOf = (page) => page.evaluate(`(() => { const o = document.querySelector('.beeson-offset'); if (!o || o.hidden) return null; const r = o.getBoundingClientRect(); return { text: o.textContent, left: r.left, top: r.top }; })()`);
 
 async function arrangeXY(page) {
   if (!(await page.evaluate(`window.BeesonEditor.state('shell.format')`)).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);

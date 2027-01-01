@@ -1435,6 +1435,26 @@ test('the file store keeps the theme of a project it could not save', async (t) 
   assert.deepEqual([kept.themeVersion, kept.title], ['v1', 'T']);
 });
 
+test('the file store refuses a store.json that it cannot read, names the file, and leaves its bytes as they were', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'slides-store-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'store.json');
+  const store = new FileStore(file);
+  await store.authenticateOAuth({ provider: 'local', externalId: 'c', login: 'claudio', name: 'Claudio', isOrgMember: true, isBootstrapAdmin: true, sessionTokenHash: 'h', sessionExpiresAt: Date.now() + 60_000 });
+  const whole = readFileSync(file);
+  const namesFile = (error) => error.message.includes(file);
+  for (const content of [whole.subarray(0, whole.length / 2), '', 'null', '7', '"users"', '[]']) {
+    const bytes = Buffer.from(content);
+    writeFileSync(file, bytes);
+    assert.throws(() => new FileStore(file), namesFile, `started with ${bytes}`);
+    assert.deepEqual(readFileSync(file), bytes);
+  }
+  rmSync(file);
+  mkdirSync(file);
+  assert.throws(() => new FileStore(file), namesFile);
+  assert.deepEqual(readdirSync(dir), ['store.json']);
+});
+
 test('configured admin logins only bootstrap the first admin, ambiguous logins are not shared with, and only bearer calls touch CLI tokens', async (t) => {
   const { running } = await bootServer(t);
   const base = running.url;

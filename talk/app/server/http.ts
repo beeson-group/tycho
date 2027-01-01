@@ -843,6 +843,14 @@ export async function startAppServer(
       return;
     }
 
+    if (path === '/api/people' && method === 'GET') {
+      const { projects } = await store.listDashboard(auth.tokenHash);
+      const shares = await Promise.all(projects.filter((p) => p.role === 'owner').map((p) => store.listMembers(auth.tokenHash, p.id)));
+      const people = shares.flat().filter((m) => m.role !== 'owner');
+      writeJson(res, 200, { people: [...new Map(people.map(({ login, name, avatarUrl }) => [login, { login, name, avatarUrl }])).values()] });
+      return;
+    }
+
     if (path === '/api/projects') {
       if (method === 'GET') {
         const dashboard = await store.listDashboard(auth.tokenHash);

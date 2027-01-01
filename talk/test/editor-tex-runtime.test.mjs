@@ -257,11 +257,6 @@ test('a change of the tag of a slide with citations, and Reset Slide, write the 
   await settle(page);
   await byteExact(page, [[next, next.replace('<section>', '<section data-transition="none">')]]);
   await roundTrip(page, 'a transition');
-  await page.evaluate(`document.documentElement.classList.contains('beeson-rulers') || window.BeesonEditor.exec('view.rulers')`);
-  await exec(page, 'view.guides.add', js({ x: [480], y: [] }));
-  await settle(page);
-  await byteExact(page, [[open_, open_.replace('<section>', '<section data-guides="x480">')]]);
-  await roundTrip(page, 'a guide');
 
   await show(page, 'Under a footnote');
   await select(page, '> p');

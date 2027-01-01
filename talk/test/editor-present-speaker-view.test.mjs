@@ -149,7 +149,7 @@ for (const platform of PLATFORMS) {
   });
 }
 
-const COUNT = `document.querySelector('.beeson-edit-bottom .count').textContent`;
+const COUNT = `(() => { const e = document.querySelector('.beeson-edit-bottom .count'); return e.getAttribute('aria-label') ?? e.textContent; })()`;
 for (const platform of ['other']) {
   test(`the status bar does not number a hidden slide past the slides of the show (${platform})`, async (t) => {
     const page = await load(t, platform);

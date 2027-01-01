@@ -194,14 +194,8 @@ describe('a figure with a caption in the fields', () => {
 
   const canvasBox = (page) => page.evaluate(`(() => {
   const c = document.querySelector('.beeson-edit-canvas'), r = c.getBoundingClientRect();
-  let left = r.left + c.clientLeft, top = r.top + c.clientTop;
-  const right = left + c.clientWidth, bottom = top + c.clientHeight;
-  for (const ruler of document.querySelectorAll('.beeson-ruler')) {
-    const b = ruler.getBoundingClientRect();
-    if (!ruler.getClientRects().length || !b.width || !b.height) continue;
-    if (b.width > b.height) top = Math.max(top, b.bottom); else left = Math.max(left, b.right);
-  }
-  return { left, top, right, bottom };
+  const left = r.left + c.clientLeft, top = r.top + c.clientTop;
+  return { left, top, right: left + c.clientWidth, bottom: top + c.clientHeight };
 })()`);
   const readoutBox = (page) => page.evaluate(`(() => { const o = document.querySelector('.beeson-offset'); if (!o || o.hidden) return null; const r = o.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, text: o.textContent }; })()`);
 
@@ -209,7 +203,6 @@ describe('a figure with a caption in the fields', () => {
     for (const zoom of [false, true]) {
       test(`the readout of a drag stays inside the visible canvas at its edges${zoom ? ' while zoomed in' : ''} (${platform})`, async (t) => {
         const page = await load(t, platform, FIGURES);
-        await exec(page, 'view.rulers');
         await clickText(page, 'section.present figure img.for-light');
         if (zoom) await exec(page, 'zoom.selection');
         await frames(page);

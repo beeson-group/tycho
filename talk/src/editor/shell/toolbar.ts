@@ -142,7 +142,7 @@ export function install(app: App): void {
 
   const zoomText = () => percent(app.stage?.zoom ?? app.stage?.fitScale() ?? 1);
   const ids = (list: string[]): MenuItem[] => list.filter((id) => app.commands.get(id)).map((id) => ({ command: id }));
-  const viewItems = (): MenuItem[] => ids(['view.lightTable', 'view.rulers', 'view.grid']);
+  const viewItems = (): MenuItem[] => ids(['view.lightTable']);
   const popupItems = (): MenuItem[] => {
     const zoom = app.stage.zoom;
     return [

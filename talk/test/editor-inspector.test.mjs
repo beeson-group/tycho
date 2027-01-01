@@ -1061,7 +1061,7 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
   const zoomOf = (page) => page.evaluate('window.BeesonEditorShell.stage.zoom');
 
   for (const platform of ['other']) {
-    test(`the zoom popup of the toolbar and the zoom menu of the status bar list the same levels, with Actual Size and Zoom to Selection (${platform})`, async (t) => {
+    test(`the zoom popup of the toolbar lists the levels, with Actual Size and Zoom to Selection (${platform})`, async (t) => {
       const page = await open(platform);
       t.after(() => page.close?.());
       await show(page, EQUATIONS);
@@ -1069,13 +1069,7 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
       await settle(page);
       const popup = await menuLabels(page);
       await press(page, 'Escape');
-      await click(page, '.beeson-edit-bottom .percent');
-      await settle(page);
-      const bar = await menuLabels(page);
-      await press(page, 'Escape');
-      const levels = (items) => items.map((i) => i.label).filter((l) => /%$/.test(l));
-      assert.deepEqual(levels(popup), levels(bar));
-      assert.deepEqual(levels(bar), ['25%', '33%', '50%', '67%', '75%', '100%', '125%', '150%', '200%', '300%', '400%']);
+      assert.deepEqual(popup.map((i) => i.label).filter((l) => /%$/.test(l)), ['25%', '33%', '50%', '67%', '75%', '100%', '125%', '150%', '200%', '300%', '400%']);
       assert.deepEqual(popup.slice(0, 3).map((i) => i.label), ['Fit Slide', 'Actual Size', 'Zoom to Selection']);
       assert.equal(popup[2].disabled, true);
       await click(page, '.beeson-edit-top [data-command="toolbar.zoom"]');

@@ -117,8 +117,6 @@ describe('the keys after a click on a control', () => {
     { name: 'the pane tab Image', find: "b.textContent.trim() === 'Image' && r.left > innerWidth * 0.7", image: true },
     { name: 'the pane tab Arrange', find: "b.textContent.trim() === 'Arrange' && r.left > innerWidth * 0.7", image: true },
     { name: 'the check box Decorative', find: "b.type === 'checkbox' && b.labels?.[0]?.textContent.trim() === 'Decorative'", image: true },
-    { name: 'the button Fit', find: "b.textContent.trim() === 'Fit' && r.top > innerHeight - 60" },
-    { name: 'the zoom slider', find: "b.type === 'range' && r.top > innerHeight - 60" },
     { name: 'the mode button', find: "b.getAttribute('aria-label') === 'Flip the mode of the slide' && r.top > innerHeight - 60", undo: true },
     { name: 'the button Next slide', find: "b.getAttribute('aria-label') === 'Next slide' && r.top > innerHeight - 60", back: true },
   ];

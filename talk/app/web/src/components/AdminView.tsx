@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, copyText, type DeletedProject, type ListedProject, type User } from '../api.ts';
 import { Shell, type Section } from './Shell.tsx';
-import { Action, Toast, ago, failure } from './ui.tsx';
+import { Action, Dropdown, Toast, ago, failure } from './ui.tsx';
 
 type Props = {
   user: User;
@@ -36,10 +36,14 @@ export function AdminView({ user, onGo, onLogout }: Props) {
     load().catch((err) => setError(failure(err, 'The group could not be loaded')));
   }, []);
 
-  const toggleStatus = async (u: User) => {
-    await api.adminSetUserStatus(u.id, u.status === 'active' ? 'disabled' : 'active');
-    await load();
-    return u.status === 'active' ? 'Disabled' : 'Enabled';
+  const act = async (run: () => Promise<unknown>, failed: string) => {
+    setError('');
+    try {
+      await run();
+      await load();
+    } catch (err) {
+      setError(failure(err, failed));
+    }
   };
 
   const reassign = async (p: ListedProject, newOwnerId: string) => {
@@ -136,10 +140,18 @@ export function AdminView({ user, onGo, onLogout }: Props) {
                     <td>{u.name}</td>
                     <td className="mono">@{u.login}</td>
                     <td>{u.role === 'admin' ? 'Admin' : 'Member'}</td>
-                    <td>
-                      <Action className={`btn plain${u.status === 'active' ? ' danger' : ''}`} run={() => toggleStatus(u)} failed="The account could not be changed">
-                        {u.status === 'active' ? 'Disable' : 'Enable'}
-                      </Action>
+                    <td className="act">
+                      {u.status === 'active' ? (
+                        <Dropdown
+                          label={`Actions on ${u.name}`}
+                          items={[{ label: 'Disable', danger: true, onSelect: () => act(() => api.adminSetUserStatus(u.id, 'disabled'), 'The account could not be changed') }]}
+                          end
+                        />
+                      ) : (
+                        <Action className="btn plain" run={() => api.adminSetUserStatus(u.id, 'active').then(load)} failed="The account could not be changed">
+                          Enable
+                        </Action>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -165,10 +177,8 @@ export function AdminView({ user, onGo, onLogout }: Props) {
                     <tr key={a.id}>
                       <td className="mono">@{a.login}</td>
                       <td className="muted">{a.note}</td>
-                      <td style={{ textAlign: 'right' }}>
-                        <Action className="btn plain danger" run={() => api.adminRemoveAllowlist(a.id).then(load)} failed="The login could not be removed">
-                          Remove
-                        </Action>
+                      <td className="act">
+                        <Dropdown label={`Actions on @${a.login}`} items={[{ label: 'Remove', danger: true, onSelect: () => act(() => api.adminRemoveAllowlist(a.id), 'The login could not be removed') }]} end />
                       </td>
                     </tr>
                   ))}
@@ -205,14 +215,16 @@ export function AdminView({ user, onGo, onLogout }: Props) {
                   {invites.map((i) => (
                     <tr key={i.id}>
                       <td className="mono">{i.token.slice(0, 10)}…</td>
-                      <td className="muted">
+                      <td className="muted uses">
                         {i.revoked ? 'Revoked' : `${i.usedCount} of ${i.maxUses} used`}
                       </td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td className="act">
                         {!i.revoked && (
-                          <Action className="btn plain danger" run={() => api.adminRevokeInvite(i.id).then(load)} failed="The link could not be revoked">
-                            Revoke
-                          </Action>
+                          <Dropdown
+                            label={`Actions on ${i.token.slice(0, 10)}…`}
+                            items={[{ label: 'Revoke', danger: true, onSelect: () => act(() => api.adminRevokeInvite(i.id), 'The link could not be revoked') }]}
+                            end
+                          />
                         )}
                       </td>
                     </tr>

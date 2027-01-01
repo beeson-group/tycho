@@ -3,7 +3,7 @@ import { keysOf } from '../commands.ts';
 import { matches } from '../keymap.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
-import { commandKeys } from '../ui/menu.ts';
+import { closeMenus, commandKeys, menuOpen, openMenu, type MenuItem } from '../ui/menu.ts';
 import { numberInput, parseNumber } from '../ui/number.ts';
 
 export type Entering = { enter(): unknown; follow(): void };
@@ -41,17 +41,37 @@ const CSS = `
 .beeson-edit-inspector .ed-btn:disabled { color: var(--ed-faint); }
 .beeson-edit-inspector .beeson-edit-select { height: 24px; padding: 0 6px 0 9px; border: 0; border-radius: 6px; background: var(--ed-control); box-shadow: inset 0 0 0 1px var(--ed-control-line); color: var(--ed-text); font: 12px/1 var(--ed-font); cursor: default; }
 .beeson-edit-inspector .beeson-edit-select:disabled { color: var(--ed-faint); }
-.beeson-edit-inspector .ed-num { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
-.beeson-edit-inspector .ed-num .box { display: flex; align-items: center; gap: 3px; }
-.beeson-edit-inspector .ed-num input { flex: 1; min-width: 0; height: 24px; box-sizing: border-box; padding: 0 7px; border: 0; border-radius: 6px; background: var(--ed-control); box-shadow: inset 0 0 0 1px var(--ed-control-line); color: var(--ed-text); text-align: right; font: 12px/1 var(--ed-font); font-variant-numeric: tabular-nums; }
-.beeson-edit-inspector .ed-num input:disabled { color: var(--ed-faint); background: transparent; }
-.beeson-edit-inspector .ed-num .unit { color: var(--ed-muted); font-size: 11px; }
+.beeson-edit-inspector .ed-line { position: relative; display: flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 34px; margin: 0 -8px; padding: 0 8px; border-radius: 8px; }
+.beeson-edit-inspector .ed-sec > .ed-line + .ed-line { margin-top: 0; }
+.beeson-edit-inspector .ed-row:has(> .ed-line) { align-items: center; gap: 16px; }
+.beeson-edit-inspector .ed-row > .ed-line { flex: 1; min-width: 0; margin: 0 -4px; padding: 0 4px; }
+.beeson-edit-inspector .ed-line > .label { flex: none; color: var(--ed-muted); }
+.beeson-edit-inspector .ed-line.off, .beeson-edit-inspector .ed-line.off > .label { color: var(--ed-faint); }
+.beeson-edit-inspector .ed-num input { flex: none; width: 52px; height: 28px; margin: 0 -4px 0 auto; box-sizing: border-box; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--ed-text); text-align: right; font: 13px/1 var(--ed-font); font-variant-numeric: tabular-nums; }
+.beeson-edit-inspector .ed-num input:not(:disabled):hover { background: var(--ed-hover); }
+.beeson-edit-inspector .ed-num input:focus { background: var(--ed-pressed); }
+.beeson-edit-inspector .ed-num input:disabled { color: var(--ed-faint); }
+.beeson-edit-inspector .ed-num .unit { margin-left: -4px; color: var(--ed-muted); font-size: 11px; }
 .beeson-edit-inspector .ed-num.off .unit { color: var(--ed-faint); }
-.beeson-edit-inspector .ed-num > label { text-align: center; font: 600 11px/1.2 var(--ed-font); color: var(--ed-text); }
-.beeson-edit-inspector .ed-num.off > label { color: var(--ed-faint); }
-.beeson-edit-inspector .ed-check { display: flex; align-items: center; gap: 8px; min-height: 22px; color: var(--ed-text); }
-.beeson-edit-inspector .ed-check input { width: 14px; height: 14px; margin: 0; accent-color: var(--ed-select); }
-.beeson-edit-inspector .ed-check.off { color: var(--ed-faint); }
+.beeson-edit-inspector .ed-check > .label { flex: 1; }
+.beeson-edit-inspector .ed-check input { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 28px; height: 17px; margin: 0; border-radius: 9px; background: var(--ed-control-line); transition: background 0.12s; }
+.beeson-edit-inspector .ed-check input::before { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--ed-panel); transition: transform 0.12s; }
+.beeson-edit-inspector .ed-check input:checked { background: var(--ed-ink); }
+.beeson-edit-inspector .ed-check input:checked::before { transform: translateX(11px); }
+.beeson-edit-inspector .ed-check input:indeterminate::before { transform: translateX(5px); }
+.beeson-edit-inspector .ed-check.off input { opacity: 0.45; }
+.beeson-edit-inspector .ed-drop > [aria-haspopup] { display: flex; flex: 1; align-self: stretch; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ed-text); font: 13px/18px var(--ed-font); cursor: default; }
+.beeson-edit-inspector .ed-drop > [aria-haspopup]::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
+.beeson-edit-inspector .ed-drop > [aria-haspopup]:focus-visible { outline: none; }
+.beeson-edit-inspector .ed-drop > [aria-haspopup]:focus-visible::after { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
+.beeson-edit-inspector .ed-drop > [aria-haspopup]:disabled { color: var(--ed-faint); }
+.beeson-edit-inspector .ed-drop > .label ~ [aria-haspopup] { justify-content: flex-end; }
+.beeson-edit-inspector .ed-drop .value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.beeson-edit-inspector .ed-drop .value + .beeson-icon { flex: none; margin-right: -3px; color: var(--ed-faint); }
+.beeson-edit-inspector :is(.ed-check, .ed-drop):not(.off):hover, .beeson-edit-inspector .ed-drop:has([aria-expanded="true"]) { background: var(--ed-hover); }
+.beeson-edit-inspector .ed-warn { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ed-guide); cursor: default; }
+.beeson-edit-inspector .ed-warn:hover { background: var(--ed-pressed); }
+@media (hover: none) { .beeson-edit-inspector .ed-line { min-height: 44px; } .beeson-edit-inspector .ed-warn { width: 40px; height: 40px; } }
 .beeson-edit-inspector .ed-field { display: flex; flex-direction: column; gap: 4px; }
 .beeson-edit-inspector .ed-field textarea, .beeson-edit-inspector .ed-field input { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 0; border-radius: 6px; background: var(--ed-control); box-shadow: inset 0 0 0 1px var(--ed-control-line); color: var(--ed-text); font: 12px/1.4 var(--ed-font); resize: vertical; }
 .beeson-edit-inspector .ed-field input { height: 26px; padding: 0 8px; }
@@ -64,9 +84,6 @@ const CSS = `
 .beeson-edit-inspector .ed-chooser .what { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .beeson-edit-inspector .ed-chooser .what span:first-child { color: var(--ed-muted); font-size: 11px; }
 .beeson-edit-inspector .ed-chooser .what span:last-child { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.beeson-edit-inspector .ed-popup { display: flex; align-items: center; justify-content: space-between; width: calc(100% - 32px); height: 40px; margin: 6px 16px 12px; padding: 0 10px 0 12px; border: 0; border-radius: 9px; background: var(--ed-control); box-shadow: 0 0 0 1px var(--ed-line), 0 1px 2px rgba(0, 0, 0, 0.06); color: var(--ed-text); font: 600 16px/1 var(--ed-font); cursor: default; }
-.beeson-edit-inspector .ed-popup:disabled { color: var(--ed-faint); }
-.beeson-edit-inspector .ed-popup > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .beeson-edit-inspector .ed-swatches { display: flex; flex: 1; justify-content: space-between; }
 .beeson-edit-inspector .ed-swatches button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px var(--ed-edge); cursor: default; }
 .beeson-edit-inspector .ed-swatches button[aria-pressed="true"] { outline: 2px solid var(--ed-select); outline-offset: 2px; }
@@ -165,12 +182,18 @@ export function button(app: App, run: Run, item: Item): Control {
   return itemButton(app, run, item, 'ed-btn');
 }
 
-export function checkbox(app: App, run: Run, command: string, text: string, checked?: () => boolean, arg?: unknown): Control {
-  const el = make('label', 'ed-check');
+export function toggle(text: string): { el: HTMLLabelElement; input: HTMLInputElement } {
+  const el = make('label', 'ed-line ed-check');
   const input = make('input');
   input.type = 'checkbox';
+  input.setAttribute('role', 'switch');
+  el.append(make('span', 'label', text), input);
+  return { el, input };
+}
+
+export function checkbox(app: App, run: Run, command: string, text: string, checked?: () => boolean, arg?: unknown): Control {
+  const { el, input } = toggle(text);
   input.dataset.command = command;
-  el.append(input, make('span', '', text));
   keepFocus(el);
   el.addEventListener('click', (ev) => {
     ev.preventDefault();
@@ -254,6 +277,85 @@ export function textField(app: App, o: FieldOptions): Control & { input: HTMLInp
   return { el, sync, flush, input };
 }
 
+type DropdownOptions = {
+  label?: string;
+  name?: string;
+  value(): string;
+  items(): MenuItem[] | Promise<MenuItem[]>;
+  enabled(): boolean;
+  title?(): string;
+  warning?(): string;
+};
+
+export function dropdown(app: App, o: DropdownOptions): Control {
+  const el = make('div', 'ed-line ed-drop');
+  const name = o.name ?? o.label ?? '';
+  const b = make('button');
+  b.type = 'button';
+  b.setAttribute('aria-haspopup', 'menu');
+  b.setAttribute('aria-expanded', 'false');
+  b.setAttribute('aria-label', name);
+  const text = make('span', 'value');
+  b.append(text, icon('chevron-down', 12));
+  const warn = o.warning && warning(app, o.warning);
+  if (o.label) el.append(make('span', 'label', o.label));
+  if (warn) el.append(warn.el);
+  el.append(b);
+  let asked = 0;
+  const show = (items: MenuItem[], keyboard: boolean) => {
+    const line = el.getBoundingClientRect(), value = text.getBoundingClientRect();
+    openMenu(app, items, { anchor: new DOMRect(value.left, line.top, value.width, line.height), placement: 'below', owner: b, keyboard, label: name, className: 'select', onClose: () => sync() });
+  };
+  const open = (keyboard: boolean) => {
+    const ask = ++asked;
+    const items = o.items();
+    if (Array.isArray(items)) show(items, keyboard);
+    else void items.then((list) => ask === asked && b.isConnected && show(list, keyboard));
+  };
+  keepFocus(b);
+  b.addEventListener('pointerdown', () => {
+    if (menuOpen() && b.getAttribute('aria-expanded') === 'true') closeMenus();
+    else open(false);
+  });
+  b.addEventListener('click', (ev) => {
+    if (ev.detail === 0) open(true);
+  });
+  const sync = () => {
+    text.textContent = o.value();
+    b.disabled = !o.enabled();
+    b.title = o.title?.() ?? '';
+    el.classList.toggle('off', b.disabled);
+    warn?.sync();
+  };
+  sync();
+  return { el, sync };
+}
+
+function warning(app: App, text: () => string): Control {
+  const b = make('button', 'ed-warn');
+  b.type = 'button';
+  b.append(icon('warning', 16));
+  keepFocus(b);
+  b.addEventListener('click', (ev) => openMenu(app, [{ note: text() }], { anchor: b.getBoundingClientRect(), owner: b, keyboard: ev.detail === 0, label: text() }));
+  const sync = () => {
+    const t = text();
+    b.title = t;
+    b.setAttribute('aria-label', t);
+    b.style.visibility = t ? '' : 'hidden';
+  };
+  sync();
+  return { el: b, sync };
+}
+
+export function numberLine(name: string, input: HTMLInputElement, unit: string): HTMLElement {
+  const el = make('div', 'ed-line ed-num');
+  const label = make('label', 'label', name);
+  label.htmlFor = input.id;
+  el.append(label, input);
+  if (unit) el.append(make('span', 'unit', unit));
+  return el;
+}
+
 type NumberOptions = {
   label: string;
   unit?: string;
@@ -269,15 +371,9 @@ type NumberOptions = {
 };
 
 export function numberField(app: App, o: NumberOptions): Control & { input: HTMLInputElement } {
-  const el = make('div', 'ed-num');
-  const box = make('div', 'box');
   const input = numberInput(o.label, o.min ?? -Infinity, (by) => commit((Number.isFinite(typed()) ? typed() : (shown ?? 0)) + by * step));
   input.id = `beeson-edit-num-${o.label.toLowerCase().replace(/\s+/g, '-')}`;
-  const unit = make('span', 'unit', o.unit ?? 'px');
-  box.append(input, unit);
-  const label = make('label', '', o.label);
-  label.htmlFor = input.id;
-  el.append(box, label);
+  const el = numberLine(o.label, input, o.unit ?? 'px');
   const step = o.step ?? 1;
   const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
   const round = (v: number) => Number((Math.round(v / step) * step).toFixed(digits));

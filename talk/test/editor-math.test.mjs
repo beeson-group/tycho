@@ -89,7 +89,7 @@ const selectInField = (page, part) =>
   })()`);
 
 async function chooseStep(page, prefix) {
-  await clickText(page, await center(page, `${FORMAT} .ed-step`));
+  await clickText(page, await center(page, `${FORMAT} [aria-label="Step of the color"]`));
   await sleep(150);
   const at = await page.evaluate(`(() => {
     const item = [...document.querySelectorAll('[role=menu] [role=menuitemcheckbox]')].find((i) => i.textContent.startsWith(${JSON.stringify(prefix)}));

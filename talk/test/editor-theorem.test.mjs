@@ -197,8 +197,8 @@ async function pane(page, selector) {
 const theoremSection = (page) => page.evaluate(`(() => {
   const s = [...document.querySelectorAll('${PANEL} .ed-sec')].find((x) => x.querySelector(':scope > h5')?.textContent === 'Theorem');
   if (!s) return null;
-  const note = s.querySelector('.ed-note:not([hidden])');
-  return { kind: s.querySelector('.ed-theorem-kind')?.textContent.trim(), name: s.querySelector('input[name="theorem-name"]')?.value, note: note ? note.textContent : null };
+  const warning = s.querySelector('.ed-warn');
+  return { kind: s.querySelector('[aria-label="Kind"]')?.textContent.trim(), name: s.querySelector('input[name="theorem-name"]')?.value, warning: getComputedStyle(warning).visibility === 'visible' ? warning.title : null };
 })()`);
 
 async function setName(page, value) {
@@ -216,9 +216,9 @@ test('the section Theorem of the Text pane sets the kind and the name of a theor
   t.after(() => page.close?.());
   await show(page, 'Theorems');
   await pane(page, 'p.theorem[data-name]');
-  assert.deepEqual(await theoremSection(page), { kind: 'Theorem', name: 'stable manifold', note: null });
+  assert.deepEqual(await theoremSection(page), { kind: 'Theorem', name: 'stable manifold', warning: null });
 
-  const at = await page.evaluate(`(() => { const r = document.querySelector('${PANEL} .ed-theorem-kind').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const at = await page.evaluate(`(() => { const r = document.querySelector('${PANEL} [aria-label="Kind"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   await clickText(page, at);
   await sleep(100);
   assert.deepEqual(await rows(page), ['Theorem', 'Lemma', 'Proposition', 'Corollary', 'Definition', 'Example', 'Remark', 'Proof', 'Note']);
@@ -261,6 +261,6 @@ test('the section Theorem of the Text pane sets the kind and the name of a theor
 
   await show(page, 'More theorems');
   await pane(page, 'p.theorem[data-kind="conjecture"]');
-  assert.deepEqual(await theoremSection(page), { kind: 'conjecture', name: '', note: 'The kind conjecture is not defined in the preamble.' });
+  assert.deepEqual(await theoremSection(page), { kind: 'conjecture', name: '', warning: 'The kind conjecture is not defined in the preamble.' });
   assert.deepEqual(page.errors, []);
 });

@@ -5,7 +5,7 @@ import { overlay, view as frameView } from '../canvas/frames.ts';
 import { openContextMenu } from '../ui/menu.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { numberInput, parseNumber } from '../ui/number.ts';
-import { button, note, row, section, type Control, type Run } from './controls.ts';
+import { button, note, numberLine, row, section, type Control, type Run } from './controls.ts';
 
 type Written = { azimuth: number; elevation: number; zoom: number; turn: number; zscale: number };
 type Live = { el: HTMLElement; turn(dx: number, dy: number): void; view(): { azimuth: number; elevation: number; zoom: number; written: Written }; configure(): void };
@@ -136,14 +136,9 @@ let fieldCount = 0;
 
 function decimalField(app: App, run: Run, el: HTMLElement | null, field: Field): Control {
   const f = FIELDS[field];
-  const box = make('div', 'box');
-  const wrap = make('div', 'ed-num');
   const input = numberInput(field, f.min, (by) => commit((Number.isFinite(typed()) ? typed() : (shown ?? 0)) + by * f.step));
   input.id = `beeson-edit-surface-${field}-${++fieldCount}`;
-  box.append(input, make('span', 'unit', f.unit));
-  const label = make('label', '', f.label);
-  label.htmlFor = input.id;
-  wrap.append(box, label);
+  const wrap = numberLine(f.label, input, f.unit);
   const written = () => {
     const w = liveOf(el)?.view().written;
     return w ? w[field] : null;
@@ -214,7 +209,7 @@ export function surfacePane(app: App, run: Run): Control[] {
       followed(note(() => (el && turned.has(el) && liveOf(el) ? 'The view turned by the drag is shown in the fields. Choose Use Current View to write it.' : 'Drag the surface to turn it, and then use its view. A turn of 0 s keeps it still.'))),
       note(linked),
     ]),
-    ...(el?.hasAttribute('data-bundle') ? [] : [section('Heights', [row([decimalField(app, run, el, 'zscale'), { el: make('div', 'ed-num'), sync: () => {} }])])]),
+    ...(el?.hasAttribute('data-bundle') ? [] : [section('Heights', [decimalField(app, run, el, 'zscale')])]),
   ];
 }
 

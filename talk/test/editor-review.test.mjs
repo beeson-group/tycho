@@ -8,7 +8,7 @@ import { groupsOf } from '../src/editor/navigator/sorter.ts';
 import { byteExact, click, clickText, drag, frames, press, readAtPlay, render, saveAndReopen, undo } from './helpers/editor.mjs';
 import { clickRow, js, menuLabels, pickStep, rowMenu, stepRows } from './helpers/steps.mjs';
 
-const TRANSITION = '#beeson-edit-panel-format .ed-transition';
+const TRANSITION = '#beeson-edit-panel-format [aria-label="Transition"]';
 const ITEMS = `[...document.querySelectorAll('.beeson-edit-menu .item')]`;
 const transition = (page) => page.evaluate(`(() => { const b = document.querySelector('${TRANSITION}'); return { text: b.textContent.trim(), disabled: b.disabled }; })()`);
 

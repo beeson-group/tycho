@@ -124,3 +124,21 @@ test('a device that is killed before or after any of its saves sends each change
   };
   await Promise.all(Array.from({ length: 4 }, each));
 });
+
+test('a device that took a new identifier and is killed before the answer to a change has the word of the change once', async (t) => {
+  const server = await syncServer(t);
+  const { first, second, ann } = await devicesOf(t, server);
+  const other = Object.assign(new Kept(), first.copy());
+  other.start(ann, first.talk.key);
+  const { client } = first.talk.device;
+  typeIn(other, 1, 'theirs');
+  await other.talk.sync();
+  await first.talk.sync();
+  assert.notEqual(first.talk.device.client, client);
+  typeIn(first, 0, 'once');
+  assert.equal(await first.talk.send(), true);
+  first.restart(ann);
+  await settle(first.talk, other.talk, second.talk);
+  for (const { talk } of [first, other, second]) assert.deepEqual([count(talk.text, 'theirs'), count(talk.text, 'once')], [1, 1]);
+  assert.equal(rows(server, 'SELECT * FROM changes').length, 2);
+});

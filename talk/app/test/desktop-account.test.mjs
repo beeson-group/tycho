@@ -358,6 +358,7 @@ for (const when of ['the server answers', 'the renewed session is written'])
     const renewed = device.account.current.renewSession().catch(() => {});
     await hold.reached;
     const signedOut = device.account.signOut();
+    if (when === 'the server answers') await signedOut;
     hold.release();
     await Promise.all([signedOut, renewed]);
     await device.account.close();

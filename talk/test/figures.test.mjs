@@ -39,7 +39,7 @@ for (const mode of ['dark', 'light']) {
   });
 }
 
-test('the colors of the PowerPoint theme and of the halo scene are those of the theme', () => {
+test('the colors of the PowerPoint theme and of the scene in the demo decks are those of the theme', () => {
   const [dark, light] = [properties('dark'), properties('light')];
   const slots = {
     dk1: dark.bg, lt1: light.bg, dk2: dark.line, lt2: light.line, accent1: dark.accent, accent2: dark.violet,
@@ -47,8 +47,10 @@ test('the colors of the PowerPoint theme and of the halo scene are those of the 
   };
   const pptx = readFileSync('scripts/pptx.mjs', 'utf8');
   assert.deepEqual(Object.fromEntries([...pptx.matchAll(/<a:(\w+)><a:srgbClr val="([0-9A-F]{6})"\/><\/a:\1>/g)].map(([, slot, hex]) => [slot, `#${hex.toLowerCase()}`])), slots);
-  const scene = Buffer.from(/data-tycho="scene" data-encoding="base64">([^<]*)/.exec(readFileSync('test-deck-3d.html', 'utf8'))[1], 'base64').toString();
-  assert.ok(scene.includes(`"color":"${dark.accent}"`));
+  for (const deck of ['index.html', 'test-deck-3d.html']) {
+    const scene = Buffer.from(/data-tycho="scene" data-encoding="base64">([^<]*)/.exec(readFileSync(deck, 'utf8'))[1], 'base64').toString();
+    assert.ok(scene.includes(`"color":"${dark.accent}"`), deck);
+  }
   assert.ok(readFileSync('src/tycho/tycho-scene.py', 'utf8').includes(`ACCENT_OF_BOTH_MODES = "${dark.accent}"`));
 });
 

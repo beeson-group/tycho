@@ -9,6 +9,7 @@ import { translateIn } from '../tags.ts';
 import { injectStyle } from '../ui/dom.ts';
 import { install as installOrder } from './order.ts';
 import { checkOverlaps } from '../overflow.ts';
+import type { Source } from '../source.ts';
 
 export const LABELS: Record<Layout, string> = { title: 'Title', section: 'Section', content: 'Content', narrow: 'Content, Narrow', wide: 'Content, Wide', figure: 'Figure', split: 'Split', closing: 'Closing' };
 
@@ -190,7 +191,18 @@ function targets(app: App): Element[] {
   return picked.filter((s) => s.localName === 'section' && !!app.pairing?.elements.get(s)?.open);
 }
 
-const stepOf = (app: App) => textStyle(app.source?.text ?? '').step;
+const steps = new WeakMap<Source, { text: string; step: string }>();
+
+function stepOf(app: App): string {
+  const source = app.source;
+  if (!source) return textStyle('').step;
+  const { text } = source;
+  const known = steps.get(source);
+  if (known?.text === text) return known.step;
+  const { step } = textStyle(text);
+  steps.set(source, { text, step });
+  return step;
+}
 
 type Page = { Beeson?: { mount?(root: Element): void } };
 

@@ -5,7 +5,7 @@ import { injectStyle, make } from './dom.ts';
 import { icon } from './icons.ts';
 
 export type MenuItem =
-  | { command: string; arg?: unknown; label?: string; path?: string[]; icon?: string }
+  | { command: string; arg?: unknown; label?: string; enabled?: boolean; checked?: boolean | null; path?: string[]; icon?: string }
   | { label: string; items: MenuItem[] | (() => MenuItem[]); value?: string; disabled?: boolean }
   | { label: string; run: () => unknown; checked?: boolean | null; disabled?: boolean; keys?: string; danger?: boolean }
   | { note: string }
@@ -335,8 +335,8 @@ class Menu {
     if ('command' in item) {
       const c = this.app.commands.get(item.command);
       label = item.label ?? this.app.commands.label(item.command);
-      enabled = !!c && this.app.commands.enabled(item.command);
-      checked = c?.checked?.(this.app) ?? null;
+      enabled = item.enabled ?? (!!c && this.app.commands.enabled(item.command));
+      checked = item.checked !== undefined ? item.checked : c?.checked?.(this.app) ?? null;
       keys = this.app.commands.shortcuts(item.command)[0] ?? '';
       el.dataset.command = item.command;
     } else if ('items' in item) {

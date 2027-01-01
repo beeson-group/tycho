@@ -118,6 +118,7 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
   let over: string | null = null;
   let pressed = false;
   let noteTimer = 0;
+  let said = 0;
   const items = new Map<string, Item>();
 
   const el = make('aside', 'beeson-file-tree');
@@ -141,6 +142,7 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
 
   const say = (text: string | null, error = false) => {
     clearTimeout(noteTimer);
+    said++;
     if (text === null) return note.remove();
     note.className = error ? 'note error' : 'note';
     note.setAttribute('role', error ? 'alert' : 'status');
@@ -279,12 +281,14 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
   };
 
   const act = async (work: () => Promise<string | null>, after?: () => void) => {
+    const before = said;
     try {
       const text = await work();
       await host.changed();
       render();
       after?.();
-      if (text || note.classList.contains('error')) say(text);
+      const error = note.isConnected && note.classList.contains('error');
+      if (error ? said === before : text) say(text);
     } catch (e) {
       say(messageOf(e), true);
     }

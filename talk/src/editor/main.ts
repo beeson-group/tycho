@@ -22,6 +22,7 @@ import { install as installToolbar } from './shell/toolbar.ts';
 import { install as installStatusbar } from './shell/statusbar.ts';
 import { install as installShell } from './shell/shell.ts';
 import { install as installMenubar } from './shell/menubar.ts';
+import { install as installMenuData, menuBar, runEntry } from './shell/menu-data.ts';
 import { install as installKeysSheet } from './shell/keys-sheet.ts';
 import { install as installMenu } from './ui/menu.ts';
 import { install as installDialog } from './ui/dialog.ts';
@@ -170,6 +171,7 @@ installLineCommands(app);
 installShapeCommands(app);
 installMaskCommands(app);
 installToolbar(app);
+installMenuData(app);
 const session = installSession(app);
 if (/[?&]session(=|&|$)/.test(location.search) && /[?&]edit(=|&|$)/.test(location.search)) session.begin();
 const startSession = loadSession(app, session);
@@ -285,6 +287,7 @@ const BeesonEditor = {
   },
   exec: (id: string, arg?: unknown) => app.commands.run(id, arg),
   state: (id: string) => app.commands.state(id),
+  menuBar: { read: () => menuBar(app), run: (id: string, arg?: unknown) => runEntry(app, id, arg) },
   selection: () => app.selection.elements(),
   doc,
   session,

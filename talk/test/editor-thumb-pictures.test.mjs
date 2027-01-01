@@ -453,6 +453,24 @@ test('an edit of another person is in the picture of its slide and of no other',
   clean(ben);
 });
 
+test('a change of many slides that arrives at once is in the picture of each of them and of no other', async (t) => {
+  const box = (n, color) => `\n<section>\n  <h2>Box ${n}</h2>\n  <div style="width: 1500px; height: 700px; background: ${color}"></div>\n</section>\n`;
+  const boxes = Array.from({ length: 12 }, (_, i) => i + 1);
+  const server = await talk(t, { deck: TALK.replace('\n</div>\n</div>', `${boxes.map((n) => box(n, 'black')).join('')}$&`) });
+  const page = await open(browser, sessionUrl(server.edit), { script: COUNTED });
+  t.after(() => page.close().catch(() => {}));
+  await converge(server, [page]);
+  await settled(page);
+  await old(page);
+  const changed = boxes.filter((n) => n % 6);
+  writeFileSync(server.file, changed.reduce((text, n) => text.replace(box(n, 'black'), box(n, 'white')), server.read()));
+  await page.waitFor(`document.querySelectorAll('.slides div[style*="white"]').length === ${changed.length}`);
+  await madeAgain(page, changed.map((n) => n + 2));
+  const grays = await page.evaluate(GRAY);
+  assert.deepEqual(boxes.filter((n) => grays[n + 1] > 100), changed, `the grays ${grays.map(Math.round)} of the pictures`);
+  clean(page);
+});
+
 test('no picture is made while the Navigator is scrolled, during the show, or while an element is dragged, and all are made afterwards', async (t) => {
   const page = await load(t);
   await settled(page);

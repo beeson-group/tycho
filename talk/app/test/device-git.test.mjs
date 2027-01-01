@@ -1017,6 +1017,7 @@ test('a commit that the person makes while a backup is made is kept, and nothing
   on.justBefore('update-ref -m', `cd '${on.dir}'`, '$GIT commit -q --allow-empty -m Mine');
   await on.tick();
   assert.deepEqual([on.git('log', '-1', '--format=%s %P'), on.git('diff', '--cached', '--name-only')], [`Mine ${before}`, '']);
+  assert.equal((await on.good('git/status')).backupError, null);
   on.write('notes.txt', 'two\n');
   assert.deepEqual(await on.tick(15), [on.id]);
   assert.deepEqual([on.pushed('%s'), on.pushed(), on.git('status', '--porcelain')], [AUTO.replace('14:00', '14:15'), on.head(), '']);

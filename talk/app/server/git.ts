@@ -984,9 +984,10 @@ async function commitAside(dir: string, deck: Buffer | null, message: string, pe
       await runGit(dir, ['read-tree', '-i', '-m', before, commit]);
       await runGit(dir, ['update-ref', '-m', `commit: ${message.split('\n')[0]}`, 'HEAD', commit, head ?? '0'.repeat(commit.length)]);
     } catch (e) {
-      if ((await gitHead(dir)) === head) await runGit(dir, ['read-tree', '-i', '-m', commit, before]).catch(() => {});
+      const moved = (await gitHead(dir)) !== head;
+      if (!moved) await runGit(dir, ['read-tree', '-i', '-m', commit, before]).catch(() => {});
       await named('add', '-N');
-      throw e;
+      throw moved || (await indexInUse(dir)) ? new Waiting((e as Error).message) : e;
     }
     await runGit(dir, ['update-index', '-q', '--refresh']).catch(() => {});
     return true;

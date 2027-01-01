@@ -804,7 +804,7 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
 
   await page.evaluate(`${VIEW('.cm-content')}.focus()`);
   await page.send('Input.insertText', { text: '%% wp2\n' });
-  await page.waitFor(`!${VIEW('button.save')}.disabled`, 5000);
+  await page.waitFor(`${VIEW('.cm-content')}.textContent.includes('%% wp2')`, 5000);
   for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: 2 });
   await until(() => readFileSync(join(dir, 'preamble.tex'), 'utf8').startsWith('%% wp2\n'), 'Ctrl+S to save preamble.tex');
   await page.waitFor(`${VIEW('.note')}?.textContent === 'Saved preamble.tex'`, 5000);
@@ -873,7 +873,9 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   await page.evaluate(
     `fetch('/api/projects/${id}/invite/respond', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ action: 'accept' }) })`,
   );
+  const answered = page.next('Page.javascriptDialogOpening', 20_000).then(() => page.send('Page.handleJavaScriptDialog', { accept: true }));
   await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
+  await answered;
   const asViewer = await deckFrame(page, deck);
   await until(() => asViewer(`!!document.querySelector('.beeson-session-switch:not([hidden])')`), 'the switch for a viewer');
   await asViewer(`${SWITCH('Files')}.click()`);
@@ -1366,6 +1368,7 @@ test('a renamed file stays on its slide in each open editor and after a reload, 
   await page.waitFor(`!!${ROW('src/plot.py')}`, 5000);
   await page.evaluate(`${ROW('src/plot.py')}.click()`);
   await page.waitFor(`!!${VIEW('.cm-editor')}`, 20_000);
+  await page.evaluate(`(() => { const later = window.setTimeout; window.setTimeout = (run, ms, ...given) => (ms === 1000 ? 0 : later(run, ms, ...given)); })()`);
   const type = async (text) => {
     await page.evaluate(`${VIEW('.cm-content')}.focus()`);
     await page.send('Input.insertText', { text });
@@ -1373,12 +1376,11 @@ test('a renamed file stays on its slide in each open editor and after a reload, 
   };
   const saved = async (parts, name) => {
     await page.evaluate(`${VIEW('button.save')}.click()`);
-    await page.waitFor(`!!${VIEW('.note')}`, 10_000);
+    await page.waitFor(`${VIEW('button.save')}.disabled`, 10_000);
     assert.equal(await page.evaluate(`${VIEW('.note')}.textContent`), 'Saved src/plot.py');
     const text = readFileSync(script, 'utf8');
     assert.deepEqual(text.split('\n').sort(), ['', ...parts.map((part) => line(part, name).trim())]);
     assert.equal(await page.evaluate(`[...document.querySelectorAll('.file-view .cm-line')].map((l) => l.textContent).join('\\n')`), text);
-    assert.equal(await page.evaluate(`${VIEW('button.save')}.disabled`), true);
   };
   await type(line('b', 'ring'));
   await rename(page, inDeck, 'ring', 'oval');

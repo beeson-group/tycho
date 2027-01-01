@@ -1,3 +1,5 @@
+import { outlivesPage } from '../../../src/session/client/transport.ts';
+
 export type User = {
   id: string;
   login: string;
@@ -266,7 +268,7 @@ export const api = {
   writeFile: (projectId: string, path: string, content: string | Blob, expectedVersion?: string) =>
     request<{ ok: true; path: string; size: number }>(
       `/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}`,
-      { method: 'PUT', body: content, headers: expectedVersion ? { 'If-Match': expectedVersion } : {} },
+      { method: 'PUT', body: content, headers: expectedVersion ? { 'If-Match': expectedVersion } : {}, keepalive: typeof content === 'string' && outlivesPage(content) },
     ),
   createFile: (projectId: string, path: string, content: Blob) =>
     request<{ ok: true; path: string; size: number }>(`/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}`, {

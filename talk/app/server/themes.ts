@@ -6,6 +6,7 @@ import type { Overlays } from '../../src/edit/http.ts';
 import type { ProjectMeta, ProjectSession } from '../../src/edit/project.ts';
 import { tokenize } from '../../src/editor/tokens.ts';
 import { diff } from '../../src/session/patch.ts';
+import { readOwnFile } from '../../src/edit/disk.ts';
 import { deriveTex } from '../../src/edit/tex.ts';
 import type { ServerConfig } from './config.ts';
 import { assertSafeProjectPath, writeSafeProjectFileSync } from './files.ts';
@@ -87,16 +88,6 @@ function validVersion(config: ServerConfig, version: string): boolean {
   return version === config.currentThemeVersion || releaseOf(config, version) !== null;
 }
 
-function broughtTheme(config: ServerConfig, version: string, dir: string): ResolvedTheme | null {
-  if (!VERSION.test(version)) return null;
-  const folder = (name: string) => (lstatSync(join(dir, name), { throwIfNoEntry: false })?.isDirectory() ? join(dir, name) : null);
-  const theme = folder('theme');
-  if (!theme) return null;
-  const pin = join(theme, '.version');
-  if (!lstatSync(pin, { throwIfNoEntry: false })?.isFile() || readFileSync(pin, 'utf8').trim() !== version) return null;
-  return { version, overlays: { theme, brand: folder('brand') ?? join(config.repoRoot, 'brand') } };
-}
-
 export function listThemeVersions(config: ServerConfig): string[] {
   const versions = new Set<string>([config.currentThemeVersion]);
   if (existsSync(config.themesDir)) {
@@ -111,23 +102,10 @@ export function themeVersionOf(config: ServerConfig, raw: unknown): string | nul
   return validVersion(config, version) ? version : null;
 }
 
-export function resolveTheme(config: ServerConfig, pinnedVersion?: string, broughtIn: string | null = null): ResolvedTheme {
-  const version = pinnedVersion?.trim() || config.currentThemeVersion;
-  if (version !== config.currentThemeVersion) {
-    const release = releaseOf(config, version);
-    const brought = release || !broughtIn ? null : broughtTheme(config, version, broughtIn);
-    if (brought) return brought;
-    if (!release) throw new Error(`theme ${version} of this project is not installed on the server`);
-    return { version, overlays: { theme: release.theme, brand: release.brand ?? join(config.repoRoot, 'brand') } };
-  }
-  return {
-    version: config.currentThemeVersion,
-    overlays: {
-      theme: join(config.repoRoot, 'theme'),
-      brand: join(config.repoRoot, 'brand'),
-    },
-  };
-}
+export const resolveTheme = (config: ServerConfig): ResolvedTheme => ({
+  version: config.currentThemeVersion,
+  overlays: { theme: join(config.repoRoot, 'theme'), brand: join(config.repoRoot, 'brand') },
+});
 
 const themeListings = new Map<string, Promise<Map<string, string>>>();
 const themeFingerprints = new Map<string, Promise<string>>();
@@ -288,7 +266,15 @@ export function previewThemeMigration(html: string): { nextHtml: string; hits: M
 }
 
 export function writeProjectMeta(root: string, meta: ProjectMeta): void {
-  writeSafeProjectFileSync(root, 'project.json', JSON.stringify(meta, null, 2) + '\n', { allowMeta: true });
+  writeSafeProjectFileSync(root, 'project.json', JSON.stringify({ ...storedMeta(root), ...meta }, null, 2) + '\n', { allowMeta: true });
+}
+
+function storedMeta(root: string): object {
+  try {
+    return JSON.parse(readOwnFile(join(root, 'project.json')));
+  } catch {
+    return {};
+  }
 }
 
 const upgrading = new WeakSet<ProjectSession>();

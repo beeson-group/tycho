@@ -497,7 +497,7 @@ function verifier(t, checkMs, thumbnailMs) {
   const session = { root: join(base, 'talk'), authority: { text: '', version: '' } };
   mkdirSync(session.root);
   writeFileSync(join(session.root, 'tex.js'), '');
-  const verify = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session), themeIn: (_dir, version) => resolveTheme(config, version) }, () => {}, undefined, undefined, checkMs, thumbnailMs);
+  const verify = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session), theme: resolveTheme(config) }, () => {}, undefined, undefined, checkMs, thumbnailMs);
   t.after(() => verify.close());
   const check = (text, version) => {
     session.authority = { text, version };

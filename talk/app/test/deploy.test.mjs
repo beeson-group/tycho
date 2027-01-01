@@ -246,16 +246,13 @@ test('a failed health check writes the agents of the previous checkout back and 
   assert.match(s.lines.join('\n'), /previous checkout/);
 });
 
-test('a project pinned to the previous version resolves to the installed release after a deploy', async (t) => {
+test('a project that names the previous version opens with the newest theme after a deploy', async (t) => {
   const s = await setup(t);
   const config = loadConfig({ TYCHO_TALK_DEV_AUTH: '1' }, { repoRoot: s.current, dataDir: s.dataDir });
-  assert.throws(() => resolveTheme(config, '0.9.0-beta.2'), /not installed/);
   assert.equal(await s.run(), 0, s.lines.join('\n'));
-  const resolved = resolveTheme(config, '0.9.0-beta.2');
-  assert.equal(resolved.version, '0.9.0-beta.2');
-  assert.equal(resolved.overlays.theme, realpathSync(join(s.themesDir, '0.9.0-beta.2', 'theme')));
-  assert.equal(resolved.overlays.brand, realpathSync(join(s.themesDir, '0.9.0-beta.2', 'brand')));
-  assert.equal(config.currentThemeVersion, '0.9.0-beta.3');
+  const resolved = resolveTheme(config);
+  assert.equal(resolved.version, '0.9.0-beta.3');
+  assert.equal(resolved.overlays.theme, realpathSync(join(s.current, 'theme')));
 });
 
 test('a deploy refreshes the release of the version that it serves, and keeps the releases of other versions byte for byte', async (t) => {

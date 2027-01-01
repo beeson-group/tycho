@@ -619,7 +619,6 @@ export async function startAppServer(
       }
     }
     const themeVersion = folder.themeVersion ?? config.currentThemeVersion;
-    pool.themeIn(folder.dir, themeVersion);
     const slug = `${cleanStem(folder.title, 'talk')}-${randomBytes(3).toString('hex')}`;
     const project = await store.createProject(tokenHash, { slug, title: folder.title.slice(0, MAX_TITLE), kind: folder.kind, themeVersion });
     if (known) pool.renameJournal(known, project.id);
@@ -647,13 +646,10 @@ export async function startAppServer(
   const gitAutoBackup = new GitAutoBackup(config, pool, { list: () => store.listScheduledBackups(), one: (id) => store.scheduledBackup(id) }, pinTheme, log);
   const verifier = new WarmVerifier(config, pool, log, undefined, undefined, undefined, undefined, options.launchBrowser);
   const logoFiles = new LogoFiles(join(config.dataDir, 'logos'));
-  const themeOf = (root: string, themeVersion: string): Promise<string> =>
-    Promise.resolve()
-      .then(() => themeFingerprint(pool.themeIn(root, themeVersion).overlays))
-      .catch(() => themeVersion);
+  const themeOf = (): Promise<string> => themeFingerprint(pool.theme.overlays).catch(() => config.currentThemeVersion);
   const talkAt = async (id: string, themeVersion: string): Promise<Talk> => {
     const root = pool.projectDir(id);
-    return { id, root, themeVersion, theme: await themeOf(root, themeVersion), poster: readProjectMeta(root)?.kind === 'poster' };
+    return { id, root, themeVersion, theme: await themeOf(), poster: readProjectMeta(root)?.kind === 'poster' };
   };
   let requested = -Infinity;
   const thumbs = new Thumbs(
@@ -903,7 +899,7 @@ export async function startAppServer(
 
     if (path === '/api/template/thumb' && method === 'GET') {
       const root = templateDir();
-      const talk = { id: 'template', root, themeVersion: config.currentThemeVersion, theme: await themeOf(root, config.currentThemeVersion), poster: false };
+      const talk = { id: 'template', root, themeVersion: config.currentThemeVersion, theme: await themeOf(), poster: false };
       writeThumb(req, res, url, thumbs.coverPicture(talk, modeOf(url), ''));
       return;
     }
@@ -1232,7 +1228,7 @@ export async function startAppServer(
       }
 
       if ((sub === 'theme' || sub.startsWith('theme/')) && method === 'GET') {
-        const theme = pool.themeIn(dir, project.themeVersion);
+        const theme = pool.theme;
         const files = new Map([...(await themeFiles(theme.overlays)), ['styles/beeson-tikz.sty', STYLE]]);
         if (sub === 'theme') {
           writeJson(res, 200, { version: theme.version, files: [...files.keys()] });
@@ -1507,7 +1503,7 @@ export async function startAppServer(
           }
           let themeCss: string | undefined;
           try {
-            themeCss = join(pool.themeIn(pool.projectDir(sourceAccess.project.id), sourceAccess.project.themeVersion).overlays.theme, 'beeson.css');
+            themeCss = join(pool.theme.overlays.theme, 'beeson.css');
           } catch {
             themeCss = undefined;
           }

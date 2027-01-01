@@ -1335,8 +1335,6 @@ test('the migration leaves strings, other scripts, and inherited keys alone, and
   mkdirSync(linked, { recursive: true });
   symlinkSync(join(REPO_ROOT, 'theme'), join(linked, 'theme'));
   assert.deepEqual(listThemeVersions(config).sort(), [config.currentThemeVersion, 'test-1'].sort());
-  assert.throws(() => resolveTheme(config, 'test-2'), /not installed/);
-  assert.throws(() => resolveTheme(config, 'removed-9'), /not installed/);
 
   const base = running.url;
   const owner = await signIn(base, 'claudio');
@@ -1365,7 +1363,11 @@ test('the migration leaves strings, other scripts, and inherited keys alone, and
   assert.equal(upgraded.status, 200);
   assert.equal(JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8')).themeVersion, 'test-1');
   rmSync(release, { recursive: true });
-  assert.equal((await jsonReq(base, `/p/${project.id}/index.html`, { cookie: owner.cookie })).status, 400);
+  const opened = await fetch(`${base}/p/${project.id}/index.html`, { headers: { Cookie: owner.cookie } });
+  assert.equal(opened.status, 200);
+  const css = await fetch(`${base}/p/${project.id}/theme/beeson.css`, { headers: { Cookie: owner.cookie } });
+  assert.equal(await css.text(), readFileSync(join(REPO_ROOT, 'theme', 'beeson.css'), 'utf8'));
+  assert.equal(JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8')).themeVersion, 'test-1');
 });
 
 test('the migration renames custom properties only where declared or referenced, and a failed upgrade restores the store, tex.js, and the history', async (t) => {

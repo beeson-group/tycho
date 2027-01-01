@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { createServer, Server } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -143,37 +143,26 @@ test('Open Folder… takes a folder as it is, once', { timeout: 60_000 }, async 
   assert.equal((await talks()).length, 2);
 });
 
-test('a folder with another theme is served with the theme that it contains, which no other talk gets', { timeout: 60_000 }, async (t) => {
-  const { app, dataDir, talks } = await boot(t);
+test('a folder that names another version is opened with the newest theme, and nothing in it is changed', { timeout: 60_000 }, async (t) => {
+  const { app, talks } = await boot(t);
   const place = folder(t);
-  const pinned = (name, css) => {
-    const dir = talkIn(place, name, { kind: 'talk', themeVersion: '0.1.0', title: name });
-    if (css === undefined) return dir;
-    mkdirSync(join(dir, 'theme'));
-    writeFileSync(join(dir, 'theme', '.version'), '0.1.0\n');
-    writeFileSync(join(dir, 'theme', 'beeson.css'), css);
-    return dir;
-  };
-  const open = (dir) => app.post('/api/device/open', { folder: dir });
-  const cssOf = async (id) => (await app.get(`/api/projects/${id}/theme/theme/beeson.css`)).text;
-  const first = await open(pinned('first', 'first {}'));
-  assert.equal(first.status, 200, first.text);
-  const bare = pinned('bare');
-  const refused = await open(bare);
-  assert.equal(refused.status, 400);
-  assert.match(refused.data.error, /theme 0\.1\.0/);
-  symlinkSync(join(place, 'first', 'theme'), join(bare, 'theme'));
-  assert.equal((await open(bare)).status, 400);
-  const second = await open(pinned('second', 'second {}'));
-  assert.deepEqual([await cssOf(first.data.id), await cssOf(second.data.id)], ['first {}', 'second {}']);
-  assert.equal(existsSync(join(dataDir, 'themes')), false);
-  assert.ok(!(await app.get('/api/config')).data.availableThemeVersions.includes('0.1.0'));
-  assert.equal((await app.post(`/api/projects/${second.data.id}/move`, { to: folder(t) })).status, 200);
-  assert.equal(await cssOf(second.data.id), 'second {}');
-  const copy = await app.post(`/api/projects/${second.data.id}/duplicate`, { title: 'Copy' });
-  assert.equal(copy.status, 201, copy.text);
-  assert.equal(await cssOf(copy.data.project.id), 'second {}');
-  assert.deepEqual((await talks()).map((p) => p.themeVersion), ['0.1.0', '0.1.0', '0.1.0']);
+  const newest = readFileSync(join(REPO_ROOT, 'theme', 'beeson.css'), 'utf8');
+  const named = (name, themeVersion) => talkIn(place, name, { kind: 'talk', themeVersion, title: name, quiz: 1 });
+  const brought = named('brought', '0.1.0');
+  mkdirSync(join(brought, 'theme'));
+  writeFileSync(join(brought, 'theme', '.version'), '0.1.0\n');
+  writeFileSync(join(brought, 'theme', 'beeson.css'), 'brought {}');
+  for (const dir of [named('earlier', '0.1.0'), named('later', '99.0.0'), brought]) {
+    const kept = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name));
+    const contents = () => kept.map((file) => readFileSync(file, 'utf8'));
+    const before = contents();
+    const opened = await app.post('/api/device/open', { folder: dir });
+    assert.equal(opened.status, 200, opened.text);
+    assert.equal((await app.get(`/api/projects/${opened.data.id}/theme/theme/beeson.css`)).text, newest);
+    assert.equal((await app.get(`/api/projects/${opened.data.id}/files/index.html`)).status, 200);
+    assert.deepEqual(contents(), before);
+  }
+  assert.deepEqual((await talks()).map((p) => p.themeVersion).sort(), ['0.1.0', '0.1.0', '99.0.0']);
 });
 
 test('Move To… moves the folder with every file, and the talk is edited from its new place', { timeout: 60_000 }, async (t) => {

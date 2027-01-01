@@ -54,16 +54,8 @@ export class ProjectPool {
     return projectFolder(join(this.config.dataDir, 'projects'), projectId);
   }
 
-  themeIn(dir: string, themeVersion: string): ResolvedTheme {
-    return resolveTheme(this.config, themeVersion, this.device && dir);
-  }
-
-  themeFor(dir: string, themeVersion: string): string {
-    try {
-      return this.themeIn(dir, themeVersion).version;
-    } catch {
-      return this.config.currentThemeVersion;
-    }
+  get theme(): ResolvedTheme {
+    return resolveTheme(this.config);
   }
 
   newProjectDir(projectId: string, title: string): string {
@@ -199,7 +191,7 @@ export class ProjectPool {
       if (current && current.themeVersion === themeVersion) return found(current);
       const root = this.projectDir(projectId);
       if (!existsSync(join(root, 'index.html'))) throw new Error('project not found');
-      const resolved = this.themeIn(root, themeVersion);
+      const resolved = this.theme;
       const fingerprint = await themeFingerprint(resolved.overlays);
       if (current) {
         await this.drained(projectId);

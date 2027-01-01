@@ -10,13 +10,13 @@ export const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..');
 
 export function folder(t, name = 'tycho-device-') {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), name)));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   return dir;
 }
 
 export function ask(port, path, { method = 'GET', headers = {}, body } = {}) {
   return new Promise((done, fail) => {
-    const req = request({ host: '127.0.0.1', port, path, method, headers }, (res) => {
+    const req = request({ host: '127.0.0.1', port, path, method, headers, agent: false }, (res) => {
       const parts = [];
       res.on('data', (part) => parts.push(part));
       res.on('end', () => {

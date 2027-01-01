@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { folder } from './device.mjs';
@@ -38,14 +38,17 @@ export function computer(t, { git = true } = {}) {
       .map(([key, value]) => `'${key}=${value}'`)
       .join(' ')} GIT_DIR=/nowhere GIT_INDEX_FILE=/nowhere /bin/sh -c "$2"`,
   );
-  const was = process.env.SHELL;
-  process.env.SHELL = shell;
-  t.after(() => void (was === undefined ? delete process.env.SHELL : (process.env.SHELL = was)));
+  for (const [name, value] of Object.entries({ SHELL: shell, GIT_CONFIG_GLOBAL: join(home, '.gitconfig'), GIT_CONFIG_NOSYSTEM: '1' })) {
+    const was = process.env[name];
+    process.env[name] = value;
+    t.after(() => void (was === undefined ? delete process.env[name] : (process.env[name] = was)));
+  }
   const run = (cwd, ...args) => execFileSync(GIT, args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   return {
     root,
     home,
     bin,
+    remotes,
     env,
     GIT,
     git: run,
@@ -59,6 +62,15 @@ export function computer(t, { git = true } = {}) {
         .map(([locks, asks, ...args]) => ({ locks, asks, args: args.slice(0, -1) })),
     forget: () => rmSync(log, { force: true }),
     justBefore: (command, ...lines) => program(before, `case " $* " in *" ${command} "*) rm '${before}';; *) exit 0;; esac`, `export GIT='${GIT}'`, ...lines),
+    insideApp: (name = 'app') => {
+      const resources = join(root, name);
+      const git = program(join(resources, 'git', 'git'), `printf '%s\\036' "$*" >> '${log}'`, `exec '${GIT}' "$@"`);
+      mkdirSync(join(resources, 'git', 'templates'));
+      for (const helper of ['git-remote-http', 'git-remote-https', 'git-upload-pack', 'git-receive-pack']) symlinkSync(join(dirname(GIT), helper), join(resources, 'git', helper));
+      process.resourcesPath = resources;
+      t.after(() => void delete process.resourcesPath);
+      return git;
+    },
     remote: (repo) => {
       const dir = join(remotes, `${repo}.git`);
       run(root, 'init', '-q', '--bare', '-b', 'main', dir);

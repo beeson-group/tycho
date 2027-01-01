@@ -82,17 +82,32 @@ export function redact(text: string): string {
     .replace(/(authorization:\s*(?:basic|bearer|token)\s+)[A-Za-z0-9+/=._-]+/gi, '$1***');
 }
 
+export type GitHubAccount = { login: string; name: string; email: string; token: string };
+export type SignedIn = () => Promise<GitHubAccount | null>;
+
+const nobody: SignedIn = async () => null;
 let own: DeviceGit | null = null;
+let signedIn = nobody;
 const automatic = new AsyncLocalStorage<{ config: string[]; message: string }>();
 
-export const useGit = (git: DeviceGit | null): void => void (own = git);
+export function useGit(git: DeviceGit | null, github: SignedIn = nobody): void {
+  own = git;
+  signedIn = github;
+}
 
 const OWN_ENV = { GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'en_US.UTF-8', LANGUAGE: 'en' };
 const OWN_CONFIG = ['-c', 'log.showSignature=false', '-c', 'user.useConfigOnly=true'];
+const INSIDE_CONFIG = [
+  'credential.helper=',
+  'filter.lfs.process=',
+  'filter.lfs.required=false',
+  ...['git@github.com:', 'ssh://git@github.com/'].map((address) => `url.https://github.com/.insteadOf=${address}`),
+].flatMap((setting) => ['-c', setting]);
+const NEVER_STALLS = { GIT_HTTP_LOW_SPEED_LIMIT: '1', GIT_HTTP_LOW_SPEED_TIME: '60' };
 const NEVER_ASKS = { GCM_INTERACTIVE: 'never', SSH_ASKPASS_REQUIRE: 'never', GIT_ASKPASS: '' };
 
 export function gitEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  if (own) return { ...own.env, ...OWN_ENV, ...(automatic.getStore() ? NEVER_ASKS : {}), ...extra };
+  if (own) return { ...NEVER_STALLS, ...own.env, ...OWN_ENV, ...(own.inside || automatic.getStore() ? NEVER_ASKS : {}), ...extra };
   const env: NodeJS.ProcessEnv = {};
   for (const key of ENV_KEYS) if (process.env[key] !== undefined) env[key] = process.env[key];
   return {
@@ -107,11 +122,25 @@ export function gitEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   };
 }
 
-const identity = (name: string, email: string): Record<string, string> =>
-  own ? {} : { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_COMMITTER_NAME: name, GIT_COMMITTER_EMAIL: email };
+const asPerson = (name: string, email: string): Record<string, string> => ({
+  GIT_AUTHOR_NAME: name,
+  GIT_AUTHOR_EMAIL: email,
+  GIT_COMMITTER_NAME: name,
+  GIT_COMMITTER_EMAIL: email,
+});
+
+async function identity(dir: string, name: string, email: string): Promise<Record<string, string>> {
+  if (!own) return asPerson(name, email);
+  const account = await signedIn();
+  if (!account) return {};
+  return runGit(dir, ['var', 'GIT_AUTHOR_IDENT']).then(
+    () => ({}),
+    () => asPerson(account.name || account.login, account.email),
+  );
+}
 
 const commandOf = (cwd: string, args: string[], extra?: Record<string, string>) =>
-  [own?.file ?? 'git', [...(own ? OWN_CONFIG : []), ...(automatic.getStore()?.config ?? []), ...args], { cwd, env: gitEnv(extra), windowsHide: true }] as const;
+  [own?.file ?? 'git', [...(own ? OWN_CONFIG : []), ...(own?.inside ? INSIDE_CONFIG : []), ...(automatic.getStore()?.config ?? []), ...args], { cwd, env: gitEnv(extra), windowsHide: true }] as const;
 
 async function runGit(cwd: string, args: string[], extra: Record<string, string> = {}, signal?: AbortSignal): Promise<{ stdout: string; stderr: string }> {
   const [file, all, options] = commandOf(cwd, args, extra);
@@ -252,7 +281,7 @@ export async function authorizeRepoLink(config: ServerConfig, repo: string, user
 
 async function defaultBranchOf(config: ServerConfig, repo: string, dir: string): Promise<{ repo: string; branch: string }> {
   if (own) {
-    const { stdout } = await runGit(dir, ['ls-remote', '--symref', '--', remoteUrlFor(config, repo), 'HEAD']);
+    const { stdout } = await runGit(dir, ['ls-remote', '--symref', '--', remoteUrlFor(config, repo), 'HEAD'], await ownAccess(config));
     return { repo, branch: ((await gitHead(dir)) && (await headBranch(dir))) || /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(stdout)?.[1] || 'main' };
   }
   const token = await mintInstallationToken(config, repo);
@@ -287,21 +316,41 @@ async function orgToken(config: ServerConfig, org: string): Promise<string> {
   return (await installationToken(config, await installationOf(config, org, `orgs/${encodeURIComponent(org)}`))).token;
 }
 
-export async function listRepositories(config: ServerConfig, user: GitActor, query: string): Promise<{ owner: string; repositories: Repository[] }> {
-  const orgs = orgsOf(config);
-  if (!orgs.length) return { owner: own ? '' : user.login, repositories: [] };
+type Listed = { full_name?: string; pushed_at?: string | null; private?: boolean; archived?: boolean; permissions?: { push?: boolean } };
+
+function matching(listed: Listed[], query: string): Repository[] {
   const wanted = query.trim().toLowerCase();
+  return listed.flatMap(({ full_name: repo, pushed_at: pushed, private: hidden, archived }) =>
+    repo && REPO_SLUG.test(repo) && !archived && repo.toLowerCase().includes(wanted) ? [{ repo, time: Date.parse(pushed ?? '') || 0, private: !!hidden }] : [],
+  );
+}
+
+export async function ownRepositories(config: ServerConfig, need: Access, query: string): Promise<{ owner: string; repositories: Repository[] }> {
+  const account = await signedIn();
+  if (!account) return { owner: '', repositories: [] };
+  const repositories: Repository[] = [];
+  for (let page = 1; page <= 10 && repositories.length < SHOWN_REPOSITORIES; page++) {
+    const res = await fetch(`${config.githubApiBase}/user/repos?sort=pushed&per_page=100&page=${page}`, { headers: apiHeaders(`Bearer ${account.token}`) });
+    if (!res.ok) throw new GitError(`GitHub could not list the repositories of ${account.login} (${res.status})`, 502);
+    const listed = (await res.json()) as Listed[];
+    repositories.push(...matching(need === 'write' ? listed.filter((r) => r.permissions?.push) : listed, query));
+    if (listed.length < 100) break;
+  }
+  return { owner: account.login, repositories: repositories.slice(0, SHOWN_REPOSITORIES) };
+}
+
+export async function listRepositories(config: ServerConfig, user: GitActor, query: string): Promise<{ owner: string; repositories: Repository[] }> {
+  if (own) return ownRepositories(config, 'write', query);
+  const orgs = orgsOf(config);
+  if (!orgs.length) return { owner: user.login, repositories: [] };
   const found = new Map<string, Repository & { token: string }>();
   for (const org of config.githubAppInstallationId ? orgs.slice(0, 1) : orgs) {
     const token = await orgToken(config, org);
     for (let page = 1; page <= 10; page++) {
       const res = await fetch(`${config.githubApiBase}/installation/repositories?per_page=100&page=${page}`, { headers: apiHeaders(`Bearer ${token}`) });
       if (!res.ok) throw new GitError(`GitHub could not list the repositories of ${org} (${res.status})`, 502);
-      const listed = ((await res.json()) as { repositories?: { full_name?: string; pushed_at?: string | null; private?: boolean; archived?: boolean }[] }).repositories ?? [];
-      for (const { full_name: repo, pushed_at: pushed, private: hidden, archived } of listed) {
-        if (!repo || !REPO_SLUG.test(repo) || archived || !orgs.some((o) => o.toLowerCase() === repo.split('/')[0].toLowerCase())) continue;
-        if (repo.toLowerCase().includes(wanted)) found.set(repo, { repo, time: Date.parse(pushed ?? '') || 0, private: !!hidden, token });
-      }
+      const listed = ((await res.json()) as { repositories?: Listed[] }).repositories ?? [];
+      for (const r of matching(listed, query)) if (orgs.some((o) => sameRepo(o, r.repo.split('/')[0]))) found.set(r.repo, { ...r, token });
       if (listed.length < 100) break;
     }
   }
@@ -347,25 +396,27 @@ function remoteUrlFor(config: ServerConfig, repo: string): string {
   return parsed.isLocal ? parsed.normalized : `${config.githubHost}/${parsed.normalized}.git`;
 }
 
+const withToken = (config: ServerConfig, token: string): Record<string, string> => ({
+  GIT_CONFIG_COUNT: '1',
+  GIT_CONFIG_KEY_0: `http.${config.githubHost}/.extraheader`,
+  GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`, 'utf8').toString('base64')}`,
+});
+
+async function ownAccess(config: ServerConfig): Promise<Record<string, string>> {
+  const account = own?.inside ? await signedIn() : null;
+  return account ? withToken(config, account.token) : {};
+}
+
 async function transportEnv(dir: string, config: ServerConfig, repo: string, extra: Record<string, string> = {}): Promise<Record<string, string>> {
-  if (own) return extra;
+  if (own) return { ...extra, ...(await ownAccess(config)) };
   const expected = remoteUrlFor(config, repo);
   const actual = await runGit(dir, ['remote', 'get-url', 'origin']).then(
     (r) => r.stdout.trim(),
     () => null,
   );
   if (actual !== expected) throw new GitError('the remote of this project does not match its link, link the repository again', 409);
-  const env: Record<string, string> = { ...extra };
-  if (REPO_SLUG.test(repo)) {
-    const token = await mintInstallationToken(config, repo);
-    if (token) {
-      const basic = Buffer.from(`x-access-token:${token}`, 'utf8').toString('base64');
-      env.GIT_CONFIG_COUNT = '1';
-      env.GIT_CONFIG_KEY_0 = `http.${config.githubHost}/.extraheader`;
-      env.GIT_CONFIG_VALUE_0 = `AUTHORIZATION: basic ${basic}`;
-    }
-  }
-  return env;
+  const token = REPO_SLUG.test(repo) ? await mintInstallationToken(config, repo) : null;
+  return token ? { ...extra, ...withToken(config, token) } : extra;
 }
 
 export function ensureProjectGitignore(dir: string): void {
@@ -460,7 +511,7 @@ export async function linkGitRepo(dir: string, config: ServerConfig, repo: strin
 }
 
 export async function cloneRepo(config: ServerConfig, repo: string, dir: string, signal: AbortSignal): Promise<void> {
-  await runGit(dir, ['clone', '-q', '--origin', 'origin', '--', remoteUrlFor(config, repo), '.'], {}, signal);
+  await runGit(dir, ['clone', '-q', '--origin', 'origin', '--', remoteUrlFor(config, repo), '.'], await ownAccess(config), signal);
 }
 
 const unrelatedHistory = (branch: string) =>
@@ -848,7 +899,26 @@ async function commitStaged(dir: string, deck: Buffer | null, message: string, e
   return true;
 }
 
-async function commitAside(dir: string, deck: Buffer | null, message: string): Promise<boolean> {
+const POINTER = '^version https://git-lfs.github.com/spec/v1$';
+
+async function keepPointers(dir: string, before: string, env: Record<string, string>): Promise<void> {
+  const list = (args: string[], more = {}) =>
+    runGit(dir, args, { ...env, ...more }).then(
+      (r) => r.stdout.split('\0').filter(Boolean),
+      () => [],
+    );
+  const tracked = new Set(await list(['ls-files', '-z', '--', ':(attr:filter=lfs)']));
+  if (!tracked.size) return;
+  const changed = (await list(['diff', '--cached', '--name-only', '--no-renames', '--diff-filter=M', '-z', before])).filter((path) => tracked.has(path));
+  if (!changed.length) return;
+  const literal = { GIT_LITERAL_PATHSPECS: '1' };
+  const pointers = async (...at: string[]) => (await list(['grep', '-l', '-z', '-e', POINTER, ...at, '--', ...changed], literal)).map((name) => name.slice(name.startsWith(`${before}:`) ? before.length + 1 : 0));
+  const kept = new Set(await pointers('--cached'));
+  const lost = (await pointers(before)).filter((path) => !kept.has(path));
+  if (lost.length) await runGit(dir, ['reset', '-q', '--', ...lost], { ...env, ...literal });
+}
+
+async function commitAside(dir: string, deck: Buffer | null, message: string, person: Record<string, string>): Promise<boolean> {
   const head = await gitHead(dir);
   const before = head ?? EMPTY_TREE;
   const index = resolve(dir, (await runGit(dir, ['rev-parse', '--git-path', 'index'])).stdout.trim());
@@ -858,10 +928,11 @@ async function commitAside(dir: string, deck: Buffer | null, message: string): P
     if (existsSync(index)) copyIndex(index, copy);
     if (await indexInUse(dir, env)) throw new GitError('the backup was stopped, since something is staged', 409);
     await stageAllowed(dir, env);
+    await keepPointers(dir, before, env);
     if (deck) await stageDeckSnapshot(dir, deck, env);
     const tree = (await runGit(dir, ['write-tree'], env)).stdout.trim();
     if (tree === (await refAt(dir, `${before}^{tree}`))) return false;
-    const commit = (await runGit(dir, ['commit-tree', tree, ...(head ? ['-p', head] : []), '-m', message])).stdout.trim();
+    const commit = (await runGit(dir, ['commit-tree', tree, ...(head ? ['-p', head] : []), '-m', message], person)).stdout.trim();
     await runGit(dir, ['read-tree', '-i', '-m', before, commit]);
     try {
       await runGit(dir, ['update-ref', '-m', `commit: ${message.split('\n')[0]}`, 'HEAD', commit, head ?? '0'.repeat(commit.length)]);
@@ -901,10 +972,11 @@ export async function gitCommit(
   const subject = options.message.trim() || `Update slides (${minuteOf(Date.now())})`;
   const trailers = [...(options.agent ? [`${AGENT_TRAILER}: ${options.agent}`] : []), ...coAuthors.map((c) => `Co-authored-by: ${c.name} <${c.email}>`)];
   const message = trailers.length ? `${subject}\n\n${trailers.join('\n')}` : subject;
+  const env = await identity(dir, options.authorName, options.authorEmail);
   const committed =
     own && automatic.getStore()
-      ? await commitAside(dir, deck, message)
-      : await commitStaged(dir, deck, message, identity(options.authorName, options.authorEmail));
+      ? await commitAside(dir, deck, message, env)
+      : await commitStaged(dir, deck, message, env);
   const sha = await gitHead(dir);
   if (!committed) return { committed, sha, message: 'Nothing to commit', coAuthors: [] };
   recordCommitCursor(dir, nextCursor);
@@ -981,7 +1053,7 @@ export async function gitOfflineBranch(
       await runGit(dir, ['update-index', '--add', '--cacheinfo', `100644,${blob},${f.path}`], env);
     }
     const tree = (await runGit(dir, ['write-tree'], env)).stdout.trim();
-    const sha = (await runGit(dir, ['commit-tree', tree, '-p', options.start, '-m', `Offline edits of ${options.authorName}`], identity(options.authorName, options.authorEmail))).stdout.trim();
+    const sha = (await runGit(dir, ['commit-tree', tree, '-p', options.start, '-m', `Offline edits of ${options.authorName}`], await identity(dir, options.authorName, options.authorEmail))).stdout.trim();
     const transport = await transportEnv(dir, config, options.repo);
     try {
       await runGit(dir, ['push', `--force-with-lease=refs/heads/${branch}:`, 'origin', `${sha}:refs/heads/${branch}`], transport);
@@ -1195,7 +1267,7 @@ export async function gitPullSafe(
   const safeBranch = await validateBranchName(options.branch);
   if (!existsSync(join(dir, '.git'))) return { status: 'no-remote', branch: safeBranch, message: 'Git repository is not initialized' };
   await flushSession(options.session);
-  const env = await transportEnv(dir, config, options.repo, identity(options.authorName, options.authorEmail));
+  const env = await transportEnv(dir, config, options.repo, await identity(dir, options.authorName, options.authorEmail));
   if (!(await fetchBranch(dir, config, options.repo, safeBranch))) {
     return { status: 'up-to-date', branch: safeBranch, message: `Remote branch ${safeBranch} does not exist yet` };
   }

@@ -5,6 +5,7 @@ import { loadConfig } from './config.ts';
 import { Device } from './device.ts';
 import { startAppServer, type RunningAppServer } from './http.ts';
 import { FileStore, hashToken } from './store.ts';
+import type { SignedIn } from './git.ts';
 import type { LaunchBrowser } from './verify.ts';
 
 export type DevicePorts = { home: number; decks: number };
@@ -21,7 +22,14 @@ function lastPorts(file: string): Partial<DevicePorts> {
   }
 }
 
-export async function startDeviceServer(options: { dataDir: string; repoRoot: string; userName: string; log?: (message: string) => void; launchBrowser?: LaunchBrowser }): Promise<DeviceServer> {
+export async function startDeviceServer(options: {
+  dataDir: string;
+  repoRoot: string;
+  userName: string;
+  github?: SignedIn;
+  log?: (message: string) => void;
+  launchBrowser?: LaunchBrowser;
+}): Promise<DeviceServer> {
   mkdirSync(options.dataDir, { recursive: true });
   const file = join(options.dataDir, 'ports.json');
   const last = lastPorts(file);
@@ -42,7 +50,8 @@ export async function startDeviceServer(options: { dataDir: string; repoRoot: st
   );
   const store = new FileStore(join(options.dataDir, 'store.json'));
   store.signInDevice(hashToken(session), options.userName);
-  const running = await startAppServer(config, { store, log: options.log, device: new Device(options.dataDir), key, launchBrowser: options.launchBrowser });
+  const { log, github, launchBrowser } = options;
+  const running = await startAppServer(config, { store, log, device: new Device(options.dataDir), github, key, launchBrowser });
   const ports = { home: running.port, decks: running.deckPort! };
   writeFileSync(file, `${JSON.stringify(ports)}\n`);
   return { running, origin: `http://app.tycho.localhost:${ports.home}`, decks: running.deckOrigin!, key, session, ports };

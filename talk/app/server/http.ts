@@ -58,7 +58,7 @@ import {
   writeProjectFile,
 } from './files.ts';
 import { findGit } from './device-git.ts';
-import { authorizeRepoLink, cloneRepo, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitInProgress, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, linkGitRepo, linkTarget, listRepositories, redact, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult } from './git.ts';
+import { authorizeRepoLink, cloneRepo, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitInProgress, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, linkGitRepo, linkTarget, listRepositories, ownRepositories, redact, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult, type SignedIn } from './git.ts';
 import { APP_KEY_HEADER } from './key.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { ProjectPool } from './pool.ts';
@@ -464,7 +464,7 @@ function writeThumb(req: IncomingMessage, res: ServerResponse, url: URL, thumb: 
 
 export async function startAppServer(
   config: ServerConfig,
-  options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants; device?: Device; key?: string; launchBrowser?: LaunchBrowser } = {},
+  options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants; device?: Device; github?: SignedIn; key?: string; launchBrowser?: LaunchBrowser } = {},
 ): Promise<RunningAppServer> {
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const store = options.store ?? createStore(config.convexUrl, config.internalSecret, config.dataDir);
@@ -623,7 +623,7 @@ export async function startAppServer(
   }
 
   let gitFound: Promise<boolean> | null = null;
-  const hasGit = async () => !device || (gitFound ??= findGit().then((git) => (useGit(git), !!git)));
+  const hasGit = async () => !device || (gitFound ??= findGit().then((git) => (useGit(git, options.github), !!git)));
   const bound = async <T extends { githubRepo?: string; githubBranch?: string }>(project: T, dir: string): Promise<T> =>
     device ? { ...project, ...(await gitBinding(dir, project.githubBranch)) } : project;
   const schedules: BackupSchedules = {
@@ -955,6 +955,11 @@ export async function startAppServer(
     if (device && path === '/api/device/open' && method === 'POST') {
       const folder = readTalkFolder(String((await readJsonBody(req)).folder ?? ''));
       writeJson(res, 200, { id: await withFileLock('opened folders', () => openFolder(device, auth.tokenHash, folder)) });
+      return;
+    }
+
+    if (device && path === '/api/device/repositories' && method === 'GET') {
+      writeJson(res, 200, (await hasGit()) ? await ownRepositories(config, 'read', url.searchParams.get('q') ?? '') : { owner: '', repositories: [] });
       return;
     }
 

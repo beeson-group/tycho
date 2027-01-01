@@ -4,7 +4,7 @@ import { userInfo } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 
-export type DeviceGit = { file: string; env: NodeJS.ProcessEnv };
+export type DeviceGit = { file: string; env: NodeJS.ProcessEnv; inside?: boolean };
 
 const MARK = 'tycho-talk-environment';
 const LIMIT_MS = 10_000;
@@ -63,11 +63,13 @@ export async function findGit({
   apple = '/usr/bin/git',
   xcodeSelect = '/usr/bin/xcode-select',
   limit = LIMIT_MS,
+  inside = join((process as { resourcesPath?: string }).resourcesPath ?? '', 'git'),
 } = {}): Promise<DeviceGit | null> {
   const env = await shellEnv(platform, limit);
+  const program = platform === 'win32' ? 'git.exe' : 'git';
   const path = env[Object.keys(env).find((name) => name.toUpperCase() === 'PATH') ?? ''] ?? '';
   for (const folder of path.split(delimiter).filter(isAbsolute)) {
-    let file = join(folder, platform === 'win32' ? 'git.exe' : 'git');
+    let file = join(folder, program);
     if (!existsSync(file)) continue;
     if (platform === 'darwin' && realpathSync(file) === apple) {
       const tools = await answer(xcodeSelect, ['-p']);
@@ -81,5 +83,6 @@ export async function findGit({
         .map(Number) ?? [];
     if (major > OLDEST[0]! || (major === OLDEST[0] && minor >= OLDEST[1]!)) return { file, env };
   }
-  return null;
+  const file = join(inside, program);
+  return existsSync(file) ? { file, env: { ...env, GIT_EXEC_PATH: inside, GIT_TEMPLATE_DIR: join(inside, 'templates') }, inside: true } : null;
 }

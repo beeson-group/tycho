@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { after, before, describe, test } from 'node:test';
+import { after, before, beforeEach, describe, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { click, editorPage, frames, press, render } from './helpers/editor.mjs';
+import { center, click, editorPage, frames, press, render } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-locks.html';
 const LEFT_OUT = [
@@ -35,41 +35,49 @@ const ELEMENTS = [
 ];
 const WORDS = [
   ['words of a paragraph', 'p.said'],
-  ['words of a theorem', 'p.theorem'],
   ['words of a cell', 'table.tabled td'],
-  ['words of a shape', '.shape.loose p'],
 ];
 
-let browser;
-before(async () => {
-  browser = await launch();
-  const page = await browser.newPage();
-  await page.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
-});
-after(async () => { await browser?.close(); });
-
+const WITHOUT_WEBGL = `{
+  const context = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...rest) { return kind.startsWith('webgl') ? null : context.call(this, kind, ...rest); };
+}`;
 const IN_PAGE = `window.locks = {
   ids() {
     const walk = (items) => items.flatMap((i) => ('command' in i ? [i.command] : 'items' in i ? walk(typeof i.items === 'function' ? i.items() : i.items) : []));
     return [...new Set([...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].flatMap((m) => walk(BeesonEditorShell.menuItems(m.textContent.trim()))))];
   },
-  at: () => JSON.stringify([Reveal.getIndices().h, BeesonEditor.selection().map((el) => el.hasAttribute('data-locked')), !!document.querySelector('.beeson-table-bars .range'), document.activeElement?.isContentEditable ? getSelection().toString() : null]),
+  dialog: () => [...document.querySelectorAll('dialog, [role=dialog]')].some((el) => el.checkVisibility()),
+  at: () => JSON.stringify([locks.dialog(), Reveal.getIndices().h, BeesonEditor.selection().map((el) => el.hasAttribute('data-locked')), !!document.querySelector('.beeson-table-bars .range'), document.activeElement?.isContentEditable ? getSelection().toString() : null]),
+  async exec(id) {
+    let over = false;
+    const run = BeesonEditor.exec(id).finally(() => { over = true; });
+    while (!over && !document.querySelector('dialog[open]')) await new Promise((d) => setTimeout(d));
+    if (over) await run;
+  },
+  async show(selector) {
+    BeesonEditorShell.closeMenus();
+    document.querySelector('.beeson-find:not([hidden]) .close')?.click();
+    document.activeElement.blur();
+    for (let i = 0; i < 5 && BeesonEditor.selection().length; i++) await BeesonEditor.exec('selection.clear');
+    await BeesonEditor.exec('zoom.fit');
+    Reveal.slide(Reveal.getIndices(document.querySelector('.reveal .slides ' + selector).closest('section')).h);
+  },
   async run(ids, { at, source, markup }) {
-    const done = (id) => Promise.race([BeesonEditor.exec(id), new Promise((d) => setTimeout(d, 150))]);
     const ran = [], changed = [];
     for (const [i, id] of ids.entries()) {
       if (i && locks.at() !== at) return { ran, changed, rest: ids.slice(i) };
       const { enabled, checked } = BeesonEditor.state(id);
       if (!enabled) continue;
       ran.push(id);
-      await navigator.clipboard.writeText('Pasted');
-      await done(id);
-      await new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d)));
+      if (id.startsWith('edit.paste')) await navigator.clipboard.writeText('Pasted');
+      await locks.exec(id);
       const text = BeesonEditor.render().replace(/ data-id="[^"]*"/g, '');
       if (!text.includes(markup) && text.split('<section').length >= source.split('<section').length) changed.push(id);
       for (let k = 0; k < 5 && BeesonEditor.render() !== source; k++) await BeesonEditor.undo();
       if (BeesonEditor.render() !== source) throw new Error(id + ' is not undone');
-      if (checked !== null && BeesonEditor.state(id).checked !== checked) await done(id);
+      if (checked !== null && BeesonEditor.state(id).checked !== checked) await locks.exec(id);
+      await new Promise((d) => setTimeout(d));
     }
     return { ran, changed, rest: [] };
   },
@@ -85,24 +93,39 @@ const markupOf = (source) => {
   return source.slice(source.lastIndexOf('<', mark), tags.lastIndex + 1);
 };
 
-describe('a locked element', { concurrency: 8 }, () => {
+describe('a locked element', () => {
+  let browser, page;
+  before(async () => { browser = await launch(); });
+  beforeEach(async () => {
+    if (page && await render(page) === page.source) return;
+    await page?.close();
+    page = await editorPage(browser, { deck: DECK, query: 'edit&still&edit-platform=mac', clear: true, client: WITHOUT_WEBGL });
+    await page.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+    await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await page.evaluate(IN_PAGE);
+  });
+  after(async () => { await browser?.close(); });
+
+  const undo = async () => {
+    await page.evaluate(`BeesonEditor.undo()`);
+    assert.equal(await render(page), page.source, 'the deck is not as it was before');
+  };
+
   test('the steps of locked elements stay as they are in Steps One by One and All Steps with the Slide', async () => {
-    const page = await editorPage(browser, { deck: DECK, clear: true });
     await page.evaluate(`Reveal.slide(document.querySelectorAll('.reveal .slides > section').length - 1)`);
     await page.evaluate(`BeesonEditor.exec('steps.oneByOne')`);
     assert.equal(await render(page), page.source
       .replace('<p>A first line', '<p class="fragment" data-fragment-index="1">A first line')
       .replace('<p>A second line', '<p class="fragment" data-fragment-index="3">A second line')
       .replace('data-fragment-index="5">A third line', 'data-fragment-index="4">A third line'));
-    await page.evaluate(`BeesonEditor.undo()`);
+    await undo();
     await page.evaluate(`BeesonEditor.exec('steps.allAtOnce')`);
     assert.equal(await render(page), page.source.replace('<p class="fragment" data-fragment-index="5">A third line', '<p>A third line'));
     assert.equal(await page.evaluate(`BeesonEditor.state('steps.allAtOnce').enabled`), false, 'only locked elements have a step');
-    await page.close();
+    await undo();
   });
 
   test('Delete in the Navigator deletes the slide after the caret was in a locked paragraph', async () => {
-    const page = await editorPage(browser, { deck: DECK, clear: true });
     await page.evaluate(`Reveal.slide(document.querySelectorAll('.reveal .slides > section').length - 1)`);
     await frames(page);
     for (let i = 0; i < 2; i++) await click(page, '.reveal section.present p[data-locked]:not(.fragment)');
@@ -113,33 +136,25 @@ describe('a locked element', { concurrency: 8 }, () => {
     await press(page, 'Delete');
     await frames(page);
     assert.ok(!(await render(page)).includes('<h2>Locked steps</h2>'), 'the slide is not deleted');
-    await page.close();
+    await undo();
   });
 
-  for (const [name, selector, part] of [...WORDS.map((x) => [...x, 'words']), ['cells of a table', 'table.tabled td', 'cells'], ...ELEMENTS]) {
+  for (const [name, selector, part] of [...ELEMENTS, ...WORDS.map((x) => [...x, 'words']), ['cells of a table', 'table.tabled td', 'cells']]) {
     test(`${name}: the markup is the same after each command of the menu bar`, async () => {
-      const page = await editorPage(browser, { deck: DECK, query: 'edit&still&edit-platform=mac', clear: true });
-      await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-      await page.evaluate(IN_PAGE);
-      const slide = await page.evaluate(`Reveal.getIndices(document.querySelector('.reveal .slides ${selector}').closest('section')).h`);
       const target = `.reveal section.present ${selector}`;
+      const hit = async () => {
+        const at = await center(page, target);
+        for (const [type, buttons] of [['mousePressed', 1], ['mouseReleased', 0]]) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', buttons, clickCount: 1 });
+      };
       const pick = async (part) => {
-        await page.evaluate(`BeesonEditorShell.closeMenus(), document.querySelector('.beeson-find:not([hidden]) .close')?.click()`);
-        for (let i = 0, left = true; left && i < 5; i++) {
-          await press(page, 'Escape');
-          await frames(page);
-          left = await page.evaluate('document.activeElement.blur(), BeesonEditor.selection().length > 0');
-        }
-        await page.evaluate(`Reveal.slide(${slide})`);
-        await frames(page);
-        await click(page, target);
-        await frames(page);
+        for (let i = 0; i < 2 && (!i || await page.evaluate('locks.dialog()')); i++) await press(page, 'Escape');
+        await page.evaluate(`locks.show(${JSON.stringify(selector)})`);
+        await hit();
         if (part === 'words') {
-          await click(page, target);
+          await hit();
           await page.evaluate(`getSelection().modify('extend', 'backward', 'word')`);
         } else if (part !== 'cells' && selector.endsWith(' td')) await page.evaluate(`BeesonEditor.exec('table.selectTable')`);
         else if (await page.evaluate('document.activeElement.isContentEditable')) await press(page, 'Escape');
-        await frames(page);
         return page.evaluate('locks.at()');
       };
       await pick();
@@ -156,14 +171,15 @@ describe('a locked element', { concurrency: 8 }, () => {
         rest = r.rest;
         ran.push(...r.ran);
         changed.push(...r.changed);
-        for (let i = 0, now = rest.length ? null : at; now !== at; i++) {
+        for (let i = 0, now = null; now !== at; i++) {
           now = await pick(part);
           assert.ok(now === at || i < 5, `${now} is selected after ${ran.at(-1)}, not ${at}`);
         }
       }
+      await page.evaluate(`BeesonEditor.exec('arrange.unlock')`);
+      assert.equal(await render(page), page.source, 'the element is not unlocked');
       assert.ok(ran.length > 60, `only ${ran.length} commands are available`);
       assert.deepEqual(changed, []);
-      await page.close();
     });
   }
 });

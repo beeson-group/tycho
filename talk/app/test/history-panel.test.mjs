@@ -1061,6 +1061,77 @@ test('a click on Resolve and a click on Commit and Sync are followed while the p
   await at.page.close();
 });
 
+async function pickedThenChanged(t, slides, change) {
+  const talk = await conflicted(t, slides);
+  await stopped(talk);
+  const at = await opened(talk, { script: `${FINDERS}${SLOW_PAGE}` });
+  const count = (n) => `${n} ${n === 1 ? 'conflict' : 'conflicts'}`;
+  await at.shows('Resolve', count(slides.mine.length));
+  await at.run(`${Q(MESSAGE)}.value = 'The review with Ben'`);
+  await at.run(`${Q(GO)}.click()`);
+  for (const n of slides.mine) {
+    await at.until(BOTH, 30_000, [`GitHub text ${n}`, `Current text ${n}`]);
+    await tap(at, `versionOf('Mine')`);
+  }
+  await at.shows('Commit and Sync', '', 'Merge origin/main into main');
+  const loadAgain = async (name) => {
+    await at.run(`(() => { const client = window.BeesonSession.client(); window.heard = false; client.on('history', () => (window.heard = true)); return client.transport.post('history/current/name', { token: client.token, name: '${name}' }); })()`);
+    await at.until('window.heard');
+  };
+  await at.page.evaluate(`window.holdAnswer('/git/status')`);
+  await loadAgain('Before the review');
+  await at.page.waitFor(`window.answersHeld('/git/status') === 1`, 15_000);
+  change(talk);
+  edit(talk, 'The text of slide 5', 'Text 5');
+  await settled(at, 'Text 5');
+  await stopped(talk);
+  await loadAgain('After the review');
+  await at.page.evaluate(`window.holdAnswer('/git/deck'); window.releaseAnswer('/git/status')`);
+  await at.page.waitFor(`window.answersHeld('/git/deck') === 1`, 15_000);
+  assert.equal(await at.run(`${Q(GO)}.textContent`), 'Commit and Sync');
+  assert.equal((await at.run(KINDS)).includes('C'), false);
+  const state = async () => [
+    await at.run(TEXT),
+    gitAs('Pia', talk.dir, ['rev-parse', 'HEAD']),
+    gitAs('Pia', talk.remote, ['rev-parse', 'main']),
+    (await talk.api('git/status')).data.conflicts?.slides.length,
+    await at.page.evaluate(`performance.getEntriesByType('resource').filter((e) => /\\/git\\/(resolve|commit)$/.test(e.name)).length`),
+  ];
+  const before = await state();
+  const opens = async (left, kinds, texts) => {
+    await at.page.evaluate(`window.releaseAnswer('/git/deck')`);
+    await at.until(`!${Q(GO)}.hasAttribute('aria-busy')`);
+    assert.deepEqual(await state(), before, 'something was written');
+    await at.shows('Resolve', count(left), 'Merge origin/main into main');
+    await at.until(BOTH, 30_000, texts);
+    assert.deepEqual(await at.run(PICKS), FREE);
+    assert.deepEqual(await at.run(KINDS), kinds);
+    assert.equal(await at.run(`${Q(MESSAGE)}.value`), 'The review with Ben', 'the typed text was lost');
+    assert.deepEqual(at.page.errors, []);
+    await at.page.close();
+  };
+  return { at, opens };
+}
+
+const newerCommit = (talk) => talk.peerCommit('Ben', 'More edits of Ben', (s) => s.replace('GitHub text 3<', 'Last text 3<').replace('GitHub text 8<', 'Last text 8<'));
+
+for (const [what, slides, change, left, kinds, texts] of [
+  ['a newer commit of GitHub', { mine: [3, 8], other: [3, 8] }, newerCommit, 2, ['C', 'C'], ['Last text 3', 'Current text 3']],
+  ['one more slide changed twice', { mine: [3], other: [3, 8] }, (talk) => edit(talk, 'The text of slide 8', 'Current text 8'), 1, ['check', 'C'], ['GitHub text 8', 'Current text 8']],
+]) {
+  test(`Commit and Sync writes nothing and opens the slide without a pick when ${what} is being loaded`, TIME, async (t) => {
+    const { at, opens } = await pickedThenChanged(t, slides, change);
+    await at.run(`${Q(GO)}.click()`);
+    await opens(left, kinds, texts);
+  });
+}
+
+test('a click on a version is not a pick of the newer version that is being loaded', TIME, async (t) => {
+  const { at, opens } = await pickedThenChanged(t, { mine: [3, 8], other: [3, 8] }, newerCommit);
+  await tap(at, `versionOf('Mine')`);
+  await opens(2, ['C', 'C'], ['Last text 3', 'Current text 3']);
+});
+
 test('a viewer sees both versions of a slide changed twice, and can pick neither', TIME, async (t) => {
   const talk = await conflicted(t);
   await stopped(talk);

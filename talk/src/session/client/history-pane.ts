@@ -12,6 +12,7 @@ import { dayLabel, timeOf, whenOf } from './labels.ts';
 
 const RESTORE_WAIT = 5000;
 const RETRIES = 4;
+const USES: Record<Choice, 'github' | 'current'> = { other: 'github', mine: 'current' };
 
 const STYLE = `
 html.beeson-history :is(.beeson-edit-top, .beeson-edit-menubar, .beeson-edit-pane, .beeson-edit-sorter, .beeson-edit-objects, .beeson-edit-bottom) { opacity: 0.45; }
@@ -218,11 +219,13 @@ function install(client: Client, host: HistoryHost): HistoryPane {
   }
 
   async function merge(mergeMessage: string, message: string): Promise<void> {
-    const met = view?.conflicts;
-    if (selected?.kind === 'conflicts') choose(null);
     await client.flush();
+    const met = view?.conflicts;
+    const uses = (met?.slides ?? []).map(({ slide }) => ({ slide, pick: picks.get(slide) }));
+    if (uses.some(({ pick }) => !pick)) return resolve();
+    if (selected?.kind === 'conflicts') choose(null);
     try {
-      for (const { slide } of met?.slides ?? []) await host.git()!('resolve', { sha: met!.sha, slide, use: picks.get(slide) === 'mine' ? 'current' : 'github' });
+      for (const { slide, pick } of uses) await host.git()!('resolve', { sha: met!.sha, slide, use: USES[pick!] });
     } catch (e) {
       await load(false);
       throw e;
@@ -329,6 +332,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
       picks: {
         of: (slide) => picks.get(slide),
         set: (slide, choice) => {
+          if (pickedFrom !== met.sha) return resolve();
           picks.set(slide, choice);
           const at = met.slides.findIndex((s) => s.slide === slide);
           const open = [...met.slides.slice(at + 1), ...met.slides.slice(0, at)].find((s) => !picks.has(s.slide));

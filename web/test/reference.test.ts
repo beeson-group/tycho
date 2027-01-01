@@ -82,7 +82,7 @@ describe('a panel whose reference trajectory the renderer rejects', () => {
     scene.panels.timed!.margin = { left: 0.25 };
     const stage = Object.assign(Object.create(PanelAreaRenderer.prototype), {
       ctx: { scene, geometry: new GeometryCache(scene, data), shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() },
-      gl: new Proxy({}, { get: () => () => undefined }),
+      gl: new Proxy({}, { get: (_, key) => () => (key === 'getContext' ? { flush: () => undefined } : undefined) }),
       panels: new Map(),
       retired: [],
       lastState: null,

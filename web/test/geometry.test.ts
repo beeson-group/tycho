@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TychoError } from '../src/errors';
 import { bound, clockRevolutions, revolutionOf, layerClock, progress } from '../src/evaluate/clock';
 import { evaluate } from '../src/evaluate/index';
@@ -350,6 +350,15 @@ describe('revolutions on demand (revolutions)', () => {
     expect(geo.geometry('fan', 'inertial').revolutions).toBe(1);
     expect(rot.revolutionPositions(2)).toBe(rot.revolutionPositions(0));
     expect(inertial.revolutionPositions(2)).not.toEqual(inertial.revolutionPositions(0));
+  });
+  it('computes the cosine of a rotation once per sample, also when the body at the origin is rotated by the same angle', () => {
+    const c = loadCorpus('broucke-mini');
+    const g = new GeometryCache(c.scene, c.data).geometry('family-7-periapsis', 'inertial-m2');
+    const cos = vi.spyOn(Math, 'cos');
+    g.ensure(0, 0);
+    const computed = cos.mock.calls.length;
+    cos.mockRestore();
+    expect(computed).toBe(g.set.count(0));
   });
   it("a readout reads the reference trajectory's channel in the reference trajectory's revolution", () => {
     const c = loadCorpus('revolutions');

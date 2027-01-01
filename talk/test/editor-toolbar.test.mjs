@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
-import { byteExact, center, click, clickText, drag, frames, press, render, saveAndReopen, selectFigure, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { pageKey } from './helpers/page-key.mjs';
 
@@ -201,7 +201,6 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     'Delete Column': 'Alt+Shift+Backspace',
     'Auto-Align': 'Alt+Shift+U',
     'Hide Slide': 'Ctrl+Shift+H',
-    Rulers: 'Alt+Shift+R',
   };
 
   test('the commands with a key on the Mac have a key on Windows and Linux, listed in the sheet, and the keys run them (other)', async (t) => {
@@ -213,12 +212,6 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     }
     assert.deepEqual(await page.evaluate('window.BeesonEditorShell.sheetClashes()'), []);
     assert.deepEqual(await page.evaluate('window.BeesonEditorShell.keyClashes(true)'), []);
-    for (const [key, id] of [['Alt+Shift+R', 'view.rulers']]) {
-      const was = await checked(page, id);
-      await press(page, key);
-      assert.equal(await checked(page, id), !was, `${key} does not switch ${id}`);
-      await press(page, key);
-    }
     await clickText(page, '.reveal section.present figure img');
     await press(page, 'Ctrl+Shift+M');
     assert.equal(await page.evaluate(`window.BeesonEditor.state('image.editMask').enabled`), false, 'Ctrl+Shift+M does not open the mask');
@@ -267,28 +260,6 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
       assert.equal(await page.evaluate(`document.activeElement.outerHTML.slice(0, 80)`), before, 'the focus does not go back');
       assert.deepEqual(page.errors, []);
     });
-
-    test(`Return in the field of Grid Settings presses OK, and the field has the focus ring of the editor (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      void run(page, 'view.grid.settings');
-      await page.waitFor(`!!document.querySelector('dialog.beeson-grid-sheet[open] input[name="spacing"]')`);
-      assert.equal(await page.evaluate(`document.activeElement.name`), 'spacing');
-      await press(page, 'Tab');
-      await press(page, 'Shift+Tab');
-      const ring = await page.evaluate(`(() => { const s = getComputedStyle(document.activeElement); return { style: s.outlineStyle, color: s.outlineColor }; })()`);
-      const focus = await page.evaluate(`(() => { const p = document.createElement('div'); p.style.color = 'var(--ed-focus)'; document.querySelector('dialog.beeson-grid-sheet').append(p); const c = getComputedStyle(p).color; p.remove(); return c; })()`);
-      assert.deepEqual(ring, { style: 'solid', color: focus }, 'the field does not have the ring of the editor');
-      await page.evaluate(`document.activeElement.select()`);
-      await type(page, '59');
-      await press(page, 'ArrowUp');
-      await press(page, 'Enter');
-      assert.equal(await open(page, 'dialog.beeson-grid-sheet'), false, 'Return does not close the sheet');
-      void run(page, 'view.grid.settings');
-      await page.waitFor(`!!document.querySelector('dialog.beeson-grid-sheet[open] input[name="spacing"]')`);
-      assert.equal(await page.evaluate(`document.activeElement.value`), '60', 'Return does not apply the spacing');
-      await press(page, 'Escape');
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   for (const [platform, answer] of [['mac', 'save'], ['other', 'cancel']]) {
@@ -324,22 +295,20 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     assert.ok(at, `the open menu does not have ${label}`);
     await clickText(page, at);
   }
-  const percentText = (page) => page.evaluate(`document.querySelector('.beeson-edit-bottom .percent .value').textContent`);
+  const percentText = (page) => page.evaluate(`document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent`);
   for (const platform of ['other']) {
-    test(`the Zoom popup shows and sets the percentage, and a typed one sets it from the status bar and from View > Zoom (${platform})`, async (t) => {
+    test(`the Zoom popup shows and sets the percentage, and a typed one sets it from the Zoom dialog (${platform})`, async (t) => {
       const page = await load(t, platform);
-      const face = () => page.evaluate(`document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent`);
-      assert.match(await percentText(page), /^\d+%$/);
-      assert.equal(await face(), await percentText(page), 'the face does not show the fitted percentage');
+      const fitted = await page.evaluate('Math.round(window.BeesonEditorShell.stage.fitScale() * 100)');
+      assert.equal(await percentText(page), `${fitted}%`, 'the face does not show the fitted percentage');
       await click(page, '.beeson-edit-top [data-command="toolbar.zoom"]');
       const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => [i.querySelector('.label').textContent, i.getAttribute('aria-checked')])`);
       assert.deepEqual(items[0], ['Fit Slide', 'true']);
       await clickItem(page, '200%');
       await frames(page);
-      assert.equal(await face(), '200%');
+      assert.equal(await percentText(page), '200%');
 
-      await click(page, '.beeson-edit-bottom .percent');
-      await clickItem(page, 'Zoom…');
+      void run(page, 'zoom.custom');
       await page.waitFor(`!!document.querySelector('dialog.beeson-edit-dialog[open] input[name="percent"]')`);
       assert.equal(await page.evaluate(`document.activeElement.name`), 'percent');
       await page.evaluate(`document.activeElement.select()`);
@@ -508,8 +477,6 @@ describe('the cuts and the View button', () => {
   const PLATFORMS = ['mac', 'other'];
   const SECTIONS = [...readFileSync(LAYOUTS, 'utf8').matchAll(/<section[\s\S]*?<\/section>/g)].map((m) => m[0]);
   const MATH = SECTIONS.findIndex((s) => s.includes('<h2>Math, an ordered list, and a zone</h2>'));
-  const FIGURE_BOX = '.reveal .slides section.present figure.figure-box';
-  const MATH_TAG = '<section>\n  <h2>Math, an ordered list, and a zone</h2>';
   const VIEW = '.beeson-edit-top [data-command="toolbar.view"]';
 
   let browser;
@@ -531,7 +498,6 @@ describe('the cuts and the View button', () => {
   const pick = (page, label) =>
     page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu [role^="menuitem"]')].find((m) => (m.querySelector('.label')?.textContent ?? '') === ${js(label)}).click()`);
   const box = (page, selector) => page.evaluate(`(() => { const e = document.querySelector(${js(selector)}); const r = e?.getBoundingClientRect(); return r && !e.hidden && r.width ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height } : null; })()`);
-  const guides = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-hand-guide')].filter((g) => !g.hidden && !g.classList.contains('off')).map((g) => [g.dataset.axis, Number(g.dataset.at)])`);
 
   async function load(t, platform, { n = 0, storage = {}, size = { width: 1600, height: 1000 } } = {}) {
     const page = await browser.newPage(size);
@@ -597,7 +563,7 @@ describe('the cuts and the View button', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a click on the View button shows and hides the navigator, and its arrow lists Slide Sorter, Rulers, and Gridlines with their checks (${platform})`, async (t) => {
+    if (platform === 'other') test(`a click on the View button shows and hides the navigator, and its arrow lists Slide Sorter with its check (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       const split = await page.evaluate(`(() => { const b = document.querySelector(${js(VIEW)}); const s = b.closest('.beeson-edit-split'); return s ? { arrow: !!s.querySelector('.more'), first: s.closest('.beeson-edit-top').querySelector('.tb') === b, popup: b.getAttribute('aria-haspopup') } : null; })()`);
       assert.deepEqual(split, { arrow: true, first: true, popup: null });
@@ -625,72 +591,22 @@ describe('the cuts and the View button', () => {
       const arrow = '.beeson-edit-split:has(> [data-command="toolbar.view"]) .more';
       await click(page, arrow);
       await frames(page);
-      assert.deepEqual(await menuItems(page), [
-        { label: 'Slide Sorter', checked: false },
-        { label: 'Rulers', checked: false },
-        { label: 'Gridlines', checked: false },
-      ]);
-      await pick(page, 'Rulers');
-      await frames(page);
-      assert.equal((await state(page, 'view.rulers')).checked, true);
       assert.equal((await state(page, 'view.navigator')).checked, true, 'the arrow toggled the navigator');
-      await click(page, arrow);
-      await frames(page);
-      assert.deepEqual((await menuItems(page)).map((i) => i.checked), [false, true, false]);
+      assert.deepEqual(await menuItems(page), [{ label: 'Slide Sorter', checked: false }]);
       await pick(page, 'Slide Sorter');
       await frames(page);
       assert.equal((await state(page, 'view.lightTable')).checked, true);
       assert.ok(await box(page, '.beeson-edit-sorter'));
+      await click(page, arrow);
+      await frames(page);
+      assert.deepEqual(await menuItems(page), [{ label: 'Slide Sorter', checked: true }]);
+      await press(page, 'Escape');
+      await frames(page);
       const view = await barMenu(page, 'View');
-      for (const label of ['Navigator', 'Slide Sorter', 'Steps', 'Notes', 'Rulers', 'Gridlines']) assert.ok(view.includes(label), `the View menu has no ${label}: ${js(view)}`);
+      for (const label of ['Navigator', 'Slide Sorter', 'Steps', 'Notes']) assert.ok(view.includes(label), `the View menu has no ${label}: ${js(view)}`);
       for (const label of ['Outline', 'Light Table', 'Check Accessibility', 'Show Guides']) assert.ok(!view.includes(label), `the View menu has ${label}`);
       assert.equal(await render(page), page.source);
       assert.deepEqual(page.errors, []);
     });
-
-    test(`Show Guides is cut, and the guides are shown and snapped to while the rulers are shown (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: MATH });
-      assert.equal(await has(page, 'view.guides'), false);
-      const move = async () => {
-        const k = await page.evaluate(`(() => { const s = document.querySelector('.reveal .slides'); return s.getBoundingClientRect().width / s.offsetWidth; })()`);
-        await selectFigure(page, `${FIGURE_BOX} > img`);
-        const figureBox = await box(page, FIGURE_BOX);
-        await drag(page, { x: figureBox.left + figureBox.width / 2, y: figureBox.top + figureBox.height / 2 }, { dx: -183 * k, dy: 0, modifiers: 'Shift' });
-        await frames(page);
-        const moved = await page.evaluate(`document.querySelector(${js(FIGURE_BOX)}).style.translate`);
-        await page.evaluate('window.BeesonEditor.undo()');
-        await frames(page);
-        return moved;
-      };
-      const free = await move();
-      assert.notEqual(free, '-187px');
-      for (const id of ['view.guides.add', 'view.guides.clear', 'slide.guides.copy', 'slide.guides.paste']) assert.equal((await state(page, id)).enabled, false, `${id} without the rulers`);
-      await exec(page, 'view.rulers');
-      await frames(page);
-      await exec(page, 'view.guides.add', { x: [1013], y: [] });
-      await frames(page);
-      assert.deepEqual(await guides(page), [['x', 1013]]);
-      for (const id of ['view.guides.clear', 'slide.guides.copy']) assert.equal((await state(page, id)).enabled, true, `${id} with the rulers`);
-      await byteExact(page, [[MATH_TAG, MATH_TAG.replace('<section>', '<section data-guides="x1013">')]]);
-      assert.equal(await move(), '-187px', 'the zone does not snap to the shown guide');
-      await press(page, platform === 'mac' ? 'Mod+Ctrl+Alt+G' : 'Alt+F9');
-      await frames(page);
-      assert.deepEqual(await guides(page), [['x', 1013]]);
-      await exec(page, 'view.rulers');
-      await frames(page);
-      assert.deepEqual(await guides(page), []);
-      assert.equal((await state(page, 'view.guides.clear')).enabled, false);
-      assert.equal(await move(), free, 'the zone snaps to a hidden guide');
-      const x = await page.evaluate(`(() => { const s = document.querySelector('.reveal .slides'); const r = s.getBoundingClientRect(); return r.left + 1013 * r.width / s.offsetWidth; })()`);
-      const slide = await box(page, '.reveal .slides');
-      await drag(page, { x, y: slide.top + 8 }, { dx: 60, dy: 0 });
-      await frames(page);
-      await exec(page, 'view.rulers');
-      await frames(page);
-      assert.deepEqual(await guides(page), [['x', 1013]]);
-      await byteExact(page, [[MATH_TAG, MATH_TAG.replace('<section>', '<section data-guides="x1013">')]]);
-      assert.deepEqual(page.errors, []);
-    });
-
   }
 });

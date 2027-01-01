@@ -12,6 +12,7 @@ import { outsideLayout } from '../../src/layout.mjs';
 import { dropped, iconOf, kindOf, made, moved, renamed, treeOf } from '../../src/files/tree.ts';
 import { uncovered } from '../web/src/tree.ts';
 import { GLYPHS } from '../../src/files/glyphs.ts';
+import { dropper, stays } from './helpers/drop.mjs';
 import { CSS } from '../../src/files/panel.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -865,6 +866,29 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   await page.waitFor(`!!${VIEW('.cm-content')}`, 20_000);
   assert.equal(await page.evaluate(`${VIEW('.cm-content')}.contentEditable`), 'false');
   assert.equal(await page.evaluate(`!!${VIEW('button.save')}`), false);
+});
+
+test('a file dropped beside the File Tree does nothing, and an open text file still takes its text', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t, { deckPort: 0 });
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  await page.goto(`${running.url}/`);
+  await page.evaluate(
+    `fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: 'owner', name: 'owner', isOrgMember: true }) })`,
+  );
+  const { inDeck } = await openTalk(page, running, new URL(running.deckOrigin).origin, 'Beside');
+  await inDeck(`${SWITCH('Files')}.click()`);
+  await page.waitFor(`!!${ROW('preamble.tex')}`, 10_000);
+  await page.evaluate(`${ROW('preamble.tex')}.click()`);
+  await page.waitFor(`!!${VIEW('.cm-content')}`, 20_000);
+  const drop = dropper(t);
+  const tree = await centerOf(page, ROW('src'));
+  await stays(page, drop, await centerOf(page, VIEW('header strong')), 'the header of an open file', { from: tree });
+  await stays(page, drop, await centerOf(page, VIEW('.cm-gutters')), 'the line numbers of an open file', { from: tree });
+  assert.equal(await page.evaluate(`${VIEW('.cm-content')}.textContent.includes('plain words')`), false);
+  await drop(page, await centerOf(page, VIEW('.cm-content')));
+  await page.waitFor(`${VIEW('.cm-content')}.textContent.includes('plain words')`, 5000);
 });
 
 const svg = (fill) =>

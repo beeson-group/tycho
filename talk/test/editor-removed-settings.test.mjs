@@ -85,7 +85,7 @@ const pane = async (page, slide, selector, tab) => {
   await frames(page);
   if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
   await frames(page);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent === ${JSON.stringify(tab)})?.click()`);
+  if (tab) await click(page, `.beeson-edit-inspector .ed-tabs button:nth-child(${tab})`);
   await frames(page);
   return page.evaluate(`(() => {
     const panel = document.querySelector('.beeson-edit-inspector');
@@ -96,14 +96,14 @@ const pane = async (page, slide, selector, tab) => {
 test('White Figure, Oval, Faint, Constrain Proportions, Keep Through the Next Step, Running Head, and Footnote are not commands of the editor, and the Format column does not have a control for them', async (t) => {
   const page = await editor(t);
   for (const id of REMOVED) await assert.rejects(state(page, id), new RegExp(`there is no command ${id.replace('.', '\\.')}`));
-  const image = await pane(page, WHITE, 'img', 'Image');
+  const image = await pane(page, WHITE, 'img', 1);
   assert.ok(image.labels.includes('Caption') && image.labels.some((l) => l.startsWith('Invert in dark mode')), image.labels.join(' | '));
-  const arrange = await pane(page, WHITE, 'img', 'Arrange');
+  const arrange = await pane(page, WHITE, 'img', 2);
   assert.ok(arrange.labels.includes('Reset Size') && arrange.labels.includes('Unlock'), arrange.labels.join(' | '));
-  const formula = await pane(page, KEPT, 'div.math', 'Formula');
+  const formula = await pane(page, KEPT, 'div.math', 1);
   assert.ok(formula.labels.includes('TeX'), formula.labels.join(' | '));
-  const section = await pane(page, SECTION, null, 'Slide');
-  const content = await pane(page, FOOT, null, 'Slide');
+  const section = await pane(page, SECTION);
+  const content = await pane(page, FOOT);
   for (const { labels } of [section, content]) assert.ok(labels.includes('Hidden in the show') && labels.includes('Draft'), labels.join(' | '));
   assert.equal(section.labels.includes('Running Head'), false);
   assert.deepEqual(content.labels.slice(-2), ['Running Head', '“Short name”, from the last section slide']);

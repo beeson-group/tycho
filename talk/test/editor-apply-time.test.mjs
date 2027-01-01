@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { E, front, showSlide } from './helpers/apply.mjs';
+import { applied, callIn, E, front, sessionPage, showSlide } from './helpers/apply.mjs';
 import { editorPage } from './helpers/editor.mjs';
 import { freshDeck } from './helpers/fresh.mjs';
 
@@ -118,6 +118,53 @@ for (const typed of [false, true]) {
     assert.ok(got.reads < (typed ? 22 : 1) * got.render, `the applies read ${got.reads} attributes of other slides, and a render ${got.render}`);
   });
 }
+
+test('changes of another person on many slides are read from the file once in a session of the app', async (t) => {
+  const page = await sessionPage(browser);
+  t.after(() => page.close());
+  const text = page.source.split(/(?=^<section)/m).map((s) => s.replace(/(<h2[^>]*>)/, '$1New ').replace(/(<(?:li|p)>)(?=\w)/, '$1New ')).join('');
+  const got = await callIn(page, `async function (text) {
+    window.BeesonEditor.session.managed(true);
+    const parse = DOMParser.prototype.parseFromString;
+    let parses = 0;
+    DOMParser.prototype.parseFromString = function (s, type) {
+      if (s.length >= text.length / 2) parses++;
+      return parse.call(this, s, type);
+    };
+    const r = await window.BeesonEditor.apply(text);
+    DOMParser.prototype.parseFromString = parse;
+    return { parses, reload: r.reload, slides: new Set(r.changed.map((el) => el.closest('.slides > section'))).size };
+  }`, text);
+  assert.equal(got.reload, false);
+  assert.ok(got.slides > 8, `${got.slides} slides are changed`);
+  assert.equal(got.parses, 1, 'the parses of the file');
+  await applied(page, text);
+});
+
+test('an edit of the person on many slides is taken over without a read of the whole file for each slide', async (t) => {
+  const page = await sessionPage(browser);
+  t.after(() => page.close());
+  const read = (count) => callIn(page, `async function (count) {
+    const E = window.BeesonEditor;
+    const headings = [...document.querySelectorAll('.reveal .slides h2')].filter((h) => h.childNodes.length === 1).slice(0, count);
+    for (const h of headings) await E.doc.setContent(h, h.textContent + 'x', 'replace all');
+    const text = E.render();
+    const slice = String.prototype.slice;
+    let read = 0;
+    String.prototype.slice = function (...range) {
+      const out = slice.apply(this, range);
+      if (this.length > text.length / 2) read += out.length;
+      return out;
+    };
+    await E.session.rebase();
+    String.prototype.slice = slice;
+    return { files: read / text.length, slides: headings.length, same: E.render() === text };
+  }`, count);
+  const few = await read(2), many = await read(10);
+  t.diagnostic(`${few.files.toFixed(2)} files are read for ${few.slides} slides, and ${many.files.toFixed(2)} for ${many.slides}`);
+  assert.deepEqual([few.slides, many.slides, few.same, many.same], [2, 10, true, true]);
+  assert.ok(many.files - few.files < (many.slides - few.slides) / 2, `${few.files} and ${many.files} files are read`);
+});
 
 const DECKS = [
   ['test-deck.html', undefined, 'Direct the viewer', 'Presenting in HTML'],

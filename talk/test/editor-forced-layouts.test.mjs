@@ -3,6 +3,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { frames, press } from './helpers/editor.mjs';
+import { styledIn, traced } from './helpers/trace.mjs';
 
 let browser;
 let server;
@@ -44,21 +45,7 @@ const MARK_BOXES = `(() => {
   }
 })()`;
 
-async function traced(page, fn) {
-  const includedCategories = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.stack', 'blink.user_timing'];
-  await page.send('Tracing.start', { transferMode: 'ReturnAsStream', traceConfig: { includedCategories } });
-  await fn();
-  const ended = page.next('Tracing.tracingComplete');
-  await page.send('Tracing.end');
-  const { stream } = await ended;
-  let text = '';
-  for (let eof = false; !eof;) {
-    const part = await page.send('IO.read', { handle: stream, size: 1 << 20 });
-    text += part.base64Encoded ? Buffer.from(part.data, 'base64').toString('utf8') : part.data;
-    eof = part.eof;
-  }
-  return JSON.parse(text).traceEvents;
-}
+const WITH_STACKS = ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.stack', 'blink.user_timing'];
 
 const LAYOUTS = ['UpdateLayoutTree', 'Layout'];
 const within = (task, e) => e.pid === task.pid && e.tid === task.tid && e.ts >= task.ts && e.ts < task.ts + task.dur;
@@ -82,7 +69,7 @@ test('a thumbnail of the Navigator is drawn without a forced layout and without 
   const events = await traced(page, async () => {
     await go();
     await page.waitFor(FILLED, 30000);
-  });
+  }, WITH_STACKS);
   const marks = events.filter((e) => e.name === 'drawn' && e.cat.includes('blink.user_timing'));
   const plain = marks.map((e) => ({ e, ...detailOf(e) })).filter((m) => !m.measured);
   assert.ok(plain.length >= 5, `only ${plain.length} thumbnails without a figure to measure are drawn`);
@@ -115,7 +102,7 @@ for (const [from, key, most, focus] of [['the slide', 'PageDown', 3, ''], ['the 
         await press(page, key);
         await frames(page);
       }
-    });
+    }, WITH_STACKS);
     assert.equal(await page.evaluate('Reveal.getIndices().h'), 8);
     const keys = events.filter((e) => e.name === 'EventDispatch' && e.args.data?.type === 'keydown').sort((a, b) => a.ts - b.ts);
     const steps = [...new Set(keys.map((e) => tasksOf(events).find((task) => within(task, e))))];
@@ -130,3 +117,84 @@ for (const [from, key, most, focus] of [['the slide', 'PageDown', 3, ''], ['the 
     assert.deepEqual(page.errors, []);
   });
 }
+
+test('when Format is opened or closed, the visibility is read only for the backdrops and the plots of the current slide', async (t) => {
+  const { page, go } = await open(t, '#/2');
+  await go();
+  await page.waitFor(deckSettled);
+  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
+  assert.ok(await page.evaluate(`document.querySelectorAll('.reveal .slides section:not(.present) [data-backdrop], .reveal .slides section:not(.present) canvas').length`) > 5);
+  await page.evaluate(`(() => {
+    const visible = Element.prototype.checkVisibility;
+    window.asked = [];
+    Element.prototype.checkVisibility = function (...options) {
+      if (this.closest('.reveal .slides') && !Reveal.getCurrentSlide().contains(this)) window.asked.push(this.className || this.localName);
+      return visible.apply(this, options);
+    };
+  })()`);
+  for (let i = 0; i < 2; i++) {
+    const scale = await page.evaluate('Reveal.getScale()');
+    await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
+    await frames(page);
+    assert.notEqual(await page.evaluate('Reveal.getScale()'), scale);
+  }
+  assert.deepEqual(await page.evaluate('window.asked'), []);
+  assert.deepEqual(page.errors, []);
+});
+
+test('when Format is opened or closed, the document is not searched for the parts that have the place of the slide', async (t) => {
+  const { page, go } = await open(t, '#/2');
+  await go();
+  await page.waitFor(deckSettled);
+  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
+  await page.evaluate(`(() => {
+    const all = document.querySelectorAll;
+    window.searched = [];
+    document.querySelectorAll = (at) => {
+      if (at.includes('.beeson-badges')) window.searched.push(at);
+      return all.call(document, at);
+    };
+  })()`);
+  for (let i = 0; i < 2; i++) {
+    const scale = await page.evaluate('Reveal.getScale()');
+    await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
+    await frames(page);
+    assert.notEqual(await page.evaluate('Reveal.getScale()'), scale);
+  }
+  assert.deepEqual(await page.evaluate('window.searched'), []);
+  await page.evaluate(`document.body.append(Object.assign(document.createElement('div'), { className: 'beeson-badges' }))`);
+  await frames(page);
+  assert.equal(await page.evaluate('window.searched.length'), 1, 'after a part is added');
+  assert.deepEqual(page.errors, []);
+});
+
+const DRAWINGS = `(document.body.offsetWidth, [...document.querySelectorAll('${PICS}')].reduce((n, pic) => n + Number(pic.dataset.drawn ?? 0), 0))`;
+
+test('when Format is opened or closed, no style is computed in the pictures of the Navigator', async (t) => {
+  const { page, go } = await open(t, '#/2');
+  await go();
+  await page.waitFor(deckSettled);
+  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
+  await page.waitFor(FILLED, 30000);
+  const toggle = async () => {
+    await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
+    await frames(page);
+  };
+  const counts = async () => {
+    const scale = await page.evaluate('Reveal.getScale()');
+    await toggle();
+    assert.notEqual(await page.evaluate('Reveal.getScale()'), scale);
+    await toggle();
+    for (;;) {
+      const before = await page.evaluate(DRAWINGS);
+      const styled = [await styledIn(page, toggle), await styledIn(page, toggle)];
+      if (await page.evaluate(DRAWINGS) === before) return styled;
+    }
+  };
+  const shown = await counts();
+  const drawn = await page.evaluate(`[...document.querySelectorAll('${PICS}')].reduce((n, pic) => n + (pic.shadowRoot?.querySelectorAll('*').length ?? 0), 0)`);
+  await page.evaluate(`(document.head.append(Object.assign(document.createElement('style'), { textContent: '${PICS} { content-visibility: hidden !important; }' })), true)`);
+  const skipped = await counts();
+  for (const [i, n] of shown.entries()) assert.ok(n - skipped[i] < drawn / 2, `${n} styles are computed, ${skipped[i]} without the pictures, which have ${drawn} elements`);
+  assert.deepEqual(page.errors, []);
+});

@@ -253,6 +253,22 @@ test('videos are placed on their steps of a deck, in the box of their picture', 
   assert.ok(!parts.has('ppt/notesSlides/notesSlide2.xml'));
 });
 
+test('a formula in the notes is written as it was typed, on the slide of each step, and a citation as it is displayed', () => {
+  const parts = exportDeck('test/pages/notes-formulas.html');
+  assertPackage(parts);
+  const notes = (n) => [...text(parts, `ppt/notesSlides/notesSlide${n}.xml`).matchAll(/<a:t>(.*?)<\/a:t>/g)].map((m) => m[1]);
+  assert.deepEqual(notes(1), [
+    String.raw`Before \(x^2\) after, and \(a &lt; b\).`,
+    String.raw`\[ \norm{\vb{x}} \in \R \]`,
+    String.raw`\begin{equation} E = 0 \end{equation}`,
+    String.raw`– A point \(\gamma\)`,
+    'Cited by Koon.',
+    String.raw`With an error: \(\frac{a}\).`,
+  ]);
+  assert.equal(slideCount(parts), 3);
+  for (const n of [2, 3]) assert.deepEqual(notes(n), [String.raw`At each step \(y\) is shown.`]);
+});
+
 test('a video is played through the steps of its slide', () => {
   const parts = exportDeck('test/pages/video-steps.html');
   assertPackage(parts);

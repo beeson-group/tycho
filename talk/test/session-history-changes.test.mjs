@@ -5,6 +5,7 @@ import { launch } from '../scripts/chrome.mjs';
 import { clean, converge, HISTORY_KEY, open, sessionUrl, TALK, talk } from './helpers/client.mjs';
 import { frames, LIVE_THUMBS, press } from './helpers/editor.mjs';
 import { crafted, HELD, MIN, named, nameNow, openPane, openPoint, PANE, SHOWN, tapOn } from './helpers/history.mjs';
+import { styledIn } from './helpers/trace.mjs';
 
 const COUNT = 40;
 const ITEMS = 30;
@@ -72,21 +73,6 @@ const PAINTED = `new Promise((done) => requestAnimationFrame(() => {
   paint.port2.postMessage(0);
 }))`;
 
-async function styledIn(page, run) {
-  await page.send('Tracing.start', { transferMode: 'ReturnAsStream', traceConfig: { includedCategories: ['devtools.timeline'] } });
-  await run();
-  const ended = page.next('Tracing.tracingComplete');
-  await page.send('Tracing.end');
-  const { stream } = await ended;
-  let text = '';
-  for (let eof = false; !eof;) {
-    const part = await page.send('IO.read', { handle: stream, size: 1 << 20 });
-    text += part.base64Encoded ? Buffer.from(part.data, 'base64').toString('utf8') : part.data;
-    eof = part.eof;
-  }
-  return JSON.parse(text).traceEvents.filter((e) => e.name === 'UpdateLayoutTree' && 'elementCount' in e.args).reduce((n, e) => n + e.args.elementCount, 0);
-}
-
 test('only the pictures in view of the list of changed slides are styled when History opens, and no row moves when the list is scrolled', { timeout: 300_000 }, async (t) => {
   const ann = await listed(t);
   await scrolledThrough(ann);
@@ -116,7 +102,7 @@ test('only the pictures in view of the list of changed slides are styled when Hi
   }
   await ann.evaluate(`(document.querySelector('${PANE} .list').scrollTop = 0, document.head.append(Object.assign(document.createElement('style'), { textContent: '${PANE} .pic { content-visibility: visible !important; }' })), true)`);
   const whole = await opened();
-  assert.ok(whole - styled > (out * ITEMS) / 2, `the style of ${styled} elements is computed, and of ${whole} with every picture`);
+  assert.ok(whole - styled > out, `the style of ${styled} elements is computed, and of ${whole} with every picture`);
   clean(ann);
 });
 

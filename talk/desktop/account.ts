@@ -36,6 +36,8 @@ export class DeviceAccount {
   private signedIn: SyncAccount | null = null;
   private waiting: AbortController | null = null;
   private leaving: Promise<unknown> = Promise.resolve();
+  private reading: Promise<void> = Promise.resolve();
+  private files: Promise<unknown> = Promise.resolve();
   private readonly looking: NodeJS.Timeout;
 
   constructor(options: AccountOptions) {
@@ -52,16 +54,20 @@ export class DeviceAccount {
   }
 
   async start(): Promise<void> {
+    await (this.reading = this.readKept());
+    this.onChange?.();
+    await this.renewInTime();
+    await this.keepGist().catch((e: Error) => this.options.log(`could not check the gist of the key: ${e.message}`));
+  }
+
+  private async readKept(): Promise<void> {
     const { file, log } = this.options;
     try {
       const kept = await this.read<Kept>(file);
-      if (kept) await this.use(kept);
+      if (kept) this.use(kept, await PersonKey.from(kept.key));
     } catch (e) {
       log(`the account of this device could not be read, hence nobody is signed in: ${(e as Error).message}`);
     }
-    this.onChange?.();
-    await this.renewInTime();
-    await this.keepGist().catch((e: Error) => log(`could not check the gist of the key: ${e.message}`));
   }
 
   private async renewInTime(): Promise<void> {
@@ -79,15 +85,15 @@ export class DeviceAccount {
     try {
       tokens = await tokensOf(registration, openBrowser, waiting.signal);
       const session = await SyncAccount.signIn(registration.server, tokens.server);
-      const { key, profile } = await this.keyOf(session, new KeyGists(registration, tokens.gists));
-      if (waiting.signal.aborted) throw waiting.signal.reason;
-      const account = await this.use({ profile, key: key.text, tokens, session, since: Date.now() });
+      const { key, profile } = await this.keyOf(session, new KeyGists(registration, tokens.gists), waiting.signal);
+      waiting.signal.throwIfAborted();
+      const account = this.use({ profile, key: key.text, tokens, session, since: Date.now() }, key);
       await this.keep();
-      await rm(this.keyFile(profile.id), { force: true });
+      await this.inTurn(() => rm(this.keyFile(profile.id), { force: true }));
       this.onChange?.();
       return { profile, account };
     } catch (e) {
-      this.leave();
+      if (this.waiting === waiting) this.leave();
       if (tokens) await this.removeTokens(tokens);
       throw waiting.signal.aborted ? waiting.signal.reason : e;
     } finally {
@@ -97,10 +103,12 @@ export class DeviceAccount {
   }
 
   async signOut(): Promise<void> {
+    await this.reading;
     const { kept, signedIn } = this;
     await this.end();
     if (!kept) return;
-    this.leaving = Promise.all([this.leaving, signedIn?.signOut().catch(() => {}), this.removeTokens(kept.tokens)]);
+    this.endSession(kept.session, signedIn!.key);
+    this.leaving = Promise.all([this.leaving, this.removeTokens(kept.tokens)]);
   }
 
   async close(): Promise<void> {
@@ -109,7 +117,7 @@ export class DeviceAccount {
     await Promise.race([this.leaving, new Promise((done) => setTimeout(done, LEAVE_MS).unref())]);
   }
 
-  private async keyOf(session: string, gists: KeyGists): Promise<{ key: PersonKey; profile: DeviceProfile }> {
+  private async keyOf(session: string, gists: KeyGists, signal: AbortSignal): Promise<{ key: PersonKey; profile: DeviceProfile }> {
     const { server: url } = this.options.registration;
     for (;;) {
       const candidate = await PersonKey.make();
@@ -119,7 +127,10 @@ export class DeviceAccount {
       const found = await gists.find(publicKey);
       const key = found ?? (await this.unfinished(id, publicKey)) ?? candidate;
       if (publicKey && key === candidate) throw new Error('the gist with the key of this account was not found');
-      await this.write(this.keyFile(id), key.text);
+      await this.inTurn(async () => {
+        signal.throwIfAborted();
+        await this.write(this.keyFile(id), key.text);
+      });
       const made = found ? null : await gists.add(key);
       if (publicKey) return { key, profile };
       try {
@@ -149,15 +160,14 @@ export class DeviceAccount {
     if (!(await gists.find(key.publicKey))) await gists.add(key);
   }
 
-  private async use(kept: Kept): Promise<SyncAccount> {
-    const key = await PersonKey.from(kept.key);
-    const account = new SyncAccount({ url: this.options.registration.server, session: kept.session, key, fetch: patient, renew: () => this.renew(kept) });
+  private use(kept: Kept, key: PersonKey): SyncAccount {
+    const account = new SyncAccount({ url: this.options.registration.server, session: kept.session, key, fetch: patient, renew: () => this.renew(kept, key) });
     account.id = kept.profile.id;
     this.kept = kept;
     return (this.signedIn = account);
   }
 
-  private async renew(kept: Kept): Promise<string> {
+  private async renew(kept: Kept, key: PersonKey): Promise<string> {
     if (this.kept !== kept) throw new SyncError(0, 'signed-out', 'nobody is signed in on this device');
     try {
       kept.session = await SyncAccount.signIn(this.options.registration.server, kept.tokens.server, kept.session);
@@ -170,11 +180,25 @@ export class DeviceAccount {
       throw e;
     }
     if (this.kept === kept) await this.keep();
+    else this.endSession(kept.session, key);
     return kept.session;
   }
 
+  private endSession(session: string, key: PersonKey): void {
+    const account = new SyncAccount({ url: this.options.registration.server, session, key, fetch: patient });
+    this.leaving = Promise.all([this.leaving, account.signOut().catch(() => {})]);
+  }
+
+  private inTurn(work: () => Promise<void>): Promise<void> {
+    const done = this.files.then(work);
+    this.files = done.catch(() => {});
+    return done;
+  }
+
   private keep(): Promise<void> {
-    return this.write(this.options.file, this.kept);
+    return this.inTurn(async () => {
+      if (this.kept) await this.write(this.options.file, this.kept);
+    });
   }
 
   private async read<T>(path: string): Promise<T | null> {
@@ -195,7 +219,7 @@ export class DeviceAccount {
 
   private async end(): Promise<void> {
     this.leave();
-    await rm(this.options.file, { force: true });
+    await this.inTurn(() => rm(this.options.file, { force: true }));
     this.onChange?.();
   }
 

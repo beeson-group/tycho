@@ -90,6 +90,11 @@ function onFirst(t, method, path, answer) {
   t.mock.method(globalThis, 'fetch', (...request) => (isSent(path, method, request) && left-- > 0 ? answer(() => fetch(...request)) : fetch(...request)));
 }
 
+function held() {
+  const [reached, released] = [Promise.withResolvers(), Promise.withResolvers()];
+  return { reached: reached.promise, release: released.resolve, pass: () => (reached.resolve(), released.promise) };
+}
+
 const keptKeys = ({ file }) => readdirSync(dirname(file)).filter((name) => name !== basename(file));
 
 for (const [what, isStored] of [
@@ -290,6 +295,79 @@ test('Sign Out ends the session, removes both tokens at GitHub, and leaves the g
   assert.equal(existsSync(device.file), false);
 });
 
+for (const when of ['the server answers', 'the renewed session is written'])
+  test(`Sign Out while a session is renewed, before ${when}, leaves no sign-in on the device and no renewed session on the server`, async (t) => {
+    const server = await syncServer(t);
+    const hold = held();
+    let isWrite = false;
+    const seal = async (text) => (isWrite && (await hold.pass()), keychain.seal(text));
+    const device = deviceOf(t, server, { keychain: { ...keychain, seal } });
+    await device.account.signIn();
+    const [{ hash }] = rows(server, 'SELECT hash FROM sessions');
+    if (when === 'the server answers')
+      onFirst(t, 'POST', '/sign-in', async (send) => {
+        const answer = await send();
+        await hold.pass();
+        return answer;
+      });
+    else isWrite = true;
+    const renewed = device.account.current.renewSession().catch(() => {});
+    await hold.reached;
+    const signedOut = device.account.signOut();
+    hold.release();
+    await Promise.all([signedOut, renewed]);
+    await device.account.close();
+    const renewals = rows(server, 'SELECT * FROM sessions WHERE hash <> ?', hash).length;
+    assert.deepEqual([existsSync(device.file), renewals, server.github.people.size], [false, 0, 0]);
+    await device.start().start();
+    assert.equal(device.account.current, null);
+  });
+
+test('Sign Out before the keychain has answered ends the sign-in', async (t) => {
+  const server = await syncServer(t);
+  const hold = held();
+  let isHeld = false;
+  const open = async (sealed) => (isHeld && (await hold.pass()), keychain.open(sealed));
+  const device = deviceOf(t, server, { keychain: { ...keychain, open } });
+  await device.account.signIn();
+  await device.account.close();
+  isHeld = true;
+  const started = device.start().start();
+  await hold.reached;
+  const signedOut = device.account.signOut();
+  hold.release();
+  await Promise.all([signedOut, started]);
+  await device.account.close();
+  assert.deepEqual([device.account.current, existsSync(device.file)], [null, false]);
+  assert.deepEqual([rows(server, 'SELECT * FROM sessions').length, server.github.people.size], [0, 0]);
+});
+
+for (const [what, method, path] of [
+  ['its session', 'POST', '/sign-in'],
+  ['its account', 'GET', '/account'],
+])
+  test(`a sign-in that was replaced while it asked for ${what} changes nothing for the newer one`, async (t) => {
+    const server = await syncServer(t);
+    const device = deviceOf(t, server);
+    const hold = held();
+    onFirst(t, method, path, async (send) => {
+      const answer = await send();
+      await hold.pass();
+      return answer;
+    });
+    const older = assert.rejects(device.account.signIn(), /another sign-in/);
+    await hold.reached;
+    await device.account.signIn();
+    const { session } = device.account.current;
+    hold.release();
+    await older;
+    assert.equal(device.account.current?.session, session);
+    assert.deepEqual([keptKeys(device), server.github.gists.size], [[], 1]);
+    await device.account.close();
+    await device.start().start();
+    assert.equal(device.account.current.session, session);
+  });
+
 test('a sign-in ends without effect when it is refused, when the second token has the scope gist, and when another one begins', async (t) => {
   const server = await syncServer(t);
   const { browser, people, gists } = server.github;
@@ -313,7 +391,7 @@ test('a sign-in ends without effect when it is refused, when the second token ha
   while (waiting.opened.length < 2) await new Promise((done) => setTimeout(done, 5));
   await assert.rejects(fetch(new URL(waiting.opened[0]).searchParams.get('redirect_uri')));
   const to = new URL(waiting.opened[1]).searchParams.get('redirect_uri');
-  for (const query of ['?code=code-0&state=made-up', '?code=code-0', 'other?state=x']) assert.equal((await fetch(`${to}${query}`)).status, 400);
+  for (const path of ['/?code=code-0&state=made-up', '/?code=code-0', '/other?state=x']) assert.equal(await statusOf(to, path), 400, path);
   await fetch(waiting.opened[1]);
   await second;
   assert.equal(waiting.account.current.id, 1000);

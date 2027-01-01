@@ -12,6 +12,7 @@ import { error, MIME, rangeOf, type Request, type Response } from '../../src/edi
 import { personIdOf } from '../../src/edit/people.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
 import { cleanStem, LOGO_CSP, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
+import { ENGINE_FOLDER } from '../../src/layout.mjs';
 import { diff } from '../../src/session/patch.ts';
 import { canEdit, type AgentVendor, type VersionOrigin } from '../../src/session/protocol.ts';
 import {
@@ -1110,7 +1111,7 @@ export async function startAppServer(
 
       if ((sub === 'theme' || sub.startsWith('theme/')) && method === 'GET') {
         const theme = resolveTheme(config, project.themeVersion);
-        const files = new Map([...(await themeFiles(theme.overlays)), ['styles/beeson-tikz.sty', STYLE]]);
+        const files = new Map([...[...(await themeFiles(theme.overlays))].filter(([path]) => !path.startsWith(`${ENGINE_FOLDER}/`)), ['styles/beeson-tikz.sty', STYLE]]);
         if (sub === 'theme') {
           writeJson(res, 200, { version: theme.version, files: [...files.keys()] });
           return;

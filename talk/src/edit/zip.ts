@@ -4,6 +4,7 @@ import { join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { createGzip, gzip } from 'node:zlib';
 import { decodeAttr, REFERENCE_IN_ATTR, tokenize } from '../editor/tokens.ts';
+import { ENGINE_FOLDER } from '../layout.mjs';
 import { fileInside, hiddenSegment, looseName, mountOf, sameName, segmentsOf, servedSegment, type Overlays } from './http.ts';
 
 const OUTPUTS = new Set(['check', 'slides.pdf', 'slides.pptx']);
@@ -318,6 +319,8 @@ export async function zipOf(root: string, top: string, deck: Deck | null, limit:
       }
     }
   }
+  const kept = found.filter((f) => !loose(f.name).startsWith(loose(`${ENGINE_FOLDER}/`)));
+  found.splice(0, found.length, ...kept);
   const liveOnly = found.findIndex((f) => loose(f.name) === loose('theme/live-show.js'));
   if (liveOnly >= 0) found.splice(liveOnly, 1);
   const now = new Date();

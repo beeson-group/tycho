@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { deckFigures } from '../scripts/figures.mjs';
+import { sendFile } from '../scripts/webdriver.mjs';
+import { BROWSERS, pageIn } from './helpers/engines.mjs';
+import { compiledBy, difference, FIGURES, nativeOf, pixels } from './helpers/tex.mjs';
+
+async function serveEngine(t, folder) {
+  const server = createServer((request, response) => {
+    const path = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    if (path === '/') return response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end('<!doctype html><title>TeX</title><body></body>');
+    sendFile(request, response, join(path.startsWith('/theme/') ? resolve('.') : folder, path)).catch(() => response.writeHead(404).end());
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  return `http://127.0.0.1:${server.address().port}/`;
+}
+
+test('the figures that are compared contain every TikZ figure of the template deck', () => {
+  const compared = FIGURES.filter((figure) => figure.dir === resolve('.')).map(({ name, box }) => ({ name, box }));
+  assert.deepEqual(deckFigures(readFileSync('index.html', 'utf8')), compared);
+});
+
+for (const [name, skip] of BROWSERS) {
+  test(`in ${name}, every figure compiled by the engine has the pixels of the native tools, in both themes`, { timeout: 300_000, skip }, async (t) => {
+    const url = await serveEngine(t, resolve('.'));
+    const { page, grab } = await pageIn(t, name);
+    await page.goto(url);
+    for (const figure of FIGURES) {
+      const { figure: compiled, errors } = await compiledBy(page, figure);
+      assert.equal(errors, undefined, `${figure.name}: ${JSON.stringify(errors)}`);
+      const native = nativeOf(figure);
+      for (const key of ['width', 'height', 'scale', 'parts', 'inputs']) assert.deepEqual(compiled[key], native[key], `${figure.name}: ${key}`);
+      for (const mode of ['light', 'dark']) {
+        const { differ, inked, total } = difference(await pixels(page, native, mode, grab), await pixels(page, compiled, mode, grab), mode);
+        t.diagnostic(`${figure.name}, ${mode}: ${differ} of ${total} pixels differ, ${inked} are inked`);
+        assert.ok(inked > 1000, `${figure.name}, ${mode}: ${inked} pixels are inked`);
+        assert.equal(differ, 0, `${figure.name}, ${mode}: ${differ} pixels differ`);
+      }
+    }
+  });
+}
+
+const CASES = {
+  data: '\\begin{tikzpicture}\\begin{axis}\\addplot table {data/a b.csv};\\end{axis}\\end{tikzpicture}\n',
+  error: '\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\nothing\n\\end{tikzpicture}\n',
+  missing: '\\begin{tikzpicture}\\input{tikz/none.tex}\\end{tikzpicture}\n',
+  input: '\\begin{tikzpicture}\\input{tikz/part.tex}\\end{tikzpicture}\n',
+  part: '\\draw[->] (0,0) -- (2,1);\n',
+  accents: '\\begin{tikzpicture}\\node {é, ß, ñ, and \\v{c}};\\end{tikzpicture}\n',
+  refused: '\\begin{tikzpicture}\\node {a\\special{ps:: showpage}};\\end{tikzpicture}\n',
+};
+
+test('the engine reads the files of the talk, and it reports an error of a figure with its line', { timeout: 300_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'slides engine-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const folder of ['tikz', 'data']) mkdirSync(join(dir, folder));
+  for (const [name, source] of Object.entries(CASES)) writeFileSync(join(dir, 'tikz', `${name}.tex`), source);
+  writeFileSync(join(dir, 'data', 'a b.csv'), 'x y\n0 0\n1 2\n');
+  const { page } = await pageIn(t, 'chrome');
+  await page.goto(await serveEngine(t, dir));
+  let answer;
+  const compile = (name) => compiledBy(page, { dir, name }, (seen) => (answer = seen));
+  assert.deepEqual((await compile('data')).figure?.inputs, ['data/a b.csv']);
+  assert.deepEqual((await compile('input')).figure?.inputs, ['tikz/part.tex']);
+  assert.ok((await compile('accents')).figure);
+  assert.equal(answer.incomplete, undefined, JSON.stringify(answer.incomplete));
+  assert.deepEqual((await compile('error')).errors, [{ file: 'tikz/error.tex', line: 3, message: 'Undefined control sequence' }]);
+  assert.equal(answer.incomplete, undefined, 'an error of the figure is not compiled a second time by the tools of the computer');
+  const { errors } = await compile('missing');
+  assert.match(errors[0].message, /none\.tex' not found/);
+  assert.equal(answer.incomplete, true, 'a file that the engine does not have may be on the computer');
+  writeFileSync(join(dir, 'tikz', 'locked.txt'), '');
+  assert.match((await compile('refused')).errors[0].message, /^\\special\{ps:: showpage\} is not allowed while tikz\/locked\.txt is in the talk$/);
+});

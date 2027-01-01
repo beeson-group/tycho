@@ -12,6 +12,29 @@ export const DVISVGM_ARGS = ['--no-fonts', '--precision=2'];
 const SLACK = 0.5;
 const TIKZ = ROLE_FOLDERS.tikz;
 
+const latin1 = (bytes) => Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
+const SHOWN_SPECIAL = /^\s*(?:color|background|papersize|html:|dvisvgm:(?!\s*img))/i;
+const LINK_SPECIAL = /^\s*(?:!|header=|ps:+\s*SDict\b)/i;
+const DVI_SIZES = { 132: 8, 137: 8, 139: 44 };
+for (const first of [128, 133, 143, 148, 153, 157, 162, 167, 235]) for (const size of [1, 2, 3, 4]) DVI_SIZES[first + size - 1] = size;
+export function blankSpecials(dvi) {
+  let refused = null;
+  for (let at = 15 + dvi[14]; at < dvi.length && dvi[at] !== 248; ) {
+    const op = dvi[at++];
+    if (op >= 239 && op <= 242) {
+      const start = at + op - 238;
+      at = start + dvi.subarray(at, start).reduce((length, byte) => length * 256 + byte, 0);
+      const text = latin1(dvi.subarray(start, at));
+      if (SHOWN_SPECIAL.test(text)) continue;
+      if (!LINK_SPECIAL.test(text)) refused ??= text;
+      dvi.fill(32, start, at);
+    } else if (op >= 243 && op <= 246) at += op - 228 + dvi[at + op - 230] + dvi[at + op - 229];
+    else at += DVI_SIZES[op] ?? 0;
+  }
+  return refused;
+}
+export const refusedSpecial = (text) => `\\special{${text.trim().slice(0, 80)}} is not allowed while tikz/locked.txt is in the talk`;
+
 export function cutPreamble(text) {
   const lines = [];
   for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {

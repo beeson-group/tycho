@@ -22,7 +22,7 @@ test('the theme is built in a folder with a space in its name', (t) => {
   const root = copy(t);
   execFileSync(process.execPath, [join(root, 'build.mjs')], { stdio: 'pipe', cwd: root });
 
-  for (const file of ['theme/beeson.js', 'theme/live-show.js', 'theme/editor.js', 'theme/editor-places.js', 'theme/editor-tex.js', 'theme/editor-pdf.js', 'theme/editor-session.js', 'theme/edit.mjs', 'theme/session.js', 'theme/session-history.js', 'theme/session-files.js']) {
+  for (const file of ['theme/beeson.js', 'theme/live-show.js', 'theme/editor.js', 'theme/editor-places.js', 'theme/editor-tex.js', 'theme/editor-pdf.js', 'theme/editor-session.js', 'theme/edit.mjs', 'theme/session.js', 'theme/session-history.js', 'theme/session-files.js', 'theme/tex-worker.mjs']) {
     assert.ok(readFileSync(join(root, file), 'utf8') === readFileSync(resolve(file), 'utf8'), `${file} is not built from the current source, run npm run build`);
   }
 });

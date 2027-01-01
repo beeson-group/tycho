@@ -67,7 +67,18 @@ export type FigureState = {
   compiled: Record<string, number>;
   uncompiled: number;
   compiler: 'found' | 'missing' | 'unsupported';
+  job?: { id: string; client: string };
 };
+export type FigureJob = {
+  name: string;
+  source: string;
+  box: { width: number | null; height: number | null };
+  preamble: string | null;
+  style: string;
+  lock: string | null;
+  files: Record<string, number>;
+};
+export type FigureAnswer = ({ light: string; dark: string; factor: number; errors?: undefined } | { errors: FigureError[] }) & { inputs: string[]; incomplete?: true };
 
 export type HelloAnswer = {
   client: string;

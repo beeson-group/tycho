@@ -7,6 +7,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { themeFiles } from '../app/server/themes.ts';
+import { ENGINE_FOLDER } from '../src/layout.mjs';
 import { SMALL, sizeArgs } from './helpers/small.mjs';
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -71,11 +72,18 @@ test('the theme bundle contains theme/, brand/, and styles/ with the TikZ style 
 
   const served = [...(await themeFiles({ theme: resolve('theme'), brand: resolve('brand') })).keys()];
   served.push('styles/beeson-tikz.sty');
+  assert.ok(served.includes(`${ENGINE_FOLDER}/index.gz`), 'the engine is vendored');
   assert.deepEqual(
-    served.filter((p) => !paths.includes(p)),
+    served.filter((p) => !paths.includes(p) && !p.startsWith(`${ENGINE_FOLDER}/`)),
     [],
     'every path that the route /theme serves is in the archive',
   );
+  assert.deepEqual(
+    paths.filter((p) => p.startsWith(ENGINE_FOLDER)),
+    [],
+    'the engine that compiles a figure is not in the archive',
+  );
+  assert.ok(archive.length < 8e6, `the archive is ${archive.length} bytes`);
 });
 
 test('the theme bundle carries AGENTS.md as theme/AGENTS.md and each skill of .agents/skills/ under theme/skills/, for the launcher of a talk', (t) => {
@@ -101,6 +109,8 @@ function fakeRoot(t, files) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'scripts'));
   cpSync(resolve('scripts/bundle.mjs'), join(root, 'scripts/bundle.mjs'));
+  mkdirSync(join(root, 'src'));
+  cpSync(resolve('src/layout.mjs'), join(root, 'src/layout.mjs'));
   const base = {
     'package.json': '{"version": "1.2.3"}',
     LICENSE: '',

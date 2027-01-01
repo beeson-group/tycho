@@ -109,6 +109,8 @@ export function hostPolicy(html = '', ofHost = false): string {
   return `script-src 'self' ${[...hashes].join(' ')}; ${REST}`;
 }
 
+export const WORKER_POLICY = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'";
+
 export function refusedScripts(html: string): string[] {
   return runs(html)
     .filter((script) => !runsInSession(script.text))

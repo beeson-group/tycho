@@ -6,6 +6,7 @@ import { callIn, caretAtEnd, front, waitIn } from './helpers/apply.mjs';
 import { C, clean, converge, HISTORY_KEY, ONLINE, open, sessionUrl, show, talk, TALK, TEXT } from './helpers/client.mjs';
 import { drag, press, type, typeKeys } from './helpers/editor.mjs';
 import { action, closePoint, craft, crafted, FRAMED, FRAMES, HELD, LIST, MIN, named, nameNow, OLD, OPEN, openPane, openPoint, recordToasts, SHOWN, tapOn, versionsOf, VIEW } from './helpers/history.mjs';
+import { managed } from './helpers/managed.mjs';
 import { BUBBLE, HOLDER, select, session } from './helpers/presence.mjs';
 import { post } from './helpers/session.mjs';
 import { TIMERS } from './helpers/session-mode.mjs';
@@ -205,12 +206,13 @@ test('while a version is open, every inert part of the editor but the canvas is 
   clean(ann);
 });
 
+const REFUSED = /Executing inline script violates the following Content Security Policy directive/;
 const LATER = `${SUB} === 'The deck was changed. It is loaded again when this version is closed.'`;
 
 async function changeStart({ port, base }) {
   const bo = (await post(port, `${base}.session/hello`, { name: 'Bo' })).json();
-  const at = bo.text.indexOf('Beeson.start({});');
-  const answer = (await post(port, `${base}.session/op`, { token: bo.token, seq: 1, base: bo.v, patches: [{ start: at, end: at + 17, text: 'Beeson.start({ });' }] })).json();
+  const patches = [['<h2>One</h2>', '<h2>One now</h2>'], ['Beeson.start({});', 'Beeson.start({ });']].map(([from, text]) => ({ start: bo.text.indexOf(from), end: bo.text.indexOf(from) + from.length, text }));
+  const answer = (await post(port, `${base}.session/op`, { token: bo.token, seq: 1, base: bo.v, patches })).json();
   assert.equal(answer.ok, true);
 }
 
@@ -224,12 +226,12 @@ test('a change that needs a load of the page is delayed while a version is open,
   await changeStart(server.edit);
   await ann.waitFor(LATER, 20_000);
   await ann.evaluate('(window.__timers.run(), true)');
-  assert.deepEqual(await ann.evaluate(HEADINGS), ['One', 'One']);
+  await ann.waitFor(`JSON.stringify(${HEADINGS}) === '["One","One now"]'`);
   assert.deepEqual(await ann.evaluate(`[window.__before, ${OPEN}]`), [true, true]);
   await tapOn(ann, action('Close'));
   await ann.waitFor(`window.__before === undefined && !!window.BeesonEditor && ${ONLINE}`, 20_000);
   await ann.waitFor(`${TEXT}.includes('Beeson.start({ });')`);
-  clean(ann);
+  clean(ann, [REFUSED]);
 });
 
 test('the current deck is shown beside a version that is still read when a change needs a load of the page', { timeout: 300_000 }, async (t) => {
@@ -254,7 +256,69 @@ test('the current deck is shown beside a version that is still read when a chang
   await ann.waitFor(LATER, 20_000);
   assert.deepEqual(await ann.evaluate(HEADINGS), []);
   await ann.evaluate('(window.__release(), true)');
-  await ann.waitFor(`JSON.stringify(${HEADINGS}) === '["One","One"]'`);
+  await ann.waitFor(`JSON.stringify(${HEADINGS}) === '["One","One now"]'`);
+  clean(ann, [REFUSED]);
+});
+
+const CONFIGS = `[...document.querySelectorAll('${VIEW} iframe')].map((f) => f.contentWindow.Reveal?.getConfig?.().width ?? null)`;
+
+async function storeVersions({ port, base }, versions, deck) {
+  const bo = (await post(port, `${base}.session/hello`, { name: 'Bo' })).json();
+  let { text, v } = bo;
+  let seq = 0;
+  for (const [name, next] of [...versions, [null, deck]]) {
+    const answer = (await post(port, `${base}.session/op`, { token: bo.token, seq: ++seq, base: v, patches: [{ start: 0, end: text.length, text: next }] })).json();
+    assert.equal(answer.ok, true);
+    ({ v } = answer);
+    text = next;
+    if (name) assert.equal((await post(port, `${base}.session/history/current/name`, { token: bo.token, name })).status, 200);
+  }
+}
+
+const startWith = (script, deck = TALK) => deck.replace('<script>Beeson.start({});</script>', script);
+
+test('a version whose start script differs or is missing is shown with the start script of the loaded page, and is compared and restored byte for byte', { timeout: 300_000 }, async (t) => {
+  const old = startWith('<script>Beeson.start({ width: 1600, controls: false });</script>');
+  const versions = [
+    ['No start script', startWith('')],
+    ['Older theme', startWith('<script>Beeson.start({ width: 1440 });</script>', TALK.replace('<p>First slide</p>', '<div class="zone" data-scene="a"><p class="lab">First slide</p></div>'))],
+    ['Other options', old],
+  ];
+  const deck = startWith('<script>Beeson.start({ width: 1280 });</script>', TALK.replace('First slide', 'First slide changed'));
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await talk(t, { env: HELD });
+  await storeVersions(server.edit, versions, deck);
+  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
+  await converge(server, [ann]);
+  await openPane(ann);
+  for (const [name, text] of versions) {
+    await openPoint(ann, named(name));
+    await ann.waitFor(`JSON.stringify(${HEADINGS}) === '["One","One"]' && ${FRAMED(0)} > 0 && ${FRAMED(1)} > 0`);
+    assert.deepEqual(await ann.evaluate(CONFIGS), [1280, 1280], name);
+    assert.match(await ann.evaluate(SUB), /^1 slide /, name);
+    const { id } = (await versionsOf(ann)).find((v) => v.name === name);
+    assert.equal(await ann.evaluate(`fetch('?version=${id}').then((r) => r.text())`), text, name);
+    assert.equal(await ann.evaluate(TEXT), deck, name);
+  }
+  await ann.evaluate('window.__before = true');
+  await tapOn(ann, action('Restore All'));
+  await ann.waitFor(`window.__before === undefined && ${ONLINE} && ${TEXT}.includes('width: 1600')`, 20_000);
+  assert.equal(await converge(server, [ann]), old);
+  clean(ann, [REFUSED]);
+});
+
+test('in the web app, where each start script runs, a version is shown with its own start script', { timeout: 180_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await managed(t, TALK);
+  const deck = startWith('<script>Beeson.start({ width: 1280 });</script>', TALK.replace('First slide', 'First slide changed'));
+  await storeVersions({ port: Number(new URL(server.edit).port), base: '/p/1/' }, [['Old', startWith('<script>Beeson.start({ width: 1600 });</script>')]], deck);
+  const ann = await open(browser, server.edit, { name: 'Ann' });
+  await ann.waitFor(`${ONLINE} && ${TEXT}.includes('width: 1280')`);
+  await openPane(ann);
+  await openPoint(ann, named('Old'));
+  assert.deepEqual(await ann.evaluate(CONFIGS), [1600, 1280]);
   clean(ann);
 });
 

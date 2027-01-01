@@ -134,6 +134,7 @@ test('the single web page of a talk, opened alone from a file without a network,
         await page.send('Page.bringToFront', {});
         await page.evaluate(deckSettled);
         await page.waitFor("[...Reveal.getCurrentSlide().querySelectorAll('video')].every((v) => v.readyState >= 2)", 60_000);
+        await page.waitFor('!document.getAnimations().some((a) => a instanceof CSSTransition)');
         states.push(JSON.parse(await page.evaluate(drawn)));
       }
       assert.deepEqual(states[1], states[0], `step ${step} in the ${theme} mode`);

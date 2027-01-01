@@ -306,7 +306,7 @@ for (const [deck, videos] of [['test-deck.html', true], ['test-deck-3d.html', fa
 }
 
 async function differences(a, b) {
-  const pixels = async ({ png, mp4, time, crop }) => {
+  const pixels = async ({ png, mp4, time, fps, crop }) => {
     let source, over = [];
     if (png) {
       [source, ...over] = await Promise.all([png].flat().map(async (data) => {
@@ -318,13 +318,17 @@ async function differences(a, b) {
     } else {
       source = document.createElement('video');
       source.muted = true;
+      const shown = new Promise((done) => source.requestVideoFrameCallback(function see(now, { mediaTime }) {
+        if (mediaTime <= time && time < mediaTime + 1 / fps) done();
+        else source.requestVideoFrameCallback(see);
+      }));
       source.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(mp4), (c) => c.charCodeAt(0))], { type: 'video/mp4' }));
       await new Promise((done, fail) => {
         source.onloadeddata = done;
         source.onerror = () => fail(new Error(`the MP4 is not decoded: ${source.error?.message}`));
       });
       source.currentTime = time;
-      await new Promise((done) => { source.onseeked = done; });
+      await shown;
     }
     const { x = 0, y = 0, width = source.videoWidth ?? source.naturalWidth, height = source.videoHeight ?? source.naturalHeight } = crop ?? {};
     const g = new OffscreenCanvas(width, height).getContext('2d');
@@ -457,7 +461,7 @@ test('a frame of a recording is the picture of its viewer on the page at the sam
     await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
     const box = await page.evaluate('steady.getBoundingClientRect().toJSON()');
     const shot = await page.screenshot({ x: box.x, y: box.y, width: box.width, height: box.height, scale: 1 });
-    const seen = await compare(page, { png: shot.toString('base64') }, { mp4, time: (k + 0.5) / fps });
+    const seen = await compare(page, { png: shot.toString('base64') }, { mp4, time: (k + 0.5) / fps, fps });
     t.diagnostic(`frame ${k}: ${JSON.stringify(seen)}`);
     assert.ok(seen.psnr > 40 && seen.over < 0.003 && seen.mean < 1, `frame ${k}: ${JSON.stringify(seen)}`);
   }

@@ -258,6 +258,24 @@ export function install(app: App): void {
     },
   });
 
+  const ownMode = modePicker();
+  const ownDialog = new Dialog({
+    title: '',
+    body: ownMode.el,
+    buttons: [
+      { label: 'Export', value: 'export', primary: true },
+      { label: 'Cancel', value: 'cancel' },
+    ],
+    className: 'export-own',
+  });
+  async function exportTo(format: 'pdf' | 'pptx'): Promise<void> {
+    ownDialog.heading.textContent = (format === 'pdf' ? pdfDialog : pptxDialog).heading.textContent;
+    ownMode.set(currentMode());
+    if ((await ownDialog.open('export')) !== 'export') return;
+    await app.session?.sent();
+    app.exportTo?.(format, ownMode.get());
+  }
+
   type HtmlPick = Promise<{ to: FileSystemFileHandle } | { error: unknown }>;
   const htmlMode = modePicker();
   let htmlPick: HtmlPick | null = null;
@@ -506,6 +524,7 @@ export function install(app: App): void {
   }
 
   async function exportPdf(action: 'export' | 'print' = 'export'): Promise<void> {
+    if (app.exportTo && action === 'export') return exportTo('pdf');
     if (!(await savedFirst(action))) return;
     let win: Window | null;
     if (action === 'print') {
@@ -533,6 +552,7 @@ export function install(app: App): void {
   }
 
   async function exportPptx(): Promise<void> {
+    if (app.exportTo) return exportTo('pptx');
     if (!(await savedFirst('pptx'))) return;
     pptxName = app.handle?.name ?? fileName();
     const where = location.protocol === 'file:' && pptxName === fileName() ? `, i.e. ${folder()}` : '';

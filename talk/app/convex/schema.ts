@@ -100,6 +100,7 @@ export default defineSchema({
     message: v.optional(v.string()),
     fileName: v.optional(v.string()),
     error: v.optional(v.string()),
+    withoutRecordings: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

@@ -138,6 +138,7 @@ export type ExportJob = {
   message?: string;
   fileName?: string;
   error?: string;
+  withoutRecordings?: boolean;
   createdAt: number;
   updatedAt: number;
 };
@@ -308,8 +309,8 @@ export const api = {
   listExports: (projectId: string) => request<{ jobs: ExportJob[] }>(`/api/projects/${encodeURIComponent(projectId)}/exports`),
   exportAgain: (projectId: string, jobId: string) =>
     request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports/${encodeURIComponent(jobId)}/again`, { method: 'POST' }),
-  startExport: (projectId: string, format: 'pdf' | 'pptx' | 'single' | 'zip', mode: 'dark' | 'light') =>
-    request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports`, { method: 'POST', body: JSON.stringify({ format, mode }) }),
+  startExport: (projectId: string, format: 'pdf' | 'pptx' | 'single' | 'zip', mode: 'dark' | 'light', to?: string) =>
+    request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports`, { method: 'POST', body: JSON.stringify({ format, mode, to }) }),
 
   gitStatus: (projectId: string, fetch = false) =>
     request<{ status: GitStatusInfo; conflicts: GitConflicts | null; fetchError: string | null; offline: boolean; githubRepo: string | null; githubUrl: string | null; githubBranch: string; autoBackupMinutes: number; githubAppEnabled: boolean }>(

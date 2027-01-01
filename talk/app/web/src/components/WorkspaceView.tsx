@@ -6,6 +6,8 @@ import type { Move } from '../../../../src/references.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
 import { uncovered } from '../tree.ts';
 import { ConnectDialog } from './ConnectDialog.tsx';
+import { useDeviceExports } from './DeviceExports.tsx';
+import { ExportRow } from './ExportRow.tsx';
 import { Files } from './Files.tsx';
 import { FileView, type Draft } from './FileView.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
@@ -29,7 +31,7 @@ type DrawerKind = null | 'exports';
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
-type FromDeck = { type?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; covers?: unknown; ok?: unknown; error?: unknown };
+type FromDeck = { type?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; covers?: unknown; ok?: unknown; error?: unknown; format?: unknown; mode?: unknown };
 
 const PHONE = '(max-width: 599.98px)';
 
@@ -91,50 +93,6 @@ function directFrameUrl(projectId: string, deckOrigin: string, ticket: string, t
   return `${deckOrigin}/p/${encodeURIComponent(projectId)}/index.html?ticket=${encodeURIComponent(ticket)}&edit&session&tv=${encodeURIComponent(themeVersion)}${far()}`;
 }
 
-const EXPORT_STATES = { queued: 'Waiting', running: 'Building' } as const;
-
-function ExportRow({ job, href, onAgain }: { job: ExportJob; href: string; onAgain: () => Promise<null> }) {
-  const name = (
-    <span className="grow">
-      {job.format.toUpperCase()}, {job.mode}
-    </span>
-  );
-  if (job.status === 'failed')
-    return (
-      <details className="export">
-        <summary className="row">
-          {name}
-          <span className="btn plain danger">Failed…</span>
-        </summary>
-        <p className="error">{job.error}</p>
-      </details>
-    );
-  return (
-    <div className="export">
-      <div className="row">
-        {name}
-        {job.status === 'done' && (
-          <a className="btn primary" href={href}>
-            Download
-          </a>
-        )}
-        {job.status === 'expired' && (
-          <>
-            <span className="muted">Expired</span>
-            <Action run={onAgain}>Export Again</Action>
-          </>
-        )}
-        {(job.status === 'queued' || job.status === 'running') && <span className="muted">{EXPORT_STATES[job.status]}</span>}
-      </div>
-      {job.status === 'running' && (
-        <div className="progress">
-          <div style={{ width: `${Math.round(job.progress)}%` }} />
-        </div>
-      )}
-    </div>
-  );
-}
-
 const KEEPS_BAR = /^0\.([0-8]\.|9\.0-beta\.[12]\b)/;
 
 export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack }: Props) {
@@ -182,6 +140,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const [missing, setMissing] = useState(false);
   const [ready, setReady] = useState(false);
   const [waited, setWaited] = useState(false);
+  const deviceExports = useDeviceExports(projectId, { tell: setStatusNote, fail: setError });
   const fromDeck = useRef<(data: FromDeck) => void>(() => {});
   const inserts = useRef({ asked: 0, waiting: new Map<number, { done(): void; fail(e: Error): void }>() });
 
@@ -441,6 +400,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     shown: [canEdit && 'slides', 'files', !desktop && 'git', upgradeAvailable && canEdit && 'theme', !desktop && 'exports'].filter(Boolean),
     share: !desktop,
     showPlace: desktop ? SHOW_PLACE : undefined,
+    exportTo: !!desktop,
     sheet: phone,
   });
   const toDeck = (message: object) => {
@@ -471,6 +431,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       const covers = Array.isArray(data.covers) ? data.covers.map(rectOf).filter((r): r is Rect => !!r) : [];
       setTree({ shown: data.shown, rect: rectOf(data.rect), main: rectOf(data.main), covers });
     } else if (data.type === 'slides:share') setShowShare(true);
+    else if (data.type === 'slides:export' && desktop && project) void deviceExports.start(desktop, project.title, data.format === 'pptx' ? 'pptx' : 'pdf', data.mode === 'light' ? 'light' : 'dark');
     else if (data.type === 'slides:renew')
       void api.createProjectTicket(projectId).then(
         ({ ticket }) => toDeck({ type: 'slides:ticket', ticket }),
@@ -690,6 +651,8 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
           </div>
         </Dialog>
       )}
+
+      {deviceExports.rows}
 
       {showShare && project && <ShareDialog projectId={projectId} title={project.title} canManage={canManage} onShowLink={loadMeta} onError={setError} onClose={() => setShowShare(false)} />}
 

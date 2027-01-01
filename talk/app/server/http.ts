@@ -3,7 +3,7 @@ import { lstat, open, readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { extname, join, resolve } from 'node:path';
+import { extname, isAbsolute, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream';
 import { promisify } from 'node:util';
 import { brotliCompress, brotliCompressSync, constants as zlibConstants, createBrotliCompress, gzip, gzipSync } from 'node:zlib';
@@ -33,7 +33,7 @@ import {
 import { freeCliTokenName, MAX_TITLE } from '../convex/lib.ts';
 import { isWildcardOrigin, projectLabel, projectOrigin, type ServerConfig } from './config.ts';
 import { readTalkFolder, type Device, type OpenedFolder } from './device.ts';
-import { ExportQueue } from './exports.ts';
+import { ExportQueue, type LaunchExport } from './exports.ts';
 import { CopyGrants, serveCopy } from './grants.ts';
 import {
   assertSafeProjectPath,
@@ -463,7 +463,7 @@ function writeThumb(req: IncomingMessage, res: ServerResponse, url: URL, thumb: 
 
 export async function startAppServer(
   config: ServerConfig,
-  options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants; device?: Device; key?: string; launchBrowser?: LaunchBrowser } = {},
+  options: { store?: AppStore; log?: (message: string) => void; grants?: CopyGrants; device?: Device; key?: string; launchBrowser?: LaunchBrowser; launchExport?: LaunchExport } = {},
 ): Promise<RunningAppServer> {
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const store = options.store ?? createStore(config.convexUrl, config.internalSecret, config.dataDir);
@@ -504,7 +504,7 @@ export async function startAppServer(
   }
 
   const anyRole = () => true;
-  const exportsQueue = new ExportQueue(config, store, pool, log);
+  const exportsQueue = new ExportQueue(config, store, pool, log, options.launchExport);
   await exportsQueue.reconcile().catch((e: unknown) => log(`exports: could not mark unfinished exports as failed: ${e instanceof Error ? e.message : String(e)}`));
 
   const admitted = new Map<string, Set<Promise<unknown>>>();
@@ -1453,10 +1453,16 @@ export async function startAppServer(
             return;
           }
           const mode = body.mode === 'light' ? 'light' : 'dark';
+          const to = typeof body.to === 'string' ? body.to : undefined;
+          if (to !== undefined && (!device || !isAbsolute(to) || (format !== 'pdf' && format !== 'pptx'))) {
+            writeJson(res, 400, { error: 'this export cannot be written to a chosen place' });
+            return;
+          }
           const job = await exportsQueue.admit(() => store.enqueueExport(auth.tokenHash, project.id, format, mode), {
             projectSlug: project.slug,
             themeVersion: project.themeVersion,
             still: body.still === true,
+            to,
           });
           if (!job) {
             writeJson(res, 503, { error: 'the server is shutting down' }, { Connection: 'close' });
@@ -2278,7 +2284,7 @@ export async function startAppServer(
       await gitAutoBackup.stop();
       await purging.catch(() => {});
       await verifier.close();
-      await exportsQueue.drain();
+      await exportsQueue.drain({ stop: device !== null });
       await pool.closeAll();
       await stopped;
       clearTimeout(force);

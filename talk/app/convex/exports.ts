@@ -37,6 +37,7 @@ export const updateJob = mutation({
     message: v.optional(v.string()),
     fileName: v.optional(v.string()),
     error: v.optional(v.string()),
+    withoutRecordings: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     assertInternal(args.secret);
@@ -47,6 +48,7 @@ export const updateJob = mutation({
       ...(args.message !== undefined ? { message: args.message } : {}),
       ...(args.fileName !== undefined ? { fileName: args.fileName } : {}),
       ...(args.error !== undefined ? { error: args.error } : {}),
+      ...(args.withoutRecordings !== undefined ? { withoutRecordings: args.withoutRecordings } : {}),
       updatedAt: Date.now(),
     });
     return { ok: true };

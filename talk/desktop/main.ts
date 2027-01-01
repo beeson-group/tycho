@@ -1,9 +1,12 @@
 import { app, dialog, screen, shell } from 'electron';
 import { startDesktop } from './app.ts';
+import { chooseFile } from './choose-file.ts';
+import { isExportBrowser, startExportBrowser } from './export-browser.ts';
 import { isSquirrelEvent } from './squirrel.ts';
 import { createUpdate } from './update.ts';
 
-if (isSquirrelEvent(process.argv[1]) || !app.requestSingleInstanceLock()) app.exit(0);
+if (isExportBrowser()) startExportBrowser();
+else if (isSquirrelEvent(process.argv[1]) || !app.requestSingleInstanceLock()) app.exit(0);
 else
   startDesktop({
     visible: true,
@@ -11,6 +14,7 @@ else
       const { canceled, filePaths } = await dialog.showOpenDialog(window, { defaultPath: from, properties: ['openDirectory', 'createDirectory'] });
       return canceled ? null : (filePaths[0] ?? null);
     },
+    chooseFile,
     showInFinder: (folder) => shell.showItemInFolder(folder),
     openExternal: (url) => void shell.openExternal(url),
     openAtLogin: () => app.getLoginItemSettings().openAtLogin,

@@ -64,10 +64,9 @@ function leaveProfile(profile, error) {
 
 export const sandboxRefused = (text) => /No usable sandbox|Running as root without --no-sandbox|SUID sandbox helper binary was found, but is not configured correctly/.test(text);
 
-export function chromeArgs({ profile, offline = true, wholeFrames = false, proxy = null, trust = null, sandbox = true, platform = process.platform, ci = Boolean(process.env.CI) } = {}) {
+export function chromeArgs({ profile, offline = true, wholeFrames = false, proxy = null, trust = null, sandbox = true, headless = true, platform = process.platform, ci = Boolean(process.env.CI) } = {}) {
   return [
-    '--headless=new',
-    '--remote-debugging-pipe',
+    ...(headless ? ['--headless=new', '--remote-debugging-pipe'] : []),
     `--user-data-dir=${profile}`,
     '--no-first-run',
     '--no-default-browser-check',
@@ -153,10 +152,10 @@ export async function launch({ probe = 10000, ...options } = {}) {
 
 const WITHOUT_CORE_DUMP = 'ulimit -c 0; exec "$0" "$@"';
 
-async function start({ offline = true, timeout = 120000, setup = 15000, wholeFrames = false, proxy = null, trust = null, sandbox = true } = {}) {
-  const chrome = findChrome();
+async function start({ offline = true, timeout = 120000, setup = 15000, wholeFrames = false, proxy = null, trust = null, sandbox = true, program = null } = {}) {
+  const chrome = program?.command ?? findChrome();
   const profile = mkdtempSync(join(tmpdir(), 'beeson-chrome-'));
-  const args = chromeArgs({ profile, offline, wholeFrames, proxy, trust, sandbox });
+  const args = [...(program?.args ?? []), ...chromeArgs({ profile, offline, wholeFrames, proxy, trust, sandbox, headless: !program })];
   const [command, ...rest] = process.platform === 'linux' ? ['/bin/sh', '-c', WITHOUT_CORE_DUMP, chrome, ...args] : [chrome, ...args];
   const child = spawn(command, rest, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   let stderr = '';

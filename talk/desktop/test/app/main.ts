@@ -24,6 +24,7 @@ import {
   system,
   until,
 } from '../stand-in.ts';
+import { checks as exportChecks, last } from './exports.ts';
 import { checks as updateChecks } from './update.ts';
 import { checks as windowChecks } from './window.ts';
 
@@ -303,7 +304,7 @@ const only = process.argv.at(-1)!.startsWith('--only=') ? process.argv.at(-1)!.s
 startDesktop(system).then(
   async (desktop) => {
     let failed = 0;
-    for (const [name, run] of [...checks, ...updateChecks]) {
+    for (const [name, run] of [...checks, ...exportChecks, ...updateChecks, last]) {
       if (only && !name.includes(only)) continue;
       if (runnerWithoutGpu && name === NEEDS_A_GPU) {
         console.log(`skip ${name}, since this runner does not have a GPU`);

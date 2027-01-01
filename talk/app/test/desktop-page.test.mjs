@@ -41,6 +41,7 @@ const STAND_IN = `(() => {
   window.tychoDesktop = {
     platform: sessionStorage.getItem('platform') ?? 'darwin',
     chooseFolder: async (from) => (at.calls.push(['choose', from]), sessionStorage.getItem('place')),
+    chooseFile: async (name, from) => (at.calls.push(['file', name, from]), sessionStorage.getItem('file')),
     showInFinder: async (folder) => void at.calls.push(['show', folder]),
     openAtLogin: async () => at.login,
     setOpenAtLogin: async (on) => (at.calls.push(['login', on]), (at.login = on)),
@@ -66,9 +67,9 @@ const folder = (t) => {
   return dir;
 };
 
-async function boot(t) {
+async function boot(t, given = {}) {
   const dataDir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-desktop-page-')));
-  const { running, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', log: () => {} });
+  const { running, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', log: () => {}, ...given });
   t.after(async () => {
     await running.close();
     rmSync(dataDir, { recursive: true, force: true });
@@ -469,3 +470,144 @@ for (const [desktop, screens] of [
       await page.close();
     },
   );
+
+const FULL_DISK = 'ENOSPC: no space left on device, write';
+async function exportsPage(t, options) {
+  const ends = [];
+  let over = false;
+  const launchExport = () => new Promise((_done, fail) => (over ? fail(new Error('the test is over')) : ends.push(() => fail(new Error(FULL_DISK)))));
+  t.after(() => {
+    over = true;
+    for (const end of ends) end();
+  });
+  const { open, place } = await boot(t, { launchExport });
+  const page = await open(options);
+  const { id } = (await page.ask('/api/projects', { title: 'Low Energy' })).project;
+  await page.goto(new URL(`/project/${id}`, await page.evaluate('location.href')).href);
+  const { deckOrigin } = await page.ask(`/api/projects/${id}`, undefined, 'GET');
+  const inDeck = deckFrame(page, deckOrigin);
+  const until = async (expression) => {
+    for (const end = Date.now() + 15_000; !(await inDeck(expression)); await new Promise((done) => setTimeout(done, 50))) assert.ok(Date.now() < end, expression);
+  };
+  await until(`!!document.querySelector('.beeson-edit-top') && !!document.querySelector('.reveal .slides section.present')`);
+  await until(`document.querySelector('.beeson-session-share')?.checkVisibility() !== true`);
+  await page.waitFor(`!document.querySelector('.titlebar')`);
+  const ask = async (format) => {
+    const button = `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((e) => e.textContent.trim() === 'File')`;
+    await inDeck(`${button}.click()`);
+    const entry = (name) => `[...document.querySelectorAll('.beeson-edit-menus [role^=menuitem]')].find((e) => e.textContent.trim().startsWith('${name}'))`;
+    await until(`!!${entry('Export To')}`);
+    await inDeck(`${entry('Export To')}.click()`);
+    await until(`!!${entry(format)}`);
+    await inDeck(`${entry(format)}.click()`);
+    await until(`!!document.querySelector('dialog.export-own[open]')`);
+  };
+  const choose = (name) => inDeck(`document.querySelector('dialog.export-own button[value=${name}]').click()`);
+  const files = () => page.evaluate(`window.standIn.calls.filter(([name]) => name === 'file').map(([, ...given]) => given)`);
+  return { page, place, id, ends, inDeck, until, ask, choose, files };
+}
+
+test('Export To asks for the mode and the place without other words, and a canceled Save dialog starts nothing', { timeout: 60_000 }, async (t) => {
+  const { page, place, id, inDeck, ask, choose, files } = await exportsPage(t);
+  const texts = `(() => { const d = document.querySelector('dialog.export-own'); return [d, ...d.querySelectorAll('*')].flatMap((e) => [e.title, e.ariaLabel, ...[...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data.trim())]).filter(Boolean); })()`;
+  const jobs = async () => (await page.ask(`/api/projects/${id}/exports`, undefined, 'GET')).jobs;
+  for (const [entry, title, file] of [
+    ['PDF', 'Export to PDF', 'Low Energy.pdf'],
+    ['PowerPoint', 'Export to PowerPoint', 'Low Energy.pptx'],
+  ]) {
+    await ask(entry);
+    assert.deepEqual(await inDeck(texts), [title, 'Mode', 'Dark', 'Light', 'Export', 'Cancel']);
+    await choose('cancel');
+    await ask(entry);
+    await choose('export');
+    await page.waitFor(`window.standIn.calls.at(-1)[0] === 'file' && window.standIn.calls.at(-1)[1] === ${JSON.stringify(file)}`);
+  }
+  assert.equal((await files()).length, 2);
+  await new Promise((done) => setTimeout(done, 300));
+  assert.deepEqual(await jobs(), []);
+  assert.equal(await page.evaluate(`document.querySelectorAll('.toast, .exports').length`), 0);
+
+  const file = join(place, 'mine.pdf');
+  await page.evaluate(`sessionStorage.setItem('file', ${JSON.stringify(file)})`);
+  await ask('PDF');
+  await inDeck(`document.querySelector('dialog.export-own [data-mode=light]').click()`);
+  await choose('export');
+  await page.waitFor(`document.querySelector('.exports')?.textContent.startsWith('PDF, light')`);
+  assert.deepEqual((await files()).at(-1), ['Low Energy.pdf', null]);
+  await ask('PDF');
+  await choose('export');
+  await page.waitFor(`window.standIn.calls.filter(([name]) => name === 'file').length === 4`);
+  assert.deepEqual((await files()).at(-1), ['Low Energy.pdf', file]);
+});
+
+for (const [width, scheme] of [
+  [1440, 'dark'],
+  [1440, 'light'],
+  [560, 'dark'],
+])
+  test(`an export is displayed in the free part of the status bar, and no part is moved (${width} px, ${scheme})`, { timeout: 60_000 }, async (t) => {
+    const { page, place, ends, inDeck, ask, choose } = await exportsPage(t, { width, scheme });
+    const around = async () => [
+      await page.evaluate(PLACES('iframe, .workspace')),
+      await inDeck(PLACES('.beeson-edit-top *, .beeson-edit-bottom, .beeson-edit-bottom *, .reveal, .reveal .slides, .beeson-edit-pane, .beeson-edit-inspector')),
+    ];
+    const rows = () => page.evaluate(`[...document.querySelectorAll('.exports > *')].map((e) => e.textContent)`);
+    const at = async (text) => (await page.evaluate(PLACES('.exports > *')))[(await rows()).indexOf(text)];
+    const shows = (...texts) => page.waitFor(`JSON.stringify([...document.querySelectorAll('.exports > *')].map((e) => e.textContent)) === ${JSON.stringify(JSON.stringify(texts))}`);
+    const start = async (entry, name) => {
+      await page.evaluate(`sessionStorage.setItem('file', ${JSON.stringify(join(place, name))})`);
+      await ask(entry);
+      await choose('export');
+    };
+    const before = await around();
+
+    await start('PowerPoint', 'one.pptx');
+    await shows('PPTX, darkBuilding', '');
+    assert.deepEqual(await around(), before);
+    const first = await at('PPTX, darkBuilding');
+    await start('PDF', 'two.pdf');
+    await shows('PPTX, darkBuilding', 'PDF, darkWaiting');
+    assert.deepEqual(await around(), before);
+    assert.equal(await at('PPTX, darkBuilding'), first);
+    const second = await at('PDF, darkWaiting');
+
+    const bar = await inDeck(`(() => { const r = document.querySelector('.beeson-edit-bottom').getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })()`);
+    const parts = await inDeck(`[...document.querySelectorAll('.beeson-edit-bottom :is(button, .count)')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.right]; })`);
+    const edges = await page.evaluate(`[...document.querySelectorAll('.exports > *, .exports .row > *')].map((e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, cut: e.scrollWidth > Math.ceil(r.width) }; })`);
+    for (const { left, right, top, bottom, cut } of edges) {
+      assert.ok(top >= bar.top && bottom <= bar.bottom && !cut, JSON.stringify({ top, bottom, bar, cut }));
+      for (const [from, to] of parts) assert.ok(right <= from || left >= to, `a row from ${left} to ${right} covers a part from ${from} to ${to}`);
+    }
+    assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.exports')).pointerEvents`), 'none');
+
+    ends.shift()();
+    await shows('', 'PDF, darkBuilding');
+    assert.equal(await at('PDF, darkBuilding'), second);
+    await page.waitFor(`document.querySelector('.toast.error span')?.textContent === ${JSON.stringify(FULL_DISK)}`);
+    assert.deepEqual(await around(), before);
+    await press(page, '.toast button', 'Dismiss');
+    ends.shift()();
+    await page.waitFor(`!document.querySelector('.exports') && !!document.querySelector('.toast.error')`);
+    assert.deepEqual(await around(), before);
+  });
+
+test('an export that failed while another talk was open is told once, when its talk is opened again', { timeout: 60_000 }, async (t) => {
+  const { page, place, ends, ask, choose } = await exportsPage(t);
+  await page.evaluate(`sessionStorage.setItem('file', ${JSON.stringify(join(place, 'one.pdf'))})`);
+  await ask('PDF');
+  await choose('export');
+  await page.waitFor(`document.querySelector('.exports')?.textContent === 'PDF, darkBuilding'`);
+  const talk = await page.evaluate('location.href');
+  const other = (await page.ask('/api/projects', { title: 'Other' })).project.id;
+  await page.goto(new URL(`/project/${other}`, talk).href);
+  await page.waitFor(`!!document.querySelector('iframe')`);
+  ends.shift()();
+  await new Promise((done) => setTimeout(done, 500));
+  assert.equal(await page.evaluate(`document.querySelectorAll('.toast, .exports').length`), 0);
+  await page.goto(talk);
+  await page.waitFor(`document.querySelector('.toast.error span')?.textContent === ${JSON.stringify(FULL_DISK)}`);
+  await page.goto(talk);
+  await page.waitFor(`!!document.querySelector('iframe')`);
+  await new Promise((done) => setTimeout(done, 500));
+  assert.equal(await page.evaluate(`document.querySelectorAll('.toast, .exports').length`), 0);
+});

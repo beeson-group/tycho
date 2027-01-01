@@ -12,6 +12,8 @@ export const LABELS = {
 
 export const SHOW_PLACE = 'window';
 
+export const WITHOUT_RECORDINGS = '';
+
 export const SYSTEM_LABELS = {
   settings: 'Settings…',
   settingsWindow: 'Settings',

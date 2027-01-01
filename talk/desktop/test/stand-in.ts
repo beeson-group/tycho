@@ -1,9 +1,10 @@
-import { app } from 'electron';
+import { app, dialog, type SaveDialogOptions } from 'electron';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Update } from '../../app/web/src/desktop.ts';
 import type { Desktop, System } from '../app.ts';
+import { chooseFile } from '../choose-file.ts';
 import { updateSession } from '../update.ts';
 
 app.setActivationPolicy?.('accessory');
@@ -14,17 +15,28 @@ app.setPath('sessionData', join(dir, 'session'));
 
 export const place = join(dir, 'place');
 mkdirSync(place);
+export const chromeStarted = join(dir, 'chrome-started');
+const chrome = join(dir, 'chrome.sh');
+writeFileSync(chrome, `#!/bin/sh\necho started > '${chromeStarted}'\n`);
+chmodSync(chrome, 0o755);
+process.env.CHROME_PATH = chrome;
 export const calls: unknown[][] = [];
-export const answers: { login: boolean; folder: string | null; second: { id: number; bounds: Electron.Rectangle } | null } = {
+export const answers: { login: boolean; folder: string | null; file: string | null; second: { id: number; bounds: Electron.Rectangle } | null } = {
   login: false,
   folder: place,
+  file: null,
   second: null,
 };
 export const updates: { changed: (update: Update) => void; found: Update | null } = { changed: () => {}, found: { status: 'none' } };
 export const trustReleaseServer = () => updateSession().setCertificateVerifyProc(({ hostname }, answer) => answer(hostname === '127.0.0.1' ? 0 : -3));
+dialog.showSaveDialog = async (_window: unknown, options?: SaveDialogOptions) => {
+  calls.push(['save', options?.defaultPath]);
+  return { canceled: !answers.file, filePath: answers.file ?? '' };
+};
 export const system: System = {
   visible: false,
   chooseFolder: async (_window, from) => (calls.push(['choose', from]), answers.folder),
+  chooseFile,
   showInFinder: (folder) => void calls.push(['show', folder]),
   openExternal: (url) => void calls.push(['external', url]),
   openAtLogin: () => answers.login,

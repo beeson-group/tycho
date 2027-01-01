@@ -195,7 +195,11 @@ for (const platform of ['mac', 'other']) {
   if (platform === 'other') test(`the symbols of a slide are colored again when the person returns to it (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());
-    const colored = `[...Reveal.getSlides()[${EQUATIONS}].querySelectorAll('.hl-target')].map((e) => e.getAttribute('class') + ' ' + getComputedStyle(e).color)`;
+    const colored = `(async () => {
+      const symbols = [...Reveal.getSlides()[${EQUATIONS}].querySelectorAll('.hl-target')];
+      await Promise.allSettled(symbols.flatMap((e) => e.getAnimations()).map((a) => a.finished));
+      return symbols.map((e) => e.getAttribute('class') + ' ' + getComputedStyle(e).color);
+    })()`;
     const before = await page.evaluate(colored);
     assert.ok(before.some((c) => c.includes('hl-violet')), before.join());
     await page.evaluate(`Reveal.slide(${EQUATIONS + 1})`);

@@ -359,7 +359,7 @@ test('a drag of the grip of a column, of the edge of a table, of the table, or o
   const rows = (n) => ben.evaluate(`[...${el(n, 'table')}.rows].map((r) => { const b = r.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; })`);
   const run = (id) => ben.evaluate(`${C}.app.commands.run(${JSON.stringify(id)})`);
   const cases = [
-    ['the grip of a column', () => click(ben, 'section.present th:nth-child(2)'), '.beeson-table-bars .grip[data-grip="1"]', async () => ({ dx: 40 })],
+    ['the grip of a column', () => click(ben, 'section.present th:nth-child(2)'), () => ben.evaluate(`(() => { const r = document.querySelector('.beeson-table-bars .grip[data-grip="1"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 8 }; })()`), async () => ({ dx: 40 })],
     ['the edge of the table', async () => {
       await click(ben, 'section.present th:nth-child(2)');
       await press(ben, 'Escape');

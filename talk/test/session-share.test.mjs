@@ -327,6 +327,7 @@ test('the Share dialog connects a host to the relay, and a guest joins through t
 
   await t.test('the next sharing from the same dialog shows a new link, the earlier link stays closed, and the page of the host stays online', async () => {
     await front(host);
+    await host.waitFor(`document.querySelectorAll('${SHARE} ul.people li').length === 1`);
     await connect(relay.url, SECRET);
     await host.waitFor(`!!document.querySelector('${SHARE} input[readonly]')`);
     const next = await host.evaluate(`document.querySelector('${SHARE} input[readonly]').value`);

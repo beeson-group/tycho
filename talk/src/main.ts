@@ -13,6 +13,7 @@ import { mountQr } from './qr.ts';
 import { mountShapes } from './shapes.ts';
 import { compilingFigure, figuresReady, mountFigures, previewFigure, redrawFigures, reloadFigure } from './tikz.ts';
 import { initScrub } from './scrub.ts';
+import { keepSlidesApart } from './slide-moves.ts';
 import { initOverview } from './overview.ts';
 import { mount as mountSurfaces, onRestore, three, unmount as unmountSurface } from './surface.ts';
 import type { Surface } from './surface.ts';
@@ -858,6 +859,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   else show(current);
   if (COVERED) void uncover(deck, mathForUncover).then(() => time(autoSlide));
   if (lazy && !EDITING) void Promise.all([document.fonts.ready, ...within(current).map((o) => o.ready)]).then(() => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(warm, 80))));
+  keepSlidesApart(deck);
   deck.on('slidechanged', (event) => {
     const ev = event as SlideEvent;
     prioritizeSlide(ev.currentSlide);

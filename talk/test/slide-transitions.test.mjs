@@ -11,21 +11,27 @@ const WINDOWS = [
   ['a phone', { width: 390, height: 844, mobile: true }],
 ];
 
-const middle = (from, to) => `(async () => {
+const middle = (from, to, before = from) => `(async () => {
   const slides = [...document.querySelectorAll('.reveal .slides > section')];
   for (const a of document.getAnimations()) a.finish();
-  Reveal.slide(${from});
+  const moving = () => document.getAnimations().filter((a) => slides.includes(a.effect.target));
+  const hold = (moves) => { for (const a of moves) { a.pause(); a.currentTime = 200; } return moves; };
+  Reveal.slide(${before});
   for (const a of document.getAnimations()) a.finish();
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  if (${before} !== ${from}) {
+    Reveal.slide(${from});
+    hold(moving());
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  }
   Reveal.slide(${to});
-  const moves = document.getAnimations().filter((a) => slides.includes(a.effect.target));
-  for (const a of moves) { a.pause(); a.currentTime = 200; }
+  const moves = hold(moving());
   const stage = document.querySelector('.reveal .slides').getBoundingClientRect();
   const read = (s) => {
     const r = s.getBoundingClientRect(), c = getComputedStyle(s);
     return { x: (r.left - stage.left) / stage.width, y: (r.top - stage.top) / stage.height, opacity: Number(c.opacity), shown: c.visibility === 'visible' && c.display !== 'none' };
   };
-  const at = { old: read(slides[${from}]), next: read(slides[${to}]), ms: Math.max(0, ...moves.map((a) => a.effect.getComputedTiming().endTime)), clipped: getComputedStyle(document.querySelector('.reveal .slides')).overflowX === 'clip' };
+  const at = { old: read(slides[${from}]), next: read(slides[${to}]), others: slides.flatMap((s, i) => (i !== ${from} && i !== ${to} && read(s).shown && read(s).opacity > 0 ? [i] : [])), ms: Math.max(0, ...moves.map((a) => a.effect.getComputedTiming().endTime)), clipped: getComputedStyle(document.querySelector('.reveal .slides')).overflowX === 'clip' };
   for (const a of moves) a.finish();
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   return { ...at, end: { old: read(slides[${from}]), next: read(slides[${to}]) } };
@@ -40,9 +46,10 @@ function assertChange(kind, seen, forward, where) {
   const [first, second] = forward ? [old, next] : [next, old];
   const along = kind === 'push' ? 'x' : 'y', across = kind === 'push' ? 'y' : 'x';
   assert.equal(next.shown, true, `${where}: the new slide is displayed`);
+  assert.deepEqual(seen.others, [], `${where}: no third slide is displayed`);
   if (kind === 'none') {
     assert.equal(ms, 0, `${where}: nothing moves`);
-    assert.equal(old.shown, false, `${where}: nothing of the old slide is left`);
+    assert.ok(!old.shown || old.opacity === 0, `${where}: nothing of the old slide is left`);
     assert.equal(next.opacity, 1, where);
     near(next.x, 0, where);
     near(next.y, 0, where);
@@ -77,6 +84,53 @@ async function everyChange(page, name) {
     assertChange(kind, await page.evaluate(middle(i + 1, i)), false, `${kind} from slide ${i + 1} back to ${i} on ${name}`);
   }
 }
+
+async function everyQuickChange(page, name) {
+  await page.waitFor(deckSettled);
+  for (const [i, kind] of CHANGES.slice(0, -1)) {
+    const [, then] = CHANGES[i + 1];
+    if (kind.startsWith('push')) assertChange(then, await page.evaluate(middle(i + 1, i + 2, i)), true, `${kind} then ${then} from slide ${i} on ${name}`);
+    if (then.startsWith('push')) assertChange(kind, await page.evaluate(middle(i + 1, i, i + 2)), false, `${then} then ${kind} back from slide ${i + 2} on ${name}`);
+  }
+}
+
+async function everyJump(page, name) {
+  await page.waitFor(deckSettled);
+  for (const by of [2, 3]) {
+    for (let i = 0; i + by <= CHANGES.length; i++) {
+      for (const [from, to] of [[i, i + by], [i + by, i]]) {
+        const seen = await page.evaluate(middle(from, to));
+        assertChange(seen.ms ? 'fade' : 'none', seen, to > from, `a jump from slide ${from} to ${to} on ${name}`);
+      }
+    }
+  }
+}
+
+test('a second change during a push starts from the slide at its place, and slides that are jumped over are never displayed', { timeout: 120_000 }, async (t) => {
+  const browser = await chrome();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 720, motion: true });
+  await page.goto(deckUrl(PAGE));
+  await everyQuickChange(page, 'a desktop');
+  await everyJump(page, 'a desktop');
+  const turned = await page.evaluate(`(async () => {
+    const slide = document.querySelectorAll('.reveal .slides > section')[1];
+    const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const hold = (ms) => { for (const a of slide.getAnimations()) { a.pause(); a.currentTime = ms; } };
+    Reveal.slide(0);
+    for (const a of document.getAnimations()) a.finish();
+    await frame();
+    Reveal.slide(1);
+    hold(200);
+    await frame();
+    const before = slide.getBoundingClientRect().left;
+    Reveal.slide(0);
+    hold(0);
+    return Math.abs(slide.getBoundingClientRect().left - before);
+  })()`);
+  near(turned, 0, 'a push that is taken back turns around where it is');
+  assert.deepEqual(page.errors, []);
+});
 
 test('None is a cut, Push moves both slides edge to edge without a fade, and Fade stays, forward and backward', { timeout: 120_000 }, async (t) => {
   const browser = await chrome();
@@ -149,4 +203,6 @@ test('the slides change the same way in Firefox', { timeout: 120_000, skip: fire
   const page = browser.newPage();
   await page.goto(`${site.origin}/${PAGE}`);
   await everyChange(page, 'Firefox');
+  await everyQuickChange(page, 'Firefox');
+  await everyJump(page, 'Firefox');
 });

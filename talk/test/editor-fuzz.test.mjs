@@ -128,7 +128,7 @@ const TYPED = `
     read(watched);
     const name = pick(media ? ['data-defer-src', 'data-defer-poster'] : ['role', 'aria-label', 'hidden', 'inert', 'aria-hidden']);
     if (random() < 0.3) el.removeAttribute(name);
-    else el.setAttribute(name, 'figures/' + random() + '.png');
+    else el.setAttribute(name, 'videos/clip-dark.png?' + random());
     return name + ' of ' + el.localName;
   };
   ops.push(typed, typed, typed, typed, typed, typed, attribute, attribute, attribute, attribute, attribute, attribute);

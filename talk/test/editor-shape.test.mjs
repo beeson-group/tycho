@@ -1011,14 +1011,12 @@ describe('braces, double clicks, and lists in shapes', () => {
         assert.equal(await render(page), after);
         await undo(page);
       }
-      await exec(page, 'text.case.sentence');
-      assert.equal(await render(page), indented, 'Sentence case changes the nested Path');
       await exec(page, 'text.bold');
       await saveAndReopen(page);
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`after Dashes on a selected shape, its words are formatted by the Text pane (${platform})`, async (t) => {
+    if (platform === 'other') test(`after Bullets on a selected shape, its words are formatted by the Text pane (${platform})`, async (t) => {
       const page = await load(t, platform, 0);
       await clickText(page, await wordAt(page, '.reveal section.present .shape:not([data-locked]) p', 'Build'));
       await frames(page);

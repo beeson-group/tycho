@@ -97,10 +97,8 @@ const LAYOUT: Record<string, Record<string, Place>> = {
     Text: { group: 'text', order: -1000 },
     font: { parent: 'Font', group: 'font' },
     'Text Color': { parent: 'Font', group: 'more' },
-    'Change Case': { parent: 'Font', group: 'more' },
     'Paragraph Style': { parent: 'Text', group: 'style', flat: true },
     List: { parent: 'Text', group: 'list', flat: true },
-    clear: { group: 'copy-style' },
     '*': { group: 'objects', order: 1000 },
   },
 };

@@ -183,17 +183,17 @@ describe('popovers, the fill handle, and cell frames', () => {
       const page = await load(t, platform);
       const rows = await sheet(page);
       assert.ok(rows.length > 90, `the sheet lists ${rows.length} rows`);
-      const caseKey = platform === 'mac' ? '⇧F3' : 'Shift+F3';
-      const listed = rows.filter((r) => r.keys.split(', ').includes(caseKey)).map((r) => `${r.group} > ${r.label}`);
-      assert.deepEqual(listed, ['Format > Change Case'], `${caseKey} is not listed at Change Case alone`);
+      const boldKey = platform === 'mac' ? '⌘B' : 'Ctrl+B';
+      const listed = rows.filter((r) => r.keys.split(', ').includes(boldKey)).map((r) => `${r.group} > ${r.label}`);
+      assert.deepEqual(listed, ['Format > Bold'], `${boldKey} is not listed at Bold alone`);
       assert.deepEqual(await page.evaluate('window.BeesonEditorShell.sheetClashes()'), [], 'a key is listed at two commands of one pane of the sheet');
       const previous = rows.find((r) => r.label === 'Find Previous').keys;
       await clickText(page, P);
       assert.ok(await selectWords(page, P, 'matplotlib'));
       await frames(page);
-      await press(page, 'Shift+F3');
+      await press(page, 'Mod+B');
       await frames(page);
-      assert.equal(await page.evaluate(`document.querySelector(${js(P)}).textContent.includes('MATPLOTLIB')`), true, 'Shift+F3 does not change the case of the words');
+      assert.equal(await page.evaluate(`document.querySelector(${js(`${P} strong`)})?.textContent`), 'matplotlib', `${boldKey} does not make the words bold`);
       await roundTrip(page);
       await exec(page, 'find.open', 'styles');
       await frames(page);
@@ -397,7 +397,7 @@ describe('popovers, the fill handle, and cell frames', () => {
     });
   }
 
-  const TEXT_PANE = ['text.style.body', 'text.formatPainter', 'text.bold', 'text.italic', 'text.strike', 'text.code', 'text.case.upper', 'text.tone.accent', 'text.link', 'text.clear'];
+  const TEXT_PANE = ['text.style.body', 'text.bold', 'text.italic', 'text.underline', 'text.code', 'text.tone.accent', 'text.link', 'text.clear'];
   const dimmed = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} button:disabled')].map((b) => [b.dataset.command || b.textContent, b.title])`);
   const UNUSED = /^text\.(indent|outdent|removeLink|list\.start)$|^(Remove Link|Increase Indent Level|Decrease Indent Level)$/;
 

@@ -337,6 +337,54 @@ test('20 sign-ins are checked at GitHub at once, and the others wait for their t
   assert.equal(checked, 50);
 });
 
+test('at most 100 sign-ins wait for GitHub, and one that is over its budget does not wait', { timeout: 20_000 }, async (t) => {
+  const { server, signIn } = await signsIn(t);
+  for (let i = 0; i < 10; i++) await signIn('203.0.113.7');
+  const { promise, resolve } = Promise.withResolvers();
+  const { fetch } = globalThis;
+  let checked = 0;
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url.startsWith(server.github.url)) {
+      checked++;
+      await promise;
+    }
+    return fetch(url, init);
+  });
+  const answered = [];
+  const send = (from, to) => Array.from({ length: to - from }, (_, i) => signIn(`2001:db8:${from + i}::1`).then((answer) => answered.push(answer)));
+  const answers = send(0, 60);
+  await until(() => checked === 20);
+  assert.equal(await signIn('203.0.113.7'), 'too-many');
+  answers.push(...send(60, 130));
+  await until(() => answered.length === 10);
+  assert.deepEqual([checked, ...new Set(answered)], [20, 'too-many']);
+  resolve();
+  await Promise.all(answers);
+});
+
+test('a token that was checked signs in 20 more times in ten minutes, and does not close the sign-in for others', async (t) => {
+  const { server, signIn, later } = await signsIn(t);
+  const token = server.github.token('ann');
+  for (let i = 0; i <= 20; i++) assert.equal(await signIn('203.0.113.7', token), 'session');
+  const before = rows(server, 'SELECT * FROM sessions').length;
+  for (let i = 0; i < 300; i++) assert.equal(await signIn('203.0.113.7', token), 'too-many');
+  assert.equal(rows(server, 'SELECT * FROM sessions').length, before);
+  assert.equal(await signIn('203.0.113.7', server.github.token('ben')), 'session');
+  later();
+  assert.equal(await signIn('203.0.113.7', token), 'session');
+});
+
+test('a session that is renewed ends with the sign-in that carried it, and the other sessions stay valid', async (t) => {
+  const { server, signIn } = await signsIn(t);
+  const isValid = async (session) => (await fetch(`${server.url}/api/sync/account`, { headers: { authorization: `Bearer ${session}` } })).status === 200;
+  const sessions = [];
+  for (const [login, carried] of [['ann'], ['ann'], ['ben'], ['ann', 0], ['ann', 2], ['ann', 0]]) {
+    assert.equal(await signIn('203.0.113.7', server.github.token(login), sessions[carried]), 'session');
+    sessions.push(signIn.session);
+  }
+  assert.deepEqual(await Promise.all(sessions.map(isValid)), [false, true, true, true, true, true]);
+});
+
 test('a sign-in is not counted as failed while GitHub does not answer, and its token is checked again', async (t) => {
   const { server, signIn, checks } = await signsIn(t);
   const token = server.github.token('ann', { scopes: undefined, down: true });

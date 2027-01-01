@@ -367,6 +367,22 @@ test('a file that was replaced is kept while the last copy of the database names
   assert.equal((await ann.open(talk.id)).text, DECK);
 });
 
+test('a talk keeps its last 100 runs of the server, and a part is read only by a valid identifier', async (t) => {
+  const { server, ann } = await admin(t);
+  const talks = [await ann.create(DECK), await ann.create(DECK)];
+  const runsOf = ({ id }) => rows(server, 'SELECT n FROM runs WHERE talk = ? ORDER BY n', id).map(({ n }) => n);
+  await server.stop();
+  for (let n = 2; n <= 140; n++) rows(server, 'INSERT INTO runs (talk, run, n) VALUES (?, ?, ?)', talks[0].id, `run${n}`, n);
+  await server.start();
+  assert.deepEqual(
+    runsOf(talks[0]),
+    Array.from({ length: 100 }, (_, i) => i + 41),
+  );
+  assert.deepEqual(runsOf(talks[1]), [1]);
+  await assert.rejects(ann.request('GET', `talks/${talks[0].id}/parts/no%20identifier`), code(400, 'invalid'));
+  await assert.rejects(ann.request('GET', `talks/${talks[0].id}/parts/${'B'.repeat(22)}`), code(404, 'not-found'));
+});
+
 test('a server starts from the backup, and every device has its text, and keeps the newer text beside it', async (t) => {
   const { server, ann } = await admin(t);
   const [first, second] = await together(ann, await server.person('ben'));

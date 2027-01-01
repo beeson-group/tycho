@@ -10,7 +10,7 @@ const OF_SLIDES = new Set(['edit.cut', 'element.delete']);
 const OF_TEXT = new Set(['element.delete', 'text.indent', 'text.outdent', 'text.joinBackward', 'text.joinForward', 'text.newParagraph']);
 const OF_SPAN = new Set(['text.flow.delete', 'text.flow.newParagraph']);
 const BESIDE = new Set(['text.joinBackward', 'text.joinForward', 'text.indent']);
-const PASS = /^(view|zoom|go|help|window|file|navigate|selection|shell|toolbar)\.|^edit\.(copy|spelling)$|^find\.(open|next|previous|close|matchCase|wholeWords|tex|scope\w+)$|^slide\.(new|newAfter|newSection|copy|selectAll|previewTransition|duplicate|gallery)$|^slide\.(new|transition)\.|^notes\.zoom|^(preview\.(slide|steps|backdrop|selectBackdrop)|steps\.(preview|playFrom)|backdrop\.preview)$|^play(\.(presenter|customizePresenter|rehearse|useTimings|clearTimings))?$|^insert\.(?!citation$)|^text\.(bold|italic|code|tone\.[\w-]+|link|removeLink|clear)$|^table\.(selectRow|selectColumn|selectTable|editCell)$/;
+const PASS = /^(view|zoom|go|help|window|file|navigate|selection|shell|toolbar)\.|^edit\.(copy|spelling)$|^find\.(open|next|previous|close|matchCase|wholeWords|tex|scope\w+)$|^slide\.(new|newAfter|newSection|copy|selectAll|previewTransition|duplicate|gallery)$|^slide\.(new|transition)\.|^(preview\.(slide|steps|backdrop|selectBackdrop)|backdrop\.preview)$|^play(\.(presenter|customizePresenter|rehearse|useTimings|clearTimings))?$|^insert\.(?!citation$)|^text\.(bold|italic|code|tone\.[\w-]+|link|removeLink|clear)$|^table\.(selectRow|selectColumn|selectTable|editCell)$/;
 
 export const refusal = (by: Resolved): (string | Node)[] => [bdi(by.name), ' is typing here. You can do this once they leave it or stop for 30 s.'];
 

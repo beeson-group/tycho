@@ -16,9 +16,9 @@ const TIKZ = ROLE_FOLDERS.tikz;
 const latin1 = (bytes) => Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
 const SHOWN_SPECIAL = /^\s*(?:color|background|papersize|html:|dvisvgm:(?!\s*img))/i;
 const LINK_SPECIAL = /^\s*(?:!|header=|ps:+\s*SDict\b)/i;
-const POSTSCRIPT_SPECIAL = /^\s*(?:"|ps:|psfile=|pdffile=)/i;
-const GRAPHICX_SPECIAL = /^\s*ps: (?:grestore|gsave currentpoint currentpoint translate [-\d. ]+ (?:neg rotate|scale) neg exch neg exch translate)\s*$/;
-const UNCHANGED_SIZE = /^\s*ps: (?:grestore|gsave currentpoint currentpoint translate 1(?:\.0)? 1(?:\.0)? scale )/;
+const POSTSCRIPT_SPECIAL = /^\s*(?:"|pst?:|psfile=|pdffile=)/i;
+const BOX_TRANSFORM = /^ps: gsave currentpoint currentpoint translate (?:(-?[\d.]+) neg rotate|(-?[\d.]+) (-?[\d.]+) scale) neg exch neg exch translate$/;
+const BOX_SIZE = /^dvisvgm:bbox ([\d.]+)pt ([\d.]+)pt ([\d.]+)pt transform$/;
 const DVI_SIZES = { 132: 8, 137: 8, 139: 44 };
 for (const first of [128, 133, 143, 148, 153, 157, 162, 167, 235]) for (const size of [1, 2, 3, 4]) DVI_SIZES[first + size - 1] = size;
 function* specialsOf(dvi) {
@@ -41,14 +41,26 @@ export function blankSpecials(dvi) {
   }
   return refused;
 }
-export function needsGhostscript(dvi) {
-  let sized = true;
-  for (const { text } of specialsOf(dvi)) {
-    if (/^\s*dvisvgm:\s*bbox\s+(?:un)?lock\s*$/.test(text)) sized = text.includes('unlock');
-    else if (POSTSCRIPT_SPECIAL.test(text) && !LINK_SPECIAL.test(text) && !(sized ? UNCHANGED_SIZE : GRAPHICX_SPECIAL).test(text)) return true;
-  }
-  return false;
+export function applyBoxTransforms(dvi) {
+  const specials = [...specialsOf(dvi)];
+  const write = ({ start, end }, text) => dvi.set(Array.from(text.padEnd(end - start), (char) => char.charCodeAt(0)), start);
+  specials.forEach((special, i) => {
+    const [size, restore] = specials.slice(i + 1, i + 3);
+    const transform = BOX_TRANSFORM.exec(special.text);
+    const box = BOX_SIZE.exec(size?.text);
+    if (!transform || !box || restore?.text !== 'ps: grestore' || size.start - special.end !== 2 || restore.start - size.end !== 2) return;
+    const [angle, scaleX, scaleY] = transform.slice(1).map(Number);
+    const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
+    const [width, height, depth] = box.slice(1).map(Number);
+    const corners = [0, width].flatMap((x) => [-depth, height].map((y) => (transform[1] ? [x * cos - y * sin, x * sin + y * cos] : [x * scaleX, y * scaleY])));
+    const [xs, ys] = [0, 1].map((axis) => corners.map((corner) => corner[axis]));
+    const pt = (value) => `${value.toFixed(5)}pt`;
+    write(special, `dvisvgm:bbox ${pt(Math.min(...xs))} ${pt(Math.max(...ys))} ${pt(-Math.min(...ys))}`);
+    write(size, `dvisvgm:bbox ${pt(Math.max(...xs))} 0pt`);
+    write(restore, '');
+  });
 }
+export const needsGhostscript = (dvi) => [...specialsOf(dvi)].some(({ text }) => POSTSCRIPT_SPECIAL.test(text) && !LINK_SPECIAL.test(text));
 export const refusedSpecial = (text) => `\\special{${text.trim().slice(0, 80)}} is not allowed while tikz/locked.txt is in the talk`;
 
 export function cutPreamble(text) {

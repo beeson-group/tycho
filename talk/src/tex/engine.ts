@@ -1,4 +1,4 @@
-import { blankSpecials, DVISVGM_ARGS, errorsOf, fitFigure, LATEX_ARGS, LONG_LINES, needsGhostscript, PREAMBLE, refusedSpecial, SOURCE, STYLE_FILE, sizeOfSvg, UNREAD, WRAPPER, wrapperOf } from '../figure-passes.mjs';
+import { applyBoxTransforms, blankSpecials, DVISVGM_ARGS, errorsOf, fitFigure, LATEX_ARGS, LONG_LINES, needsGhostscript, PREAMBLE, refusedSpecial, SOURCE, STYLE_FILE, sizeOfSvg, UNREAD, WRAPPER, wrapperOf } from '../figure-passes.mjs';
 import type { FigureAnswer, FigureError, FigureJob } from '../session/protocol.ts';
 
 export type Packs = { names: string[]; files: Record<string, [pack: number, at: number, size: number]> };
@@ -24,7 +24,7 @@ const INVALID = 28;
 const TREE = '/texmf';
 const TALK = '/talk';
 const OUT = '/out';
-const LOST = /(?:can't|cannot|could not|unable to) (?:find|open|read|load|embed|process)|(?<!Ghostscript )not found|no (?:valid )?font/i;
+const LOST = /(?:can't|cannot|could not|unable to) (?:find|open|read|load|embed|process)|not found|no (?:valid )?font/i;
 const SUBSTITUTED = /No file \S+\.fd\./;
 
 class Unloaded {
@@ -149,6 +149,7 @@ export class Engine {
       const { dvi } = latex.files;
       const refused = dvi && job.lock !== null ? blankSpecials(dvi) : null;
       if (refused !== null) return failed(refusedSpecial(new TextDecoder().decode(Uint8Array.from(refused, (c) => c.charCodeAt(0)))));
+      if (dvi) applyBoxTransforms(dvi);
       const svg = dvi ? await run(this.dvisvgm, 'dvisvgm', [...DVISVGM_ARGS, `--output=${OUT}/${WRAPPER}.svg`, `${OUT}/${WRAPPER}.dvi`], { [`${WRAPPER}.dvi`]: dvi }, ['svg']) : null;
       incomplete ||= SUBSTITUTED.test(log) || !svg?.files.svg || needsGhostscript(dvi!) || LOST.test(svg.said);
       if (!svg?.files.svg || svg.status !== 0) return failed(`dvisvgm failed: ${svg?.said.trim().split('\n').pop() ?? 'there is no page'}`);

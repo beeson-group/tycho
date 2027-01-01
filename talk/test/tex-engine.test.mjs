@@ -9,7 +9,7 @@ import { sendFile } from '../scripts/webdriver.mjs';
 import { workerPolicy } from '../src/edit/policy.ts';
 import { ENGINE_FOLDER, ENGINE_WORKER } from '../src/layout.mjs';
 import { BROWSERS, pageIn } from './helpers/engines.mjs';
-import { compiledBy, difference, FIGURES, INDEX, nativeOf, pixels } from './helpers/tex.mjs';
+import { compiledBy, FIGURES, INDEX, nativeOf, shownIn } from './helpers/tex.mjs';
 
 async function serveEngine(t, folder, { engine = null, files = {} } = {}) {
   const server = createServer((request, response) => {
@@ -34,26 +34,20 @@ test('the figures that are compared contain every TikZ figure of the template de
 });
 
 for (const [name, skip] of BROWSERS) {
-  test(`in ${name}, every figure compiled by the engine has the pixels of the native tools, in both themes, and the engine may be on another origin`, { timeout: 300_000, skip }, async (t) => {
+  test(`in ${name}, every figure compiled by the engine has the SVG of the native tools, in both themes, and the engine may be on another origin`, { timeout: 300_000, skip }, async (t) => {
     const engine = (await serveEngine(t, resolve('.'))) + INDEX;
     const url = await serveEngine(t, resolve('.'), { engine });
-    const { page, grab } = await pageIn(t, name);
+    const page = await pageIn(t, name);
     await page.goto(url);
     for (const figure of FIGURES) {
-      const { figure: compiled, errors } = await compiledBy(page, figure, undefined, engine);
-      assert.equal(errors, undefined, `${figure.name}: ${JSON.stringify(errors)}`);
-      const native = nativeOf(figure);
-      for (const key of ['width', 'height', 'scale', 'parts', 'inputs']) assert.deepEqual(compiled[key], native[key], `${figure.name}: ${key}`);
-      for (const mode of ['light', 'dark']) {
-        const { differ, inked, total } = difference(await pixels(page, native, mode, grab), await pixels(page, compiled, mode, grab), mode);
-        t.diagnostic(`${figure.name}, ${mode}: ${differ} of ${total} pixels differ, ${inked} are inked`);
-        assert.ok(inked > 1000, `${figure.name}, ${mode}: ${inked} pixels are inked`);
-        assert.equal(differ, 0, `${figure.name}, ${mode}: ${differ} pixels differ`);
-      }
+      const out = await compiledBy(page, figure, undefined, engine);
+      assert.ok(out.figure, `${figure.name}: ${JSON.stringify(out)}`);
+      assert.deepEqual(shownIn(out.figure), shownIn(nativeOf(figure)), figure.name);
     }
   });
 }
 
+const LINE = '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}';
 const CASES = {
   data: '\\begin{tikzpicture}\\begin{axis}\\addplot table {data/a b.csv};\\end{axis}\\end{tikzpicture}\n',
   error: '\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\nothing\n\\end{tikzpicture}\n',
@@ -64,7 +58,9 @@ const CASES = {
   special: '\\begin{tikzpicture}\\node {a\\special{ps:: 0 0 moveto 20 20 lineto stroke}};\\end{tikzpicture}\n',
   eps: '\\begin{tikzpicture}\\node {a\\special{psfile=data/a.eps llx=0 lly=0 urx=9 ury=9 rwi=90}};\\end{tikzpicture}\n',
   turned: '\\begin{tikzpicture}\\node {\\rotatebox{30}{b}};\\end{tikzpicture}\n',
-  around: '\\scalebox{2}{\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}}\n',
+  restored: `${LINE}\\special{ps: grestore newpath 0 0 moveto 72 72 lineto 4 setlinewidth stroke gsave}\n`,
+  pst: `${LINE}\\special{pst: newpath 0 0 moveto 72 72 lineto 4 setlinewidth stroke}\n`,
+  narrow: `\\scalebox{2}{${LINE}\\kern-5cm}\n`,
   family: '\\begin{tikzpicture}\\node {\\usefont{OT1}{nosuch}{m}{n}a};\\end{tikzpicture}\n',
   outline: '\\begin{tikzpicture}\\node {\\font\\x=ecrm1000 \\x a};\\end{tikzpicture}\n',
   shape: '\\begin{tikzpicture}\\node {\\textbf{\\textsc{a}}};\\end{tikzpicture}\n',
@@ -77,7 +73,7 @@ test('the engine reads the files of the talk, and it reports an error of a figur
   for (const folder of ['tikz', 'data']) mkdirSync(join(dir, folder));
   for (const [name, source] of Object.entries(CASES)) writeFileSync(join(dir, 'tikz', `${name}.tex`), source);
   writeFileSync(join(dir, 'data', 'a b.csv'), 'x y\n0 0\n1 2\n');
-  const { page } = await pageIn(t, 'chrome');
+  const page = await pageIn(t, 'chrome');
   await page.goto(await serveEngine(t, dir));
   let answer;
   const compile = (name) => compiledBy(page, { dir, name }, (seen) => (answer = seen));
@@ -87,7 +83,7 @@ test('the engine reads the files of the talk, and it reports an error of a figur
     assert.ok((await compile(name)).figure, name);
     assert.equal(answer.incomplete, undefined, name);
   }
-  for (const name of ['special', 'eps', 'around', 'family', 'outline']) {
+  for (const name of ['special', 'eps', 'restored', 'pst', 'narrow', 'family', 'outline']) {
     assert.deepEqual((await compile(name)).errors, [{ file: null, line: null, message: 'latex is not found' }], name);
     assert.deepEqual([typeof answer.light, answer.incomplete], ['string', true], `${name}: a part of the figure may be lost`);
   }
@@ -101,7 +97,7 @@ test('the engine reads the files of the talk, and it reports an error of a figur
 });
 
 test('the figure is incomplete when the engine has crashed', { timeout: 120_000 }, async (t) => {
-  const { page } = await pageIn(t, 'chrome');
+  const page = await pageIn(t, 'chrome');
   const start = readdirSync(ENGINE_FOLDER).find((name) => /^tex\.[0-9a-f]{16}\.mjs$/.test(name));
   await page.goto(await serveEngine(t, resolve('.'), { files: { [`/${ENGINE_FOLDER}/${start}`]: `export default async () => { throw new WebAssembly.RuntimeError('unreachable'); };` } }));
   let answer;

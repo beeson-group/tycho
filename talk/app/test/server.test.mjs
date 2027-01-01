@@ -984,6 +984,7 @@ test('a project made from the demo template of talk/ has every file its deck loa
   const files = (rel) =>
     readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${rel}/${e.name}`) : [`${rel}/${e.name}`]));
   assert.deepEqual(files('src').filter((rel) => rel.endsWith('.ts')), []);
+  assert.ok(deck.includes('class="qr fragment"'), 'the logo of its QR code is the one chosen for the project');
 });
 
 test('a new project and a copy of one have the five folders, and the demo copies the files its deck loads from the layout', (t) => {

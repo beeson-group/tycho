@@ -490,10 +490,11 @@ for (const platform of PLATFORMS) {
     await page.waitFor('!!auto.state');
     await sleep(500);
     assert.deepEqual(await page.evaluate(state), { playing: false, time: 0 });
+    await page.evaluate('auto.seek(2)');
     await startPreview(page);
     await page.waitFor(`!document.documentElement.classList.contains('beeson-previewing')`, 20000);
     await sleep(500);
-    assert.deepEqual(await page.evaluate(state), { playing: false, time: 0 });
+    assert.deepEqual(await page.evaluate(state), { playing: false, time: 2 });
     assert.deepEqual(page.errors, []);
   });
 

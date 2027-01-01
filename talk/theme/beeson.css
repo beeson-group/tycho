@@ -309,8 +309,8 @@ body.no-lockup .reveal .slides section.closing::before { content: none; }
 .reveal .surface { pointer-events: auto; cursor: grab; touch-action: none; user-select: none; }
 .reveal .surface.dragging { cursor: grabbing; }
 .reveal .surface canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
-.reveal .surface .label { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; line-height: 1; font-size: 36px; color: var(--text); opacity: 0; pointer-events: none; text-shadow: 0 0 3px var(--bg), 0 0 1px var(--bg); filter: opacity(1); }
-.reveal .surface .label svg [data-c] { stroke: var(--bg); stroke-width: 90; stroke-linejoin: round; paint-order: stroke; }
+.reveal .surface .label { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; line-height: 1; font-size: 36px; color: var(--text); opacity: 0; pointer-events: none; text-shadow: 0 0 6px var(--bg), 0 0 6px var(--bg), 0 0 2px var(--bg); filter: opacity(1); }
+.reveal .surface .label svg :is([data-c], rect:not([fill])) { stroke: var(--bg); stroke-width: 90; stroke-linejoin: round; paint-order: stroke; }
 
 .reveal .slides section,
 .reveal .slides section > section { padding: 120px 120px 0 120px; }

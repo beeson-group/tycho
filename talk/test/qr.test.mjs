@@ -257,6 +257,12 @@ test('the code of the template keeps the group logo where the logo of the slides
     await page.waitFor(`(${logo})?.[0] === 'brand/favicon-32x32.png'`);
     assert.deepEqual(page.errors, []);
   }
+  await page.evaluate(`new Promise((done) => {
+    const look = () => getComputedStyle(document.querySelector('.reveal')).getPropertyValue('--logo') === 'none' ? done(true) : setTimeout(look, 20);
+    document.body.dataset.logo = 'brand/missing.png';
+    look();
+  })`);
+  assert.equal(await page.evaluate(logo), null, 'when the file of the own logo is missing');
 });
 
 test('the code of the closing slide of the demo deck is 200 px wide at 50 px from the right and the bottom, and read back under its backdrop while it is traced', { timeout: 90000 }, async (t) => {

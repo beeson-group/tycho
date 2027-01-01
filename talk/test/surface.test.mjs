@@ -165,10 +165,11 @@ test('the labels of the surface have an outline and no shadow, with which Safari
     probe.style.color = 'var(--bg)';
     const bg = getComputedStyle(probe).color;
     probe.remove();
-    return [...surface.querySelectorAll('.label [data-c]')].map((glyph) => getComputedStyle(glyph)).map((s) => [s.stroke === bg, s.strokeWidth, s.paintOrder].join(' '));
+    const label = surface.querySelector('.label'), outlined = (s) => s.stroke === bg && s.strokeWidth === '90px' && s.paintOrder === 'stroke';
+    label.textContent = '\\\\(\\\\frac{a}{b} \\\\boxed{E}\\\\)';
+    return Beeson.typesetLabel(label).then(() => [...label.querySelectorAll('[data-c], rect')].map((part) => part.localName + ' ' + (part.getAttribute('fill') ?? 'filled') + ' ' + outlined(getComputedStyle(part))));
   })()`);
-  assert.ok(outlines.length > 0);
-  assert.deepEqual([...new Set(outlines)], ['true 90px stroke']);
+  assert.deepEqual(outlines, ['use filled true', 'use filled true', 'rect filled true', 'use filled true', 'rect none false']);
   assert.deepEqual(page.errors, []);
 });
 

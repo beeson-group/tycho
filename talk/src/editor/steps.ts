@@ -3,6 +3,7 @@ import type { Entry } from './history.ts';
 import type { Pairing } from './render.ts';
 import type { TagEdit, TagState } from './tags.ts';
 import { stepViewers } from '../viewers.ts';
+import type { Viewer } from '../viewers.ts';
 import { CHILD, OFF, childrenOf, fragmentIndex, fragmentsOf, type ShownSteps, itemsOf, moveTo, planOf, remapKeep, setStep, showRange, shownAt, stepAt, type Item, type Plan } from './shown-steps.ts';
 import { setPreview } from './canvas/frames.ts';
 import { twinOf } from './canvas/hit.ts';
@@ -371,7 +372,7 @@ function freeParts(app: App, slide: Element): { figure: Element; parts: string[]
 export function stepVideos(slide: Element): { update(shown: (v: Element) => boolean): void; stop(): void } {
   const videos = [...slide.querySelectorAll('video')].filter((v) => v.closest('section') === slide && !!v.closest('.fragment') && (v.hasAttribute('data-autoplay') || !!v.closest('.fragment.play')));
   const started = new Set<HTMLVideoElement>();
-  const played = new Set<Element>([...slide.querySelectorAll<HTMLElement & { playing?: boolean }>('tycho-viewer')].filter((v) => v.playing));
+  const atRest = new Map([...slide.querySelectorAll<Viewer>('tycho-viewer')].filter((v) => !v.playing).map((v) => [v as Element, v.time]));
   stepViewers(slide, () => false);
   const rewind = (v: HTMLVideoElement) => {
     started.delete(v);
@@ -392,7 +393,8 @@ export function stepVideos(slide: Element): { update(shown: (v: Element) => bool
     },
     stop: () => {
       for (const v of [...started]) rewind(v);
-      stepViewers(slide, (v) => played.has(v));
+      stepViewers(slide, (v) => !atRest.has(v));
+      for (const [v, time] of atRest) (v as Viewer).seek(time);
     },
   };
 }

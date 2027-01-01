@@ -1,8 +1,10 @@
 import type { Deck } from './reveal.d.ts';
 import { stepShown, transitionsEnd } from './video.ts';
 
-type Viewer = HTMLElement & {
+export type Viewer = HTMLElement & {
   readonly state?: object | null;
+  readonly playing: boolean;
+  readonly time: number;
   play(): void;
   seek(t: number): void;
 };
@@ -24,13 +26,11 @@ export function whenLoaded(v: Element): Promise<void> {
       if (loaded(v) || failed(v)) return done();
       let settled = false;
       let raf = 0;
-      let timer = 0;
       let observer: MutationObserver | null = null;
       const finish = () => {
         if (settled) return;
         settled = true;
         cancelAnimationFrame(raf);
-        clearTimeout(timer);
         observer?.disconnect();
         done();
       };
@@ -50,10 +50,6 @@ export function whenLoaded(v: Element): Promise<void> {
         observer.observe(root, { attributes: true, attributeFilter: ['class', 'hidden'], childList: true, subtree: true });
         check();
       };
-      timer = window.setTimeout(() => {
-        loads.delete(v);
-        finish();
-      }, 60000);
       if (window.customElements?.get('tycho-viewer')) watch();
       else if (window.customElements?.whenDefined) void window.customElements.whenDefined('tycho-viewer').then(watch);
       else watch();
@@ -71,6 +67,9 @@ const plays = (v: Element, slide: Element) => {
 
 function hold(v: Viewer): void {
   if (loaded(v)) v.seek(0);
+  else void whenLoaded(v).then(() => {
+    if (!running.has(v)) v.seek(0);
+  });
 }
 
 async function start(viewers: Viewer[]): Promise<void> {
@@ -125,18 +124,13 @@ function leave(slide: Element): void {
 }
 
 export function rewindViewers(slide: Element): void {
-  const played = [...slide.querySelectorAll<Viewer>('tycho-viewer')].filter((v) => running.has(v) && loaded(v));
-  for (const v of played) v.seek(0);
-  for (const v of played) v.play();
+  void start([...slide.querySelectorAll<Viewer>('tycho-viewer')].filter((v) => running.has(v) && v.time > 0));
 }
 
 export function initViewers(deck: Deck): void {
   for (const v of document.querySelectorAll<Viewer>('.reveal .slides tycho-viewer')) {
     const slide = v.closest('section');
-    if (!slide || !plays(v, slide)) continue;
-    void whenLoaded(v).then(() => {
-      if (!running.has(v)) hold(v);
-    });
+    if (slide && plays(v, slide)) hold(v);
   }
   const previewed = () => deck.isSpeakerNotes() || deck.isOverview();
   const sync = () => {

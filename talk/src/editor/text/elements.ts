@@ -1032,8 +1032,6 @@ export type ParagraphStyle = 'body' | 'small' | 'subheading' | 'caption' | 'foot
 export const PARAGRAPH_STYLES: ParagraphStyle[] = ['body', 'small', 'subheading', 'caption', 'footnote'];
 const STYLE_TAG: Record<ParagraphStyle, string> = { body: 'p', small: 'p', subheading: 'h3', caption: 'p', footnote: 'div' };
 const STYLE_CLASSES = { small: 'small', caption: 'caption', footnote: 'foot' } as const;
-const LADDER: ParagraphStyle[] = ['footnote', 'small', 'body', 'subheading'];
-const rank = (s: ParagraphStyle) => (s === 'caption' ? 1 : LADDER.indexOf(s));
 
 export function styleOf(app: App, el: Element): ParagraphStyle | null {
   const pairing = app.pairing;
@@ -1075,7 +1073,7 @@ async function restyle(app: App, el: Element, style: ParagraphStyle, kept: [numb
   return node;
 }
 
-export async function setStyle(app: App, style: ParagraphStyle | ((s: ParagraphStyle) => ParagraphStyle)): Promise<void> {
+export async function setStyle(app: App, style: ParagraphStyle): Promise<void> {
   const spanned = flow.active() ? flow.places(app) : null;
   const t = spanned ? null : textTarget(app);
   const kept: [number, number] | null = t && [offsetIn(t.host, t.range.startContainer, t.range.startOffset), offsetIn(t.host, t.range.endContainer, t.range.endOffset)];
@@ -1083,9 +1081,7 @@ export async function setStyle(app: App, style: ParagraphStyle | ((s: ParagraphS
   const each = async () => {
     const made: Element[] = [];
     for (const el of textEls) {
-      const now = styleOf(app, el)!;
-      const next = typeof style === 'function' ? style(now) : style;
-      made.push(next !== now && fits(el, next) ? await restyle(app, el, next, kept) : el);
+      made.push(styleOf(app, el) !== style && fits(el, style) ? await restyle(app, el, style, kept) : el);
     }
     return made;
   };
@@ -1101,27 +1097,15 @@ export async function setStyle(app: App, style: ParagraphStyle | ((s: ParagraphS
   });
 }
 
-export function styleWhy(app: App, label: string, up?: boolean): string | null {
+export function styleWhy(app: App, label: string): string | null {
   const t = textTarget(app);
   const el = t?.host ?? selectedTextElements(app)[0] ?? app.selection.elements()[0];
   if (!el) return null;
   if (el.matches('h1, h2, h4')) return `${label} is not available on a heading, since the theme sets its size`;
   if (el.matches('td, th')) return `${label} is not available in a table, since the theme sets the size of its cells`;
   if (el.matches('aside.notes')) return `${label} is not available in the notes, which take only bold and italic`;
-  const s = styleOf(app, el);
-  if (!s) return `${label} is not available on this text element, since only a paragraph or a list item takes a style of the type scale`;
-  if (up === undefined) return null;
-  if (el.localName === 'li') return `${label} is not available, since a list item takes only Body and Small`;
-  return `${label} is not available, since ${up ? 'Subheading is the largest' : 'Footnote is the smallest'} style of the type scale`;
+  return styleOf(app, el) ? null : `${label} is not available on this text element, since only a paragraph or a list item takes a style of the type scale`;
 }
-
-export const stepped = (s: ParagraphStyle, up: boolean): ParagraphStyle => LADDER[Math.min(LADDER.length - 1, Math.max(0, rank(s) + (up ? 1 : -1)))];
-
-export const canStep = (app: App, up: boolean): boolean => styled(app).some((el) => {
-  const s = styleOf(app, el)!;
-  const next = stepped(s, up);
-  return next !== s && fits(el, next);
-});
 
 function ownNodes(el: Element): { own: Node[]; list: Element | null } {
   const list = [...el.children].find((c) => c.matches(LIST)) ?? null;

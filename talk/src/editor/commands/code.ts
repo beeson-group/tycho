@@ -366,7 +366,7 @@ export function install(app: App): void {
       const given = (arg as { on?: unknown } | undefined)?.on;
       const on = typeof given === 'boolean' ? given : !isSmall(a, code);
       if (on === isSmall(a, code)) return;
-      a.doc.setTag(code.closest('pre') as Element, { style: { 'font-size': on ? SMALL : null } }, on ? 'Smaller' : 'Bigger');
+      a.doc.setTag(code.closest('pre') as Element, { style: { 'font-size': on ? SMALL : null } }, 'Small Code');
     },
   });
   c.define({

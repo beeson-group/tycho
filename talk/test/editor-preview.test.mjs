@@ -1018,9 +1018,8 @@ describe('table bars and zoom keys during a preview', () => {
   }
 });
 
-describe('Preview of the Backdrop pane', () => {
+describe('Preview in the menu of a backdrop', () => {
   const DECK = 'test/pages/editor-r32-3.html';
-  const PANE = '.beeson-edit-inspector [data-command="backdrop.preview"]';
 
   let browser;
   let server;
@@ -1097,28 +1096,31 @@ describe('Preview of the Backdrop pane', () => {
     await frames(page);
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 995 });
     await page.evaluate(`window.BeesonEditor.exec('preview.selectBackdrop')`);
-    await page.waitFor(`!!document.querySelector(${JSON.stringify(PANE)})`, 3000);
+    await page.waitFor(`!!document.querySelector('.beeson-edit-inspector [data-pane="backdrop"]')`, 3000);
     await frames(page);
     return measure(page);
   }
 
-  async function startPane(page) {
-    await page.evaluate(`document.querySelector(${JSON.stringify(PANE)}).scrollIntoView({ block: 'nearest' })`);
-    await click(page, PANE);
+  const onBackdrop = (page) => page.evaluate(`(() => { const r = document.querySelector('section.present .backdrop').getBoundingClientRect(); return { x: r.left + r.width * 0.9, y: r.top + r.height * 0.15 }; })()`);
+
+  async function startFromMenu(page) {
+    await click(page, await onBackdrop(page), { button: 'right' });
+    await page.waitFor(`!!document.querySelector('.beeson-edit-menu .item')`, 3000);
+    await click(page, await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Preview').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`));
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 995 });
     await frames(page);
   }
 
   for (const platform of ['other']) {
-    test(`nothing of the selection is displayed while Preview of the Backdrop pane traces, and it is displayed again at Esc and at the end (${platform})`, async () => {
+    test(`nothing of the selection is displayed while a backdrop is traced by Preview in its menu, and it is displayed again at Esc and at the end (${platform})`, async () => {
       const page = await previewPage(platform);
       const before = await selectBackdrop(page);
       assert.deepEqual(before.selection, ['backdrop']);
       assert.ok(before.drawn.frame && before.drawn.grip, 'the selected backdrop draws no frame before the preview');
-      await startPane(page);
+      await startFromMenu(page);
       assert.ok(await tracing(page), 'the backdrop is not traced');
       const during = await measure(page);
-      assert.deepEqual(during.drawn, {}, 'drawn over the slide during Preview of the pane');
+      assert.deepEqual(during.drawn, {}, 'drawn over the slide during Preview');
       assert.deepEqual(during.selection, ['backdrop']);
       await press(page, 'Escape');
       await frames(page);
@@ -1129,8 +1131,8 @@ describe('Preview of the Backdrop pane', () => {
       assert.deepEqual((await measure(page)).selection, []);
 
       assert.deepEqual(await selectBackdrop(page), before);
-      await startPane(page);
-      assert.deepEqual((await measure(page)).drawn, {}, 'drawn over the slide during Preview of the pane');
+      await startFromMenu(page);
+      assert.deepEqual((await measure(page)).drawn, {}, 'drawn over the slide during Preview');
       await page.waitFor(`!document.documentElement.classList.contains('beeson-playing')`, 15000);
       await frames(page);
       assert.deepEqual(await measure(page), before, 'the selection at the end of the trace');
@@ -1140,13 +1142,12 @@ describe('Preview of the Backdrop pane', () => {
       assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
     });
 
-    test(`a press on the slide during Preview of the Backdrop pane displays the selection again (${platform})`, async () => {
+    test(`a press on the slide during Preview in the menu of a backdrop displays the selection again (${platform})`, async () => {
       const page = await previewPage(platform);
       const before = await selectBackdrop(page);
-      await startPane(page);
-      assert.deepEqual((await measure(page)).drawn, {}, 'drawn over the slide during Preview of the pane');
-      const box = await page.evaluate(`(() => { const r = document.querySelector('section.present .backdrop').getBoundingClientRect(); return { x: r.left + r.width * 0.9, y: r.top + r.height * 0.15 }; })()`);
-      await click(page, box);
+      await startFromMenu(page);
+      assert.deepEqual((await measure(page)).drawn, {}, 'drawn over the slide during Preview');
+      await click(page, await onBackdrop(page));
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 995 });
       await frames(page);
       const after = await measure(page);

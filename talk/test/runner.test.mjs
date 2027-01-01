@@ -289,3 +289,9 @@ test('the summary of a release run has the command with the version and the numb
     assert.match(readFileSync(summary, 'utf8'), text);
   }
 });
+
+test('the installers of a pull request are kept for 3 days, and those of a tag for 90 days', () => {
+  const rule = /^          retention-days: \$\{\{ (.+) \}\}$/m.exec(release)?.[1];
+  const daysOf = new Function('github', `return ${rule}`);
+  assert.deepEqual(['pull_request', 'push'].map((event_name) => daysOf({ event_name })), [3, 90]);
+});

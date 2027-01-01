@@ -15,13 +15,24 @@ const { version, author, name } = TALK_PACKAGE;
 const NEWER = '99.0.0';
 const OLDER = '0.0.1';
 const START_MS = 60_000;
+const DEBUGGING_PORT = 9222;
 const ONE_PROCESSOR = Buffer.from('cffaedfe', 'hex');
 const files = readdirSync(FOLDER);
 const read = (command, ...args) => execFileSync(command, args, { encoding: 'utf8' }).trim();
 const powershell = (command) => read('powershell.exe', '-NoProfile', '-Command', command);
 const until = async (check, what) => {
-  for (const end = Date.now() + START_MS; !check(); await new Promise((done) => setTimeout(done, 500)))
+  for (const end = Date.now() + START_MS; !(await check()); await new Promise((done) => setTimeout(done, 500)))
     assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+};
+const inHome = async (call) => {
+  const pages = await (await fetch(`http://127.0.0.1:${DEBUGGING_PORT}/json`)).json();
+  const socket = new WebSocket(pages.find(({ url }) => url.startsWith('http://app.tycho.localhost:')).webSocketDebuggerUrl);
+  await new Promise((opened) => (socket.onopen = opened));
+  const params = { expression: `tychoDesktop.${call}`, awaitPromise: true, returnByValue: true };
+  socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params }));
+  const { data } = await new Promise((answered) => (socket.onmessage = answered));
+  socket.close();
+  return JSON.parse(data).result.result.value;
 };
 const plistOf = (app) => join(app, 'Contents', 'Info.plist');
 const signForUpdate = (app) => read('/usr/bin/codesign', '--force', '--sign', '-', '--requirements', '=designated => identifier "talk.tycho.desktop"', app);
@@ -126,9 +137,15 @@ describe('on Windows', { skip: process.platform !== 'win32' || !process.env.CI }
   const packed = files.find((file) => file.endsWith('-full.nupkg'));
   const icon = () => powershell(`(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${name}').DisplayIcon`);
   const folderOfUpdate = join(installed, 'update');
-  let app;
+  const programOfEveryVersion = join(installed, `${NAME}.exe`);
+  const loginItem = () =>
+    powershell(
+      `(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').PSObject.Properties.Value | Where-Object { $_ -like '*\\${name}\\*' }`,
+    ).replaceAll('"', '');
+  const open = (program) => spawn(program, [`--remote-debugging-port=${DEBUGGING_PORT}`], { stdio: 'inherit' });
+  const isEnded = () => powershell(`@(Get-Process | Where-Object Path -like '${installed}\\app-*').Count`) === '0';
 
-  test('the setup program installs the app, which starts, and has no address of an icon to request', async () => {
+  test('the setup program installs the app, which starts, is opened at login, and has no address of an icon to request', async () => {
     assert.deepEqual(files.toSorted(), [packed, WINDOWS_SETUP].toSorted());
     const spec = read(join(process.env.SystemRoot, 'System32', 'tar.exe'), '-xOf', join(FOLDER, packed), `${name}.nuspec`);
     assert.match(spec, new RegExp(`<id>${name}</id>`));
@@ -140,13 +157,16 @@ describe('on Windows', { skip: process.platform !== 'win32' || !process.env.CI }
     assert.equal(icon(), program);
     const about = JSON.parse(powershell(`(Get-Item '${program}').VersionInfo | Select-Object ProductName, ProductVersion, CompanyName | ConvertTo-Json`));
     assert.deepEqual(about, { ProductName: NAME, ProductVersion: version, CompanyName: author });
-    app = spawn(program, { stdio: 'inherit' });
+    const app = open(program);
     await until(() => powershell(`(Get-Process -Id ${app.pid}).MainWindowTitle`) === NAME, 'the window of the app');
+    assert.deepEqual([await inHome('setOpenAtLogin(true)'), loginItem()], [true, programOfEveryVersion]);
+    assert.deepEqual([await inHome('setOpenAtLogin(false)'), loginItem()], [false, '']);
+    assert.equal(await inHome('setOpenAtLogin(true)'), true);
     app.kill();
-    await until(() => app.exitCode !== null || app.signalCode !== null, 'the end of the app');
+    await until(isEnded, 'the end of the app');
   });
 
-  test('the app updates itself to a newer version through the redirects of a release, which is then started', async () => {
+  test('the app updates itself to a newer version through the redirects of a release, which is then started, also at login', async () => {
     const [program] = programs();
     const source = join(installed, program.slice(installed.length + 1).split('\\')[0], 'resources', 'app');
     cpSync(join(import.meta.dirname), join(source, 'desktop', 'test'), { recursive: true });
@@ -156,17 +176,24 @@ describe('on Windows', { skip: process.platform !== 'win32' || !process.env.CI }
     await makeInstaller(join(newer, 'installer'), { version: NEWER });
     assert.deepEqual(await updateItself(program, OLDER, join(FOLDER, packed)), NOT_UPDATED);
     assert.deepEqual(await updateItself(program, NEWER, join(newer, 'installer', updateFileOf(NEWER))), updatedFrom(updateFileOf(NEWER)));
-    const started = () => powershell(`(Get-Process | Where-Object MainWindowTitle -eq '${NAME}').Path`);
-    await until(() => started() === join(installed, `app-${NEWER}`, `${NAME}.exe`), 'the window of the newer version');
-    assert.equal(icon(), join(installed, `app-${NEWER}`, `${NAME}.exe`));
+    const newerProgram = join(installed, `app-${NEWER}`, `${NAME}.exe`);
+    const withWindow = `Get-Process | Where-Object MainWindowTitle -eq '${NAME}'`;
+    const isNewerOpen = () => powershell(`(${withWindow}).Path`) === newerProgram;
+    await until(isNewerOpen, 'the window of the newer version');
+    assert.equal(icon(), newerProgram);
     assert.ok(existsSync(join(folderOfUpdate, updateFileOf(NEWER))));
     rmSync(newer, { recursive: true, force: true });
+    powershell(`${withWindow} | Stop-Process -Force`);
+    await until(isEnded, 'the end of the newer version');
+    open(loginItem());
+    await until(isNewerOpen, 'the window of the newer version, opened as at login');
+    assert.equal(await inHome('openAtLogin()'), true);
   });
 
-  test('the uninstall ends the open app and removes its shortcuts', async () => {
+  test('the uninstall ends the open app and removes its shortcuts and its login item', async () => {
     read(join(installed, 'Update.exe'), '--uninstall', '-s');
-    assert.deepEqual(shortcuts.map(existsSync), [false, false]);
+    assert.deepEqual([...shortcuts.map(existsSync), loginItem()], [false, false, '']);
     assert.equal(existsSync(folderOfUpdate), false);
-    await until(() => powershell(`@(Get-Process | Where-Object Path -like '${installed}\\app-*').Count`) === '0', 'the end of the app');
+    await until(isEnded, 'the end of the app');
   });
 });

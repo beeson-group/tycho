@@ -99,7 +99,6 @@ const steps = new Steps({
   layout: () => app.relayout(),
   show: (el) => app.showSlide(el),
   record: (e) => app.history.push(e),
-  tex: (el) => mathLookup()(el)?.tex ?? null,
   changed: () => app.invalidate('content'),
 });
 const shownSteps = new ShownSteps(() => app.current(), () => {

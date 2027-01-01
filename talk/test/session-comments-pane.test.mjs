@@ -2048,3 +2048,28 @@ test('a later reply of another person in a thread that a person only replied to 
   clean(a);
   clean(b);
 });
+
+test('a press on a thread or on a button of it takes effect also when a reply arrives before the release, and an edit keeps this reply in the pane', { timeout: 300_000 }, async (t) => {
+  const { pages: [a, b] } = await pair(t);
+  const id = await post(a, 0, 'A thread of Ann');
+  await openPane(a);
+  await sees(a, THREADS, [{ anchor: 'On Slide 1', texts: ['A thread of Ann'] }]);
+  const held = async (selector, text, arrived) => {
+    const { x, y } = await center(a, selector);
+    const button = (type) => a.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    await button('mousePressed');
+    await act(b, id, 'reply', { text, mentions: [] });
+    await arrived();
+    await button('mouseReleased');
+  };
+
+  await held(`${ARTICLE(id)} .text`, 'One', () => sees(a, `document.querySelector('${ARTICLE(id)} .replies')?.textContent ?? null`, '1 reply'));
+  await sees(a, THREADS, [{ anchor: 'On Slide 1', texts: ['A thread of Ann', 'One'] }]);
+
+  await held(`${ARTICLE(id)} .more`, 'Two', () => sees(a, THREADS, [{ anchor: 'On Slide 1', texts: ['A thread of Ann', 'One', 'Two'] }]));
+  await menu(a, 'Edit');
+  await sees(a, THREADS, [{ anchor: 'On Slide 1', texts: ['One', 'Two'] }]);
+  await sees(a, `document.activeElement?.matches('${ARTICLE(id)} .edit textarea') && document.activeElement.value`, 'A thread of Ann');
+  clean(a);
+  clean(b);
+});

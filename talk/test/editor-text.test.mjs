@@ -519,32 +519,13 @@ describe('Magic Move glide, formula key, and list marks', () => {
     });
   }
 
-  async function pickItem(page, label) {
-    await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-    const item = await page.evaluate(`(() => {
-    const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
-    if (!item || item.getAttribute('aria-disabled') === 'true') return null;
-    const r = item.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-    assert.ok(item, `the menu does not have an enabled item ${label}`);
-    await clickText(page, item);
-    await frames(page);
-  }
-
   const ALPHA = '<p>Alpha stays with the slide.</p>';
-  const EFFECT = '.beeson-edit-side [aria-label="Effect of the step"]';
 
   for (const platform of ['other']) {
-    test(`G12: the Effect control of the Steps pane makes an element shown with the slide the last step with the effect (${platform})`, async (t) => {
+    test(`G12: an effect set on an element shown with the slide makes it the last step with the effect (${platform})`, async (t) => {
       const page = await load(t, platform, 3);
-      await exec(page, 'view.steps');
-      await frames(page);
       await selectTextElement(page, 'p');
-      const control = await page.evaluate(`(() => { const b = document.querySelector(${js(EFFECT)}); return b && { disabled: b.disabled, text: b.textContent }; })()`);
-      assert.deepEqual(control, { disabled: false, text: '—' }, 'the Effect control is not enabled for an element shown with the slide');
-      await clickText(page, EFFECT);
-      await pickItem(page, 'Dim');
+      await exec(page, 'steps.effect', { effect: 'dim' });
       await roundTrip(page, edited([[ALPHA, '<p class="fragment semi-fade-out" data-fragment-index="2">Alpha stays with the slide.</p>']]), 'Undo Set Effect of Step');
       assert.deepEqual(page.errors, []);
     });

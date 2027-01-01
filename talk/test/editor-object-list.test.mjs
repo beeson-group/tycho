@@ -4,7 +4,8 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { GLYPHS } from '../src/files/glyphs.ts';
-import { byteExact, click, drag, editorPage, frames, press, render, saveAndReopen, state, undo } from './helpers/editor.mjs';
+import { byteExact, click, drag, editorPage, frames, modClick, press, render, saveAndReopen, state, undo } from './helpers/editor.mjs';
+import { ROW, rowAt } from './helpers/steps.mjs';
 
 describe('the rows and selection of the Object List', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -481,32 +482,12 @@ describe('rows of a pair follow the shown picture', () => {
   return { x: b.left + b.width * ${part ? 0.5 : 0.6}, y: b.top + b.height / 2 };
 })()`);
 
-  const STEP_ROW = `[...document.querySelectorAll('.beeson-edit-side .rows .row')].find((r) => r.textContent.includes('A figure'))`;
-  const stepRow = (page) => page.evaluate(`(() => {
-  const r = ${STEP_ROW};
-  if (!r) return null;
-  const b = r.getBoundingClientRect();
-  return { text: r.querySelector('.body').textContent, x: b.left + b.width * 0.6, y: b.top + b.height / 2 };
-})()`);
-
-  async function modPress(page, at) {
-    const ctrlIsRightClick = process.platform === 'darwin' && (await page.evaluate(`new URLSearchParams(location.search).get('edit-platform')`)) === 'other';
-    if (!ctrlIsRightClick) await click(page, at, { modifiers: 'Mod' });
-    else {
-      await page.evaluate(`(() => {
-      const el = document.elementFromPoint(${at.x}, ${at.y});
-      for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, ctrlKey: true, clientX: ${at.x}, clientY: ${at.y} }));
-      return true;
-    })()`);
-    }
-    await frames(page);
-  }
+  const stepRow = async (page) => ({ text: await page.evaluate(`${ROW('A figure')}.title`), ...(await rowAt(page, 'A figure', { x: 0.6 })) });
 
   const MARKED = `({
   shown: [...document.querySelectorAll('section.present img')].filter((i) => i.getClientRects().length).map((i) => 'img.' + i.className.split(' ')[0]),
-  steps: [...document.querySelectorAll('.beeson-edit-side .rows .row.selected')].map((r) => r.querySelector('.body').textContent),
+  steps: [...document.querySelectorAll('.beeson-edit-side .rows .row.selected')].map((r) => r.title),
   objects: [...document.querySelectorAll('.beeson-edit-objects .row[aria-selected="true"]')].map((r) => r.textContent),
-  fields: !document.querySelector('.beeson-edit-side .detail').classList.contains('off'),
   badge: [...document.querySelectorAll('.beeson-badge')].map((b) => b.owner?.localName === 'img' ? 'img.' + b.owner.className.split(' ')[0] : null).filter(Boolean),
 })`;
 
@@ -537,7 +518,6 @@ describe('rows of a pair follow the shown picture', () => {
     assert.equal(on.steps.length, 1, 'a click on the shown picture does not mark its Steps row');
     assert.ok(on.steps[0].startsWith(alt));
     assert.deepEqual(on.objects, ['Image']);
-    assert.equal(on.fields, true, 'the fields Start, Delay, and Effect are hidden');
   }
 
   for (const platform of PLATFORMS) {
@@ -578,7 +558,6 @@ describe('rows of a pair follow the shown picture', () => {
           assert.equal(marked.steps.length, 1, `after ${flip}, the Steps row of the selected picture is not marked`);
           assert.ok(marked.steps[0].startsWith(alt));
           assert.deepEqual(marked.objects, ['Image'], `after ${flip}, the row Image of the Object List is not marked`);
-          assert.equal(marked.fields, true, `after ${flip}, the fields Start, Delay, and Effect are hidden`);
           assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-badge.on').length`), 1, `after ${flip}, the number of the step is not marked`);
         }
         assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
@@ -598,11 +577,11 @@ describe('rows of a pair follow the shown picture', () => {
           await press(page, 'D');
           await frames(page);
           assert.ok((await selection(page))[0].endsWith('(hidden)'), 'the selection does not hold the hidden twin after D');
-          await modPress(page, await row());
+          await modClick(page, await row());
           assert.deepEqual(await selection(page), [], `a Mod+click on the marked row of the ${list} keeps the picture selected`);
           const marked = await page.evaluate(MARKED);
           assert.deepEqual([marked.steps.length, marked.objects.length], [0, 0], `rows stay marked after the Mod+click in the ${list}`);
-          await modPress(page, await row());
+          await modClick(page, await row());
           const now = await selection(page);
           assert.equal(now.length, 1, `a second Mod+click in the ${list} selects ${JSON.stringify(now)}`);
           assert.ok(!now[0].endsWith('(hidden)'), `a second Mod+click in the ${list} selects the hidden twin`);

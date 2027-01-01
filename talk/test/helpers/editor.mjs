@@ -113,6 +113,19 @@ export async function click(page, at, { button = 'left', count = 1, modifiers = 
   }
 }
 
+export async function modClick(page, at) {
+  const ctrlIsRightClick = process.platform === 'darwin' && (await page.evaluate(`new URLSearchParams(location.search).get('edit-platform')`)) === 'other';
+  if (!ctrlIsRightClick) await click(page, at, { modifiers: 'Mod' });
+  else {
+    await page.evaluate(`(() => {
+      const el = document.elementFromPoint(${at.x}, ${at.y});
+      for (const type of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, ctrlKey: true, clientX: ${at.x}, clientY: ${at.y} }));
+      return true;
+    })()`);
+  }
+  await frames(page);
+}
+
 export async function clickText(page, at, options = {}) {
   const point = typeof at === 'string' ? await center(page, at) : at;
   await click(page, point, options);

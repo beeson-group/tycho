@@ -240,6 +240,25 @@ test('with the logo switched off, a code is rendered at level M without it, and 
   assert.deepEqual(page.errors, []);
 });
 
+test('the code of the template keeps the group logo where the logo of the slides is switched off, and is read back', { timeout: 90000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const logo = `(() => { const logo = document.querySelector('.qr > .qr-logo'); return logo && [getComputedStyle(logo).backgroundImage.slice(5, -2).split('/').slice(-2).join('/'), getComputedStyle(logo).borderRadius]; })()`;
+  for (const theme of ['dark', 'light']) {
+    await page.goto(deckUrl('index.html', `theme=${theme}&still`));
+    await page.waitFor(deckSettled);
+    await page.evaluate(`(document.body.classList.add('no-lockup', 'no-logo'), Reveal.slide(Reveal.getIndices(document.querySelector('.qr').closest('section')).h, 0, 99), true)`);
+    await new Promise((done) => setTimeout(done, 500));
+    assert.deepEqual(await page.evaluate(logo), ['brand/logo.png', '50%'], theme);
+    const [code] = await readSlide(page);
+    assert.equal(code.text, 'https://github.com/beeson-group/tycho-talk', theme);
+    await page.evaluate(`(document.body.classList.remove('no-lockup', 'no-logo'), document.body.dataset.logo = 'brand/favicon-32x32.png', true)`);
+    await page.waitFor(`(${logo})?.[0] === 'brand/favicon-32x32.png'`);
+    assert.deepEqual(page.errors, []);
+  }
+});
+
 test('the code of the closing slide of the demo deck is 200 px wide at 50 px from the right and the bottom, and read back under its backdrop while it is traced', { timeout: 90000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());

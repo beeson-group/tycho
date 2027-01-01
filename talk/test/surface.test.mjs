@@ -126,6 +126,52 @@ test('the surface of the 3D deck is displayed at each of its states, live and in
   });
 });
 
+test('the grid of the surface darkens it by the same amount at each size at which the slide is displayed', { timeout: 120000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(deckUrl('test-deck-3d.html', 'still'));
+  await page.waitFor(deckSettled);
+  const shades = await page.evaluate(`(() => {
+    const surface = Beeson.surfaces[0], canvas = surface.el.querySelector('canvas');
+    Reveal.slide(Reveal.getIndices(surface.el.closest('section')).h, 0, 2);
+    const scale = surface.el.getBoundingClientRect().width / surface.el.offsetWidth;
+    return [0.5, 1, 1.8].map((size) => {
+      surface.fit(size / scale);
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      let sum = 0, drawn = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] < 255) continue;
+        sum += data[i] + data[i + 1] + data[i + 2];
+        drawn++;
+      }
+      return sum / (3 * drawn);
+    });
+  })()`);
+  assert.ok(Math.max(...shades) - Math.min(...shades) < 1, `the mean shade of the surface is ${shades.map((s) => s.toFixed(1)).join(', ')} at 0.5, 1, and 1.8 device pixels per pixel of the slide`);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the labels of the surface have an outline and no shadow, with which Safari moves them by whole pixels while the surface turns', { timeout: 60000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(deckUrl('test-deck-3d.html', 'still'));
+  await page.waitFor(deckSettled);
+  const filters = await page.evaluate(`[...new Set([...document.querySelectorAll('.surface .label')].map((label) => getComputedStyle(label).filter))]`);
+  assert.deepEqual(filters, ['opacity(1)']);
+  const outlines = await page.evaluate(`(() => {
+    const surface = document.querySelector('.surface'), probe = surface.appendChild(document.createElement('i'));
+    probe.style.color = 'var(--bg)';
+    const bg = getComputedStyle(probe).color;
+    probe.remove();
+    return [...surface.querySelectorAll('.label [data-c]')].map((glyph) => getComputedStyle(glyph)).map((s) => [s.stroke === bg, s.strokeWidth, s.paintOrder].join(' '));
+  })()`);
+  assert.ok(outlines.length > 0);
+  assert.deepEqual([...new Set(outlines)], ['true 90px stroke']);
+  assert.deepEqual(page.errors, []);
+});
+
 const RUNTIME_WITH_AN_EARLY_RETURN_IN_CORNER = readFileSync(new URL('../theme/vendor/tycho/tycho.js', import.meta.url), 'utf8').includes('vb.z >= 0.0) return');
 const ANGLE_ON_WINDOWS_WARNS_OF_THE_EARLY_RETURN = /^THREE\.WebGLProgram: Program Info Log: (?:\(\d+,\d+\): warning X4000: use of potentially uninitialized variable \(f_corner\)\s*)+$/;
 

@@ -167,3 +167,8 @@ test('the check notes text displayed over the parts of a figure, the marks of a 
   assert.match(noted('slide 12 (#/11/0)').join('\n'), /"A line over it\." overlaps a figure/);
   assert.match(noted('slide 13 (#/12/0)').join('\n'), /"A line on it\." overlaps a figure/);
 });
+
+test('no slide of the template names the path of a file in its text', () => {
+  const text = readFileSync('index.html', 'utf8').replace(/<(script|style|aside)\b[\s\S]*?<\/\1>/g, '').replace(/<[^>]*>/g, ' ');
+  assert.deepEqual(text.match(/(?<![:/\w.-])[\w.-]+(?:\/[\w.-]+)+\.\w+/g), null);
+});

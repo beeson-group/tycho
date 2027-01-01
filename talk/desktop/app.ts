@@ -59,6 +59,7 @@ const UNSAVED_TRIES = 25;
 
 export async function startDesktop(system: System): Promise<Desktop> {
   app.commandLine.appendSwitch('js-flags', '--expose-gc');
+  app.commandLine.appendSwitch('disable-hang-monitor');
   app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.tycho.localhost 127.0.0.1');
   await app.whenReady();
   nativeTheme.themeSource = 'system';

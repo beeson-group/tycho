@@ -5,7 +5,7 @@ import { posterTime, setPosterTime, unreadable } from '../media/actions.ts';
 import { media } from '../media/store.ts';
 import { make, injectStyle } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
-import { button, checkbox, note, numberField, row, section, segmented, textField, type Control, type Run } from './controls.ts';
+import { button, checkbox, kept, note, numberField, row, section, segmented, textField, type Control, type Run } from './controls.ts';
 import { countPages, pageOfFigure, pagesOf } from '../media/pdf.ts';
 
 const CSS = `
@@ -78,17 +78,15 @@ const modes = (app: App, run: Run, what: string): Control =>
   ]);
 
 function pageRow(app: App, run: Run, img: HTMLImageElement): Control {
-  const r = row([numberField(app, { label: 'Page', unit: '', min: 1, step: 1, refuse: true, value: () => pageOfFigure(img), enabled: () => img.isConnected, commit: (page) => run('media.pdfPage', { el: img, page }) })]);
   let path = '';
   let counting = false;
-  const show = () => {
-    r.el.style.visibility = (pagesOf(path) ?? (counting ? 1 : 2)) > 1 ? '' : 'hidden';
-  };
+  const field = numberField(app, { label: 'Page', unit: '', min: 1, step: 1, refuse: true, value: () => pageOfFigure(img), enabled: () => img.isConnected, commit: (page) => run('media.pdfPage', { el: img, page }) });
+  const r = kept(row([field]), () => (pagesOf(path) ?? (counting ? 1 : 2)) > 1);
   const count = async (of: string) => {
     await countPages(of).catch(() => {});
     if (of !== path) return;
     counting = false;
-    show();
+    r.sync();
   };
   const sync = () => {
     const now = img.getAttribute('data-pdf') ?? '';
@@ -97,7 +95,6 @@ function pageRow(app: App, run: Run, img: HTMLImageElement): Control {
       counting = true;
       void count(now);
     }
-    show();
     r.sync();
   };
   sync();
@@ -250,6 +247,8 @@ export function videoPane(app: App, run: Run): Control[] {
     modes(app, run, 'video'),
   ];
 }
+
+export const viewerPane = (app: App, run: Run): Control[] => [section(null, [checkbox(app, run, 'figure.startOnClick', 'Start on a click')])];
 
 const LOGO_MAX = capacity(40, 'H');
 

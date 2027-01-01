@@ -6,7 +6,7 @@ import { columnName, emptyRows, grow, isNumeric, layoutCells, numericColumns, pa
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, drag, editorPage, frames, press, render, saveAndReopen, selectFigure, state, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, editorPage, frames, panes, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys } from './helpers/editor.mjs';
 
 const LAYOUTS_DECK = 'test/pages/editor-layouts.html';
 const TABLES_DECK = 'test/pages/editor-tables.html';
@@ -506,8 +506,8 @@ for (const platform of ['mac', 'other']) {
     await show(page, '.reveal .slides table');
     await clickText(page, cellSelector(1, 0));
     await settle(page);
-    assert.equal(await page.evaluate(`document.querySelector('${panel} .ed-panes')?.dataset.pane`), 'table');
-    assert.equal(await page.evaluate(`document.querySelector('${panel} .ed-note')?.textContent`), '3 rows, 2 columns, cell A2');
+    assert.deepEqual(await panes(page), ['text', 'table', 'arrange']);
+    assert.equal(await page.evaluate(`document.querySelector('${panel} [data-pane="table"] .ed-note')?.textContent`), '3 rows, 2 columns, cell A2');
     const below = await page.evaluate(`(() => { const r = document.querySelector('${panel} button[title^="Add Row Below"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     await click(page, below);
     await settle(page);
@@ -998,7 +998,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
       await exec(page, 'insert.table', { rows: 3, columns: 3 });
       await sleep(100);
       await settle(page);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'table');
+      assert.ok((await panes(page)).includes('table'));
       assert.deepEqual(await overflowing(page), []);
     });
   }
@@ -1034,7 +1034,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
   }
 
   const controls = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} :is(button, input, textarea, select)')]
-  .filter((e) => e.getAttribute('role') !== 'tab' && e.getClientRects().length)
+  .filter((e) => e.getClientRects().length)
   .map((e) => ({ name: e.textContent.trim() || e.getAttribute('aria-label') || e.name || e.type, command: e.dataset.command ?? null, on: !e.disabled }))`);
 
   const menuItems = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu [role^=menuitem]')]
@@ -1062,12 +1062,10 @@ describe('the Table pane, merged cells, and locked controls', () => {
       assert.equal((await state(page, 'arrange.unlock')).enabled, true);
       assert.equal((await state(page, 'edit.copy')).enabled, true);
       for (const id of CHANGES) assert.equal((await state(page, id)).enabled, false, `${id} is enabled on a locked figure`);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'image');
-      assert.deepEqual((await controls(page)).filter((c) => c.on), [], 'the Image pane has enabled controls');
-      await clickText(page, `${PANEL} [role=tab]:last-child`);
-      await settle(page);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'arrange');
-      assert.deepEqual((await controls(page)).filter((c) => c.on).map((c) => c.command), ['arrange.unlock'], 'the Arrange pane has enabled controls other than Unlock');
+      assert.deepEqual(await panes(page), ['image', 'arrange']);
+      assert.deepEqual((await controls(page)).filter((c) => c.on).map((c) => c.name), ['Arrange'], 'a locked figure has enabled controls');
+      await showPane(page, 'arrange');
+      assert.deepEqual((await controls(page)).filter((c) => c.on).map((c) => c.name), ['Arrange', 'Lock'], 'the Arrange pane of a locked figure has enabled controls other than Lock');
       await click(page, figure, { button: 'right' });
       await settle(page);
       const on = (await menuItems(page)).filter((i) => i.on).map((i) => i.text);
@@ -1174,7 +1172,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
       const clip = `clip-${mode}`;
       await clickText(page, video);
       await settle(page);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'video');
+      assert.deepEqual(await panes(page), ['video', 'arrange']);
       const button = await page.evaluate(`[...document.querySelectorAll('${PANEL} [data-command="media.poster"]')].map((b) => [b.textContent.trim(), b.title])[0]`);
       const before = (await page.evaluate('window.BeesonEditor.status()')).message;
       await click(page, `${PANEL} [data-command="media.poster"]`);

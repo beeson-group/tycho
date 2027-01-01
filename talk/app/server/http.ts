@@ -1,5 +1,5 @@
-import { createReadStream, existsSync, lstatSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { lstat, open, readFile } from 'node:fs/promises';
+import { createReadStream, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { lstat, open, readFile, rm } from 'node:fs/promises';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -32,7 +32,7 @@ import {
 } from './auth.ts';
 import { freeCliTokenName, MAX_TITLE } from '../convex/lib.ts';
 import { isWildcardOrigin, projectLabel, projectOrigin, type ServerConfig } from './config.ts';
-import { readTalkFolder, type Device, type OpenedFolder } from './device.ts';
+import { newFolderIn, readTalkFolder, type Device, type OpenedFolder } from './device.ts';
 import { ExportQueue } from './exports.ts';
 import { CopyGrants, serveCopy } from './grants.ts';
 import {
@@ -58,7 +58,7 @@ import {
   writeProjectFile,
 } from './files.ts';
 import { findGit } from './device-git.ts';
-import { authorizeRepoLink, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitInProgress, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, linkGitRepo, linkTarget, listRepositories, redact, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult } from './git.ts';
+import { authorizeRepoLink, cloneRepo, flushSession, GitAutoBackup, gitBinding, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitInProgress, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isRepoSlug, isUnreachable, linkGitRepo, linkTarget, listRepositories, redact, resolveSlide, unlinkGitRepo, useGit, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type BackupSchedules, type GitPullResult } from './git.ts';
 import { APP_KEY_HEADER } from './key.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { ProjectPool } from './pool.ts';
@@ -581,12 +581,29 @@ export async function startAppServer(
       }
     }
     const themeVersion = folder.themeVersion ?? config.currentThemeVersion;
-    pool.themeIn(folder.dir, themeVersion);
+    await pool.themeIn(folder.dir, themeVersion);
     const slug = `${cleanStem(folder.title, 'talk')}-${randomBytes(3).toString('hex')}`;
     const project = await store.createProject(tokenHash, { slug, title: folder.title.slice(0, MAX_TITLE), kind: folder.kind, themeVersion });
     on.add(project.id, folder.dir);
     await sized(tokenHash, project, folder.dir);
     return project.id;
+  }
+
+  const cloning = new Set<{ stop: AbortController; done: Promise<string> }>();
+
+  async function cloneTalk(on: Device, tokenHash: string, repo: string, to: string, signal: AbortSignal): Promise<string> {
+    const dir = newFolderIn(to, repo.split('/')[1]!);
+    mkdirSync(dir);
+    try {
+      await cloneRepo(config, repo, dir, signal);
+      const folder = readTalkFolder(dir);
+      await Promise.race([pool.themeIn(dir, folder.themeVersion ?? config.currentThemeVersion), once(signal, 'abort')]);
+      signal.throwIfAborted();
+      return await withFileLock('opened folders', () => openFolder(on, tokenHash, folder));
+    } catch (e) {
+      await rm(dir, { recursive: true, force: true, maxRetries: 10 });
+      throw e;
+    }
   }
 
   async function sized(tokenHash: string, project: ProjectRecord, dir: string): Promise<ProjectRecord> {
@@ -941,6 +958,25 @@ export async function startAppServer(
       return;
     }
 
+    if (device && path === '/api/device/clone' && method === 'POST') {
+      if (!(await hasGit())) {
+        writeJson(res, 404, { error: 'git was not found' });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const { normalized } = validateRepoInput(String(body.repo ?? ''), false);
+      const stop = new AbortController();
+      const clone = { stop, done: cloneTalk(device, auth.tokenHash, normalized, String(body.folder ?? ''), stop.signal) };
+      cloning.add(clone);
+      res.once('close', () => stop.abort());
+      try {
+        writeJson(res, 200, { id: await clone.done });
+      } finally {
+        cloning.delete(clone);
+      }
+      return;
+    }
+
     const projectMatch = /^\/api\/projects\/([^/]+)(?:\/(.*))?$/.exec(path);
     if (projectMatch) {
       const projectId = decodeURIComponent(projectMatch[1]);
@@ -1182,7 +1218,7 @@ export async function startAppServer(
       }
 
       if ((sub === 'theme' || sub.startsWith('theme/')) && method === 'GET') {
-        const theme = pool.themeIn(dir, project.themeVersion);
+        const theme = await pool.themeIn(dir, project.themeVersion);
         const files = new Map([...(await themeFiles(theme.overlays)), ['styles/beeson-tikz.sty', STYLE]]);
         if (sub === 'theme') {
           writeJson(res, 200, { version: theme.version, files: [...files.keys()] });
@@ -1453,7 +1489,7 @@ export async function startAppServer(
           }
           let themeCss: string | undefined;
           try {
-            themeCss = join(pool.themeIn(pool.projectDir(sourceAccess.project.id), sourceAccess.project.themeVersion).overlays.theme, 'beeson.css');
+            themeCss = join((await pool.themeIn(pool.projectDir(sourceAccess.project.id), sourceAccess.project.themeVersion)).overlays.theme, 'beeson.css');
           } catch {
             themeCss = undefined;
           }
@@ -2318,9 +2354,11 @@ export async function startAppServer(
     close: async () => {
       closing = true;
       clearInterval(purger);
+      for (const { stop } of cloning) stop.abort();
       const stopped = Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
       const force = setTimeout(() => servers.forEach((server) => server.closeAllConnections()), 300);
       force.unref();
+      await Promise.allSettled([...cloning].map(({ done }) => done));
       await gitAutoBackup.stop();
       await purging.catch(() => {});
       await verifier.close();

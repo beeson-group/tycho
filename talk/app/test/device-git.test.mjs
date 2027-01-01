@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { personIdOf } from '../../src/edit/people.ts';
 import { findGit } from '../server/device-git.ts';
 import { computer, program } from './helpers/computer.mjs';
-import { boot, folder, talkIn } from './helpers/device.mjs';
+import { boot, folder, releases, talkIn } from './helpers/device.mjs';
 
 const TIME = { timeout: 120_000 };
 const MINUTE = 60_000;
@@ -216,6 +217,101 @@ test('a repository that the app makes can be read by an older git', TIME, async 
     assert.doesNotMatch(readFileSync(join(dir, '.git', 'config'), 'utf8'), /extensions|repositoryformatversion = 1/);
     assert.equal(on.git(dir, 'rev-parse', '--show-object-format'), 'sha1');
   }
+});
+
+async function cloning(t, options) {
+  const on = await device(t, options);
+  const remote = on.remote('ann/orbits');
+  const place = folder(t);
+  const push = (meta, { deck = true } = {}) => {
+    const dir = join(on.root, 'made');
+    rmSync(dir, { recursive: true, force: true });
+    on.git(on.root, 'clone', '-q', remote, dir);
+    if (deck) talkIn(on.root, 'made', meta);
+    writeFileSync(join(dir, '.gitignore'), '/theme/\n/brand/\n.session/\n');
+    on.git(dir, 'add', '-A');
+    on.git(dir, 'commit', '-q', '-m', 'First');
+    on.git(dir, 'push', '-q', 'origin', 'HEAD:main');
+  };
+  const clone = (repo = 'ann/orbits', to = place) => on.app.post('/api/device/clone', { repo, folder: to });
+  return { ...on, remote, place, push, clone };
+}
+
+test('a repository is cloned into a folder with its name, and is opened as a talk that is connected', TIME, async (t) => {
+  const on = await cloning(t);
+  on.push();
+  appendFileSync(join(on.home, '.gitconfig'), '[clone]\n\tdefaultRemoteName = upstream\n');
+  const res = await on.clone();
+  assert.equal(res.status, 200, res.text);
+  const dir = join(on.place, 'orbits');
+  const [talk] = await on.talks();
+  assert.deepEqual([talk.id, talk.title, talk.folder], [res.data.id, 'From the page', dir]);
+  const status = await on.talkOf(talk.id).good('git/status?fetch=1');
+  assert.deepEqual([status.githubRepo, status.githubBranch, status.fetchError, status.autoBackupMinutes], ['ann/orbits', 'main', null, 0]);
+  assert.deepEqual([status.status.dirty, status.status.ahead, status.status.behind], [false, 0, 0]);
+  assert.equal(on.git(dir, 'config', '--get', 'remote.origin.url'), 'https://github.com/ann/orbits.git');
+});
+
+test('a repository that pins an older theme is cloned and opened, and its folder is as on GitHub', TIME, async (t) => {
+  const { release } = releases(t);
+  release('0.9.0-beta.5', { 'theme/beeson.css': 'older {}', 'brand/logo.svg': '<svg/>' });
+  const on = await cloning(t);
+  on.push({ kind: 'talk', title: 'Orbits', themeVersion: '0.9.0-beta.5' });
+  const res = await on.clone();
+  assert.equal(res.status, 200, res.text);
+  assert.equal((await on.app.get(`/api/projects/${res.data.id}/theme/theme/beeson.css`)).text, 'older {}');
+  assert.equal(on.git(join(on.place, 'orbits'), 'status', '--porcelain', '--ignored').replace('!! .session/', ''), '');
+});
+
+test('a repository that cannot be opened as a talk leaves no folder, and a folder that is there is not changed', TIME, async (t) => {
+  releases(t);
+  const on = await cloning(t);
+  const refused = async (status, error, ...args) => {
+    const res = await on.clone(...args);
+    assert.deepEqual([res.status, error.test(res.data.error)], [status, true], res.text);
+  };
+  await refused(400, /orbits has no index\.html, hence it is not a talk/);
+  on.push(null, { deck: false });
+  await refused(400, /orbits has no index\.html, hence it is not a talk/);
+  on.push({ kind: 'talk', title: 'Orbits', themeVersion: '99.0.0' });
+  await refused(400, /theme 99\.0\.0/);
+  await refused(500, /ann\/missing/, 'ann/missing');
+  for (const repo of ['orbits', '--upload-pack=x/y', 'ann/..', '/etc/passwd', 'file:///etc/x']) await refused(400, /repository/, repo);
+  await refused(404, /was not found/, 'ann/orbits', join(on.place, 'missing'));
+  assert.deepEqual([readdirSync(on.place), await on.talks()], [[], []]);
+  mkdirSync(join(on.place, 'orbits'));
+  writeFileSync(join(on.place, 'orbits', 'notes.txt'), 'mine');
+  await refused(409, /already has a folder orbits/);
+  assert.deepEqual(readdirSync(join(on.place, 'orbits')), ['notes.txt']);
+});
+
+for (const ended of ['the person cancels', 'the app is quit'])
+  test(`when ${ended} while a repository is cloned, git is ended and no folder is left`, TIME, async (t) => {
+    const on = await cloning(t);
+    on.push({ kind: 'talk', title: 'Orbits' });
+    const pid = join(on.root, 'pid');
+    program(
+      join(on.bin, 'git'),
+      `case " $* " in *" clone "*) echo $$ > '${pid}'; touch '${join(on.place, 'orbits', 'part')}'; exec /bin/sleep 60;; esac`,
+      `exec '${on.GIT}' "$@"`,
+    );
+    const body = JSON.stringify({ repo: 'ann/orbits', folder: on.place });
+    const headers = { ...on.as, origin: on.origin, 'x-slides-app': '1', 'content-type': 'application/json' };
+    const asked = request({ host: '127.0.0.1', port: on.ports.home, path: '/api/device/clone', method: 'POST', headers }).on('error', () => {});
+    asked.end(body);
+    for (let i = 0; i < 200 && !existsSync(join(on.place, 'orbits', 'part')); i++) await wait(50);
+    assert.ok(existsSync(join(on.place, 'orbits', 'part')));
+    if (ended === 'the person cancels') asked.destroy();
+    else await on.close();
+    for (let i = 0; i < 100 && ended === 'the person cancels' && existsSync(join(on.place, 'orbits')); i++) await wait(50);
+    assert.deepEqual(readdirSync(on.place), []);
+    assert.equal(alive(Number(readFileSync(pid, 'utf8'))), false);
+  });
+
+test('without a git no repository is cloned', TIME, async (t) => {
+  const on = await cloning(t, { git: false });
+  const res = await on.clone();
+  assert.deepEqual([res.status, res.data.error, readdirSync(on.place)], [404, 'git was not found', []]);
 });
 
 test('a repository that cannot be reached is not connected, and the talk stays as it was', TIME, async (t) => {

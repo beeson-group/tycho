@@ -113,16 +113,22 @@ const identity = (name: string, email: string): Record<string, string> =>
 const commandOf = (cwd: string, args: string[], extra?: Record<string, string>) =>
   [own?.file ?? 'git', [...(own ? OWN_CONFIG : []), ...(automatic.getStore()?.config ?? []), ...args], { cwd, env: gitEnv(extra), windowsHide: true }] as const;
 
-async function runGit(cwd: string, args: string[], extra: Record<string, string> = {}): Promise<{ stdout: string; stderr: string }> {
+async function runGit(cwd: string, args: string[], extra: Record<string, string> = {}, signal?: AbortSignal): Promise<{ stdout: string; stderr: string }> {
   const [file, all, options] = commandOf(cwd, args, extra);
+  signal?.throwIfAborted();
+  const running = execFileAsync(file, all, { ...options, maxBuffer: 16 * 1024 * 1024 });
+  const end = () => void running.child.kill();
+  signal?.addEventListener('abort', end);
   try {
-    return await execFileAsync(file, all, { ...options, maxBuffer: 16 * 1024 * 1024 });
+    return await running;
   } catch (e) {
     const err = e as Error & { code?: number | string; stderr?: string; stdout?: string };
     const detail = err.stderr?.trim() || err.message;
     const wrapped = new GitError(redact(`git ${args[0]} failed: ${detail}`));
     Object.assign(wrapped, { code: err.code, stdout: err.stdout });
     throw wrapped;
+  } finally {
+    signal?.removeEventListener('abort', end);
   }
 }
 
@@ -451,6 +457,10 @@ export async function linkGitRepo(dir: string, config: ServerConfig, repo: strin
   }
   if (own) await switchBranch(dir, safeBranch);
   return { repo: repo.trim(), branch: safeBranch };
+}
+
+export async function cloneRepo(config: ServerConfig, repo: string, dir: string, signal: AbortSignal): Promise<void> {
+  await runGit(dir, ['clone', '-q', '--origin', 'origin', '--', remoteUrlFor(config, repo), '.'], {}, signal);
 }
 
 const unrelatedHistory = (branch: string) =>

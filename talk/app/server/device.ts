@@ -47,6 +47,13 @@ function realFolder(path: string): string {
   return realpathSync.native(path);
 }
 
+export function newFolderIn(to: string, name: string): string {
+  const parent = realFolder(to);
+  const dir = join(parent, name);
+  if (existsSync(dir)) throw new ProjectPathError(409, `${basename(parent)} already has a folder ${name}`);
+  return dir;
+}
+
 const titleOf = (html: string) => /<title>([^<]*)<\/title>/i.exec(html)?.[1].trim();
 
 export function readTalkFolder(path: string): OpenedFolder {
@@ -138,8 +145,7 @@ export class Device {
     const parent = realFolder(to);
     if (parent === dirname(from)) return from;
     if (parent === from || inside(from, parent)) throw new ProjectPathError(400, 'A folder cannot be moved into itself');
-    const dir = join(parent, basename(from));
-    if (existsSync(dir)) throw new ProjectPathError(409, `${basename(parent)} already has a folder ${basename(from)}`);
+    const dir = newFolderIn(parent, basename(from));
     try {
       renameSync(from, dir);
     } catch (e) {

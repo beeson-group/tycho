@@ -370,7 +370,7 @@ export class WarmVerifier {
   async thumbnails(root: string, themeVersion: string, mode: 'dark' | 'light', poster: boolean, slides: number[], keep: (slide: number, picture: Buffer) => void): Promise<void> {
     const html = readFileSync(join(root, 'index.html'), 'utf8');
     const tex = projectTex(root, html);
-    const resolved = this.pool.themeIn(root, themeVersion);
+    const resolved = await this.pool.themeIn(root, themeVersion);
     await this.acquire();
     let staged: Staged | null = null;
     let page: PageHandle | null = null;
@@ -464,7 +464,7 @@ export class WarmVerifier {
     const hit = this.recall(cacheKey);
     if (hit) return { ...hit, cached: true, durationMs: Math.round(performance.now() - t0) };
 
-    const resolved = this.pool.themeIn(session.root, options.themeVersion);
+    const resolved = await this.pool.themeIn(session.root, options.themeVersion);
     await this.acquire();
     let staged: Staged | null = null;
     let page: PageHandle | null = null;

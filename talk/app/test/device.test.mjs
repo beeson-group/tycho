@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, Server } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../server/config.ts';
 import { Device, folderName } from '../server/device.ts';
-import { ask, boot, folder, REPO_ROOT, talkIn } from './helpers/device.mjs';
+import { ask, boot, folder, releases, REPO_ROOT, talkIn } from './helpers/device.mjs';
 
 test('the folder of a new talk is named after its title', () => {
   const names = [
@@ -91,7 +91,46 @@ test('Open Folder… takes a folder as it is, once', { timeout: 60_000 }, async 
   assert.equal((await talks()).length, 2);
 });
 
+test('a theme that is older than the app is downloaded once, and a talk that pins it is opened, also after the app was updated', { timeout: 60_000 }, async (t) => {
+  const { asked, release } = releases(t);
+  const older = release('0.9.0-beta.5', { 'theme/beeson.css': 'older {}', 'brand/logo.svg': '<svg/>', 'styles/beeson-talk.css': '' });
+  const { app, dataDir } = await boot(t);
+  const place = folder(t);
+  const pinned = (name, themeVersion) => talkIn(place, name, { kind: 'talk', themeVersion, title: name });
+  const open = (dir) => app.post('/api/device/open', { folder: dir });
+  const cssOf = (id) => app.get(`/api/projects/${id}/theme/theme/beeson.css`);
+  const both = [pinned('first', '0.9.0-beta.5'), pinned('second', '0.9.0-beta.5')];
+  const opened = await Promise.all(both.map(open));
+  for (const res of opened) {
+    assert.equal(res.status, 200, res.text);
+    assert.equal((await cssOf(res.data.id)).text, 'older {}');
+  }
+  assert.deepEqual(asked, [older]);
+  assert.deepEqual(readdirSync(both[0]).filter((name) => !name.startsWith('.')), ['index.html', 'project.json']);
+  assert.deepEqual(readdirSync(join(dataDir, 'themes')), ['0.9.0-beta.5']);
+
+  rmSync(join(dataDir, 'themes'), { recursive: true });
+  assert.equal((await cssOf(opened[0].data.id)).text, 'older {}');
+  assert.deepEqual(asked, [older, older]);
+
+  release('0.0.1', { 'notes.txt': '' });
+  const parts = (archive) => [() => archive, () => assert.fail('the connection was lost')];
+  const broken = (archive, left = parts(archive)) => new ReadableStream({ pull: (stream) => stream.enqueue(left.shift()()) });
+  release('0.0.2', { 'theme/beeson.css': 'broken {}' }, broken);
+  for (const version of ['0.0.1', '0.0.2', '0.9.0-beta.4', '99.0.0', '../../beeson-group']) {
+    const res = await open(pinned(`with-${version.replaceAll('/', '-')}`, version));
+    assert.equal(res.status, 400, version);
+    assert.ok(res.data.error.includes(`theme ${version} of this project is not installed`), res.data.error);
+  }
+  assert.deepEqual(
+    asked.slice(2).map((url) => /talk-v(.*)\//.exec(url)[1]),
+    ['0.0.1', '0.0.2', '0.9.0-beta.4'],
+  );
+  assert.deepEqual(readdirSync(join(dataDir, 'themes')), ['0.9.0-beta.5']);
+});
+
 test('a folder with another theme is served with the theme that it contains, which no other talk gets', { timeout: 60_000 }, async (t) => {
+  releases(t);
   const { app, dataDir, talks } = await boot(t);
   const place = folder(t);
   const pinned = (name, css) => {

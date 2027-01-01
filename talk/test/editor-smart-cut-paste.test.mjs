@@ -3,7 +3,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, clickText, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { click, clickText, frames, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
 
 describe('a word formatted or cut with its space', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -249,14 +249,6 @@ describe('a word pasted with the spaces of PowerPoint', () => {
     }
   });
 
-  async function showTab(page, name) {
-    if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-    await frames(page);
-    const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === ${js(name)}); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    if (at) await click(page, at);
-    await frames(page);
-  }
-
   const START = '.beeson-edit-inspector input[name="Start at"]';
   const ITEM = '.reveal section.present ol > li';
 
@@ -265,7 +257,7 @@ describe('a word pasted with the spaces of PowerPoint', () => {
       const page = await load(t, platform, LISTS, 0);
       await click(page, await page.evaluate(`(() => { const r = ${textElementOf(ITEM, 'Bravo')}.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`));
       await frames(page);
-      await showTab(page, 'Text');
+      await showPane(page, 'text');
       const field = `document.querySelector(${js(START)})`;
       assert.equal(await page.evaluate(`${field}?.value`), '1', 'the Text pane does not have a field Start at that shows 1');
       await click(page, START, { count: 3 });

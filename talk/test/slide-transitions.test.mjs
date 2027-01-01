@@ -89,8 +89,8 @@ async function everyQuickChange(page, name) {
   await page.waitFor(deckSettled);
   for (const [i, kind] of CHANGES.slice(0, -1)) {
     const [, then] = CHANGES[i + 1];
-    if (kind.startsWith('push')) assertChange(then, await page.evaluate(middle(i + 1, i + 2, i)), true, `${kind} then ${then} from slide ${i} on ${name}`);
-    if (then.startsWith('push')) assertChange(kind, await page.evaluate(middle(i + 1, i, i + 2)), false, `${then} then ${kind} back from slide ${i + 2} on ${name}`);
+    if (kind !== 'fade' || then !== 'fade') assertChange(then, await page.evaluate(middle(i + 1, i + 2, i)), true, `${kind} then ${then} from slide ${i} on ${name}`);
+    if (kind !== 'fade' || then !== 'fade') assertChange(kind, await page.evaluate(middle(i + 1, i, i + 2)), false, `${then} then ${kind} back from slide ${i + 2} on ${name}`);
   }
 }
 
@@ -106,7 +106,7 @@ async function everyJump(page, name) {
   }
 }
 
-test('a second change during a push starts from the slide at its place, and slides that are jumped over are never displayed', { timeout: 120_000 }, async (t) => {
+test('a second change during another displays two slides only, and slides that are jumped over are never displayed', { timeout: 120_000 }, async (t) => {
   const browser = await chrome();
   t.after(() => browser.close());
   const page = await browser.newPage({ width: 1280, height: 720, motion: true });

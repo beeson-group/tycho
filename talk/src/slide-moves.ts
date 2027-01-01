@@ -14,9 +14,11 @@ export function keepSlidesApart(deck: Deck): void {
   });
   deck.on('slidechanged', (event) => {
     const { currentSlide, previousSlide } = event as SlideEvent;
-    if (!previousSlide || Math.abs(place(currentSlide) - place(previousSlide)) < 2) return;
-    const fades = (slide: Element) => slide.getAnimations().some((a) => property(a) === 'opacity');
-    const moving = moves();
-    if (moving.length !== 2 || !fades(previousSlide) || !fades(currentSlide)) for (const a of moving) a.finish();
+    if (!previousSlide) return;
+    const jump = Math.abs(place(currentSlide) - place(previousSlide)) > 1;
+    const pair = [previousSlide, currentSlide];
+    const fade = pair.every((slide) => slide.getAnimations().some((a) => property(a) === 'opacity'));
+    if (fade && !jump) return;
+    for (const slide of slides()) if (!fade && jump || !pair.some((s) => slide.contains(s))) for (const a of slide.getAnimations()) a.finish();
   });
 }

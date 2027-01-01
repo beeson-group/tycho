@@ -31,8 +31,6 @@ async function freeDrawnFrames(window: BrowserWindow): Promise<void> {
 
 export function startExportBrowser(): void {
   app.setActivationPolicy?.('accessory');
-  app.commandLine.appendSwitch('disable-lcd-text');
-  app.commandLine.appendSwitch('force-device-scale-factor', '1');
   if (IS_WINDOWS) disableFeature('CalculateNativeWinOcclusion');
   app.on('window-all-closed', () => {});
 

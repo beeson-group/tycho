@@ -150,6 +150,17 @@ test('without an H.264 encoder, a PowerPoint file has a picture of each step and
   assert.ok(!names.some((name) => name.endsWith('.mp4')));
 });
 
+test('a picture of the app has the colors of the talk, also on a screen with other colors', LIMIT, async (t) => {
+  const browser = await launchApp({});
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 64, height: 64 });
+  for (const color of [[0, 158, 115], [86, 180, 233], [230, 159, 0]]) {
+    await page.evaluate(`document.body.style.background = 'rgb(${color})'`);
+    await page.waitFor('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+    assert.deepEqual([...decodePng(await page.screenshot()).px.slice(0, 3)], color);
+  }
+});
+
 function setEnvironment(t, wanted) {
   const given = Object.keys(wanted).map((name) => [name, process.env[name]]);
   t.after(() => given.forEach(([name, value]) => (value === undefined ? delete process.env[name] : (process.env[name] = value))));

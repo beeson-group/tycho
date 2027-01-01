@@ -170,6 +170,7 @@ export class SyncServer {
   private signingIn = 0;
   private flushing: Promise<void> = Promise.resolve();
   private nextFlush: Promise<void> | null = null;
+  private isFlushed = true;
   private unused = new Set<string>();
   private stopping = false;
 
@@ -234,18 +235,28 @@ export class SyncServer {
   }
 
   async close(): Promise<void> {
-    await this.flush();
+    await this.onDisk().catch(() => {});
     closeSync(this.journal);
     this.database.close();
   }
 
+  private onDisk(): Promise<void> {
+    return this.isFlushed ? this.flushing : this.flush();
+  }
+
   private flush(): Promise<void> {
-    this.nextFlush ??= this.flushing.then(() => {
-      this.nextFlush = null;
-      const flush = flushed(this.journal);
-      this.flushing = flush.catch((e) => this.log(`the database was not flushed to the disk: ${(e as Error).message}`));
-      return flush;
-    });
+    this.nextFlush ??= this.flushing
+      .catch(() => {})
+      .then(() => {
+        this.nextFlush = null;
+        this.isFlushed = true;
+        this.flushing = flushed(this.journal);
+        this.flushing.catch((e) => {
+          this.isFlushed = false;
+          this.log(`the database was not flushed to the disk: ${(e as Error).message}`);
+        });
+        return this.flushing;
+      });
     return this.nextFlush;
   }
 
@@ -270,35 +281,31 @@ export class SyncServer {
     if (at === 'POST sign-in') return this.answerFlushed(res, { session: await this.signIn(req) });
 
     const account = this.signedIn(req);
-    if (at === 'GET account') return answer(res, 200, infoOf(account));
+    if (at === 'GET account') return this.answerFlushed(res, infoOf(account));
     if (at === 'PUT account *' && id === 'key') return this.answerFlushed(res, this.setKey(account, await jsonOf(req)));
     if (at === 'PUT accounts *') return this.answerFlushed(res, this.setLimit(account, numberOf(id), await jsonOf(req)));
-    if (at === 'GET talks') return answer(res, 200, this.talksOf(account));
+    if (at === 'GET talks') return this.answerFlushed(res, this.talksOf(account));
     if (first !== 'talks') throw notFound();
 
     matching(id, ID);
     if (at === 'PUT talks *') return this.answerFlushed(res, this.create(req, account, id, query));
     if (at === 'GET talks * changes') return this.feed(req, res, account, id, query);
-    if (at === 'POST talks * changes') return this.answerChange(res, await this.change(req, account, id, query));
-    if (at === 'GET talks * pieces *') return answer(res, 200, { n: this.uploadOf(account, id, matching(name, ID), query).n });
+    if (at === 'POST talks * changes') return this.answerFlushed(res, await this.change(req, account, id, query), id);
+    if (at === 'GET talks * pieces *') return this.answerFlushed(res, { n: this.uploadOf(account, id, matching(name, ID), query).n });
     if (at === 'PUT talks * pieces *')
       return this.answerFlushed(res, await this.orDropped(id, query, () => this.piece(req, account, id, matching(name, ID), query)));
     if (at === 'GET talks * parts *') return this.read(res, account, id, name, query);
     if (at === 'PUT talks * parts *')
-      return this.answerFlushed(res, await this.orDropped(id, query, () => this.write(req, account, id, matching(name, ID), query)));
+      return this.answerFlushed(res, await this.orDropped(id, query, () => this.write(req, account, id, matching(name, ID), query)), id);
     if (at === 'PUT talks * people *') return this.answerFlushed(res, this.share(req, account, id, numberOf(name), query.get('role')));
     if (at === 'DELETE talks * people *') return this.answerFlushed(res, this.unshare(account, id, numberOf(name)));
     throw notFound();
   }
 
-  private async answerFlushed(res: ServerResponse, data: unknown): Promise<void> {
-    await this.flush();
+  private async answerFlushed(res: ServerResponse, data: unknown, written?: string): Promise<void> {
+    await this.onDisk();
+    if (written) this.wake(written);
     answer(res, 200, data);
-  }
-
-  private answerChange(res: ServerResponse, data: { n: number }): void {
-    answer(res, 200, data);
-    this.flush().catch(() => {});
   }
 
   private statement(sql: string): StatementSync {
@@ -320,6 +327,7 @@ export class SyncServer {
     try {
       const result = work();
       this.database.exec('COMMIT');
+      this.isFlushed = false;
       return result;
     } catch (e) {
       try {
@@ -418,11 +426,8 @@ export class SyncServer {
 
   private setKey(account: AccountRow, { publicKey }: Record<string, unknown>): AccountInfo {
     const key = matching(publicKey, PUBLIC_KEY);
-    const set = this.one<AccountRow>(
-      'UPDATE accounts SET public_key = ? WHERE id = ? AND (public_key IS NULL OR public_key = ?) RETURNING *',
-      key,
-      account.id,
-      key,
+    const set = this.together(() =>
+      this.one<AccountRow>('UPDATE accounts SET public_key = ? WHERE id = ? AND (public_key IS NULL OR public_key = ?) RETURNING *', key, account.id, key),
     );
     if (!set) throw new Refusal(409, 'another-key', 'this account has another key');
     return infoOf(set);
@@ -431,7 +436,7 @@ export class SyncServer {
   private setLimit(admin: AccountRow, id: number, { limit }: Record<string, unknown>): AccountInfo {
     if (!this.config.adminExternalIds.includes(`github:${admin.id}`)) throw new Refusal(403, 'forbidden', 'only an admin can change a limit');
     if (!Number.isSafeInteger(limit) || (limit as number) < 0) throw invalid();
-    const set = this.one<AccountRow>('UPDATE accounts SET max = ? WHERE id = ? RETURNING *', limit as number, id);
+    const set = this.together(() => this.one<AccountRow>('UPDATE accounts SET max = ? WHERE id = ? RETURNING *', limit as number, id));
     if (!set) throw notFound();
     return infoOf(set);
   }
@@ -559,7 +564,7 @@ export class SyncServer {
     for (;;) {
       const feed = this.feedAt(account, id, past, start);
       const left = until - Date.now();
-      if (start !== null || !feed.follows || feed.changes.length || feed.parts.length || left <= 0 || this.stopping) return answer(res, 200, feed);
+      if (start !== null || !feed.follows || feed.changes.length || feed.parts.length || left <= 0 || this.stopping) return this.answerFlushed(res, feed);
       await this.changedIn(id, left, res);
       if (res.destroyed) return;
     }
@@ -595,10 +600,10 @@ export class SyncServer {
     if (earlier) return earlier;
     this.fits(owner, lengthOf(req, BOX_MAX) + ROW_BYTES);
     const box = await bodyOf(req, BOX_MAX);
-    const n = this.together(() => {
+    return this.together(() => {
       const talk = this.access(account, id, 'edit');
       const earlier = stored();
-      if (earlier) return earlier.n;
+      if (earlier) return earlier;
       this.writtenIn(box[0], id);
       const base = this.numberAt(id, query.get('base'));
       if (base < talk.oldest) throw new Refusal(409, 'removed', 'it is not known any more whether this change was stored');
@@ -617,10 +622,8 @@ export class SyncServer {
         time,
         box,
       );
-      return n;
+      return { n };
     });
-    this.wake(id);
-    return { n };
   }
 
   private async read(res: ServerResponse, account: AccountRow, id: string, name: string, query: URLSearchParams): Promise<void> {
@@ -630,6 +633,7 @@ export class SyncServer {
     if (query.has('version') && query.get('version') !== part.version) throw changed();
     const piece = this.filePieces(talk, part.file)[numberOf(query.get('i') ?? '0')];
     if (!piece) throw notFound();
+    await this.onDisk();
     res.writeHead(200, {
       'Content-Type': 'application/octet-stream',
       'Cache-Control': 'no-store',
@@ -718,7 +722,7 @@ export class SyncServer {
 
   private write(req: IncomingMessage, account: AccountRow, id: string, name: string, query: URLSearchParams): PartInfo {
     const file = query.has('file') ? matching(query.get('file'), ID) : null;
-    const part = this.together(() => {
+    return this.together(() => {
       const talk = this.access(account, id, 'edit');
       const before = this.partOf(id, name);
       if (before && before.file === file) return partInfo(before);
@@ -731,8 +735,6 @@ export class SyncServer {
       }
       return this.putPart(req, account, talk, name, file, before);
     });
-    this.wake(id);
-    return part;
   }
 
   private putPart(req: IncomingMessage, account: AccountRow, talk: OwnedTalk, name: string, file: string | null, before?: PartRow): PartInfo {

@@ -1,5 +1,7 @@
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import fs, { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -165,6 +167,80 @@ export const env = (root, github) => ({
   TYCHO_TALK_GITHUB_DESKTOP_CLIENT_ID: APP.id,
   TYCHO_TALK_GITHUB_DESKTOP_CLIENT_SECRET: APP.secret,
 });
+
+export async function childServer(t) {
+  const root = mkdtempSync(join(tmpdir(), 'tycho-talk-killed-'));
+  const data = join(root, 'data');
+  const held = join(root, 'held');
+  const holding = `data:text/javascript,import fs from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const { fsync } = fs;
+    fs.fsync = (...flush) => fs.existsSync(${JSON.stringify(held)}) || fsync(...flush);
+    syncBuiltinESMExports();`;
+  const github = await fakeGithub(t);
+  let child = null;
+  const server = {
+    github,
+    url: '',
+    dir: join(data, 'sync'),
+    hold: () => writeFileSync(held, ''),
+    copy: () => cpSync(data, join(root, 'copy'), { recursive: true }),
+    putBack: () => {
+      for (const path of [data, held]) rmSync(path, { recursive: true, force: true });
+      cpSync(join(root, 'copy'), data, { recursive: true });
+    },
+    start: async () => {
+      child = spawn(process.execPath, ['--experimental-strip-types', '--import', holding, join(REPO_ROOT, 'app', 'server', 'main.ts')], {
+        env: { ...env(root, github), TYCHO_TALK_PORT: server.url && new URL(server.url).port },
+        stdio: ['ignore', 'ignore', 'pipe'],
+      });
+      server.url = await new Promise((done, fail) => {
+        let said = '';
+        child.once('exit', () => fail(new Error(said)));
+        child.stderr.on('data', (piece) => {
+          const found = /listening on (http:\S+)/.exec((said += piece));
+          if (found) done(found[1]);
+        });
+      });
+    },
+    kill: async () => {
+      if (!child || child.exitCode !== null || child.signalCode) return;
+      const gone = new Promise((done) => child.once('exit', done));
+      child.kill('SIGKILL');
+      await gone;
+    },
+  };
+  t.after(async () => {
+    await server.kill();
+    rmSync(root, { recursive: true, force: true });
+  });
+  await server.start();
+  return server;
+}
+
+export function heldFlushes(t) {
+  const { fsync } = fs;
+  const waiting = [];
+  const use = (flush) => {
+    fs.fsync = flush;
+    syncBuiltinESMExports();
+  };
+  const release = () => {
+    use(fsync);
+    for (const flush of waiting.splice(0)) fsync(...flush);
+  };
+  t.after(release);
+  return {
+    waiting,
+    release,
+    hold: () => use((...flush) => waiting.push(flush)),
+    fail: () => use((file, done) => done(new Error('the disk does not answer'))),
+  };
+}
+
+export const until = async (done) => {
+  while (!done()) await new Promise((next) => setTimeout(next, 5));
+};
 
 export const filesIn = (dir) =>
   readdirSync(dir, { recursive: true, withFileTypes: true })

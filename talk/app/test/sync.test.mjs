@@ -14,12 +14,11 @@ import { random } from '../../test/helpers/devices.mjs';
 import { startDeviceServer } from '../server/device-server.ts';
 import {
   bytes,
+  childServer,
   code,
   connection,
   count,
   DECK,
-  env,
-  fakeGithub,
   filesIn,
   newWord,
   REPO_ROOT,
@@ -29,6 +28,7 @@ import {
   syncServer,
   textOf,
   together,
+  until,
   writeWord,
 } from './helpers/sync.mjs';
 
@@ -508,32 +508,8 @@ test('an agent that saves a text it read earlier does not remove the edits of ot
 });
 
 test('every confirmed letter is in the talk after the server was killed (#941)', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'tycho-talk-killed-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const github = await fakeGithub(t);
-  let child;
-  const start = async (port) => {
-    child = spawn(process.execPath, ['--experimental-strip-types', join(REPO_ROOT, 'app', 'server', 'main.ts')], {
-      env: { ...env(root, github), TYCHO_TALK_PORT: String(port) },
-      stdio: ['ignore', 'ignore', 'pipe'],
-    });
-    return new Promise((done, fail) => {
-      let said = '';
-      child.once('exit', () => fail(new Error(said)));
-      child.stderr.on('data', (data) => {
-        const found = /listening on (http:\S+)/.exec((said += data));
-        if (found) done(found[1]);
-      });
-    });
-  };
-  const kill = async () => {
-    if (child.exitCode !== null || child.signalCode) return;
-    const gone = new Promise((done) => child.once('exit', done));
-    child.kill('SIGKILL');
-    await gone;
-  };
-  const url = await start(0);
-  t.after(kill);
+  const server = await childServer(t);
+  const { url, github } = server;
   const people = [await signedIn(url, github, 'ann'), await signedIn(url, github, 'ben')];
   let letters = 0;
   for (let round = 0; round < 3; round++) {
@@ -550,17 +526,50 @@ test('every confirmed letter is in the talk after the server was killed (#941)',
         }
       }
     });
-    while (Math.min(...confirmed) < 10 * (round + 1)) await new Promise((done) => setTimeout(done, 5));
-    await kill();
+    await until(() => Math.min(...confirmed) >= 10 * (round + 1));
+    await server.kill();
     await Promise.all(authors);
     letters += confirmed[0] + confirmed[1];
-    assert.equal(await start(new URL(url).port), url);
+    await server.start();
+    assert.equal(server.url, url);
     const { text } = await people[0].open(talks[0].id);
     for (const author of [0, 1]) for (let i = 1; i <= confirmed[author]; i++) assert.ok(text.includes(`${'ab'[author]}${i}x`), `${'ab'[author]}${i}`);
     await settle(...talks);
     assert.equal(talks[0].text, talks[1].text);
   }
   t.diagnostic(`${letters} confirmed letters`);
+});
+
+test('no device has a change that the server lost when it was ended between the commit and the flush', { timeout: 60_000 }, async (t) => {
+  const server = await childServer(t);
+  const [ann, ben] = [await signedIn(server.url, server.github, 'ann'), await signedIn(server.url, server.github, 'ben')];
+  const [first, second] = await together(ann, ben);
+  await settle(first, second);
+  server.copy();
+  server.hold();
+  const stored = () => rows(server, 'SELECT count(*) AS n FROM changes')[0].n;
+  const before = stored();
+  first.edit(first.text.replace('Words of slide 0', 'Words that were lost'));
+  const answered = [];
+  const asked = [
+    ['the feed that waited', () => second.receive(20_000)],
+    ['the author', () => first.send()],
+  ].map(([who, ask]) => ask().then(() => answered.push(who)));
+  await until(() => stored() > before);
+  asked.push(ben.open(second.id).then(() => answered.push('a new device')));
+  asked.push(second.receive().then(() => answered.push('a new feed')));
+  await new Promise((next) => setTimeout(next, 300));
+  assert.deepEqual(answered, []);
+  const ended = Promise.allSettled(asked);
+  await server.kill();
+  await ended;
+  assert.deepEqual(answered, []);
+  assert.equal(second.text, DECK);
+  assert.equal(first.unsent, true);
+  server.putBack();
+  await server.start();
+  await settle(first, second);
+  for (const talk of [first, second]) assert.equal(talk.text, DECK.replace('Words of slide 0', 'Words that were lost'));
 });
 
 test('the server stops at its start below the release of Node.js that package.json names, with one message', async () => {

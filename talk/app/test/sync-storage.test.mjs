@@ -12,7 +12,7 @@ import { PIECE_BYTES } from '../../src/sync/talk.ts';
 import { runBackup } from '../ops/backup.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
-import { bytes, code, connection, count, DECK, filesIn, REPO_ROOT, rows, settle, syncServer, textOf, together } from './helpers/sync.mjs';
+import { bytes, code, connection, count, DECK, filesIn, heldFlushes, REPO_ROOT, rows, settle, syncServer, textOf, together, until } from './helpers/sync.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
 const ADMIN = { adminExternalIds: ['github:1000'] };
@@ -346,35 +346,41 @@ test('a server starts from the backup, and the newer edits and files are sent ag
   assert.equal((await ann.account()).used, countedIn(server));
 });
 
-test('each answer about a write waits until the database is on the disk, except the answer about a change', { timeout: 60_000 }, async (t) => {
-  const { fsync } = fs;
-  t.after(() => {
-    fs.fsync = fsync;
-    syncBuiltinESMExports();
-  });
+test('each answer about a write waits until the database is on the disk, and a write is sent again after the disk failed', { timeout: 60_000 }, async (t) => {
+  const disk = heldFlushes(t);
   const { server, ann } = await admin(t);
   const talk = await ann.create(DECK);
-  const waiting = [];
-  fs.fsync = (file, done) => waiting.push([fs.fstatSync(file).ino, () => fsync(file, done)]);
-  syncBuiltinESMExports();
   const journal = fs.statSync(join(server.dir, 'sync.sqlite-wal')).ino;
-  let done = false;
-  const written = talk.write('comments', null).then(() => (done = true));
-  while (!waiting.length && !done) await new Promise((next) => setTimeout(next, 5));
-  assert.equal(rows(server, 'SELECT count(*) AS n FROM parts')[0].n, 2);
-  await ann.account();
-  assert.equal(done, false);
-  assert.equal(waiting[0][0], journal);
-  waiting.shift()[1]();
-  await written;
+  const other = await ann.open(talk.id);
+  const words = DECK.replace('Words of slide 0', 'Words');
+  for (const write of [
+    () => talk.write('comments', null),
+    () => {
+      talk.edit(words);
+      return talk.send();
+    },
+  ]) {
+    disk.hold();
+    let done = false;
+    const written = write().then(() => (done = true));
+    await until(() => disk.waiting.length || done);
+    assert.equal(fs.fstatSync(disk.waiting[0][0]).ino, journal);
+    await new Promise((next) => setTimeout(next, 50));
+    assert.equal(done, false);
+    disk.release();
+    await written;
+  }
+  await settle(talk, other);
+  assert.equal(other.text, words);
 
-  talk.edit(talk.text.replace('Words of slide 0', 'Words'));
-  assert.equal(await talk.send(), true);
-  while (!waiting.length) await new Promise((next) => setTimeout(next, 5));
-  assert.equal(waiting[0][0], journal);
-  fs.fsync = fsync;
-  syncBuiltinESMExports();
-  waiting.shift()[1]();
+  disk.fail();
+  talk.edit(words.replace('Words of slide 1', 'More words'));
+  await assert.rejects(talk.send(), code(500, 'failed'));
+  await assert.rejects(other.receive(), code(500, 'failed'));
+  assert.equal(other.text, words);
+  disk.release();
+  await settle(talk, other);
+  assert.equal(other.text, words.replace('Words of slide 1', 'More words'));
 });
 
 test('a server is closed once, also when it is asked to close again after another server was started', async (t) => {

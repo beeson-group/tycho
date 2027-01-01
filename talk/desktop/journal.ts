@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, constants, copyFileSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { AUTHOR, readText } from '../src/edit/disk.ts';
@@ -8,6 +8,7 @@ import { operationOf } from '../src/edit/history.ts';
 import type { EditJournal, EditJournals, Unwritten } from '../src/edit/journal.ts';
 import { applyEach, checksum } from '../src/session/patch.ts';
 import type { AppliedOp, Patch } from '../src/session/protocol.ts';
+import { syncToDiskNow } from './to-disk.ts';
 
 type Base = { file: string; sum: string };
 type Step = { applied: string; patches: string; sum: string };
@@ -30,18 +31,6 @@ const TABLES = `
   CREATE TABLE IF NOT EXISTS steps (project TEXT NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL, applied TEXT NOT NULL, patches TEXT NOT NULL, sum TEXT NOT NULL, PRIMARY KEY (project, n)) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS synced (project TEXT NOT NULL, kind TEXT NOT NULL, name NOT NULL, value TEXT NOT NULL, PRIMARY KEY (project, kind, name));
 `;
-
-const IS_WINDOWS = process.platform === 'win32';
-
-export function syncToDisk(path: string): void {
-  if (IS_WINDOWS && statSync(path).isDirectory()) return;
-  const fd = openSync(path, IS_WINDOWS ? 'r+' : 'r');
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
 
 function cloned(from: string, to: string): boolean {
   try {
@@ -181,8 +170,8 @@ export class DeviceJournals implements EditJournals {
     const to = join(this.dir, file);
     const from = fileWith(text);
     if (!from || !cloned(from, to) || fileWith(text) !== from) writeFileSync(to, text);
-    syncToDisk(to);
-    syncToDisk(this.dir);
+    syncToDiskNow(to);
+    syncToDiskNow(this.dir);
   }
 
   remove(file: string): void {

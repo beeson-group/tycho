@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { lstat, open, readdir, rename, unlink } from 'node:fs/promises';
+import { lstat, readdir, rename, unlink } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { creatable, editablePath, figureFile, walkProject } from '../src/edit/files.ts';
 import { sameName } from '../src/edit/http.ts';
@@ -8,6 +8,7 @@ import { SyncError } from '../src/sync/talk.ts';
 import type { PartInfo } from './sync-calls.ts';
 import type { SyncThread } from './sync-thread.ts';
 import type { SyncedFile, SyncedTalks } from './synced.ts';
+import { syncToDisk } from './to-disk.ts';
 
 export type Stat = { size: number; mtime: number };
 export type Folder = { project: string; root: string; parts: Map<string, PartInfo>; session: ProjectSession | null };
@@ -31,15 +32,6 @@ export async function statOf(path: string): Promise<Stat | undefined> {
 }
 
 export const isSame = (a: Stat | undefined, b: Stat | undefined) => a?.size === b?.size && a?.mtime === b?.mtime;
-
-export async function syncToDisk(path: string): Promise<void> {
-  const handle = await open(path, 'r');
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-}
 
 export async function filesIn(root: string): Promise<Map<string, Stat>> {
   const here = new Map<string, Stat>();

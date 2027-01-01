@@ -35,7 +35,9 @@ async function signedInElsewhere() {
   const deck = join(other.device.dirOf(made[0]), 'index.html');
   if (threads) writeFileSync(deck, largeDeck(readFileSync(deck, 'utf8')));
   await other.ask('/api/device/sign-in', 'POST');
-  await until(() => other.isSettled(), 'the talks of the other device to be sent');
+  await until(() => other.isSettled(), 'the talks of the other device to be sent').catch((e) => {
+    throw new Error(`${e.message}\n${other.logs.join('\n')}`);
+  });
   if (threads) {
     const { account } = other.syncing.sync.options;
     await other.close();

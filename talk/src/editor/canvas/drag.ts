@@ -5,7 +5,6 @@ import { LAYOUT_GUIDES, anchored, fitPicture, lockedAxis, resizeBox, snapMove, s
 import { BOXED, BY_ITSELF, CONTAINER, RESIZABLE, STRETCHED, aspectOf, bandAt, captionsOf, constrained, containerOf, cssWidth, figureFrame, frameOf, frameRect, hasText, innerBandAt, isTextSized, linePoints, linesOf, lineTouches, mediaIn, movableOf, movablesOf, objectOf, objectsOf, onCanvas, orientedBox, pickOf, pictureOf, pictureReach, sizedOf, snapBoxOf, stackAt, toSlide, twinOf, unturnedRect, visualRect } from './hit.ts';
 import { overlay, view, wh, xy } from './frames.ts';
 import { settleCopies } from '../commands/order.ts';
-import { afterMove, relink } from '../model/attach.ts';
 import { unturnedBoxOf } from '../commands/align.ts';
 import { backdropAt, pressBackdrop } from '../commands/backdrop.ts';
 import { selectCellOf, selectedRange } from '../commands/table.ts';
@@ -94,15 +93,12 @@ export function record(app: App, label: string, changes: { el: Element; from: Pl
     app.frame(kept.length ? kept : els.filter((el) => el.getClientRects().length && !els.some((o) => o !== el && o.contains(el))));
     app.invalidate('content');
   };
-  const attachment = afterMove(app, moved.map((c) => c.el));
   const touches = moved.flatMap((c) => [c.el, twinOf(app, c.el)].filter((el): el is Element => !!el));
   app.history.push({
     label,
-    undo: () => (attachment.undo(), apply('from')),
-    redo: () => (apply('to'), attachment.redo()),
-    get touches() {
-      return [...touches, ...attachment.touched];
-    },
+    undo: () => apply('from'),
+    redo: () => apply('to'),
+    touches,
   });
   return moved;
 }
@@ -735,7 +731,6 @@ export function install(app: App): void {
         app.doc.setTag(copy, { translate: { x: Math.round(t.x + box.left - now.left), y: Math.round(t.y + box.top - now.top) } }, 'move');
         copies.push(copy);
       }
-      relink(app, copies);
       keep((el, translate) => app.doc.setTag(el, { translate }, 'move'));
       app.selection.set('elements', copies);
     });

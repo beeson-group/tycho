@@ -5,7 +5,6 @@ import type { Command } from '../commands.ts';
 import { CONTAINER, RESIZABLE, containerOf, frameRect, linesOf, mediaIn, movableOf, movablesOf, objectsOf, pictureOf, severalOf } from '../canvas/hit.ts';
 import type { Place } from '../canvas/drag.ts';
 import { placeOf, record, withCorners, writePlace } from '../canvas/drag.ts';
-import { followAgain } from '../model/attach.ts';
 import { view, xy } from '../canvas/frames.ts';
 import { drawnUnder, fieldOf } from './order.ts';
 import { unturnedBoxOf } from './align.ts';
@@ -55,7 +54,6 @@ function nudge(app: App, dx: number, dy: number): void {
   if (same && run) {
     run.at = now;
     run.changes.forEach((c, i) => (c.to = changes[i].to));
-    followAgain(app);
   } else {
     const recorded = record(app, 'move', changes);
     run = { at: now, changes: recorded, entry: app.history.last };

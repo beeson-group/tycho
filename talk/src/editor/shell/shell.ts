@@ -296,7 +296,7 @@ export function install(app: App): void {
     if (pane === 'format' && formatTab.disabled) setFormat(false);
     if (app.steps.shown && stepsTab.disabled) app.steps.toggle();
   });
-  app.onRefresh(['selection', 'content', 'structure', 'slide'], () => pane === 'format' && fillFormat());
+  app.onRefresh(['selection', 'content', 'structure', 'slide', 'live'], () => pane === 'format' && fillFormat());
   new MutationObserver(() => pane === 'format' && fillFormat()).observe(html, { attributes: true, attributeFilter: ['data-theme'] });
 
   function placeOf(target: Element | null): { kind: Context; target: Element | null } | null {

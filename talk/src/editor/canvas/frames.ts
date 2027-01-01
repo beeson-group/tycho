@@ -403,6 +403,6 @@ export function install(app: App): void {
     if (!view.moving) view.readout = null;
     frames.draw();
   });
-  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], () => frames.draw());
+  app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout', 'live'], () => frames.draw());
   app.listen('resize', () => frames.draw());
 }

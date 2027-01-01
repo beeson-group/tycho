@@ -308,7 +308,8 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       };
       const marks = () => inPage<string>(home, `[...new Set([...document.querySelectorAll('.tile .device-mark')].map((e) => e.title))].join()`);
       const failed = () => inPage<string>(home, `document.querySelector('.toast.error')?.innerText.replace(/\\s+/g, ' ') ?? ''`);
-      const asks = () => calls.filter(([name, url]) => name === 'external' && String(url).includes('/login/oauth/authorize')).map(([, url]) => new URL(String(url)));
+      const asks = () =>
+        calls.filter(([name, url]) => name === 'external' && String(url).includes('/login/oauth/authorize')).map(([, url]) => new URL(String(url)));
       const before = await titles();
       assert.equal(await label(), 'Settings');
       assert.equal(await marks(), MARKS.device);

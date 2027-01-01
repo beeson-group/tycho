@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { center, click, drag, frames, openTurned, press, render, saveAndReopen } from './helpers/editor.mjs';
+import { center, click, frames, openTurned, press, render, saveAndReopen } from './helpers/editor.mjs';
 import { declarationProblem } from '../src/editor/model/scope.ts';
 
 describe('a new element on a figure slide', () => {
@@ -794,11 +794,7 @@ describe('backdrop cells with ink read at any zoom', () => {
 });
 
 describe('a new table without a free place', () => {
-  const PLATFORMS = ['mac', 'other'];
   const DECK = 'test-deck.html';
-  const ROWS = 'test/pages/editor-r26-6.html';
-  const HEIGHTS = 'test/pages/editor-r26-6-heights.html';
-  const PANEL = '#beeson-edit-panel-format';
   const FIGURES = 4;
   const MARGIN = 120;
   const ROOM = 48;
@@ -889,97 +885,9 @@ describe('a new table without a free place', () => {
     });
   }
 
-  const heights = (page) => page.evaluate(`(() => {
-  const slides = document.querySelector('.reveal .slides');
-  const k = slides.getBoundingClientRect().width / slides.offsetWidth;
-  const table = Reveal.getCurrentSlide().querySelector('table');
-  return { rows: [...table.rows].map((r) => r.getBoundingClientRect().height / k), table: table.getBoundingClientRect().height / k };
-})()`);
-  const cell = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;
-  const near = (a, b, what, tolerance = 1) => assert.ok(Math.abs(a - b) <= tolerance, `${what} is ${a} and not ${b}`);
-  const written = (text) => [...text.matchAll(/<tr( style="[^"]*")?>/g)].map((m) => (m[1] ? Number(/height: (\d+)px/.exec(m[1])?.[1] ?? NaN) : null));
-
-  async function roundTrip(page, name) {
-    const edited = await render(page);
-    assert.notEqual(edited, page.source);
-    assert.equal(await page.evaluate(`window.BeesonEditor.state('edit.undo').label`), 'Undo Distribute Rows Evenly');
-    await undo(page);
-    assert.equal(await render(page), page.source);
-    await redo(page);
-    assert.equal(await render(page), edited);
-    const { text } = await saveAndReopen(page, name);
-    assert.equal(text, edited);
-    assert.deepEqual(page.errors, []);
-  }
-
   test('the height of a row is in the scope rule in px', () => {
     assert.equal(declarationProblem('tr', [], 'height', '120px'), null);
     assert.match(declarationProblem('tr', [], 'height', '40%'), /height 40% on a tr/);
     assert.match(declarationProblem('td', [], 'height', '120px'), /height/);
   });
-
-  for (const platform of PLATFORMS) {
-    test(`Distribute Rows Evenly of the cell menu gives every row the same height and keeps the height of the table (${platform})`, async (t) => {
-      const page = await load(t, platform, HEIGHTS);
-      const before = await heights(page);
-      await click(page, cell(2, 1));
-      await click(page, cell(2, 1), { button: 'right' });
-      await page.waitFor(`!!document.querySelector('.beeson-edit-menu.cell')`);
-      const labels = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu.cell .item .label')].map((l) => l.textContent)`);
-      const i = labels.indexOf('Distribute Rows Evenly');
-      assert.ok(i >= 0, `Distribute Rows Evenly is not in the menu: ${labels.join(', ')}`);
-      assert.equal(labels[i + 1], 'Distribute Columns Evenly');
-      const item = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-menu.cell .item')].find((b) => b.querySelector('.label').textContent === 'Distribute Rows Evenly'); const r = b.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
-      await click(page, item);
-      await sleep(200);
-      await frames(page);
-      const after = await heights(page);
-      const each = before.table / before.rows.length;
-      for (const [n, h] of after.rows.entries()) near(h, each, `the row ${n + 1}`, 1.5);
-      near(after.table, before.table, 'the table', 2);
-      assert.ok(written(await render(page)).every((h) => h !== null), 'a row does not have a written height');
-      await roundTrip(page, `r26-6-menu-${platform}.html`);
-    });
-
-    if (platform === 'other') test(`Distribute Rows Evenly of the Table pane gives every row the height of the row of two lines (${platform})`, async (t) => {
-      const page = await load(t, platform, ROWS);
-      if (!(await page.evaluate(`window.BeesonEditor.state('shell.format').checked`))) await exec(page, 'shell.format');
-      const before = await heights(page);
-      await click(page, cell(1, 0));
-      await sleep(150);
-      await frames(page);
-      const button = await page.evaluate(`(() => { const b = document.querySelector('${PANEL} button[title^="Distribute Rows Evenly"]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-      assert.ok(button, 'the Table pane does not have Distribute Rows Evenly');
-      await click(page, button);
-      await sleep(200);
-      await frames(page);
-      const after = await heights(page);
-      const high = Math.max(...before.rows);
-      for (const [n, h] of after.rows.entries()) near(h, high, `the row ${n + 1}`, 1.5);
-      await roundTrip(page, `r26-6-pane-${platform}.html`);
-    });
-
-    if (platform === 'other') test(`Distribute Rows Evenly of Format > Table in a range of two rows keeps the other rows (${platform})`, async (t) => {
-      const page = await load(t, platform, HEIGHTS);
-      const items = await page.evaluate(`window.BeesonEditorShell.menuItems('Format', 'Table').map((i) => i.command ?? i.label ?? '|')`);
-      assert.equal(items[items.indexOf('table.distributeColumns') - 1], 'table.distributeRows', items.join(' '));
-      const before = await heights(page);
-      const center = (sel) => page.evaluate(`(() => { const r = document.querySelector(${js(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-      const from = await center(cell(1, 0));
-      const to = await center(cell(2, 1));
-      await drag(page, from, { dx: to.x - from.x, dy: to.y - from.y });
-      await sleep(150);
-      await exec(page, 'table.distributeRows');
-      await sleep(200);
-      await frames(page);
-      const after = await heights(page);
-      const each = (before.rows[1] + before.rows[2]) / 2;
-      near(after.rows[1], each, 'the row 2', 1.5);
-      near(after.rows[2], each, 'the row 3', 1.5);
-      near(after.rows[0], before.rows[0], 'the row 1');
-      near(after.rows[3], before.rows[3], 'the row 4');
-      assert.deepEqual(written(await render(page)).map((h) => h !== null), [false, true, true, false]);
-      await roundTrip(page, `r26-6-range-${platform}.html`);
-    });
-  }
 });

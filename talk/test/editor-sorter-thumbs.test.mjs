@@ -17,6 +17,7 @@ const WIDEST = 360;
 
 const SLIDES = `[...document.querySelectorAll('.reveal .slides > section')]`;
 const DRAWN = `[...document.querySelectorAll('.pic[data-drawn]')].reduce((sum, pic) => sum + Number(pic.dataset.drawn), 0)`;
+const DRAWN_SLIDES = `[...document.querySelectorAll('.beeson-edit-nav .row .pic')].flatMap((pic, i) => (pic.dataset.drawn ? [i] : []))`;
 const RESTED = `document.querySelectorAll('.beeson-edit-nav .row .pic').length === ${SLIDES}.length
   && [...document.querySelectorAll('.beeson-edit-nav .row .pic')].every((pic) => !pic.checkVisibility() || (pic.shadowRoot?.querySelector('.beeson-thumb') && !pic.hasAttribute('data-due')))`;
 const TILES = `(() => {
@@ -171,10 +172,11 @@ test('without a navigator, the tiles in view are complete in the first frame', {
 
 test('on a phone, only the slides whose tiles are in view are drawn before the slide sorter is opened', { timeout: 180000 }, async (t) => {
   const page = await open(t, PHONE);
-  const ahead = await page.evaluate(DRAWN);
-  const seen = complete(await page.evaluate(FIRST_FRAME), 'on a phone');
-  assert.ok(ahead >= seen.length && ahead <= seen.length + 2, `${ahead} slides are drawn ahead for ${seen.length} tiles in view`);
-  assert.equal(seen[0].i, 0);
+  const ahead = await page.evaluate(DRAWN_SLIDES);
+  const seen = complete(await page.evaluate(FIRST_FRAME), 'on a phone').map((tile) => tile.i);
+  assert.equal(seen[0], 0);
+  assert.deepEqual(ahead.slice(0, seen.length), seen, 'the slides drawn ahead are not those in view');
+  assert.ok(ahead.length <= seen.length + 2, `${ahead.length} slides are drawn ahead for ${seen.length} tiles in view`);
   await page.evaluate(`document.querySelector('.beeson-edit-sorter .tile:last-child').scrollIntoView()`);
   await page.waitFor(`${TILES}.every((tile) => !tile.seen || tile.want === null || tile.text === tile.want)`, 30000);
   assert.deepEqual(page.errors, []);

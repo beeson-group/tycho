@@ -1,36 +1,50 @@
 const TIMEOUT = 60000;
+const LONGEST_FRAME = 0.25;
+const SAME_FRAME_WAIT = 500;
 
-function loaded(video: HTMLVideoElement, event: string): Promise<void> {
+function told<T>(video: HTMLVideoElement, listen: (done: (value: T) => void) => void): Promise<T> {
   return new Promise((done, fail) => {
-    const timer = window.setTimeout(() => finish(new Error('the video did not load in time')), TIMEOUT);
-    const finish = (error?: Error) => {
+    let timer = 0;
+    const finish = (settle: () => void) => {
       window.clearTimeout(timer);
-      video.removeEventListener(event, ok);
       video.removeEventListener('error', bad);
-      if (error) fail(error);
-      else done();
+      settle();
     };
-    const ok = () => finish();
-    const bad = () => finish(new Error('your browser cannot play this video'));
-    video.addEventListener(event, ok);
+    const bad = () => finish(() => fail(new Error('your browser cannot play this video')));
+    const late = () => (document.hidden ? limit() : finish(() => fail(new Error('the video did not load in time'))));
+    const limit = () => void (timer = window.setTimeout(late, TIMEOUT));
+    limit();
     video.addEventListener('error', bad);
+    listen((value) => finish(() => done(value)));
   });
+}
+
+const loaded = (video: HTMLVideoElement, event: string): Promise<Event> => told(video, (done) => video.addEventListener(event, done, { once: true }));
+
+function nextFrame(video: HTMLVideoElement): Promise<number> {
+  const frame = told<number>(video, (done) => video.requestVideoFrameCallback((_, { mediaTime }) => done(mediaTime)));
+  frame.catch(() => {});
+  return frame;
 }
 
 const seekable = (video: HTMLVideoElement, s: number): boolean =>
   [...Array(video.seekable.length).keys()].some((i) => video.seekable.start(i) <= s && s <= video.seekable.end(i));
 
-async function seekTo(video: HTMLVideoElement, s: number): Promise<void> {
-  const there = () => !video.seeking && Math.abs(video.currentTime - s) < 0.25;
-  const already = there();
+async function load(video: HTMLVideoElement, url: string): Promise<number> {
+  const frame = nextFrame(video);
+  video.src = url;
+  await loaded(video, 'loadeddata');
+  if (!video.videoWidth || !video.videoHeight) throw new Error('the video does not have a frame');
+  return frame;
+}
+
+async function seekTo(video: HTMLVideoElement, s: number, displayed: number): Promise<void> {
+  const frame = nextFrame(video);
   const seeked = loaded(video, 'seeked');
   video.currentTime = s;
-  if (already) {
-    await Promise.race([seeked.catch(() => {}), new Promise((done) => setTimeout(done, 500))]);
-    return;
-  }
   await seeked;
-  while (!there()) await loaded(video, 'seeked');
+  const sameFrame = Math.abs(s - displayed) < LONGEST_FRAME ? new Promise((done) => setTimeout(done, SAME_FRAME_WAIT)) : null;
+  await (sameFrame ? Promise.race([frame, sameFrame]) : frame);
 }
 
 export async function firstFrame(url: string, time = 0): Promise<Blob> {
@@ -38,21 +52,18 @@ export async function firstFrame(url: string, time = 0): Promise<Blob> {
   video.muted = true;
   video.playsInline = true;
   video.preload = 'auto';
-  video.src = url;
   let copy: string | null = null;
   try {
-    await loaded(video, 'loadeddata');
+    let displayed = await load(video, url);
     const at = Number.isFinite(video.duration) ? Math.max(0, Math.min(time, video.duration - 0.001)) : 0;
     if (at > 0 && !seekable(video, at) && !url.startsWith('blob:')) {
       copy = URL.createObjectURL(await (await fetch(url)).blob());
-      video.src = copy;
-      await loaded(video, 'loadeddata');
+      displayed = await load(video, copy);
     }
-    await seekTo(video, at);
+    if (at > 0) await seekTo(video, at, displayed);
     const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
-    if (!canvas.width || !canvas.height) throw new Error('the video does not have a frame');
     canvas.getContext('2d')!.drawImage(video, 0, 0);
     let blob: Blob | null;
     try {

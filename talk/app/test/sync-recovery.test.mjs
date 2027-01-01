@@ -125,6 +125,31 @@ test('a device that missed a change finds out at the next rewritten text, takes 
   same(['Missed words', 'Later words', 'Words not yet sent'], first, second, await ann.open(first.id));
 });
 
+test('an edit of a device that missed a change is at its place when its request was lost before the talk was loaded again', async (t) => {
+  const { ann, ben, first, second } = await shared(t);
+  losesAChange(ben);
+  replaceWords(first, 1, 'Missed');
+  await first.sync();
+  await second.receive();
+  replaceWords(first, 2, 'Later words');
+  await first.sync();
+  await second.receive();
+  replaceWords(second, 4, 'Words of Ben');
+  const { fetch } = ben;
+  ben.fetch = async (url, init) => {
+    if (init?.method === 'POST') throw new TypeError('fetch failed');
+    return fetch(url, init);
+  };
+  await assert.rejects(second.send());
+  ben.fetch = fetch;
+  first.foldAfter = 1;
+  await first.sync();
+  await second.receive();
+  await settle(first, second);
+  same(['Missed', 'Later words', 'Words of Ben'], first, second, await ann.open(first.id));
+  assert.equal(first.text, DECK.replace('Words of slide 1', 'Missed').replace('Words of slide 2', 'Later words').replace('Words of slide 4', 'Words of Ben'));
+});
+
 test('a device that missed a change finds out at the 64th change, and its words until then are in the talk', async (t) => {
   const { ann, ben, first, second } = await shared(t);
   losesAChange(ben);

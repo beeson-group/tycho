@@ -339,12 +339,12 @@ export class SyncTalk {
     const n = device?.order.n ?? 0;
     const known = changes.filter((change) => change.n <= n);
     next.follow(known, Math.max(next.n, Math.min(n, nOf(feed))));
-    const isLost = feed.common !== n || (n >= feed.upto && next.text !== device?.order.text);
-    const isOpen = (feed.common ?? -1) >= (device?.flight?.base ?? 0);
+    const isWrong = feed.common === n && n >= feed.upto && next.text !== device?.order.text;
+    const isOpen = !isWrong && (feed.common ?? -1) >= (device?.flight?.base ?? 0);
     this.own = 0;
     this.sizes = [];
     this.device ??= new Device(toBase64Url(randomBytes(12)), next);
-    const patches = device?.moveTo(next, isLost, isOpen) ?? [];
+    const patches = device?.moveTo(next, isWrong || feed.common !== n, isOpen) ?? [];
     const later = this.device.follow(changes.slice(known.length), nOf(feed));
     next.isDoubted = false;
     this.arrived(feed, changes, compose(patches, later));

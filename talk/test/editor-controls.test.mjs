@@ -335,6 +335,31 @@ for (const [name, size] of [['a desktop', WIDE], ['a phone', PHONE]]) test(`a fi
   assert.deepEqual(page.errors, []);
 });
 
+test('the arrow keys do not change a number field that is empty', async (t) => {
+  const page = await open(t, WIDE);
+  await select(page, `.reveal ${SHAPES[0]}`);
+  await showPane(page, 'arrange');
+  for (const [i, selector] of SHAPES.entries()) if (i) await add(page, `.reveal ${selector}`, i + 1);
+  const before = await places(page);
+  for (const label of ['width', 'x', 'height', 'y']) {
+    await click(page, `#beeson-edit-num-${label}`);
+    for (const keys of ['ArrowUp', 'ArrowDown', 'Shift+ArrowUp']) {
+      await press(page, keys);
+      await frames(page);
+      assert.equal(await page.evaluate('document.activeElement.value'), '', `${keys} in ${label}`);
+    }
+  }
+  assert.equal(await render(page), page.source);
+  assert.equal((await state(page, 'edit.undo')).enabled, false);
+  assert.deepEqual(await places(page), before);
+  await page.evaluate('document.activeElement.select()');
+  await type(page, '300');
+  await press(page, 'ArrowUp');
+  await frames(page);
+  assert.equal(await page.evaluate('document.activeElement.value'), '301', 'a typed number is not changed by the arrow keys');
+  assert.deepEqual(page.errors, []);
+});
+
 test('Arrange opened on a locked object does not have a control that can be used except Lock', async (t) => {
   const page = await open(t, WIDE);
   await select(page, '.reveal .figure-box.captioned');

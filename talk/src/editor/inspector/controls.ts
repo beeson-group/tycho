@@ -385,7 +385,10 @@ type NumberOptions = {
 };
 
 export function numberField(app: App, o: NumberOptions): Control & { input: HTMLInputElement } {
-  const input = numberInput(o.label, o.min ?? -Infinity, (by) => commit((Number.isFinite(typed()) ? typed() : (shown ?? 0)) + by * step));
+  const input = numberInput(o.label, o.min ?? -Infinity, (by) => {
+    const from = Number.isFinite(typed()) ? typed() : shown;
+    if (from !== null) void commit(from + by * step);
+  });
   input.id = `beeson-edit-num-${o.label.toLowerCase().replace(/\s+/g, '-')}`;
   const el = numberLine(o.label, input, o.unit ?? '');
   const step = o.step ?? 1;

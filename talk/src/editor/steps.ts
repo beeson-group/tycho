@@ -394,6 +394,7 @@ ${P} .row:not(:hover, .selected, :focus-within) .more.quiet:not([aria-expanded="
 ${P} .more:hover { background: var(--ed-pressed); }
 ${P} .more:is(:hover, :focus-visible) .beeson-icon { color: var(--ed-text); }
 ${P} .more:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
+${P} .rows.dragging, ${P} .rows.dragging * { cursor: grabbing; }
 ${P} .rows.dragging .row:not(.selected):hover { background: transparent; }
 ${P} .rows.dragging .more.quiet { visibility: hidden; }
 ${P} .rows .row.away { opacity: 0.3; background: transparent; }
@@ -406,7 +407,6 @@ html.beeson-editor .beeson-steps-ghost .row { flex: 1; min-width: 0; min-height:
 .beeson-steps-ghost .more { display: none; }
 .beeson-steps-ghost .count { flex: none; margin-right: 10px; color: var(--ed-muted); font-weight: 600; font-variant-numeric: tabular-nums; }
 @media (hover: none) { ${P} :is(.row, .handle) { min-height: 40px; } ${P} .more { width: 40px; } ${P} .row { padding-right: 40px; } }
-html.beeson-dragging-step, html.beeson-dragging-step * { cursor: grabbing !important; }
 .beeson-badges { position: fixed; inset: 0; z-index: 52; pointer-events: none; }
 .beeson-badge { position: absolute; transform: translate(-50%, -50%); min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 5px; background: #b8470c; color: #fff; font: 600 12px/18px var(--ed-font, system-ui, sans-serif); font-variant-numeric: tabular-nums; text-align: center; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
 .beeson-badge.on { background: var(--ed-select, #8a2be2); }
@@ -538,6 +538,7 @@ export class Steps {
   private current: Row | null = null;
   private playing: { stop(): void; done: Promise<void> } | null = null;
   private dragging = false;
+  private late = false;
 
   constructor(ctx: Ctx) {
     injectStyle('steps', CSS);
@@ -583,20 +584,22 @@ export class Steps {
   }
 
   refresh(): void {
+    this.late = this.dragging;
     if (this.dragging) return;
-    this.badges.replaceChildren();
     const app = this.app;
     const m = this.on && app ? modelOf(app, this.ctx.slide()) : null;
     this.model = m;
     if (!m || !app) {
       this.key = '';
       this.rows = [];
+      this.badges.replaceChildren();
       this.list.replaceChildren();
       this.play.disabled = true;
       return;
     }
     const { els, items, plan } = m;
     const at = (i: number) => stepAt(plan, i);
+    const badges: HTMLElement[] = [];
     if (!this.playing) {
       els.forEach((el, i) => {
         if (at(i) < 0 || el.closest(`.${OFF}`)) return;
@@ -615,9 +618,10 @@ export class Steps {
         badge.style.left = `${rect.left}px`;
         badge.style.top = `${rect.top}px`;
         (badge as HTMLElement & { owner?: Element }).owner = shown;
-        this.badges.append(badge);
+        badges.push(badge);
       });
     }
+    this.badges.replaceChildren(...badges);
     const math = mathIn(m.slide);
     const described = els.map((el, i) => (m.lines[i] ? describeLines(m.lines[i] as LineStep) : describe(el, (formula) => math(formula)?.tex ?? null)));
     const effects = els.map((el) => effectOf(classesOf(app, el)).label);
@@ -876,7 +880,6 @@ export class Steps {
 
   private lift(ev: PointerEvent, picked: Row[], click?: () => void, hold = false): void {
     const list = this.list;
-    const html = document.documentElement;
     const line = make('div', 'drop-line');
     const listeners = new AbortController();
     let m = this.model as Model;
@@ -906,7 +909,7 @@ export class Steps {
       line.hidden = true;
       list.append(line);
       list.classList.add('dragging');
-      html.classList.add('beeson-dragging-step');
+      list.setPointerCapture(ev.pointerId);
       for (const r of rows) {
         r.row.classList.add('away');
         r.el.classList.remove('beeson-hover');
@@ -931,11 +934,10 @@ export class Steps {
       ghost.remove();
       line.remove();
       list.classList.remove('dragging');
-      html.classList.remove('beeson-dragging-step');
       for (const r of rows) r.row.classList.remove('away');
       for (const b of boxes) b.el.classList.remove('join');
       this.dragging = false;
-      this.refresh();
+      if (this.late) this.refresh();
     };
     const on = <K extends 'pointermove' | 'pointerup' | 'pointercancel' | 'keydown'>(type: K, fn: (e: WindowEventMap[K]) => void) => window.addEventListener(type, fn, { capture: true, signal: listeners.signal });
     const same = (fn: (e: PointerEvent) => void) => (e: PointerEvent) => e.pointerId === ev.pointerId && fn(e);

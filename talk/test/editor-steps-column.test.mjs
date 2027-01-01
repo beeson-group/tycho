@@ -531,6 +531,24 @@ for (const name of Object.keys(SKIP)) {
       assert.deepEqual(page.errors, []);
     });
 
+    test('a drag without a change of the steps does not restyle the slides and does not draw the numbers on the slide again', { timeout: 60_000 }, async (t) => {
+      const page = await open(t);
+      const a = await at(page, ROW('Second item'), { x: 0.3 });
+      await page.input.click(a);
+      await settle(page);
+      await page.evaluate(`(() => {
+        window.__work = [];
+        new MutationObserver((records) => window.__work.push(...records.filter((r) => r.oldValue !== document.documentElement.getAttribute(r.attributeName)).map((r) => r.attributeName))).observe(document.documentElement, { attributes: true, attributeOldValue: true });
+        new MutationObserver(() => window.__work.push('numbers')).observe(document.querySelector('.beeson-badges'), { childList: true });
+        return true;
+      })()`);
+      await page.input.drag(a, { x: a.x, y: a.y + 8 }, async () => assert.equal(await page.evaluate(GHOST), true));
+      await settle(page);
+      assert.deepEqual(await page.evaluate('window.__work'), []);
+      assert.equal(await render(page), SOURCE);
+      assert.deepEqual(page.errors, []);
+    });
+
     test('the list is built again only when the steps change', { timeout: 60_000 }, async (t) => {
       const page = await open(t);
       await page.evaluate(`(() => {

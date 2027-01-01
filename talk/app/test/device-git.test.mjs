@@ -353,9 +353,9 @@ test('a repository that cannot be opened as a talk leaves no folder, and a folde
     const res = await on.clone(...args);
     assert.deepEqual([res.status, error.test(res.data.error)], [status, true], res.text);
   };
-  await refused(400, /orbits has no index\.html, hence it is not a talk/);
+  await refused(400, /^orbits is not a talk$/);
   on.push(null, { deck: false });
-  await refused(400, /orbits has no index\.html, hence it is not a talk/);
+  await refused(400, /^orbits is not a talk$/);
   on.push({ kind: 'talk', title: 'Orbits', themeVersion: '99.0.0' });
   await refused(400, /theme 99\.0\.0/);
   await refused(500, /ann\/missing/, 'ann/missing');

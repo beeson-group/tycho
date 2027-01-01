@@ -22,7 +22,7 @@ const CSS = `
 .beeson-cite input { margin: 2px 2px 4px; padding: 4px 8px; border: 1px solid var(--ed-control-line, #555); border-radius: 6px; background: var(--ed-control, #333); color: inherit; font: inherit; }
 .beeson-cite ul { margin: 0; padding: 0; overflow: auto; list-style: none; }
 .beeson-cite li { padding: 4px 8px; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
-.beeson-cite li[aria-selected="true"] { background: var(--ed-select, #96f); color: var(--ed-on-select, #fff); }
+.beeson-cite li[aria-selected="true"] { background: var(--ed-select); color: var(--ed-on-select); }
 .beeson-cite code, .beeson-edit-inspector .ed-cite code { margin-left: 2px; opacity: 0.7; font: 11px/1.3 ui-monospace, Menlo, Consolas, monospace; }
 .beeson-cite .note { margin: 0; padding: 4px 8px; color: var(--ed-muted, #999); }
 .beeson-cite .note:empty, .beeson-cite button[hidden] { display: none; }

@@ -2000,7 +2000,7 @@ test('a letter typed by another person before the anchors of many threads does n
   assert.deepEqual(await changes(), [], 'the pane without threads is not changed by the letters');
   for (let k = 0; k < 60; k++) await postOn(a, 1 + (k % 19), 'p', k % 2, `Thread ${k}`);
   await sees(a, `document.querySelectorAll('${PANE} article').length`, 60);
-  await sees(a, `[...document.querySelectorAll('${PANE} .picture')].filter((picture) => !picture.hasAttribute('data-away') && !picture.shadowRoot?.querySelector('.beeson-thumb')).length`, 0);
+  await sees(a, `[...document.querySelectorAll('${PANE} .picture')].filter((picture) => !picture.hasAttribute('data-away') && !picture.shadowRoot?.querySelector('.beeson-thumb, .beeson-picture')).length`, 0);
   await frame(a);
   assert.deepEqual(await changes(), [], 'the pane with 60 threads is not changed by the letters');
   clean(a);

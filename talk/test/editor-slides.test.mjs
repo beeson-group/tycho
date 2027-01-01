@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { LAYOUTS, NEW_LAYOUTS, layoutText, textStyle } from '../src/editor/model/templates.ts';
-import { byteExact, click, drag, press, saveAndReopen } from './helpers/editor.mjs';
+import { byteExact, click, drag, LIVE_THUMBS, press, saveAndReopen } from './helpers/editor.mjs';
 
 const LAYOUTS_DECK = 'test/pages/editor-layouts.html';
 
@@ -21,6 +21,7 @@ after(async () => {
 
 async function open(platform, deck = 'test-deck.html') {
   const page = await browser.newPage();
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: LIVE_THUMBS });
   await page.goto(`${server.origin}/${deck}?edit&still&edit-platform=${platform}`);
   await page.waitFor(deckSettled);
   await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');

@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { userInfo } from 'node:os';
+import { totalmem, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { startDeviceServer, type DeviceServer } from '../app/server/device-server.ts';
+import { exportSizeFor } from './export-size.ts';
 import { DeviceJournals, openJournals } from './journal.ts';
+import { launchWith } from './launch-export.ts';
 import { watchMemory } from './memory.ts';
 import { launchPages } from './page.ts';
 import type { KeychainCall, PageCall, ServerMessage, ServerRequest } from './protocol.ts';
@@ -58,15 +60,18 @@ function syncingIn(dataDir: string, name: string): Syncing | null {
 
 port.on('message', ({ data }) => {
   if (data.name === 'start') {
+    const { dataDir, repoRoot, exportProgram: program } = data;
     const name = userName();
-    journals = openJournals(join(data.dataDir, 'journal'), log);
-    syncing = syncingIn(data.dataDir, name);
+    journals = openJournals(join(dataDir, 'journal'), log);
+    syncing = syncingIn(dataDir, name);
     started = startDeviceServer({
-      dataDir: data.dataDir,
-      repoRoot: data.repoRoot,
+      dataDir,
+      repoRoot,
       userName: name,
       journals,
       launchBrowser: launchPages(callPage),
+      launchExport: launchWith(program),
+      exportSize: exportSizeFor(totalmem()),
       account: syncing ?? undefined,
     });
     watchMemory((short) => port.postMessage({ name: 'memory', short }));

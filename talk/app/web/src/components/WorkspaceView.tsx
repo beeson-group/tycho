@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { desktop } from '../desktop.ts';
+import { desktop, type TalkPart } from '../desktop.ts';
 import { SHOW_PLACE } from '../desktop-labels.ts';
 import { api, HttpError, type ExportJob, type FileEntry, type GitPullResult, type PreloadedProject, type Project, type User } from '../api.ts';
 import type { Move } from '../../../../src/references.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
 import { uncovered } from '../tree.ts';
 import { ConnectDialog } from './ConnectDialog.tsx';
+import { useDeviceExports } from './DeviceExports.tsx';
+import { ExportRow, NOT_STARTED } from './ExportRow.tsx';
+import { TrustDialog } from './TrustDialog.tsx';
 import { Files } from './Files.tsx';
 import { FileView, type Draft } from './FileView.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
@@ -19,7 +22,7 @@ type Props = {
   user: User;
   projectId: string;
   preloaded?: PreloadedProject;
-  updateTheme?: boolean;
+  part?: TalkPart;
   onBack: () => void;
 };
 
@@ -29,7 +32,7 @@ type DrawerKind = null | 'exports';
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
-type FromDeck = { type?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; covers?: unknown; ok?: unknown; error?: unknown };
+type FromDeck = { type?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; covers?: unknown; ok?: unknown; error?: unknown; format?: unknown; mode?: unknown };
 
 const PHONE = '(max-width: 599.98px)';
 
@@ -91,53 +94,9 @@ function directFrameUrl(projectId: string, deckOrigin: string, ticket: string, t
   return `${deckOrigin}/p/${encodeURIComponent(projectId)}/index.html?ticket=${encodeURIComponent(ticket)}&edit&session&tv=${encodeURIComponent(themeVersion)}${far()}`;
 }
 
-const EXPORT_STATES = { queued: 'Waiting', running: 'Building' } as const;
-
-function ExportRow({ job, href, onAgain }: { job: ExportJob; href: string; onAgain: () => Promise<null> }) {
-  const name = (
-    <span className="grow">
-      {job.format.toUpperCase()}, {job.mode}
-    </span>
-  );
-  if (job.status === 'failed')
-    return (
-      <details className="export">
-        <summary className="row">
-          {name}
-          <span className="btn plain danger">Failed…</span>
-        </summary>
-        <p className="error">{job.error}</p>
-      </details>
-    );
-  return (
-    <div className="export">
-      <div className="row">
-        {name}
-        {job.status === 'done' && (
-          <a className="btn primary" href={href}>
-            Download
-          </a>
-        )}
-        {job.status === 'expired' && (
-          <>
-            <span className="muted">Expired</span>
-            <Action run={onAgain}>Export Again</Action>
-          </>
-        )}
-        {(job.status === 'queued' || job.status === 'running') && <span className="muted">{EXPORT_STATES[job.status]}</span>}
-      </div>
-      {job.status === 'running' && (
-        <div className="progress">
-          <div style={{ width: `${Math.round(job.progress)}%` }} />
-        </div>
-      )}
-    </div>
-  );
-}
-
 const KEEPS_BAR = /^0\.([0-8]\.|9\.0-beta\.[12]\b)/;
 
-export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack }: Props) {
+export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Props) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const slidesRequest = useRef(0);
   const initialLaunch = useRef<string | null | undefined>(undefined);
@@ -181,7 +140,11 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const [frameKey, setFrameKey] = useState(0);
   const [missing, setMissing] = useState(false);
   const [ready, setReady] = useState(false);
+  const [hasGit, setHasGit] = useState(!desktop);
+  const [untrusted, setUntrusted] = useState('');
   const [waited, setWaited] = useState(false);
+  const [historyAsked, askHistory] = useState(part === 'history');
+  const deviceExports = useDeviceExports(projectId, { tell: setStatusNote, fail: setError });
   const fromDeck = useRef<(data: FromDeck) => void>(() => {});
   const inserts = useRef({ asked: 0, waiting: new Map<number, { done(): void; fail(e: Error): void }>() });
 
@@ -278,7 +241,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
 
   const asked = useRef(false);
   useEffect(() => {
-    if (!updateTheme || !upgradeAvailable || !canEdit || asked.current) return;
+    if (part !== 'update-theme' || !upgradeAvailable || !canEdit || asked.current) return;
     asked.current = true;
     void openUpgrade();
   }, [upgradeAvailable, canEdit]);
@@ -385,7 +348,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       await api.exportAgain(projectId, jobId);
       setExportJobs((await api.listExports(projectId)).jobs);
     } catch (err) {
-      setError(failure(err, 'The export could not be started'));
+      setError(failure(err, NOT_STARTED));
     }
     return null;
   };
@@ -438,9 +401,10 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const appState = () => ({
     type: 'slides:app',
     title: project?.title ?? '',
-    shown: [canEdit && 'slides', 'files', !desktop && 'git', upgradeAvailable && canEdit && 'theme', !desktop && 'exports'].filter(Boolean),
+    shown: [canEdit && 'slides', 'files', hasGit && 'git', upgradeAvailable && canEdit && 'theme', !desktop && 'exports'].filter(Boolean),
     share: !desktop,
     showPlace: desktop ? SHOW_PLACE : undefined,
+    exportTo: !!desktop,
     sheet: phone,
   });
   const toDeck = (message: object) => {
@@ -451,7 +415,16 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   };
   useEffect(() => {
     if (ready) tellDeck();
-  }, [ready, project, upgradeAvailable, phone]);
+  }, [ready, project, upgradeAvailable, phone, hasGit]);
+  useEffect(() => desktop?.onCommand(({ name }) => name === 'history' && askHistory(true)), []);
+  useEffect(() => {
+    if (!ready || !historyAsked) return;
+    toDeck({ type: 'slides:open-history' });
+    askHistory(false);
+  }, [ready, historyAsked]);
+  useEffect(() => {
+    if (ready && desktop) void api.hasGit(projectId).then((found) => setHasGit(found.git), () => {});
+  }, [ready]);
 
   const COMMANDS: Record<string, () => unknown> = {
     slides: openTransfer,
@@ -471,6 +444,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       const covers = Array.isArray(data.covers) ? data.covers.map(rectOf).filter((r): r is Rect => !!r) : [];
       setTree({ shown: data.shown, rect: rectOf(data.rect), main: rectOf(data.main), covers });
     } else if (data.type === 'slides:share') setShowShare(true);
+    else if (data.type === 'slides:export' && desktop && project) void deviceExports.start(desktop, project.title, data.format === 'pptx' ? 'pptx' : 'pdf', data.mode === 'light' ? 'light' : 'dark');
     else if (data.type === 'slides:renew')
       void api.createProjectTicket(projectId).then(
         ({ ticket }) => toDeck({ type: 'slides:ticket', ticket }),
@@ -491,14 +465,23 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     }
   };
 
+  const untrustedFolder = async () => (desktop && (await api.hasGit(projectId)).untrusted) || '';
+  const untilClosed = (show: () => void) =>
+    new Promise<void>((done) => {
+      choosing.current.push(done);
+      show();
+    });
   const closeConnect = () => {
     setShowConnect(false);
+    setUntrusted('');
     for (const done of choosing.current.splice(0)) done();
   };
 
   const conflictOf = (pull?: GitPullResult) => (pull?.status === 'conflict' ? pull.message : null);
   const GIT: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {
     load: async ({ fetch }) => {
+      if (await untrustedFolder())
+        return { changes: [], ahead: 0, behind: 0, fetchError: null, repo: '', linkedBranch: 'main', autoBackupMinutes: 0, linked: false, commits: [], canEdit, canManage };
       const [st, lg] = await Promise.all([api.gitStatus(projectId, fetch === true), api.gitLog(projectId)]);
       return {
         branch: st.status.branch || st.githubBranch || 'main',
@@ -514,6 +497,10 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
         linked: !!st.githubRepo,
         url: st.githubUrl,
         conflicts: st.conflicts,
+        inProgress: st.inProgress,
+        looseCommits: st.looseCommits,
+        backupError: st.backupError,
+        staged: st.status.staged,
         commits: lg.commits,
         canEdit,
         canManage,
@@ -527,14 +514,18 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     diff: () => api.gitDiff(projectId),
     branches: () => api.gitBranches(projectId),
     deck: ({ ref }) => api.gitDeck(projectId, String(ref)),
-    resolve: ({ sha, slide, use }) => api.gitResolve(projectId, { sha: String(sha), slide: Number(slide), use: String(use) }),
+    file: ({ sha, path }) => api.gitFile(projectId, String(sha), String(path)),
+    resolve: ({ sha, slide, path, use }) =>
+      api.gitResolve(projectId, { sha: String(sha), use: String(use), ...(typeof path === 'string' ? { path } : { slide: Number(slide) }) }),
     choose: async () => {
       if (!canManage) throw new Error('owner permission required to link a repository');
+      const folder = await untrustedFolder();
+      if (folder) {
+        await untilClosed(() => setUntrusted(folder));
+        if ((await untrustedFolder()) || (await api.gitStatus(projectId)).githubRepo) return;
+      }
       await loadMeta();
-      await new Promise<void>((done) => {
-        choosing.current.push(done);
-        setShowConnect(true);
-      });
+      await untilClosed(() => setShowConnect(true));
     },
     connect: async ({ repo, branch, autoBackupMinutes }) => {
       const body = { repo: String(repo), branch: typeof branch === 'string' && branch ? branch : 'main', autoBackupMinutes: typeof autoBackupMinutes === 'number' && autoBackupMinutes >= 0 ? autoBackupMinutes : undefined };
@@ -662,7 +653,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
             ).map(([format, name]) => (
               <div key={format}>
                 <span className="grow">{name}</span>
-                <Action run={() => triggerExport(format)} failed="The export could not be started">
+                <Action run={() => triggerExport(format)} failed={NOT_STARTED}>
                   Export
                 </Action>
               </div>
@@ -691,7 +682,11 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
         </Dialog>
       )}
 
+      {deviceExports.rows}
+
       {showShare && project && <ShareDialog projectId={projectId} title={project.title} canManage={canManage} onShowLink={loadMeta} onError={setError} onClose={() => setShowShare(false)} />}
+
+      {untrusted && <TrustDialog projectId={projectId} folder={untrusted} onError={setError} onClose={closeConnect} />}
 
       {showConnect && project && <ConnectDialog user={user} project={project} onConnected={loadMeta} onError={setError} onClose={closeConnect} />}
 

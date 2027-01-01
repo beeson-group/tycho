@@ -335,24 +335,17 @@ export function install(app: App): void {
   });
   c.define({
     id: 'text.color',
-    label: 'Color at a Step…',
+    label: 'Color at a Step',
     in: ['text', 'canvas'],
-    menu: { bar: 'Format', group: 'step', order: 47, submenu: 'Text Color' },
     undoable: true,
     undo: 'Color Words at Step',
     enabled: (a) => inlineTargets(a).length > 0,
-    run: async (a, arg) => {
-      if (arg) return colorWords(a, arg as StepArg);
-      const { showFormat } = await import('../inspector/inspector.ts');
-      showFormat(a, 'text');
-      document.querySelector<HTMLElement>('#beeson-edit-panel-format [aria-label="Step of the color"]:not(:disabled)')?.click();
-    },
+    run: (a, arg) => colorWords(a, arg as StepArg),
   });
   c.define({
     id: 'text.uncolor',
     label: 'Remove Color at Step',
     in: ['text', 'canvas'],
-    menu: { bar: 'Format', group: 'step', order: 48, submenu: 'Text Color' },
     undoable: true,
     enabled: (a) => wordSpans(a).length > 0,
     run: (a, arg) => uncolorWords(a, (arg as { name?: string } | undefined)?.name),

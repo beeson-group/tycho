@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { click, clickText, drag, editorPage, frames, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { click, clickText, drag, editorPage, frames, panes, press, saveAndReopen, type } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const PANEL = '#beeson-edit-panel-format';
@@ -60,7 +60,6 @@ const ranges = (page, name) => page.evaluate(`[...CSS.highlights.get('beeson-cod
   const el = range.startContainer.parentElement;
   return getComputedStyle(el, '::highlight(beeson-code-${name})').color !== getComputedStyle(el).color;
 }).length`);
-const pane = (page) => page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane ?? null`);
 const language = (page) => page.evaluate(`document.querySelector('${PANEL} [aria-label="Language"] .value').textContent`);
 const groups = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-groups li')].map((li) => li.querySelector('.lines')?.textContent + ' · ' + li.querySelector('.at')?.textContent)`);
 
@@ -101,7 +100,7 @@ for (const platform of PLATFORMS) {
     const dom = await page.evaluate(`document.querySelector('.reveal section.present pre').innerHTML`);
     await clickText(page, await linePoint(page, 2));
     await frames(page);
-    assert.equal(await pane(page), 'code');
+    assert.deepEqual(await panes(page), ['code', 'text', 'arrange']);
     assert.equal(await language(page), 'Python');
     await clickText(page, `${PANEL} [aria-label="Language"]`);
     await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
@@ -208,7 +207,7 @@ test('a new code box gets a language, is colored, and is shown in the Code pane'
   assert.match(await rendered(page), /<pre><code class="language-python">for x in range\(3\):<\/code><\/pre>/);
   assert.ok((await ranges(page, 'keyword')) >= 2, 'the keywords of a new code box are not colored');
   assert.ok((await ranges(page, 'number')) >= 1, 'the number of a new code box is not colored');
-  assert.equal(await pane(page), 'code');
+  assert.deepEqual(await panes(page), ['code', 'text', 'arrange']);
   assert.equal(await language(page), 'Python');
   assert.deepEqual(page.errors, []);
 });

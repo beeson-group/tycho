@@ -568,12 +568,15 @@ export class DeviceSync {
     let base = part ? this.synced.base<KnownMeta>(id, 'project') : null;
     let there = base ? metaOf(base.value.there) : undefined;
     if (part && part.version !== base?.version) there = metaOf(JSON.parse(await this.thread.call('read', { project: id, name: 'project' })));
+    const before = this.record(id);
+    if (!before) return;
+    const isInstalled = !there || there.themeVersion === before.themeVersion || (await this.hasTheme(id, there.themeVersion));
     const record = this.record(id);
     if (!record) return;
     const own = metaOf(record);
     const changed = META.filter((name) => (base ? base.value.here[name] !== own[name] : !there));
     const next = { ...own, ...there, ...Object.fromEntries(changed.map((name) => [name, own[name]])) };
-    const here = await this.apply(record, next);
+    const here = this.apply(record, isInstalled ? next : { ...next, themeVersion: own.themeVersion });
     const version =
       there && META.every((name) => there[name] === next[name])
         ? part!.version
@@ -581,11 +584,15 @@ export class DeviceSync {
     this.synced.setBase(id, 'project', { version, value: { here, there: next } });
   }
 
-  private async apply(record: ProjectRecord, { title, themeVersion }: Meta): Promise<Meta> {
+  private async hasTheme(id: string, version: string): Promise<boolean> {
+    const { pool } = this.options;
+    return (await pool.themeFor(pool.projectDir(id), version)) === version;
+  }
+
+  private apply(record: ProjectRecord, { title, themeVersion: theme }: Meta): Meta {
     const { store, pool, onNews } = this.options;
     const { id, kind } = record;
     const root = pool.projectDir(id);
-    const theme = themeVersion === record.themeVersion || pool.themeFor(root, themeVersion) !== themeVersion ? record.themeVersion : themeVersion;
     if (title === record.title && theme === record.themeVersion) return metaOf(record);
     store.changeRecord(id, { title, themeVersion: theme });
     if (theme !== record.themeVersion) {
@@ -729,7 +736,7 @@ export class DeviceSync {
         await this.thread.call('download', { project: info.id, name, file, to: join(root, path), swap: [there, here] });
         files.set(path, { ...(await statOf(join(root, path)))!, file });
       }
-      const themeVersion = pool.themeFor(root, meta.themeVersion);
+      const themeVersion = await pool.themeFor(root, meta.themeVersion);
       writeProjectMeta(root, { kind: meta.kind, themeVersion, title: meta.title });
       const batch = await this.thread.call('arrived', { project: info.id, deck: join(root, DECK) });
       const { sources, text } = deriveTex(root, await readFile(join(root, DECK), 'utf8'));

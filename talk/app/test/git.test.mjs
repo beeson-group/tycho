@@ -789,7 +789,7 @@ function pausingGit(t, root) {
   const [armed, reached, go] = ['armed', 'reached', 'go'].map((f) => join(root, f));
   writeFileSync(
     join(bin, 'git'),
-    `#!/bin/sh\np=$(cat '${armed}' 2>/dev/null)\nif [ -n "$p" ]; then\n  case "$*" in\n    "$p"*) if rm '${armed}' 2>/dev/null; then : > '${reached}'; while [ ! -e '${go}' ]; do sleep 0.05; done; rm -f '${go}'; fi;;\n  esac\nfi\nexec '${realGit}' "$@"\n`,
+    `#!/bin/sh\np=$(cat '${armed}' 2>/dev/null)\nif [ -n "$p" ]; then\n  case " $*" in\n    *" $p"*) if rm '${armed}' 2>/dev/null; then : > '${reached}'; while [ ! -e '${go}' ]; do sleep 0.05; done; rm -f '${go}'; fi;;\n  esac\nfi\nexec '${realGit}' "$@"\n`,
   );
   chmodSync(join(bin, 'git'), 0o755);
   const path = process.env.PATH;

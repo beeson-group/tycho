@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, constants, getPriority, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -231,14 +231,71 @@ test('the pass job needs every other job of the talk workflow, and is run after 
   assert.match(pass, /^    if: \$\{\{ always\(\)(?: && [^|]+)? \}\}$/m);
 });
 
+test('the pass job fails for each job that is skipped on a pull request that changes a path of this job', () => {
+  const pass = workflow.slice(workflow.search(/^  pass:$/m)).split(/^  [\w-]+:$/m)[1];
+  const names = /^    needs: \[(.+)\]$/m.exec(pass)[1].split(', ');
+  const rule = /^        if: \$\{\{ (.+) \}\}$/m.exec(pass)[1].replaceAll('needs.*.result', 'results').replace(/needs\.([\w-]+)/g, "needs['$1']");
+  const fails = new Function('github', 'needs', 'results', 'contains', `return ${rule}`);
+  const failed = (talk, desktop, result) => {
+    const needs = Object.fromEntries(names.map((name) => [name, { result: result(name), outputs: { talk, desktop } }]));
+    const results = names.map((name) => needs[name].result);
+    return fails({ event_name: 'pull_request' }, needs, results, (list, item) => list.includes(item));
+  };
+  const jobs = names.filter((name) => name !== 'changes');
+  const skipped = (talk, desktop) => jobs.filter((job) => failed(talk, desktop, (name) => (name === job ? 'skipped' : 'success')));
+  assert.deepEqual(skipped('true', 'true'), jobs, 'a change of talk/desktop/');
+  assert.deepEqual(skipped('true', 'false'), jobs.filter((name) => name !== 'desktop'), 'a change of only talk/test/');
+  assert.equal(failed('false', 'false', (name) => (name === 'changes' ? 'success' : 'skipped')), false, 'a change of nothing in talk/');
+  for (const result of ['failure', 'cancelled']) assert.ok(jobs.every((job) => failed('false', 'false', (name) => (name === job ? result : 'skipped'))));
+});
+
 test('the theme bundle is built with read access, and in the job with write access it is only downloaded and attached', () => {
   const jobs = release.slice(release.search(/^jobs:$/m)).split(/^  (?=[\w-]+:$)/m).slice(1);
   const names = (pattern) => jobs.filter((job) => pattern.test(job)).map((job) => /^[\w-]+/.exec(job)[0]);
   assert.deepEqual(names(/: write$/m), ['release']);
-  assert.deepEqual(names(/npm|node |actions\/checkout@/), ['build']);
+  assert.deepEqual(names(/npm|uses: actions\/checkout@/), ['build', 'installers']);
   const [build, attach] = ['build', 'release'].map((name) => jobs.find((job) => job.startsWith(`${name}:`)));
   assert.ok(build.indexOf('test "$TAG" = "talk-v$version"') < build.indexOf('npm ci'), 'the tag is checked after the install');
   assert.match(attach, /^    needs: build$/m);
   assert.deepEqual([...attach.matchAll(/^      - (?:uses: ([^@\n]+)|name: (\w+))/gm)].map((row) => row[1] ?? row[2]), ['actions/download-artifact', 'Create']);
   assert.match(attach, /^        if: \$\{\{ !inputs\.dry-run \}\}$/m);
+  assert.deepEqual(EVENTS.filter(ruleOf(attach)), ['push', 'workflow_dispatch'], 'the job has a condition of its own');
+});
+
+const EVENTS = [...release.slice(0, release.search(/^permissions:/m)).matchAll(/^  (\w+):$/gm)].map((row) => row[1]);
+const publishing = release.slice(release.search(/^  publish:$/m));
+const ruleOf = (job) => {
+  const rule = /^    if: \$\{\{ (.+) \}\}$/m.exec(job)?.[1] ?? 'true';
+  return (event_name) => new Function('github', `return ${rule}`)({ event_name });
+};
+
+test('the command that publishes is written only for a pushed tag, whose run is the only one that is accepted by the command', () => {
+  assert.deepEqual(EVENTS, ['push', 'pull_request', 'workflow_dispatch']);
+  assert.deepEqual(EVENTS.filter(ruleOf(publishing)), ['push']);
+});
+
+test('a run that was started by a push is the one of a tag, hence only its app has to be signed', () => {
+  assert.match(release, /^  push:\n    tags:\n      - talk-v\*\n  pull_request:$/m);
+});
+
+test('the summary of a release run has the command with the version and the number of the run, and the job has no secret', { skip: process.platform === 'win32' && 'the job is run on Linux' }, (t) => {
+  assert.doesNotMatch(publishing, /secrets\./);
+  const script = /^      - run: \|\n([\s\S]+)$/m.exec(publishing)[1];
+  const dir = mkdtempSync(join(tmpdir(), 'slides-publish-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summary = join(dir, 'summary');
+  for (const [tag, text] of [
+    ['talk-v1.2.3', /`node talk\/desktop\/publish\.mjs 1\.2\.3 42` in a checkout of talk-v1\.2\.3/],
+    ['talk-v1.2.3-beta.1', /^The installers of 1\.2\.3-beta\.1 are only artifacts of this run/],
+  ]) {
+    writeFileSync(summary, '');
+    execFileSync('bash', ['-e', '-c', script], { env: { ...process.env, GITHUB_STEP_SUMMARY: summary, TAG: tag, GITHUB_RUN_ID: '42' } });
+    assert.match(readFileSync(summary, 'utf8'), text);
+  }
+});
+
+test('the installers of a pull request are kept for 3 days, and those of a tag for 90 days', () => {
+  const rule = /^          retention-days: \$\{\{ (.+) \}\}$/m.exec(release)?.[1];
+  const daysOf = new Function('github', `return ${rule}`);
+  assert.deepEqual(['pull_request', 'push'].map((event_name) => daysOf({ event_name })), [3, 90]);
 });

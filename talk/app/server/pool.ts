@@ -7,7 +7,7 @@ import { DELETED_KEPT_DAYS } from './limits.ts';
 import type { ServerConfig } from './config.ts';
 import type { Device } from './device.ts';
 import { deleteProjectFolder, projectFolder } from './files.ts';
-import { resolveTheme, themeFingerprint, type ResolvedTheme } from './themes.ts';
+import { installOlderTheme, resolveTheme, themeFingerprint, type ResolvedTheme } from './themes.ts';
 
 type Entry = {
   projectId: string;
@@ -54,13 +54,20 @@ export class ProjectPool {
     return projectFolder(join(this.config.dataDir, 'projects'), projectId);
   }
 
-  themeIn(dir: string, themeVersion: string): ResolvedTheme {
-    return resolveTheme(this.config, themeVersion, this.device && dir);
+  async themeIn(dir: string, themeVersion: string): Promise<ResolvedTheme> {
+    const resolve = () => resolveTheme(this.config, themeVersion, this.device && dir);
+    try {
+      return resolve();
+    } catch (e) {
+      if (!this.device) throw e;
+      await installOlderTheme(this.config, themeVersion);
+      return resolve();
+    }
   }
 
-  themeFor(dir: string, themeVersion: string): string {
+  async themeFor(dir: string, themeVersion: string): Promise<string> {
     try {
-      return this.themeIn(dir, themeVersion).version;
+      return (await this.themeIn(dir, themeVersion)).version;
     } catch {
       return this.config.currentThemeVersion;
     }
@@ -199,7 +206,7 @@ export class ProjectPool {
       if (current && current.themeVersion === themeVersion) return found(current);
       const root = this.projectDir(projectId);
       if (!existsSync(join(root, 'index.html'))) throw new Error('project not found');
-      const resolved = this.themeIn(root, themeVersion);
+      const resolved = await this.themeIn(root, themeVersion);
       const fingerprint = await themeFingerprint(resolved.overlays);
       if (current) {
         await this.drained(projectId);

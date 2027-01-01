@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { inkOf, toneOf } from '../../../../src/session/protocol.ts';
 import { api, copyText, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch } from '../api.ts';
-import { cacheTalk, desktop, type Desktop } from '../desktop.ts';
+import { cacheTalk, desktop, type Desktop, type TalkPart } from '../desktop.ts';
 import { LABELS } from '../desktop-labels.ts';
 import { CoverDialog, useCovers } from './CoverDialog.tsx';
 import { DeviceMark } from './DeviceMark.tsx';
+import { GitHubMark, useMarks } from './GitHubMark.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
 import { Shell, type Account, type Section } from './Shell.tsx';
 import { Action, ago, Avatar, Dialog, Dropdown, failure, Icon, type MenuEntry, Picture, Segmented, Toast, useLatest } from './ui.tsx';
 
-export type OpenTalk = { preloaded?: PreloadedProject; updateTheme?: boolean };
+export type OpenTalk = { preloaded?: PreloadedProject; part?: TalkPart };
 
 type Props = {
   account: Account;
@@ -32,6 +33,7 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
   const [currentThemeVersion, setCurrentThemeVersion] = useState('');
   const [loading, setLoading] = useState(true);
   const [arriving, setArriving] = useState(false);
+  const [listed, setListed] = useState<object | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [duplicating, setDuplicating] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
@@ -58,7 +60,9 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
       setDeleted(data.deleted);
       setCurrentThemeVersion(data.currentThemeVersion);
       setArriving(data.arriving === true);
-      if (desktop) cacheTalk(desktop, data.projects.filter((p) => !isNewer(p)));
+      if (!desktop) return;
+      setListed(data);
+      cacheTalk(desktop, data.projects.filter((p) => !isNewer(p)));
     } catch (err) {
       fail(failure(err, 'The talks could not be loaded'));
     } finally {
@@ -66,6 +70,7 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
     }
   };
 
+  useMarks(listed, setProjects);
   const reload = useLatest(load);
   useEffect(() => {
     void load(first);
@@ -130,10 +135,10 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
     if (await attempt(() => api.restoreProject(id), 'The talk could not be restored')) await restored();
   };
 
-  const openProject = (p: Project, updateTheme = false) => {
+  const openProject = (p: Project, part?: TalkPart) => {
     if (isNewer(p)) return;
     const entry = launches[p.id];
-    onOpenProject(p.id, { preloaded: entry && { project: p, ...entry.launch, issuedAt: entry.issuedAt }, updateTheme });
+    onOpenProject(p.id, { preloaded: entry && { project: p, ...entry.launch, issuedAt: entry.issuedAt }, part });
   };
 
   const menuItems = (p: Project): MenuEntry[] => [
@@ -230,13 +235,14 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
                     {p.ownerId !== account.user.id ? p.owner.name && <Avatar name={p.owner.name} url={p.owner.avatarUrl} /> : p.shared && <Icon name="people" label="Shared" />}
                     {p.role === 'viewer' && <Icon name="eye" label="View only" />}
                     {currentThemeVersion && p.themeVersion !== currentThemeVersion && p.role !== 'viewer' && !isNewer(p) && (
-                      <button type="button" className="update" aria-label="Update Theme" onClick={() => openProject(p, true)}>
+                      <button type="button" className="update" aria-label="Update Theme" onClick={() => openProject(p, 'update-theme')}>
                         <Icon name="update" />
                       </button>
                     )}
                   </div>
                   {shown?.kind === 'rename' && shown.project.id === p.id && <NameField name={p.title} onDone={(title) => void rename(p, title)} />}
                   <div className="meta">
+                    {desktop && p.githubRepo && <GitHubMark saved={p.saved} onOpen={() => openProject(p, 'history')} />}
                     {desktop && p.mark && <DeviceMark mark={p.mark} onClick={() => openProject(p)} />}
                     {duplicating === p.id ? (
                       <span className="result busy" role="status">

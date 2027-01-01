@@ -1,3 +1,5 @@
+import type { Mark } from './desktop-labels.ts';
+
 export type User = {
   id: string;
   login: string;
@@ -33,6 +35,7 @@ export type Project = {
   role: ProjectRole;
   thumbRev?: string | null;
   folder?: string;
+  mark?: Mark;
   owner: { name: string; avatarUrl?: string };
   shared: boolean;
   present: { name: string; color: number; avatarUrl?: string }[];
@@ -210,7 +213,7 @@ export const api = {
   changeDeviceSettings: (change: Partial<DeviceSettings>) => request<DeviceSettings>('/api/device', { method: 'PATCH', body: JSON.stringify(change) }),
   signIn: () => request('/api/device/sign-in', { method: 'POST' }),
   signOut: () => request('/api/device/sign-out', { method: 'POST' }),
-  openFolder: (folder: string) => request<{ id: string }>('/api/device/open', { method: 'POST', body: JSON.stringify({ folder }) }),
+  openFolder: (folder: string) => request<{ id: string; mark?: Mark }>('/api/device/open', { method: 'POST', body: JSON.stringify({ folder }) }),
   moveProject: (id: string, to: string) =>
     request<{ folder: string }>(`/api/projects/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify({ to }) }),
 

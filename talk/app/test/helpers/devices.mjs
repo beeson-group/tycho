@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { startDeviceServer } from '../../server/device-server.ts';
 import { DeviceJournals } from '../../../desktop/journal.ts';
 import { DeviceSync } from '../../../desktop/sync.ts';
+import { SyncedTalks } from '../../../desktop/synced.ts';
 import { PersonKey } from '../../../src/sync/seal.ts';
 import { SyncAccount } from '../../../src/sync/talk.ts';
 import { Syncing } from '../../../desktop/syncing.ts';
@@ -82,6 +83,7 @@ export async function devicesOf(t, server, login = 'ann') {
     const started = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Device', journals, log });
     const { store, running, person } = started;
     const { pool } = running;
+    const synced = new SyncedTalks(journals, join(dataDir, 'synced'));
     const device = {
       ...started,
       dataDir,
@@ -93,7 +95,18 @@ export async function devicesOf(t, server, login = 'ann') {
       sync: null,
       ask: (path, method, body) => ask(started, path, method, body),
       async signIn(given = account) {
-        const options = { person, dataDir, store, device: started.device, pool, journals, log, onNews: () => device.news++, times: { ...FAST, ...times } };
+        const options = {
+          person,
+          dataDir,
+          store,
+          device: started.device,
+          pool,
+          journals,
+          synced,
+          log,
+          onNews: () => device.news++,
+          times: { ...FAST, ...times },
+        };
         const signed = given ?? (await accountOf());
         const talks = signed.talks.bind(signed);
         signed.talks = () => (device.rounds++, talks());
@@ -160,7 +173,7 @@ export async function pair(t, title = 'Shared', times = {}) {
 
 export async function desktopOf(t, server, { dataDir, ...options } = {}) {
   const dir = dataDir ?? realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-desktop-')));
-  const desktop = { dataDir: dir, logs: [], news: 0, shown: 0 };
+  const desktop = { dataDir: dir, logs: [], news: 0, shown: 0, failed: [] };
   const log = (message) => desktop.logs.push(message);
   const journals = new DeviceJournals(join(dir, 'journal'), log);
   const syncing = new Syncing({
@@ -173,6 +186,7 @@ export async function desktopOf(t, server, { dataDir, ...options } = {}) {
     log,
     onNews: () => desktop.news++,
     onSignedIn: () => desktop.shown++,
+    onSignInFailed: (show) => desktop.failed.push(show),
     times: FAST,
     ...options,
   });
@@ -196,6 +210,7 @@ export async function desktopOf(t, server, { dataDir, ...options } = {}) {
     ask: (path, method, body) => ask(started, path, method, body),
     me: () => desktop.ask('/api/auth/me'),
     list: () => desktop.ask('/api/projects'),
+    marks: async () => Object.fromEntries((await desktop.list()).projects.map(({ title, mark }) => [title, mark])),
     isSettled: () => isSettled({ journals, store: started.store, arriving: syncing.arriving }),
     titles: async () => (await desktop.list()).projects.map(({ title }) => title).sort(),
   });

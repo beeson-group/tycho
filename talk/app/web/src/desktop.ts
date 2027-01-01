@@ -1,4 +1,4 @@
-export type DesktopCommand = { name: 'settings' } | { name: 'open'; folder: string } | { name: 'home' };
+export type DesktopCommand = { name: 'settings' } | { name: 'open'; folder: string } | { name: 'home' } | { name: 'signInFailed' };
 
 export type Desktop = {
   chooseFolder: (from: string) => Promise<string | null>;

@@ -3,6 +3,7 @@ import { inkOf, toneOf } from '../../../../src/session/protocol.ts';
 import { api, copyText, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch } from '../api.ts';
 import { cacheTalk, desktop, type Desktop } from '../desktop.ts';
 import { LABELS } from '../desktop-labels.ts';
+import { DeviceMark } from './DeviceMark.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
 import { Shell, type Account, type Section } from './Shell.tsx';
 import { Action, ago, Avatar, Dialog, Dropdown, failure, Icon, type MenuEntry, Picture, Segmented, Toast, useLatest } from './ui.tsx';
@@ -19,6 +20,8 @@ type Props = {
 type Start = 'blank' | 'demo' | 'poster';
 type Shown = { kind: 'share' | 'cover' | 'rename'; project: Project };
 type Note = { id: number; text: string; error?: boolean; undo?: string };
+
+const isNewer = (p: Project) => p.mark === 'update';
 
 export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -50,7 +53,7 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
       setDeleted(data.deleted);
       setCurrentThemeVersion(data.currentThemeVersion);
       setArriving(data.arriving === true);
-      if (desktop) cacheTalk(desktop, data.projects);
+      if (desktop) cacheTalk(desktop, data.projects.filter((p) => !isNewer(p)));
     } catch (err) {
       fail(failure(err, 'The talks could not be loaded'));
     } finally {
@@ -67,6 +70,7 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
     document.addEventListener('visibilitychange', onVisible);
     const quiet = desktop?.onCommand(({ name }) => {
       if (name === 'home') void reload.current();
+      if (name === 'signInFailed') fail(LABELS.signInFailed);
     });
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
@@ -122,12 +126,13 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
   };
 
   const openProject = (p: Project, updateTheme = false) => {
+    if (isNewer(p)) return;
     const entry = launches[p.id];
     onOpenProject(p.id, { preloaded: entry && { project: p, ...entry.launch, issuedAt: entry.issuedAt }, updateTheme });
   };
 
   const menuItems = (p: Project): MenuEntry[] => [
-    ...(p.role === 'viewer'
+    ...(p.role === 'viewer' || isNewer(p)
       ? []
       : [
           { label: 'Rename', onSelect: () => setShown({ kind: 'rename', project: p }) },
@@ -153,6 +158,11 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
     await load();
   };
 
+  const signIn = () => {
+    setNote(null);
+    account.onSignIn();
+  };
+
   const newTalk = (
     <button type="button" className="btn primary" onClick={() => setShowNew(true)}>
       New Talk
@@ -160,7 +170,7 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
   );
 
   return (
-    <Shell account={account} deleted={deleted} onRestored={restored} onGo={onGo} tools={newTalk}>
+    <Shell account={{ ...account, onSignIn: signIn }} deleted={deleted} onRestored={restored} onGo={onGo} tools={newTalk}>
       {invites.length > 0 && (
         <section className="invites" aria-label="Invitations">
           {invites.map((inv) => (
@@ -201,7 +211,7 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
             .sort((a, b) => b.updatedAt - a.updatedAt)
             .map((p) => (
               <article className="tile" key={p.id}>
-                <button type="button" className="thumb" onClick={() => openProject(p)} aria-label={`Open ${p.title}`}>
+                <button type="button" className="thumb" onClick={() => openProject(p)} aria-label={`Open ${p.title}`} aria-disabled={isNewer(p) || undefined}>
                   <Picture src={`/api/projects/${encodeURIComponent(p.id)}/thumb`} at={p.thumbRev ?? String(p.updatedAt)} />
                 </button>
                 <div className="people">
@@ -214,20 +224,23 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
                     <span className="title">{p.title}</span>
                     {p.ownerId !== account.user.id ? p.owner.name && <Avatar name={p.owner.name} url={p.owner.avatarUrl} /> : p.shared && <Icon name="people" label="Shared" />}
                     {p.role === 'viewer' && <Icon name="eye" label="View only" />}
-                    {currentThemeVersion && p.themeVersion !== currentThemeVersion && p.role !== 'viewer' && (
+                    {currentThemeVersion && p.themeVersion !== currentThemeVersion && p.role !== 'viewer' && !isNewer(p) && (
                       <button type="button" className="update" aria-label="Update Theme" onClick={() => openProject(p, true)}>
                         <Icon name="update" />
                       </button>
                     )}
                   </div>
                   {shown?.kind === 'rename' && shown.project.id === p.id && <NameField name={p.title} onDone={(title) => void rename(p, title)} />}
-                  {duplicating === p.id ? (
-                    <span className="meta result busy" role="status">
-                      Duplicating…
-                    </span>
-                  ) : (
-                    <span className="meta">{ago(p.updatedAt)}</span>
-                  )}
+                  <div className="meta">
+                    {desktop && <DeviceMark mark={p.mark} onClick={() => openProject(p)} />}
+                    {duplicating === p.id ? (
+                      <span className="result busy" role="status">
+                        Duplicating…
+                      </span>
+                    ) : (
+                      ago(p.updatedAt)
+                    )}
+                  </div>
                 </div>
                 <Dropdown label={`Actions on ${p.title}`} items={menuItems(p)} />
               </article>

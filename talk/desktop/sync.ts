@@ -11,13 +11,14 @@ import { operationOf } from '../src/edit/history.ts';
 import { personIdOf } from '../src/edit/people.ts';
 import type { ProjectSession } from '../src/edit/project.ts';
 import { deriveTex } from '../src/edit/tex.ts';
-import type { TalkInfo } from '../src/sync/protocol.ts';
+import { FORMAT, type TalkInfo } from '../src/sync/protocol.ts';
+import { NewerFormat } from '../src/sync/seal.ts';
 import { SyncError, type SyncAccount } from '../src/sync/talk.ts';
 import type { DeviceJournals } from './journal.ts';
 import type { Meeting, Met, PartInfo, Swap, SyncResult } from './sync-calls.ts';
 import { DECK, FileSync, isChanged, statOf, syncToDisk, isSame, type Folder, LARGE } from './sync-files.ts';
 import { closed, isClosed, SyncThread } from './sync-thread.ts';
-import { SyncedTalks, type SyncedRow } from './synced.ts';
+import type { SyncedRow, SyncedTalks } from './synced.ts';
 
 export const TIMES = {
   round: 30_000,
@@ -42,6 +43,7 @@ export type DeviceSyncOptions = {
   device: Device;
   pool: ProjectPool;
   journals: DeviceJournals;
+  synced: SyncedTalks;
   log: (message: string) => void;
   onNews: () => void;
   onSynced?: () => void;
@@ -60,6 +62,7 @@ const OWN_FILES = { history: '.session/history.jsonl', people: '.session/people.
 const NO_COMMENTS = Comments.wordsOf({ sum: '', comments: [] });
 
 const metaOf = ({ title, kind, themeVersion, createdAt }: Meta): Meta => ({ title, kind, themeVersion, createdAt });
+const isFull = (e: unknown) => e instanceof SyncError && e.status === 507;
 const isOffline = (e: unknown) => e instanceof TypeError || (e instanceof SyncError && (e.code === 'offline' || e.code === 'signed-out'));
 const byName = (parts: PartInfo[]) => new Map(parts.map((part) => [part.name, part]));
 
@@ -146,7 +149,7 @@ export class DeviceSync {
   constructor(options: DeviceSyncOptions) {
     this.options = options;
     this.times = { ...TIMES, ...options.times };
-    this.synced = new SyncedTalks(options.journals, join(options.dataDir, 'synced'));
+    this.synced = options.synced;
     this.thread = new SyncThread({ dir: this.synced.dir, meet: (meeting) => this.meet(meeting), renew: () => this.renew() });
     this.thread.onEnd = () => this.crashed();
     this.files = new FileSync(this.thread, this.synced);
@@ -313,9 +316,24 @@ export class DeviceSync {
     }
   }
 
+  private note(id: string, change: Partial<SyncedRow>): void {
+    const { account, onNews } = this.options;
+    const before = this.synced.mark(id, account.id);
+    this.synced.change(id, change);
+    if (this.synced.mark(id, account.id) !== before) onNews();
+  }
+
+  private refuse(id: string, e: unknown): void {
+    if (isFull(e) || e instanceof NewerFormat) this.note(id, { refused: { mark: isFull(e) ? 'full' : 'update', format: FORMAT } });
+  }
+
+  private complete(id: string): void {
+    if (!this.large.has(id)) this.note(id, { sent: true, refused: null });
+  }
+
   private postpone(key: string, e: unknown): number {
-    const full = e instanceof SyncError && e.status === 507;
-    const delay = full ? this.times.most : Math.min(this.times.most, (this.later.get(key)?.delay ?? this.times.offline / 2) * 2);
+    this.refuse(key, e);
+    const delay = isFull(e) ? this.times.most : Math.min(this.times.most, (this.later.get(key)?.delay ?? this.times.offline / 2) * 2);
     this.later.set(key, { until: Date.now() + delay, delay });
     this.tell(key, `the talk ${key} could not be synced`, e);
     return delay;
@@ -356,7 +374,8 @@ export class DeviceSync {
       const deck = await statOf(join(pool.projectDir(id), DECK));
       if (deck) this.synced.setFile(id, DECK, { ...deck, file: '' });
       this.synced.change(id, { settled: done && !this.large.has(id) });
-      if (!done) this.rest.soon(this.times.soon);
+      if (done) this.complete(id);
+      else this.rest.soon(this.times.soon);
     });
   }
 
@@ -377,7 +396,7 @@ export class DeviceSync {
   private async open(id: string, session: ProjectSession): Promise<void> {
     if (!this.synced.row(id)) {
       const { start, ...talk } = await this.thread.call('begin', { text: session.authority.text });
-      this.synced.begin(id, { ...talk, account: this.options.account.id, settled: false, deletedAt: null }, start);
+      this.synced.begin(id, { ...talk, account: this.options.account.id, settled: false, sent: false, refused: null, deletedAt: null }, start);
     }
     const { id: talk, key } = this.synced.row(id)!;
     this.parts.set(id, byName(await this.found(id, () => this.thread.call('open', { project: id, id: talk, key, saved: this.synced.saved(id)! }))));
@@ -400,7 +419,7 @@ export class DeviceSync {
       if (code === 'apart' || code === 'taken' || ((status === 404 || status === 410) && !this.synced.saved(id)?.state)) this.synced.drop(id);
       else if (status === 404 || status === 410) {
         const { start, unsent } = await this.thread.call('again', { project: id });
-        if (status === 404) this.synced.begin(id, { ...row, settled: false, deletedAt: null }, start);
+        if (status === 404) this.synced.begin(id, { ...row, settled: false, sent: false, refused: null, deletedAt: null }, start);
         else {
           this.synced.drop(id);
           if (!unsent) {
@@ -605,12 +624,18 @@ export class DeviceSync {
         session.comments.onChange(() => live.parts.soon(this.times.soon));
       }
       const failed = (e: unknown) => {
-        if (!live.ended && !isClosed(e) && !isOffline(e)) this.tell(id, `the files of the talk ${id} could not be synced`, e);
+        if (live.ended || isClosed(e) || isOffline(e)) return;
+        this.refuse(id, e);
+        this.tell(id, `the files of the talk ${id} could not be synced`, e);
       };
       if (session)
         try {
-          if (await this.small(id, session, null)) live.parts.soon(this.times.soon);
+          const again = await this.small(id, session, null);
+          if (again) live.parts.soon(this.times.soon);
           big ??= this.big(id, session)
+            .then(() => {
+              if (live.ready && !again) this.complete(id);
+            })
             .catch(failed)
             .finally(() => (big = null));
         } catch (e) {
@@ -663,7 +688,7 @@ export class DeviceSync {
       files.set(DECK, { ...(await statOf(join(at, DECK)))!, file: '' });
       const own = { ...meta, themeVersion };
       this.synced.together(() => {
-        this.synced.begin(id, { id: info.id, key: info.key, account: account.id, settled: !large, deletedAt: info.deletedAt }, '');
+        this.synced.begin(id, { id: info.id, key: info.key, account: account.id, settled: !large, sent: true, refused: null, deletedAt: info.deletedAt }, '');
         this.synced.store(id, batch);
         for (const [name, file] of files) this.synced.setFile(id, name, file);
         if (comments && shared) this.synced.setBase(id, 'comments', { version: comments.version, value: shared });

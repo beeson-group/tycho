@@ -69,6 +69,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
   let started!: ServerStarted;
   let server: UtilityProcess;
   let news = (_show: boolean) => {};
+  let signInFailed = (_show: boolean) => {};
   const crashes: number[] = [];
 
   const own = (url: string) => isOwnUrl(url, started.ports);
@@ -85,6 +86,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
         if (message.name === 'memory') return cached.shortOfMemory(message.short);
         if (message.name === 'browse') return WEB.test(message.url) ? system.openExternal(message.url) : undefined;
         if (message.name === 'news') return news(message.show);
+        if (message.name === 'signInFailed') return signInFailed(message.show);
         const { id } = message;
         const answer: Promise<unknown> = message.name === 'keychain' ? system.keychain[message.call.op](message.call.text) : pages.answer(message.call);
         answer.then(
@@ -261,6 +263,10 @@ export async function startDesktop(system: System): Promise<Desktop> {
   news = (shown) => {
     if (shown) show();
     if (!cached.inFront) tell(home.webContents, { name: 'home' });
+  };
+  signInFailed = (shown) => {
+    if (shown) show();
+    tell(home.webContents, { name: 'signInFailed' });
   };
 
   const fromApp = ({ sender, senderFrame }: { sender: WebContents; senderFrame: IpcMainInvokeEvent['senderFrame'] }) =>

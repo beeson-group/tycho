@@ -1,4 +1,6 @@
 import type { Patch, Version } from '../src/session/protocol.ts';
+import { NEWER_FORMAT } from '../src/sync/protocol.ts';
+import { NewerFormat } from '../src/sync/seal.ts';
 import { SyncError } from '../src/sync/talk.ts';
 
 export type Kind = 'talk' | 'start' | 'state' | 'parts' | 'change' | 'base' | 'file';
@@ -31,9 +33,13 @@ export type Meeting = { project: string; v: Version | null; batch: Batch | null;
 export type Met = { v: Version; ops: Patch[][] | null; text: string | null; stored: boolean } | { error: string };
 export type Failed = { message: string; status?: number; code?: string };
 
-export const errorOf = ({ message, status, code }: Failed): Error => (code === undefined ? new Error(message) : new SyncError(status ?? 0, code, message));
+export const errorOf = ({ message, status, code }: Failed): Error => {
+  if (code === NEWER_FORMAT) return new NewerFormat();
+  return code === undefined ? new Error(message) : new SyncError(status ?? 0, code, message);
+};
 export const failedOf = (e: unknown): Failed => {
   const { message, status, code } = e as SyncError;
+  if (e instanceof NewerFormat) return { message, code: NEWER_FORMAT };
   return e instanceof SyncError ? { message, status, code } : { message: String(message ?? e) };
 };
 

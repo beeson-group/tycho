@@ -19,6 +19,9 @@ export type AccountOptions = {
   patience?: number;
 };
 
+export class Stopped extends Error {}
+export class Late extends Error {}
+
 const PATIENCE_MS = 10 * 60_000;
 const LEAVE_MS = 3000;
 
@@ -56,9 +59,9 @@ export class DeviceAccount {
 
   async signIn(): Promise<SignedIn> {
     const { registration, openBrowser, patience = PATIENCE_MS } = this.options;
-    this.waiting?.abort(new Error('another sign-in was started'));
+    this.waiting?.abort(new Stopped('another sign-in was started'));
     const waiting = (this.waiting = new AbortController());
-    const late = setTimeout(() => waiting.abort(new Error('the sign-in was not finished in time')), patience);
+    const late = setTimeout(() => waiting.abort(new Late('the sign-in was not finished in time')), patience);
     let tokens: Tokens | null = null;
     try {
       tokens = await tokensOf(registration, openBrowser, waiting.signal);
@@ -73,7 +76,7 @@ export class DeviceAccount {
     } catch (e) {
       this.leave();
       if (tokens) await this.removeTokens(tokens);
-      throw e;
+      throw waiting.signal.aborted ? waiting.signal.reason : e;
     } finally {
       clearTimeout(late);
       if (this.waiting === waiting) this.waiting = null;
@@ -88,7 +91,7 @@ export class DeviceAccount {
   }
 
   async close(): Promise<void> {
-    this.waiting?.abort(new Error('the app was closed'));
+    this.waiting?.abort(new Stopped('the app was closed'));
     await Promise.race([this.leaving, new Promise((done) => setTimeout(done, LEAVE_MS).unref())]);
   }
 

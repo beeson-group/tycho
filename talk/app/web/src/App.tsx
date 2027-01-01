@@ -42,11 +42,12 @@ function DesktopWindows({ desktop }: { desktop: Desktop }) {
   const [settings, setSettings] = useState(false);
   const [error, setError] = useState('');
   const run = useLatest(async (command: DesktopCommand) => {
-    if (command.name === 'home') return;
     if (command.name === 'settings') return setSettings(true);
+    if (command.name !== 'open') return;
     try {
-      const { id } = await api.openFolder(command.folder);
-      openTalk(desktop, id);
+      const { id, mark } = await api.openFolder(command.folder);
+      if (mark === 'update') desktop.showHome();
+      else openTalk(desktop, id);
     } catch (err) {
       setError(failure(err, 'The folder could not be opened'));
     }

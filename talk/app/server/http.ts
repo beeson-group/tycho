@@ -63,6 +63,7 @@ import { APP_KEY_HEADER } from './key.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { ProjectPool } from './pool.ts';
 import { SYNC_PATH } from '../../src/sync/protocol.ts';
+import type { Mark } from '../web/src/desktop-labels.ts';
 import { FileStore, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { SyncServer } from './sync.ts';
 import { listThemeVersions, previewThemeMigration, themeFiles, themeVersionOf, upgradeProjectTheme } from './themes.ts';
@@ -89,7 +90,7 @@ export type RunningAppServer = {
   close: () => Promise<void>;
 };
 
-export type DeviceAccounts = { arriving: boolean; signIn: () => void; signOut: () => Promise<void> };
+export type DeviceAccounts = { arriving: boolean; mark: (id: string) => Mark | undefined; signIn: () => void; signOut: () => Promise<void> };
 
 const JSON_MAX = 16 * 1024 * 1024;
 const ZIP_PIECE = 1024 * 1024;
@@ -690,7 +691,7 @@ export async function startAppServer(
     const owner = people.find((p) => p.id === project.ownerId);
     return {
       ...forRole(project),
-      ...(device && { folder: device.dirOf(project.id) }),
+      ...(device && { folder: device.dirOf(project.id), mark: options.account?.mark(project.id) }),
       thumbRev: thumbs.revOf(pool.projectDir(project.id), project.themeVersion),
       owner: { name: owner?.name ?? '', avatarUrl: owner?.avatarUrl },
       shared: people.length > 1,
@@ -959,7 +960,8 @@ export async function startAppServer(
 
     if (device && path === '/api/device/open' && method === 'POST') {
       const folder = readTalkFolder(String((await readJsonBody(req)).folder ?? ''));
-      writeJson(res, 200, { id: await withFileLock('opened folders', () => openFolder(device, auth.tokenHash, folder)) });
+      const id = await withFileLock('opened folders', () => openFolder(device, auth.tokenHash, folder));
+      writeJson(res, 200, { id, mark: options.account?.mark(id) });
       return;
     }
 

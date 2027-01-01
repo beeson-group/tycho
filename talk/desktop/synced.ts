@@ -1,9 +1,20 @@
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Mark } from '../app/web/src/desktop-labels.ts';
+import { FORMAT } from '../src/sync/protocol.ts';
 import { KEEP_SYNCED, type DeviceJournals } from './journal.ts';
 import type { Batch, Kind, SavedRows } from './sync-calls.ts';
 
-export type SyncedRow = { account: number; id: string; key: string; settled: boolean; deletedAt: number | null };
+export type Refused = { mark: Mark; format: number };
+export type SyncedRow = {
+  account: number;
+  id: string;
+  key: string;
+  settled: boolean;
+  sent: boolean;
+  refused: Refused | null;
+  deletedAt: number | null;
+};
 export type SyncedFile = { size: number; mtime: number; file: string };
 export type Base<T> = { version: string; value: T };
 
@@ -55,6 +66,13 @@ export class SyncedTalks {
   change(project: string, change: Partial<SyncedRow>): void {
     const row = this.row(project);
     if (row && Object.entries(change).some(([name, value]) => row[name as keyof SyncedRow] !== value)) this.keep(project, 'talk', '', { ...row, ...change });
+  }
+
+  mark(project: string, account: number | undefined): Mark | undefined {
+    const row = this.row(project);
+    if (!row || row.account !== account) return 'device';
+    if (row.refused && row.refused.format >= FORMAT) return row.refused.mark;
+    return row.sent ? undefined : 'device';
   }
 
   begin(project: string, row: SyncedRow, start: string): void {

@@ -1603,11 +1603,35 @@ button:focus-visible > .home-logo .home {
 }
 
 .cap .meta {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   height: 20px;
   color: var(--muted);
   font-size: 13px;
   line-height: 20px;
+}
+
+.cap .meta .result {
+  font-size: inherit;
+}
+
+.device-mark {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: -3px;
+  padding: 3px;
+  pointer-events: auto;
+}
+
+.device-mark .icon {
+  width: 100%;
+  height: 100%;
+}
+
+.device-mark:is([data-mark="full"], [data-mark="update"]) .icon {
+  color: var(--guide);
 }
 
 .tile .more {

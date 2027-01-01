@@ -1,9 +1,11 @@
 import { join } from 'node:path';
+import type { Mark } from '../app/web/src/desktop-labels.ts';
 import type { DeviceServer } from '../app/server/device-server.ts';
 import type { SyncAccount } from '../src/sync/talk.ts';
-import { DeviceAccount, type AccountOptions } from './account.ts';
+import { DeviceAccount, Late, Stopped, type AccountOptions } from './account.ts';
 import type { DeviceJournals } from './journal.ts';
 import { DeviceSync, TIMES } from './sync.ts';
+import { SyncedTalks } from './synced.ts';
 
 export type SyncingOptions = Omit<AccountOptions, 'file'> & {
   dataDir: string;
@@ -11,6 +13,7 @@ export type SyncingOptions = Omit<AccountOptions, 'file'> & {
   journals: DeviceJournals;
   onNews: () => void;
   onSignedIn: () => void;
+  onSignInFailed: (show: boolean) => void;
   times?: Partial<typeof TIMES>;
 };
 
@@ -19,6 +22,7 @@ const NEWS_MS = 1000;
 export class Syncing {
   private readonly options: SyncingOptions;
   private readonly account: DeviceAccount;
+  private readonly synced: SyncedTalks;
   private server: DeviceServer | null = null;
   private sync: DeviceSync | null = null;
   private turn: Promise<void> = Promise.resolve();
@@ -30,12 +34,17 @@ export class Syncing {
 
   constructor(options: SyncingOptions) {
     this.options = options;
+    this.synced = new SyncedTalks(options.journals, join(options.dataDir, 'synced'));
     this.account = new DeviceAccount({ ...options, file: join(options.dataDir, 'account') });
     this.account.onChange = () => this.change();
   }
 
   get arriving(): boolean {
     return this.sync ? this.sync.arriving : this.server?.store.deviceAccount() !== undefined;
+  }
+
+  mark(id: string): Mark | undefined {
+    return this.synced.mark(id, this.server?.store.deviceAccount());
   }
 
   start(server: DeviceServer): Promise<void> {
@@ -47,7 +56,10 @@ export class Syncing {
     if (this.account.current) return;
     this.account.signIn().then(
       () => this.options.onSignedIn(),
-      (e: Error) => this.options.log(`the sign-in was not finished: ${e.message}`),
+      (e: Error) => {
+        this.options.log(`the sign-in was not finished: ${e.message}`);
+        if (!(e instanceof Stopped)) this.options.onSignInFailed(!(e instanceof Late));
+      },
     );
   }
 
@@ -82,7 +94,7 @@ export class Syncing {
     const { dataDir, journals, log } = this.options;
     const times = { ...TIMES, ...this.options.times };
     this.sync = new DeviceSync({
-      ...{ account, person, dataDir, store, device, pool: running.pool, journals, log, times },
+      ...{ account, person, dataDir, store, device, pool: running.pool, journals, synced: this.synced, log, times },
       onNews: () => this.tell(),
       onSynced: () => void (this.wait = 0),
       onEnd: () => {

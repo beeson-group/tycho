@@ -7,7 +7,11 @@ export const LABELS = {
   moveTo: 'Move To…',
   openFolder: 'Open Folder…',
   signIn: 'Sign In…',
+  signInFailed: 'Sign in failed',
 } as const;
+
+export const MARKS = { device: 'Saved to device', full: 'Storage Full', update: 'Update Required' } as const;
+export type Mark = keyof typeof MARKS;
 
 export const SHOW_PLACE = 'window';
 

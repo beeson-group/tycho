@@ -52,6 +52,7 @@ function syncingIn(dataDir: string, name: string): Syncing | null {
     openBrowser: (url) => port.postMessage({ name: 'browse', url }),
     onNews: () => port.postMessage({ name: 'news', show: false }),
     onSignedIn: () => port.postMessage({ name: 'news', show: true }),
+    onSignInFailed: (show) => port.postMessage({ name: 'signInFailed', show }),
   });
 }
 

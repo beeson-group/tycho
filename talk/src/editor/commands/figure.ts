@@ -1,7 +1,6 @@
 import type { App } from '../app.ts';
 import type { Command } from '../commands.ts';
-import { CONTAINER, pictureSize, twinOf } from '../canvas/hit.ts';
-import { placeOf, record, withCorners, writePlace } from '../canvas/drag.ts';
+import { CONTAINER, twinOf } from '../canvas/hit.ts';
 import type { TagEdit } from '../tags.ts';
 import { placeCaret } from '../text/typing.ts';
 import { startOnClick } from './steps.ts';
@@ -71,19 +70,6 @@ const takenCaption = new WeakMap<Element, string>();
 
 function setTag(app: App, el: Element, edit: TagEdit, label: string): void {
   app.doc.setTag(el, edit, label);
-}
-
-function fitToPicture(app: App, el: Element): void {
-  const style = app.doc.tagState(el).style;
-  if (placeOf(el).width !== null || style['clip-path'] || style.scale || getComputedStyle(el).objectFit !== 'contain') return;
-  const p = pictureSize(el);
-  const box = el as HTMLElement;
-  if (p.w > box.offsetWidth - 0.5 && p.h > box.offsetHeight - 0.5) return;
-  record(app, 'oval', withCorners(app, [el], () => {
-    const from = placeOf(el);
-    writePlace(app, el, { ...from, width: p.w });
-    return [{ el, from, to: placeOf(el) }];
-  }));
 }
 
 function switchOf(id: string, label: string, target: (app: App) => Element | null, isOn: (el: Element) => boolean, edit: (on: boolean) => TagEdit, menu?: Command['menu']): Command {
@@ -195,23 +181,6 @@ export function commands(): Command[] {
         if (!el) return;
         const edit = { attrs: { alt: el.getAttribute('alt') === '' ? null : '' } };
         for (const m of [el, twinOf(app, el)]) if (m) setTag(app, m, edit, 'decorative');
-      },
-    },
-    switchOf('figure.whiteFigure', 'White Figure', imageOf, (el) => el.classList.contains('white-figure'), (on) => ({ classes: { 'white-figure': on } }), imageMenu(20)),
-    {
-      ...switchOf('figure.oval', 'Oval', imageOf, (el) => el.classList.contains('oval'), () => ({}), imageMenu(22)),
-      run: (app, arg) => {
-        const el = given(arg) ?? imageOf(app);
-        if (!el) return;
-        const on = !el.classList.contains('oval');
-        if (on) fitToPicture(app, el);
-        for (const m of [el, twinOf(app, el)]) {
-          if (!m) continue;
-          const edit: TagEdit = { classes: { oval: on } };
-          const inset = /^inset\((-?[\d.]+%)( round 50%)?\)$/.exec(app.doc.tagState(m).style['clip-path'] ?? '');
-          if (inset) edit.style = { 'clip-path': `inset(${inset[1]}${on ? ' round 50%' : ''})` };
-          setTag(app, m, edit, 'oval');
-        }
       },
     },
     switchOf('figure.invert', 'Invert in Dark Mode', (app) => invertible(app, imageOf(app)), (el) => el.classList.contains('invert'), (on) => ({ classes: { invert: on } }), imageMenu(21)),

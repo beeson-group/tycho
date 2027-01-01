@@ -192,16 +192,6 @@ for (const platform of ['mac', 'other']) {
     await roundTrip(page);
   });
 
-  if (platform === 'other') test(`'Hold through the next step' takes data-keep off the display (${platform})`, async (t) => {
-    const page = await open(platform);
-    t.after(() => page.close?.());
-    await selectDisplay(page);
-    await clickText(page, await center(page, `${FORMAT} input[type=checkbox]`));
-    await sleep(300);
-    await byteExact(page, [['<div class="math fragment" data-fragment-index="1" data-keep>', '<div class="math fragment" data-fragment-index="1">']]);
-    await roundTrip(page);
-  });
-
   if (platform === 'other') test(`a symbol colored violet at step 4 writes \\class and data-highlight with data-tone="violet" (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());

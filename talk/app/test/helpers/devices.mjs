@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -26,6 +27,7 @@ export const FAST = {
   again: 100,
 };
 export const read = (path) => readFileSync(path, 'utf8');
+export const copied = (from, to) => execFileSync('cp', ['-a', from, to]);
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 export async function until(read, what, ms = 120_000) {

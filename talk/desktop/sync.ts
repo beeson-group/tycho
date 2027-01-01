@@ -158,7 +158,8 @@ export class DeviceSync {
   }
 
   start(): void {
-    const { pool, store, account } = this.options;
+    const { pool, store, account, journals } = this.options;
+    for (const id of journals.unwritten()) this.synced.change(id, { settled: false });
     rmSync(this.arrivals, { recursive: true, force: true });
     void this.thread.call('signIn', { url: account.url, session: account.session, key: account.key.text }).catch(() => {});
     this.off = [pool.onOpen((id) => this.follow(id)), pool.onEdit((id) => this.edited(id)), pool.onEvict((id) => this.live.get(id)?.end())];

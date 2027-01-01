@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { personIdOf } from '../../src/edit/people.ts';
 import { PersonKey } from '../../src/sync/seal.ts';
-import { devicesOf, pair, read, rowsOf, type, until } from './helpers/devices.mjs';
+import { copied, devicesOf, pair, read, rowsOf, type, until } from './helpers/devices.mjs';
 import { CHANGES, changing, wordsIn } from './helpers/large.mjs';
 import { count, rows, syncServer } from './helpers/sync.mjs';
 
@@ -89,7 +89,7 @@ test('a device that is killed again and again while two people write loses no wo
       if (i > round) await until(() => there.authority.text.includes(` a${round}.${i - round - 1}`), 'the words before');
     }
     const copy = join(root, 'copy');
-    cpSync(device.dataDir, copy, { recursive: true });
+    copied(device.dataDir, copy);
     await device.close();
     rmSync(device.dataDir, { recursive: true });
     renameSync(copy, device.dataDir);
@@ -287,7 +287,7 @@ test('a device that ends while a change of the server enters a talk gets the cha
   const copy = join(root, 'copy');
   const { submit } = there.authority;
   t.mock.method(there.authority, 'submit', function (...given) {
-    if (!existsSync(copy)) cpSync(b.dataDir, copy, { recursive: true });
+    if (!existsSync(copy)) copied(b.dataDir, copy);
     return submit.apply(this, given);
   });
   type(here, ' second');

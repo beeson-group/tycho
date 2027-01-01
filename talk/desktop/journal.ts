@@ -184,6 +184,10 @@ export class DeviceJournals implements EditJournals {
     rmSync(join(this.dir, file), { force: true });
   }
 
+  unwritten(): string[] {
+    return (this.run('SELECT project FROM bases') as { project: string }[]).map(({ project }) => project);
+  }
+
   of(projectId: string): EditJournal {
     return new DeviceJournal(this, projectId);
   }

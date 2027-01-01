@@ -362,7 +362,6 @@ export class SyncServer {
   }
 
   private async inTurn<T>(network: string, account: AccountRow | undefined, check: () => Promise<T>): Promise<T> {
-    this.budgetOf(network, account);
     if (this.checking < CHECKS_AT_ONCE) this.checking++;
     else await new Promise<void>((begin) => this.nextChecks.push(begin));
     try {

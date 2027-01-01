@@ -199,7 +199,7 @@ export class SyncTalk {
         await this.account.request('POST', `talks/${this.id}/changes?client=${device!.client}&seq=${flight.seq}&base=${base}`, box);
       } catch (e) {
         if (!(e instanceof SyncError) || e.status !== 409) throw e;
-        if (e.code === 'stale') flight.answer = 'late';
+        flight.answer = 'late';
         return false;
       }
       flight.answer = 'stored';
@@ -216,10 +216,10 @@ export class SyncTalk {
     if (this.version !== asked) return;
     if (!feed.follows || parts.some((part) => this.differs(this.known.get(part.id), part, feed.past))) return this.alone(() => this.load());
     const patches = device.follow(changes, nOf(feed));
-    if (answered && answered === device.flight && !feed.more) device.sendAgain();
+    if (answered && answered === device.flight) device.sendAgain();
     this.own = changes.filter(({ client }) => client === device.client).at(-1)?.n ?? this.own;
-    const { upto, sum, version } = parts.find(({ id }) => id === feed.deck) ?? {};
-    if (sum !== undefined && version !== this.known.get(feed.deck)?.version) device.order.isDoubted ||= (device.order.sumAt(upto!) ?? sum) !== sum;
+    const { upto, sum } = parts.find(({ id }) => id === feed.deck) ?? {};
+    if (sum !== undefined) device.order.isDoubted ||= (device.order.sumAt(upto!) ?? sum) !== sum;
     for (const part of parts) this.take(part);
     this.arrived(feed, changes, patches);
     if (device.order.isDoubted && Date.now() - this.reloaded >= RELOAD_AFTER) {

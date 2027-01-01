@@ -278,6 +278,21 @@ test('an edit of a device that was far behind stays in its line when most of the
   assert.deepEqual(ann.asides, []);
 });
 
+test('a text is set aside once when several of its edits conflict with what was received', () => {
+  const talk = new Talk(DECK, 'ann', 'ben');
+  const [ann, ben] = talk.devices;
+  for (const i of [0, 1, 2]) {
+    ann.edit(ann.text.replace(`Words of slide ${i}`, `Words of Ann ${i}`));
+    ben.edit(ben.text.replace(`Words of slide ${i}`, `Words of Ben ${i}`));
+    talk.send(ben);
+    talk.receive(ben);
+  }
+  const mine = ann.text;
+  talk.receive(ann);
+  assert.equal(ann.text, ben.text);
+  assert.deepEqual(ann.asides, [{ base: DECK, mine }]);
+});
+
 test('nothing is set aside when two people make the same edit, or remove words of a slide that is gone', () => {
   const talk = new Talk(DECK, 'ann', 'ben');
   const [ann, ben] = talk.devices;

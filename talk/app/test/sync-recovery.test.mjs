@@ -187,6 +187,83 @@ test('a change whose base is more than 1000 changes old is refused, and the othe
   for (const talk of [first, second, await ben.open(first.id)]) assert.equal(talk.text, DECK.replace('.</p>', `${'+'.repeat(1001)}.</p>`));
 });
 
+test('a device that doubts its text does not rewrite the talk before it has loaded it again', async (t) => {
+  const { server, ann, first, second } = await shared(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  second.foldAfter = 1;
+  for (let i = 0; i < 2; i++) {
+    await postChange(ann, first, { sum: '3-00000000', patches: addAt(DECK, ` w${i}`) });
+    await second.receive();
+  }
+  const rewritten = async (words) => {
+    replaceWords(second, 1, words);
+    await settle(second, first);
+    return rows(server, 'SELECT upto FROM talks')[0].upto > 0;
+  };
+  assert.equal(await rewritten('Words in the same minute'), false);
+  t.mock.timers.tick(MINUTE);
+  await settle(second, first);
+  second.edit(second.text.replace('in the same minute', 'of slide 1'));
+  assert.equal(await rewritten('Words of the next minute'), true);
+  same(['Words of the next minute'], first, second);
+});
+
+test('a talk is rewritten by the device that made the last change, and not by one that only receives', async (t) => {
+  const [a, b] = [connection(), connection()];
+  const { first, second } = await shared(t, { ann: a, ben: b });
+  for (const talk of [first, second]) talk.foldAfter = 1;
+  const written = ({ asked }) => asked.filter((path) => path.startsWith('PUT pieces/')).length;
+  const before = [a, b].map(written);
+  for (let i = 0; i < 4; i++) {
+    replaceWords(first, i, `Words of Ann ${i}`);
+    await first.send();
+    await second.sync();
+    await first.sync();
+  }
+  assert.deepEqual([written(a) - before[0], written(b) - before[1]], [4, 0]);
+});
+
+test('a change is posted once while the changes of others are received', async (t) => {
+  const a = connection();
+  const { ann, first, second } = await shared(t, { ann: a });
+  const { fetch } = ann;
+  const [held, released] = [Promise.withResolvers(), Promise.withResolvers()];
+  ann.fetch = async (url, init) => {
+    const answer = await fetch(url, init);
+    if (!url.includes('&wait=')) return answer;
+    held.resolve();
+    await released.promise;
+    return answer;
+  };
+  replaceWords(second, 0, 'Words of Ben');
+  await second.sync();
+  const received = first.receive();
+  await held.promise;
+  replaceWords(first, 1, 'Words of Ann');
+  await first.send();
+  released.resolve();
+  await received;
+  await settle(first, second);
+  same(['Words of Ann', 'Words of Ben'], first, second);
+  assert.equal(a.asked.filter((path) => path.startsWith('POST changes')).length, 1);
+});
+
+test('a change that did not reach the server is sent as it was, after the changes of others were received', async (t) => {
+  const { server, ann, first, second } = await shared(t);
+  const { fetch } = ann;
+  ann.fetch = (url, init) => (init.method === 'POST' ? Promise.reject(new TypeError('fetch failed')) : fetch(url, init));
+  replaceWords(first, 0, 'Words of Ann');
+  await assert.rejects(first.send(), /fetch failed/);
+  ann.fetch = fetch;
+  replaceWords(second, 1, 'Words of Ben');
+  await second.sync();
+  await first.receive();
+  await settle(first, second);
+  same(['Words of Ann', 'Words of Ben'], first, second);
+  const [ben, mine, ...others] = rows(server, 'SELECT base FROM changes ORDER BY n');
+  assert.deepEqual([mine.base, others], [ben.base, []]);
+});
+
 test('a server that names another part as the deck does not change the text of a device', async (t) => {
   const { server, ann, first } = await shared(t);
   await first.write('comments', bytes(`[]\n${DECK.replace('Words of slide 0', 'Words of another part')}`));

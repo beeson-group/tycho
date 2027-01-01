@@ -328,20 +328,24 @@ export function install(app: App): void {
       });
       clearTimeout(settling);
       settling = window.setTimeout(settleZoom, 200);
-    } else if (el.classList.contains('zoomed') ? t?.closest('.reveal') : el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight) {
+    } else if (el.classList.contains('zoomed') ? t?.closest('.reveal, .beeson-cursor-shield') : el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight) {
       ev.preventDefault();
       if (ev.shiftKey && !dx) [dx, dy] = [dy, 0];
       el.scrollLeft += dx;
       el.scrollTop += dy;
     }
   };
-  const inCanvas = (ev: Event) => ev.target instanceof Element && !!ev.target.closest('.reveal:not(.beeson-peek), .beeson-edit-canvas') && !ev.target.closest('aside.notes');
+  type Gesture = Event & { scale: number; clientX: number; clientY: number };
+  const overCanvas = (ev: { clientX: number; clientY: number }) => {
+    const v = viewport();
+    return ev.clientX >= v.left && ev.clientX < v.right && ev.clientY >= v.top && ev.clientY < v.bottom;
+  };
+  const inCanvas = (ev: WheelEvent | Gesture) => ev.target instanceof Element && (ev.target.matches('.beeson-cursor-shield') ? overCanvas(ev) : !!ev.target.closest('.reveal:not(.beeson-peek), .beeson-edit-canvas') && !ev.target.closest('aside.notes'));
   window.addEventListener('wheel', (ev) => {
     if (inCanvas(ev)) onWheel(ev);
   }, { passive: false });
-  type Gesture = Event & { scale: number; clientX: number; clientY: number };
   window.addEventListener('gesturestart', (ev) => {
-    if (!inCanvas(ev)) return;
+    if (!inCanvas(ev as Gesture)) return;
     ev.preventDefault();
     pinch = zoom ?? fitScale();
   }, { passive: false });

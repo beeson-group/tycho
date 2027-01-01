@@ -22,7 +22,7 @@ html.beeson-editor body > .beeson-edit-pane { display: none; }
 html.beeson-editor.beeson-notes body > .beeson-edit-pane { display: block; }
 html.beeson-editor .beeson-edit-resize { position: fixed; left: var(--ed-nav-col); right: var(--ed-insp-col); height: 8px; z-index: 56; display: none; cursor: row-resize; touch-action: none; }
 html.beeson-editor.beeson-notes .beeson-edit-resize { display: block; }
-html.beeson-resizing-rows, html.beeson-resizing-rows * { cursor: row-resize !important; user-select: none !important; }
+html.beeson-resizing-rows .beeson-cursor-shield { display: block; cursor: row-resize; }
 html.beeson-editor .beeson-edit-resize::after { content: ''; position: absolute; left: 50%; top: 2px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--ed-faint); opacity: 0.6; }
 html.beeson-editor .beeson-edit-resize:hover::after, html.beeson-editor .beeson-edit-resize.dragging::after, html.beeson-editor .beeson-edit-resize:focus-visible::after { opacity: 1; background: var(--ed-muted); }
 html.beeson-editor .beeson-edit-resize:hover, html.beeson-editor .beeson-edit-resize.dragging, html.beeson-editor .beeson-edit-resize:focus-visible { outline: none; background: linear-gradient(transparent 3px, color-mix(in srgb, var(--ed-select) 55%, transparent) 3px 5px, transparent 5px); }

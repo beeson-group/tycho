@@ -509,7 +509,7 @@ ${P} .foot { margin: 0; padding: 8px 12px 10px; border-top: 1px solid var(--ed-l
 .beeson-steps-ghost .body { display: flex; flex-direction: column; min-width: 0; }
 .beeson-steps-ghost .text, .beeson-steps-ghost .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .beeson-steps-ghost .meta { color: var(--ed-muted); font-size: 11px; }
-html.beeson-dragging-step, html.beeson-dragging-step * { cursor: grabbing !important; }
+html.beeson-dragging-step .beeson-cursor-shield { display: block; cursor: grabbing; }
 .beeson-badges { position: fixed; inset: 0; z-index: 52; pointer-events: none; }
 .beeson-badge { position: absolute; transform: translate(-50%, -50%); min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 5px; background: #b8470c; color: #fff; font: 600 12px/18px var(--ed-font, system-ui, sans-serif); font-variant-numeric: tabular-nums; text-align: center; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
 .beeson-badge.on { background: var(--ed-select, #8a2be2); }

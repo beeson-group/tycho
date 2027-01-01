@@ -113,8 +113,8 @@ class Person {
   }
 
   removeSlide() {
-    const slides = slidesOf(this.talk.text);
-    if (slides.length < 3) return '';
+    const slides = slidesOf(this.talk.text).filter(({ start, end }) => !this.talk.text.slice(start, end).includes('<h2>Slide 0</h2>'));
+    if (slides.length < 2) return '';
     const slide = slides[this.r.int(slides.length)];
     const text = this.talk.text.slice(slide.start, slide.end);
     this.change([{ start: slide.start, end: slide.end, text: '' }]);
@@ -135,6 +135,7 @@ class Person {
   moveSlide() {
     const { r, talk } = this;
     const slides = slidesOf(talk.text);
+    if (slides.length < 2) return;
     const slide = slides[r.int(slides.length)];
     const left = without(talk.text, slide);
     const at = slidesOf(left)[r.int(slides.length - 1)].start;

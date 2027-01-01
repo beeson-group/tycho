@@ -325,7 +325,9 @@ describe('the transition of the camera switch', () => {
     const t = panel({ kind: '2d' }, (scene) => scene.panels.main!.layers.push({ kind: 'label', text: 'A', at: { point: [5, 0.5, 0] } }));
     const cameras: THREE.Camera[] = [];
     const record = { render: (_: THREE.Object3D, camera: THREE.Camera) => void cameras.push(camera) };
-    const gl = new Proxy(record, { get: (target, key) => (key === 'render' ? target.render : () => undefined) });
+    const gl = new Proxy(record, {
+      get: (target, key) => (key === 'render' ? target.render : () => (key === 'getContext' ? { flush: () => undefined } : undefined)),
+    });
     let asked = 0;
     Object.assign(t.stage, {
       gl,

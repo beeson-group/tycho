@@ -17,7 +17,7 @@ function panel() {
   ];
   const data = new MemoryStore().add('off', [0, 2], 'uint32').add('pos', positions).add('time', [0, 1]);
   const ctx = { scene, geometry: new GeometryCache(scene, data), shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() };
-  const gl = new Proxy({}, { get: () => () => undefined });
+  const gl = new Proxy({}, { get: (_, key) => () => (key === 'getContext' ? { flush: () => undefined } : undefined) });
   const stage = Object.assign(Object.create(PanelAreaRenderer.prototype), {
     ctx,
     gl,

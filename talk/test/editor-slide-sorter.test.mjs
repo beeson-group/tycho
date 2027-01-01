@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
+import { open, TALK } from './helpers/client.mjs';
 import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, selectFigure, type } from './helpers/editor.mjs';
+import { managed } from './helpers/managed.mjs';
 import { lineText } from '../src/editor/commands/line.ts';
 
 describe('the close and keys of Slide Sorter', () => {
@@ -149,10 +151,10 @@ describe('the close and keys of Slide Sorter', () => {
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`a value typed into the Zoom dialog replaces the value shown (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: 'test/pages/editor-r16-4.html' });
-      await click(page, '.beeson-edit-bottom .percent');
+      await choose(page, 'View', 'Zoom');
       await sleep(100);
       const at = await itemAt(page, 'Zoom…');
-      assert.ok(at, 'the zoom menu of the status bar does not have Zoom…');
+      assert.ok(at, 'the menu View > Zoom does not have Zoom…');
       await clickText(page, at);
       await page.waitFor(`document.activeElement?.name === 'percent'`);
       assert.match(await page.evaluate('document.activeElement.value'), /^\d+$/);
@@ -769,4 +771,17 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       assert.deepEqual(page.errors, []);
     });
   }
+});
+
+test('the tiles of the Slide Sorter display their slides when it is first opened after the deferred scripts of a session are loaded', { timeout: 120_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const { edit } = await managed(t, TALK);
+  const page = await open(browser, edit, { script: `document.addEventListener('beeson:ready', () => { window.__deckReady = true; });` });
+  await page.waitFor('window.__deckReady', 30_000);
+  assert.equal(await page.evaluate(`'__slidesDefer' in window`), true, 'the scripts of the session are not deferred, and the case is not checked');
+  await page.evaluate(`window.BeesonEditor.exec('view.lightTable').then(() => true)`);
+  const headings = `[...document.querySelectorAll('.beeson-edit-sorter .tile .pic')].map((pic) => pic.shadowRoot?.querySelector('h2')?.textContent ?? null)`;
+  await page.waitFor(`${headings}.every(Boolean)`, 5000).catch(() => {});
+  assert.deepEqual(await page.evaluate(headings), ['One', 'Two']);
 });

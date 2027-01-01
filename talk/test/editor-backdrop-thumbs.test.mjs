@@ -146,15 +146,17 @@ test('a thumbnail that is due while its slide is hidden in the show displays its
   assert.deepEqual(page.errors, []);
 });
 
-test('the backdrop of a slide that was never shown fills its box in a tile of the slide sorter, whose styles are loaded after the tile is made', { timeout: 300000 }, async (t) => {
+test('the backdrop of a slide that was never shown is drawn for the largest tile of the slide sorter, whose styles are loaded after the tile is made', { timeout: 300000 }, async (t) => {
   const page = await editorPage(browser, { query: 'edit&still&theme=dark', clear: true });
   t.after(() => page.close().catch(() => {}));
   const tile = (i) => `(() => {
-    const el = document.querySelectorAll('.beeson-edit-sorter .tile .pic')[${i}]?.shadowRoot?.querySelector('.beeson-thumb .backdrop');
+    const pic = document.querySelectorAll('.beeson-edit-sorter .tile .pic')[${i}];
+    const el = pic?.shadowRoot?.querySelector('.beeson-thumb .backdrop');
     const canvas = el?.querySelector('canvas.orbits-base');
     if (!canvas) return null;
     const r = el.getBoundingClientRect();
-    return { box: [Math.round(r.width * devicePixelRatio), Math.round(r.height * devicePixelRatio)], buffer: [canvas.width, canvas.height], ...${INK}(canvas) };
+    const k = (360 / pic.getBoundingClientRect().width) * devicePixelRatio;
+    return { box: [Math.round(r.width * k), Math.round(r.height * k)], buffer: [canvas.width, canvas.height], ...${INK}(canvas) };
   })()`;
   const far = await page.evaluate(`${SLIDES}.map((s, i) => (s.querySelector('.backdrop > canvas.orbits-base:not([width])') ? i : -1)).filter((i) => i >= 0)`);
   assert.ok(far.length > 0, 'every backdrop is drawn on its slide, and the case is not checked');

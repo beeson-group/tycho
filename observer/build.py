@@ -483,8 +483,9 @@ def hero(out: Path) -> None:
 
 
 def catalog(out: Path, *, sample: bool = False) -> None:
-    if not sample and not CATALOG_INPUT.is_file():
-        raise Skipped(f"{CATALOG_INPUT} does not exist. Download it with --fetch")
+    missing = [entry.path for entry in INPUTS if entry.path.is_relative_to(CATALOG) and not entry.path.is_file()]
+    if not sample and missing:
+        raise Skipped(f"{missing[0]} does not exist. Download it with --fetch")
     folder = out / "catalog"
     if sample:
         shutil.copytree(CATALOG_FIXTURE, folder)

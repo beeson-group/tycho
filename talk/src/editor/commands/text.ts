@@ -1,4 +1,4 @@
-import { EDITOR_GLYPHS } from '../../../../web/src/runtime/icons.ts';
+import { EDITOR_GLYPHS, ICON_LINE_WIDTH } from '../../../../web/src/runtime/icons.ts';
 import type { App, Region } from '../app.ts';
 import type { Command } from '../commands.ts';
 import * as textElements from '../text/elements.ts';
@@ -48,7 +48,7 @@ const CASE_LABELS: [inline.Case, string][] = [['sentence', 'Sentence case.'], ['
 
 const BRUSH = (() => {
   const strokes = [...EDITOR_GLYPHS.brush.d.map((d) => `<path d='${d}' transform='translate(4 2) scale(.66)'/>`), "<path d='M1.5 1.5v6'/>"].join('');
-  return `<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke-linecap='round' stroke-linejoin='round'><g stroke='white' stroke-width='4'>${strokes}</g><g stroke='black' stroke-width='2'>${strokes}</g></svg>`;
+  return `<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20' fill='none' stroke-linecap='round' stroke-linejoin='round'><g stroke='white' stroke-width='${ICON_LINE_WIDTH + 2}'>${strokes}</g><g stroke='black' stroke-width='${ICON_LINE_WIDTH}'>${strokes}</g></svg>`;
 })();
 const CSS = `
 html.beeson-painting .reveal .slides, html.beeson-painting .reveal .slides * { cursor: url("data:image/svg+xml,${encodeURIComponent(BRUSH)}") 2 2, copy !important; }

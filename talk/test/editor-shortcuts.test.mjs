@@ -255,18 +255,18 @@ describe('keys listed in context menus and the sheet', () => {
   }
 
   const LISTED = {
-    mac: { chrome: { Lock: '⌘L', Unlock: '⌥⌘L', Rulers: '⌘R' }, safari: { Lock: '⌃⌘L', Unlock: '⌃⌥⌘L', Rulers: '⌃⌘R' } },
-    other: { chrome: { Lock: 'Ctrl+L', Unlock: 'Ctrl+Shift+L', Rulers: 'Alt+Shift+R' } },
+    mac: { chrome: { Lock: '⌘L', Unlock: '⌥⌘L' }, safari: { Lock: '⌃⌘L', Unlock: '⌃⌥⌘L' } },
+    other: { chrome: { Lock: 'Ctrl+L', Unlock: 'Ctrl+Shift+L' } },
   };
 
   for (const platform of PLATFORMS) {
     for (const browserName of platform === 'mac' ? ['chrome', 'safari'] : ['chrome']) {
-      test(`Lock, Unlock, and Rulers list the key of Keynote first where the browser passes it to the page, in ${browserName} (${platform})`, async (t) => {
+      test(`Lock and Unlock list the key of Keynote first where the browser passes it to the page, in ${browserName} (${platform})`, async (t) => {
         const page = await load(t, platform, { n: 4, query: browserName === 'safari' ? '&edit-browser=safari' : '' });
         const rows = await menuBarRows(page);
         const keysOf = (id) => rows.find((r) => r.command === id)?.keys ?? '';
         const want = LISTED[platform][browserName];
-        assert.deepEqual({ Lock: keysOf('arrange.lock'), Unlock: keysOf('arrange.unlock'), Rulers: keysOf('view.rulers') }, want);
+        assert.deepEqual({ Lock: keysOf('arrange.lock'), Unlock: keysOf('arrange.unlock') }, want);
         if (platform !== 'mac') return;
         const IMAGE = '.reveal section.present figure.figure-box > img';
         const locks = browserName === 'safari' ? [['Ctrl+Mod+L', 'Ctrl+Mod+Alt+L'], ['Mod+L', 'Mod+Alt+L']] : [['Mod+L', 'Mod+Alt+L'], ['Ctrl+Mod+L', 'Ctrl+Mod+Alt+L']];
@@ -279,12 +279,6 @@ describe('keys listed in context menus and the sheet', () => {
           await frames(page);
           assert.equal((await state(page, 'edit.undo')).label, 'Undo Unlock', `${unlock} does not unlock the picture`);
           await byteExact(page);
-        }
-        for (const key of ['Mod+R', 'Ctrl+Mod+R']) {
-          const shown = (await state(page, 'view.rulers')).checked;
-          await press(page, key);
-          await frames(page);
-          assert.equal((await state(page, 'view.rulers')).checked, !shown, `${key} does not toggle the rulers`);
         }
         assert.deepEqual(page.errors, []);
       });

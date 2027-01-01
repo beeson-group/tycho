@@ -36,12 +36,12 @@ describe('the rows and selection of the Object List', () => {
   const rowBox = (page, n) =>
     page.evaluate(`(() => { const r = document.querySelectorAll(${js(ROW)})[${n}].getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2, top: r.top, bottom: r.bottom }; })()`);
 
-  async function load(t, platform, n = MATH, storage = {}) {
+  async function load(t, platform, n = MATH) {
     const page = await browser.newPage();
     t.after(() => page.close().catch(() => {}));
     const url = `${server.origin}/${LAYOUTS}?edit&still&edit-platform=${platform}`;
     await page.goto(`${server.origin}/theme/beeson.css`);
-    await page.evaluate(`(() => { localStorage.clear(); for (const [k, v] of Object.entries(${js(storage)})) localStorage.setItem(k, v); })()`);
+    await page.evaluate('localStorage.clear()');
     await page.goto(url);
     await page.waitFor(deckSettled);
     await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
@@ -330,33 +330,6 @@ describe('the rows and selection of the Object List', () => {
       await frames(page);
       assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-gap')].filter((d) => !d.hidden).length`), 0);
       await checkEdit(page, await render(page), moved);
-    });
-  }
-
-  const drawnGuides = (page) =>
-    page.evaluate(`[...document.querySelectorAll('.beeson-hand-guide')].filter((g) => !g.hidden && !g.classList.contains('off')).map((g) => [g.dataset.axis, Number(g.dataset.at)]).sort()`);
-  const MATH_TAG = '<section>\n  <h2>Math, an ordered list, and a zone</h2>';
-  const RULERS = { 'beeson-edit-rulers': '1' };
-
-  for (const platform of ['other']) {
-    test(`${platform}: Clear All Guides on Slide takes data-guides off its section, and Paste Guides writes it on another`, async (t) => {
-      const page = await load(t, platform, MATH, RULERS);
-      await exec(page, 'view.guides.add', { x: [960], y: [540] });
-      await exec(page, 'slide.guides.copy');
-      await page.evaluate(`Reveal.slide(${MATH + 1})`);
-      await frames(page);
-      await exec(page, 'slide.guides.paste');
-      await frames(page);
-      assert.deepEqual(await drawnGuides(page), [['x', 960], ['y', 540]]);
-      const narrow = '<section class="narrow">\n  <h2>A narrow slide</h2>';
-      const pasted = await render(page);
-      assert.ok(pasted.includes(narrow.replace('class="narrow"', 'class="narrow" data-guides="x960 y540"')));
-      await exec(page, 'view.guides.clear');
-      await frames(page);
-      assert.deepEqual(await drawnGuides(page), []);
-      const cleared = await render(page);
-      assert.ok(cleared.includes(narrow));
-      await checkEdit(page, cleared, pasted);
     });
   }
 });

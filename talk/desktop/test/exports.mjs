@@ -7,7 +7,8 @@ import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { deliver } from '../../app/server/deliver.ts';
 import { startDeviceServer } from '../../app/server/device-server.ts';
-import { launch } from '../../scripts/chrome.mjs';
+import { recordAnimation } from '../../scripts/animations.mjs';
+import { deckUrl, launch, printView } from '../../scripts/chrome.mjs';
 import { decodePng } from '../../test/helpers/png.mjs';
 import { unzip } from '../../test/helpers/pptx.mjs';
 import { SMALL } from '../../test/helpers/small.mjs';
@@ -22,6 +23,8 @@ const BLOCKS = { across: 64, down: 36 };
 const FAR = 24;
 const PLACE = /(?<=\b(?:x|y|cx|cy)=")\d+/g;
 const ONE_PIXEL = 6350;
+const RECORDED_PARTS = 20;
+const GROWTH_MB = 300;
 const SHOWN_PAGES = [0, 2, 9, 20, 33, 47];
 
 const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-desktop-exports-')));
@@ -147,17 +150,25 @@ test('without an H.264 encoder, a PowerPoint file has a picture of each step and
   assert.ok(!names.some((name) => name.endsWith('.mp4')));
 });
 
+function setEnvironment(t, wanted) {
+  const given = Object.keys(wanted).map((name) => [name, process.env[name]]);
+  t.after(() => given.forEach(([name, value]) => (value === undefined ? delete process.env[name] : (process.env[name] = value))));
+  Object.assign(process.env, wanted);
+}
+
+const processesOf = (profiles) =>
+  execFileSync('/bin/ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8' })
+    .split('\n')
+    .filter((line) => line.includes(profiles));
+
 test('an export starts no Chrome of the computer, and leaves no process and no profile behind', LIMIT, async (t) => {
   const marker = join(dir, 'started');
   const fake = join(dir, process.platform === 'win32' ? 'chrome.cmd' : 'chrome.sh');
   writeFileSync(fake, process.platform === 'win32' ? `@echo started > "${marker}"\r\n` : `#!/bin/sh\necho started > '${marker}'\n`);
   chmodSync(fake, 0o755);
-  const profiles = join(dir, 'profiles');
-  mkdirSync(profiles);
-  const given = { CHROME_PATH: process.env.CHROME_PATH, TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP };
-  t.after(() => Object.entries(given).forEach(([name, value]) => (value === undefined ? delete process.env[name] : (process.env[name] = value))));
-  Object.assign(process.env, { CHROME_PATH: fake, TMPDIR: profiles, TEMP: profiles });
-  const processes = () => execFileSync('/bin/ps', ['-axww', '-o', 'command='], { encoding: 'utf8' }).split('\n').filter((line) => line.includes(profiles));
+  const profiles = mkdtempSync(join(dir, 'profiles-'));
+  setEnvironment(t, { CHROME_PATH: fake, TMPDIR: profiles, TEMP: profiles });
+  const processes = () => processesOf(profiles);
   const seen = [];
   const run = await server(t, async (options) => {
     const browser = await launchApp(options);
@@ -170,6 +181,34 @@ test('an export starts no Chrome of the computer, and leaves no process and no p
   assert.deepEqual(readdirSync(profiles).filter((name) => name.startsWith('beeson-chrome-')), []);
   if (process.platform === 'win32') return;
   for (const end = Date.now() + 5000; processes().length; await new Promise((done) => setTimeout(done, 100))) assert.ok(Date.now() < end, processes().join('\n'));
+});
+
+function graphicsMemory(profiles) {
+  const [pid] = processesOf(profiles)
+    .find((line) => line.includes('--type=gpu-process'))
+    .trim()
+    .split(' ');
+  const [, size, unit] = /Footprint:\s*([\d.]+)\s*(KB|MB|GB)/.exec(execFileSync('/usr/bin/footprint', ['-p', pid], { encoding: 'utf8' }));
+  return size * { KB: 1 / 1024, MB: 1, GB: 1024 }[unit];
+}
+
+test('the graphics memory of an export does not grow while a surface is recorded', { ...LIMIT, skip: process.platform !== 'darwin' || !!process.env.CI }, async (t) => {
+  const profiles = mkdtempSync(join(dir, 'profiles-'));
+  setEnvironment(t, { TMPDIR: profiles });
+  const browser = await launchApp({});
+  t.after(() => browser.close());
+  const page = await browser.newPage({ scale: 2, motion: true });
+  await printView(page, deckUrl(join(TALK, 'index.html'), 'print-pdf&still&pdfPageHeightOffset=0&theme=dark'));
+  const sizes = [graphicsMemory(profiles)];
+  const evaluate = page.evaluate;
+  page.evaluate = async (expression) => {
+    const result = await evaluate(expression);
+    if (!expression.startsWith('__animate.turn(')) return result;
+    if (sizes.push(graphicsMemory(profiles)) > RECORDED_PARTS) throw new Error('enough');
+    return result;
+  };
+  await assert.rejects(recordAnimation(page, 0, null, { scale: 2, fps: 60 }), /enough/);
+  assert.ok(Math.max(...sizes) - sizes[0] < GROWTH_MB, sizes.map(Math.round).join(' '));
 });
 
 test('an export onto a full disk fails, and leaves no file on it', { ...LIMIT, skip: process.platform !== 'darwin' }, async (t) => {

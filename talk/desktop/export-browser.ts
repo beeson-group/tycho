@@ -1,5 +1,6 @@
 import { app, BrowserWindow, session, type BrowserWindowConstructorOptions, type PrintToPDFOptions, type WebContents } from 'electron';
 import { Socket } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { messageReader } from '../scripts/chrome.mjs';
 import { SWITCH } from './launch-export.ts';
 
@@ -8,17 +9,31 @@ type Call = { id: number; method: string; params: Record<string, unknown>; sessi
 
 const UNSEEN: BrowserWindowConstructorOptions = { x: -20_000, y: -20_000, opacity: 0, frame: false, focusable: false, skipTaskbar: true, type: 'toolbar' };
 const IS_WINDOWS = process.platform === 'win32';
+const ONE_PIXEL = { x: 0, y: 0, width: 1, height: 1 };
+const FREE_EVERY = 250;
 const REPLIES = 4;
 const CALLS = 3;
 
 export const isExportBrowser = () => process.argv.includes(SWITCH);
 export const exportProgram = () => ({ command: process.execPath, args: [...(app.isPackaged ? [] : [import.meta.dirname]), SWITCH] });
 
+function disableFeature(name: string): void {
+  const disabled = app.commandLine.getSwitchValue('disable-features');
+  app.commandLine.appendSwitch('disable-features', [disabled, name].filter(Boolean).join(','));
+}
+
+async function freeDrawnFrames(window: BrowserWindow): Promise<void> {
+  while (!window.isDestroyed()) {
+    await window.webContents.capturePage(ONE_PIXEL).catch(() => {});
+    await sleep(FREE_EVERY);
+  }
+}
+
 export function startExportBrowser(): void {
   app.setActivationPolicy?.('accessory');
   app.commandLine.appendSwitch('disable-lcd-text');
   app.commandLine.appendSwitch('force-device-scale-factor', '1');
-  if (IS_WINDOWS) app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+  if (IS_WINDOWS) disableFeature('CalculateNativeWinOcclusion');
   app.on('window-all-closed', () => {});
 
   const replies = new Socket({ fd: REPLIES, readable: false, writable: true });
@@ -43,6 +58,7 @@ export function startExportBrowser(): void {
     page.debugger.attach('1.3');
     page.debugger.on('message', (_event, method, params) => reply({ method, params, sessionId }));
     await window.loadURL('about:blank');
+    void freeDrawnFrames(window);
     return { targetId: sessionId };
   };
 

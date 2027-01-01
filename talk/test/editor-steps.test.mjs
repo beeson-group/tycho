@@ -383,7 +383,7 @@ describe('Play From, code line steps, and Delay', () => {
     if (platform === 'other') test(`the commands After Previous and Set Delay write the delay on the step before on ${platform}`, async (t) => {
       const page = await open(t, platform, { at: 'li.fragment', tab: 'steps' });
       const source = page.source;
-      const delayed = (ms) => source.replace(LI1, LI1.replace('>', ` data-autoslide="${ms}">`));
+      const delayed = (ms) => source.replace(LI1, LI1.replace(/^<li[^>]*/, `$& data-autoslide="${ms}"`));
       const exec = async (id, arg) => {
         await page.evaluate(`window.BeesonEditor.exec(${js(id)}, ${js(arg)})`);
         await frames(page);

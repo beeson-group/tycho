@@ -6,7 +6,7 @@ import { serve } from '../scripts/webdriver.mjs';
 import { duration, seconds, seenAt, stepsOf } from '../src/editor/present.ts';
 import { groupsOf } from '../src/editor/navigator/sorter.ts';
 import { byteExact, click, clickText, drag, frames, press, readAtPlay, render, saveAndReopen, undo } from './helpers/editor.mjs';
-import { clickRow, menuLabels, pickStep, rowMenu, stepRows } from './helpers/steps.mjs';
+import { clickRow, js, menuLabels, pickStep, rowMenu, stepRows } from './helpers/steps.mjs';
 
 const TRANSITION = '#beeson-edit-panel-format .ed-transition';
 const ITEMS = `[...document.querySelectorAll('.beeson-edit-menu .item')]`;
@@ -29,7 +29,7 @@ async function transitions(page) {
 async function pickTransition(page, label) {
   await click(page, TRANSITION);
   await page.waitFor(`${ITEMS}.length > 0`);
-  await click(page, await page.evaluate(`(() => { const r = ${ITEMS}.find((i) => i.querySelector('.label').textContent === ${JSON.stringify(label)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+  await click(page, await page.evaluate(`(() => { const r = ${ITEMS}.find((i) => i.querySelector('.label').textContent === ${js(label)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
   await page.evaluate('window.BeesonEditor.status()');
   await frames(page);
 }
@@ -309,7 +309,6 @@ describe('Present in place over the editor', () => {
     server?.close();
   });
 
-  const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   let saves = 0;
 

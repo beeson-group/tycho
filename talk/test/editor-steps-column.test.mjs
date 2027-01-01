@@ -5,6 +5,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckUrl, launch } from '../scripts/chrome.mjs';
 import { launch as launchDriver, serve } from '../scripts/webdriver.mjs';
 import { click, drag, editorPage, frames, press, render, undo } from './helpers/editor.mjs';
+import { js } from './helpers/steps.mjs';
 
 const DECK = 'test/pages/editor-steps-column.html';
 const SOURCE = readFileSync(DECK, 'utf8');
@@ -14,7 +15,6 @@ const SKIP = {
   firefox: !geckodriver && 'geckodriver is not installed',
   safari: !process.env.SAFARI && 'Safari opens a window, hence it is tested only with SAFARI=1',
 };
-const js = (v) => JSON.stringify(v);
 const COLUMN = '.beeson-edit-side';
 const ROW = (text) => `[...document.querySelectorAll('${COLUMN} .row')].find((r) => r.querySelector('.text').textContent.trim().startsWith(${js(text)}))`;
 const STEP = (n) => `[...document.querySelectorAll('${COLUMN} .step')].find((s) => s.querySelector('.handle').textContent === ${js(String(n))})`;

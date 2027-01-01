@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { click, frames, modClick } from './editor.mjs';
 
-const js = (v) => JSON.stringify(v);
+export const js = (v) => JSON.stringify(v).replace(/[<>\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 const SIDE = '.beeson-edit-side';
 const MENUS = `[...document.querySelectorAll('.beeson-edit-menu')]`;
 const LABEL = `i.querySelector('.label').textContent`;

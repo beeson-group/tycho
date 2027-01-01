@@ -6,6 +6,33 @@ import { serve } from '../scripts/webdriver.mjs';
 import { duration, seconds, seenAt, stepsOf } from '../src/editor/present.ts';
 import { groupsOf } from '../src/editor/navigator/sorter.ts';
 import { byteExact, click, clickText, drag, frames, press, readAtPlay, render, saveAndReopen, undo } from './helpers/editor.mjs';
+import { clickRow, menuLabels, pickStep, rowMenu, stepRows } from './helpers/steps.mjs';
+
+const TRANSITION = '#beeson-edit-panel-format .ed-transition';
+const ITEMS = `[...document.querySelectorAll('.beeson-edit-menu .item')]`;
+const transition = (page) => page.evaluate(`(() => { const b = document.querySelector('${TRANSITION}'); return { text: b.textContent.trim(), disabled: b.disabled }; })()`);
+
+async function openFormat(page) {
+  if (!(await page.evaluate(`window.BeesonEditor.state('shell.format').checked`))) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
+  await frames(page);
+}
+
+async function transitions(page) {
+  await click(page, TRANSITION);
+  await page.waitFor(`${ITEMS}.length > 0`);
+  const labels = await menuLabels(page);
+  await press(page, 'Escape');
+  await page.waitFor(`${ITEMS}.length === 0`);
+  return labels;
+}
+
+async function pickTransition(page, label) {
+  await click(page, TRANSITION);
+  await page.waitFor(`${ITEMS}.length > 0`);
+  await click(page, await page.evaluate(`(() => { const r = ${ITEMS}.find((i) => i.querySelector('.label').textContent === ${JSON.stringify(label)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+  await page.evaluate('window.BeesonEditor.status()');
+  await frames(page);
+}
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -186,17 +213,15 @@ for (const platform of PLATFORMS) {
     await undo(page);
     await byteExact(page, none);
     await saved(page);
-    if (!(await state(page, 'view.steps')).checked) await exec(page, 'view.steps');
-    await frames(page);
-    const pressed = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-transition [data-command^="slide.transition."]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.command)`);
-    assert.deepEqual(await pressed(), ['slide.transition.none']);
-    await click(page, '.beeson-edit-transition [data-command="slide.transition.fade"]');
-    await frames(page);
+    await openFormat(page);
+    assert.deepEqual(await transition(page), { text: 'None', disabled: false });
+    assert.deepEqual(await transitions(page), ['✓ None', 'Fade', 'Magic Move', 'Push']);
+    await pickTransition(page, 'Fade');
     await byteExact(page, [[none[0][1], WIDE]]);
-    assert.deepEqual(await pressed(), ['slide.transition.fade']);
-    await click(page, '.reveal section.present > h2');
-    await frames(page);
-    assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-side .slot').hidden`), true, 'the transition is shown with a text selected');
+    assert.deepEqual(await transition(page), { text: 'Fade', disabled: false });
+    await undo(page);
+    await byteExact(page);
+    assert.deepEqual(await transition(page), { text: 'None', disabled: false });
     assert.deepEqual(page.errors, []);
   });
 
@@ -614,53 +639,40 @@ describe('Present in place over the editor', () => {
     });
   }
 
-  const SEG = `[...document.querySelectorAll('.beeson-edit-transition [data-command^="slide.transition."]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.command.split('.').pop())`;
   const TAGS = `[...document.querySelectorAll('.reveal .slides > section')].slice(2, 5).map((s) => [s.getAttribute('data-transition'), s.hasAttribute('data-auto-animate')])`;
-  const segment = (kind) => `.beeson-edit-transition [data-command="slide.transition.${kind}"]`;
+  const shown = async (page) => (await transition(page)).text;
   for (const platform of ['other']) {
     test(`the transition of a slide is played when the show leaves it, as in Keynote, and the control shows the file in that direction (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2 });
-      if (!(await page.evaluate(`window.BeesonEditor.state('view.steps').checked`))) await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
+      await openFormat(page);
       await frames(page);
       const goTo = async (n) => {
         await page.evaluate(`Reveal.slide(${n})`);
         await frames(page);
       };
-      await clickText(page, segment('magic'));
-      await frames(page);
-      assert.deepEqual(await page.evaluate(SEG), ['magic']);
+      await pickTransition(page, 'Magic Move');
+      assert.equal(await shown(page), 'Magic Move');
       assert.deepEqual(await page.evaluate(TAGS), [[null, true], [null, true], [null, false]]);
       await goTo(3);
-      assert.deepEqual(await page.evaluate(SEG), ['fade'], 'slide 4 does not show the Fade by which the show leaves it');
-      await clickText(page, segment('none'));
-      await frames(page);
+      assert.equal(await shown(page), 'Fade', 'slide 4 does not show the Fade by which the show leaves it');
+      await pickTransition(page, 'None');
       assert.deepEqual(await page.evaluate(TAGS), [[null, true], [null, true], ['none', false]], 'None on slide 4 is not written as the cut from slide 4 into slide 5');
-      assert.deepEqual(await page.evaluate(SEG), ['none']);
-      const plan = await readAtPlay(page, `(() => { const l = document.querySelector('.beeson-edit-preview'); return l && { kind: l.dataset.kind, shots: [...l.querySelectorAll('.shot')].map((s) => s.shadowRoot.querySelector('h1, h2')?.textContent.trim()) }; })()`, () => click(page, '.beeson-edit-transition .preview'));
+      assert.equal(await shown(page), 'None');
+      const plan = await readAtPlay(page, `(() => { const l = document.querySelector('.beeson-edit-preview'); return l && { kind: l.dataset.kind, shots: [...l.querySelectorAll('.shot')].map((s) => s.shadowRoot.querySelector('h1, h2')?.textContent.trim()) }; })()`, () => page.evaluate(`(window.BeesonEditor.exec('slide.previewTransition'), true)`));
       const headings = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].slice(3, 5).map((s) => s.querySelector('h1, h2').textContent.trim())`);
       assert.deepEqual(plan, { kind: 'none', shots: headings }, 'Preview on slide 4 does not play the cut from slide 4 into slide 5');
       await goTo(2);
-      assert.deepEqual(await page.evaluate(SEG), ['magic']);
-      await clickText(page, segment('fade'));
-      await frames(page);
+      assert.equal(await shown(page), 'Magic Move');
+      await pickTransition(page, 'Fade');
       assert.deepEqual(await page.evaluate(TAGS), [[null, false], [null, false], ['none', false]]);
-      assert.deepEqual(await page.evaluate(SEG), ['fade']);
-      assert.match(await page.evaluate(`document.querySelector('${segment('fade')}').title`), /next slide/);
+      assert.equal(await shown(page), 'Fade');
       await goTo(12);
-      assert.deepEqual(await page.evaluate(SEG), [], 'the last slide shows a transition');
-      assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-transition [data-command^="slide.transition."]')].every((b) => b.disabled)`), true);
+      assert.equal((await transition(page)).disabled, true, 'the last slide offers a transition');
       await roundTrip(page, 3);
     });
   }
 
-  const ROW = (text) => `[...document.querySelectorAll('.beeson-edit-side .rows .row')].find((r) => r.querySelector('.text').textContent.startsWith(${js(text)}))`;
-  const pointIn = (page, el, fx = 0.5) => page.evaluate(`(() => { const el = ${el}; el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width * ${fx}, y: r.top + r.height / 2 }; })()`);
-  const SELECTED_ROWS = `[...document.querySelectorAll('.beeson-edit-side .rows .row.selected')].map((r) => r.querySelector('.text').textContent.slice(0, 15))`;
-  async function choose(page, label) {
-    const item = await pointIn(page, `[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === ${js(label)} && i.getAttribute('aria-disabled') !== 'true')`);
-    await sleep(300);
-    await clickText(page, item);
-  }
+  const SELECTED_ROWS = `[...document.querySelectorAll('.beeson-edit-side .rows .row.selected')].map((r) => r.title.slice(0, 15))`;
   const openSteps = async (page) => {
     if (!(await page.evaluate(`window.BeesonEditor.state('view.steps').checked`))) await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
     await frames(page);
@@ -670,21 +682,21 @@ describe('Present in place over the editor', () => {
     test(`Shift and Mod clicks on rows of the Steps list add their elements to the selection (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2 });
       await openSteps(page);
-      await clickText(page, await pointIn(page, ROW(HEADING), 0.7));
-      await click(page, await pointIn(page, ROW(PARA), 0.7), { modifiers: 'Shift' });
+      await clickRow(page, HEADING);
+      await clickRow(page, PARA, { modifiers: 'Shift' });
       await frames(page);
       assert.deepEqual(await page.evaluate(SELECTED_ROWS), [HEADING, PARA], 'Shift does not add a row to the selection');
-      await click(page, await pointIn(page, ROW(LAST), 0.7), { modifiers: 'Mod' });
+      await clickRow(page, LAST, { modifiers: 'Mod' });
       await frames(page);
       assert.deepEqual((await page.evaluate(SELECTED_ROWS)).sort(), [HEADING, PARA, LAST].sort(), 'Mod does not add a row to the selection');
-      await click(page, await pointIn(page, ROW(LAST), 0.7), { modifiers: 'Mod' });
+      await clickRow(page, LAST, { modifiers: 'Mod' });
       await frames(page);
       assert.deepEqual(await page.evaluate(SELECTED_ROWS), [HEADING, PARA], 'Mod does not take a row off the selection');
       assert.equal(await render(page), page.source);
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`the chip menu of a selected row gives every selected element one step together, as one entry of the history (${platform})`, async (t) => {
+    if (platform === 'other') test(`the menu of a selected row gives every selected element one step together, as one entry of the history (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2 });
       await openSteps(page);
       await clickText(page, '.reveal section.present > p');
@@ -692,34 +704,16 @@ describe('Present in place over the editor', () => {
       await click(page, '.reveal section.present > h2', { modifiers: 'Shift' });
       await frames(page);
       assert.deepEqual(await page.evaluate(SELECTED_ROWS), [HEADING, PARA]);
-      await clickText(page, await pointIn(page, `${ROW(PARA)}.querySelector('.chip')`));
-      await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-      assert.deepEqual(await page.evaluate(SELECTED_ROWS), [HEADING, PARA], 'the chip menu selects its row alone');
-      await choose(page, 'New Step at End');
-      await frames(page);
-      const steps = await page.evaluate(`[${ROW(HEADING)}.dataset.step, ${ROW(PARA)}.dataset.step, ${ROW(LAST)}.dataset.step]`);
+      await rowMenu(page, PARA);
+      assert.deepEqual(await page.evaluate(SELECTED_ROWS), [HEADING, PARA], 'the menu selects its row alone');
+      await press(page, 'Escape');
+      await pickStep(page, PARA, 'Step', 'New Step');
+      const rows = await stepRows(page);
+      const steps = [HEADING, PARA, LAST].map((text) => rows.find((r) => r.text.startsWith(text)).step);
       assert.equal(steps[0], steps[1], 'the two elements are not given one step');
       assert.equal(Number(steps[0]), Number(steps[2]) + 1, 'the step is not new at the end');
       await roundTrip(page, 1);
     });
-  }
-
-  const TWO = 'Two elements wi';
-  const overlap = (text) => `(() => { const r = ${ROW(text)}; return r.querySelector('.chip').getBoundingClientRect().right - r.querySelector('.text').getBoundingClientRect().left; })()`;
-  for (const platform of ['other']) {
-    test(`the chip of a row with a start mark or Show Last does not cover its text (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 2 });
-      await openSteps(page);
-      for (const [row, label] of [[TWO, 'With Previous'], [TWO, 'After Previous'], [LAST, 'Show Last']]) {
-        await clickText(page, await pointIn(page, `${ROW(row)}.querySelector('.chip')`));
-        await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-        await choose(page, label);
-        await frames(page);
-        assert.ok((await page.evaluate(overlap(row))) <= 0, `the chip of ${label} covers the text of its row by ${await page.evaluate(overlap(row))} px`);
-      }
-      assert.deepEqual(page.errors, []);
-    });
-
   }
 
   const SPEAKER_FRAME = (w) => `${w}.__speaker?.document.querySelector('#current-slide iframe')?.contentWindow`;
@@ -820,29 +814,29 @@ describe('Preview Transition and Use Rehearsed Timings', () => {
   const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top <= b.bottom && b.top <= a.bottom;
 
   for (const platform of ['other']) {
-    test(`the ghost of a dragged step leaves its drop line and the row after it in view on ${platform}`, async () => {
+    test(`the ghost of a dragged row leaves the left end of its drop line and the numbers of the steps in view on ${platform}`, async () => {
       const page = await editor(platform, { index: 'div.math[data-keep]' });
       if (!(await page.evaluate(`window.BeesonEditor.state('view.steps').checked`))) await exec(page, 'view.steps');
       await frames(page);
       const at = await page.evaluate(`(() => {
-      const cards = [...document.querySelectorAll('.beeson-edit-side .rows .step:not(.plain)')];
-      const grip = cards.at(-1).querySelector('.row .grip').getBoundingClientRect();
-      const y = (cards[0].getBoundingClientRect().bottom + cards[1].getBoundingClientRect().top) / 2;
-      return { x: grip.left + grip.width / 2, y: grip.top + grip.height / 2, to: y };
+      const steps = [...document.querySelectorAll('.beeson-edit-side .step:not(.still)')];
+      const row = steps.at(-1).querySelector('.row').getBoundingClientRect();
+      const y = (steps[0].getBoundingClientRect().bottom + steps[1].getBoundingClientRect().top) / 2;
+      return { x: row.left + row.width / 2, y: row.top + row.height / 2, to: y };
     })()`);
       await drag(page, at, { dy: at.to - at.y, steps: 12, hold: true });
       const boxes = await page.evaluate(`(() => {
       const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
       const line = document.querySelector('.beeson-edit-side .drop-line');
       const ghost = document.querySelector('.beeson-steps-ghost');
-      const target = document.querySelectorAll('.beeson-edit-side .rows .step:not(.plain)')[1];
-      return { shown: !!line && !line.hidden && !!ghost, line: line && box(line), ghost: ghost && box(ghost), target: box(target) };
+      const numbers = [...document.querySelectorAll('.beeson-edit-side .handle > span')].map(box);
+      return { shown: !!line && !line.hidden && !!ghost, line: line && box(line), ghost: ghost && box(ghost), numbers };
     })()`);
       await press(page, 'Escape');
       await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.to, button: 'left', clickCount: 1 });
       assert.ok(boxes.shown, 'the drag does not show its drop line and its ghost');
-      assert.ok(!overlap(boxes.ghost, boxes.line), `the ghost ${JSON.stringify(boxes.ghost)} covers the drop line ${JSON.stringify(boxes.line)}`);
-      assert.ok(!overlap(boxes.ghost, boxes.target), `the ghost ${JSON.stringify(boxes.ghost)} covers the row after the drop line ${JSON.stringify(boxes.target)}`);
+      assert.ok(boxes.line.left + 12 <= boxes.ghost.left, `the ghost ${JSON.stringify(boxes.ghost)} covers the left end of the drop line ${JSON.stringify(boxes.line)}`);
+      for (const number of boxes.numbers) assert.ok(!overlap(boxes.ghost, number), `the ghost ${JSON.stringify(boxes.ghost)} covers the number of a step ${JSON.stringify(number)}`);
       assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
       assert.deepEqual(page.errors, []);
     });
@@ -901,14 +895,12 @@ describe('Preview Transition and Use Rehearsed Timings', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Preview cuts into a slide with None, and Esc ends it, from the head of the Steps tab on ${platform}`, async () => {
+    test(`Preview cuts into a slide with None, and Esc ends it, on ${platform}`, async () => {
       const page = await editor(platform, { index: 3 });
       await exec(page, 'slide.transition.none');
       const edited = await page.evaluate('window.BeesonEditor.render()');
-      if (!(await page.evaluate(`window.BeesonEditor.state('view.steps').checked`))) await exec(page, 'view.steps');
-      await frames(page);
       await record(page, { escape: true });
-      await click(page, '.beeson-edit-transition .preview');
+      await page.evaluate(`(window.BeesonEditor.exec('slide.previewTransition'), true)`);
       const log = await recorded(page);
       assert.deepEqual(log.map((p) => p.phase), ['hold', 'play', 'escaped', 'ended']);
       assert.equal(log[0].kind, 'none');

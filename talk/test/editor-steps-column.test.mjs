@@ -199,14 +199,14 @@ for (const name of Object.keys(SKIP)) {
 
     test('the column is a numbered list: 0 for With the Slide, one grip per step, a picture before a shape, a table, and a figure, and an icon for Fade Out, Play, and Show Last', { timeout: 60_000 }, async (t) => {
       const page = await open(t);
-      const plus = (rows) => rows.map(([k, ...r]) => [k, ...r.map((x) => (k === '0' ? `${x} · Add Step` : x))]);
-      assert.deepEqual(await list(page), plus(LIST));
+      assert.deepEqual(await list(page), LIST);
+      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${COLUMN} .more')].map((b) => [b.title, b.getAttribute('aria-label')].join())`), ['Add Step,Add Step', 'Add Step,Add Step', ...Array(6).fill('Fade In,Fade In')]);
       assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${COLUMN} .step')].map((s) => [s.querySelector('.handle').title, s.querySelectorAll('.handle svg').length, s.querySelectorAll('.row .handle').length])`),
         [['With the Slide', 0, 0], ...[1, 2, 3, 4, 5].map((k) => [`Step ${k}`, 1, 0])]);
       await to(page, 2);
-      assert.deepEqual(await list(page), [['0', 'Without steps · Add Step', 'Plain one · Add Step', 'Plain two · Add Step', '▣ Row one saddle Row two center · Add Step', '▣ Figure · Add Step']]);
+      assert.deepEqual(await list(page), [['0', 'Without steps', 'Plain one', 'Plain two', '▣ Row one saddle Row two center', '▣ Figure']]);
       await to(page, 3);
-      assert.deepEqual(await list(page), [['0', 'Kinds of steps · Add Step', '▣ a = 1 b = 2 · Add Step'], ['1', '▣ Point saddle Other center · Fade Out'], ['2', '▣ Video · Play'], ['3', '▣ b = 2'], ['4', 'Closing words · Show Last']]);
+      assert.deepEqual(await list(page), [['0', 'Kinds of steps', '▣ a = 1 b = 2'], ['1', '▣ Point saddle Other center · Fade Out'], ['2', '▣ Video · Play'], ['3', '▣ b = 2'], ['4', 'Closing words · Show Last']]);
       assert.deepEqual(page.errors, []);
     });
 

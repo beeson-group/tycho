@@ -4,6 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, center, click, clickText, frames, press, render, saveAndReopen, type, undo } from './helpers/editor.mjs';
+import { clickRow } from './helpers/steps.mjs';
 
 describe('Return on an empty item mid-list', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -301,19 +302,15 @@ describe('Return on an empty item mid-list', () => {
     });
   }
 
-  const ROW = (text) => `[...document.querySelectorAll('.beeson-edit-side .rows .row')].find((r) => r.querySelector('.text').textContent.startsWith(${js(text)}))`;
-  const pointIn = (page, el, fx = 0.5) => page.evaluate(`(() => { const el = ${el}; el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width * ${fx}, y: r.top + r.height / 2 }; })()`);
   const openSteps = async (page) => {
     if (!(await page.evaluate(`window.BeesonEditor.state('view.steps').checked`))) await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
     await frames(page);
   };
-  const DELAY = '.beeson-edit-side input.delay';
   const LI = (k) => `document.querySelectorAll('.reveal section.present ul > li')[${k}]`;
-  const field = (page) => page.evaluate(`(() => { const f = document.querySelector(${js(DELAY)}); return { value: f.value, placeholder: f.placeholder, disabled: f.disabled }; })()`);
   const [TWO, LAST] = ['Two elements wi', 'When exporting '];
 
   for (const platform of ['other']) {
-    test(`a delay typed with several rows selected is written into each row, as one entry, and a mixed delay shows Multiple (${platform})`, async (t) => {
+    test(`a delay set with several rows selected is written into each row, as one entry (${platform})`, async (t) => {
       const page = await load(t, platform, 2);
       await openSteps(page);
       await exec(page, 'steps.start', `{ start: 'after', el: ${LI(1)} }`);
@@ -322,20 +319,14 @@ describe('Return on an empty item mid-list', () => {
       await exec(page, 'steps.delay', `{ delay: 2, el: ${LI(2)} }`);
       page.source = await render(page);
       assert.ok(page.source.includes('data-fragment-index="1" data-autoslide="1000"') && page.source.includes('data-fragment-index="2" data-autoslide="2000"'), 'the delays are not set up');
-      await clickText(page, await pointIn(page, ROW(TWO), 0.7));
-      await click(page, await pointIn(page, ROW(LAST), 0.7), { modifiers: 'Shift' });
+      await clickRow(page, TWO);
+      await clickRow(page, LAST, { modifiers: 'Shift' });
       await frames(page);
-      const mixed = await field(page);
-      await clickText(page, DELAY);
-      await page.evaluate(`document.querySelector(${js(DELAY)}).select()`);
-      await type(page, '3');
-      await press(page, 'Enter');
+      await exec(page, 'steps.delay', '{ delay: 3 }');
       await frames(page);
       const text = await render(page);
       assert.ok(text.includes('data-fragment-index="1" data-autoslide="3000"'), 'the delay is not written into the first selected row');
       assert.ok(text.includes('data-fragment-index="2" data-autoslide="3000"'), 'the delay is not written into the second selected row');
-      assert.deepEqual(mixed, { value: '', placeholder: 'Multiple', disabled: false }, 'the field does not show a mixed delay');
-      assert.deepEqual(await field(page), { value: '3', placeholder: '', disabled: false });
       await roundTrip(page);
     });
   }

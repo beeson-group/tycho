@@ -140,7 +140,7 @@ export function slidePane(app: App, run: Run): Control[] {
     ev.preventDefault();
     choose();
   });
-  const parts: Control[] = [layoutChooser, section(null, [transitionRow(app, run)])];
+  const parts: Control[] = [layoutChooser];
   if (layout === 'content') {
     parts.push(section('Text Column', [
       row([segmented(app, run, WIDTHS.map((w) => ({ command: `slide.width.${w}`, icon: `column-${w}`, text: w === 'narrow' ? 'Narrow' : w === 'wide' ? 'Wide' : 'Normal' })), 'Width of the text column')]),
@@ -175,6 +175,7 @@ export function slidePane(app: App, run: Run): Control[] {
     parts.push({ el: sec.el, sync });
   }
   parts.push(section('Appearance', [
+    transitionRow(app, run),
     hidden,
     checkbox(app, run, 'slide.draft', 'Draft'),
   ]));

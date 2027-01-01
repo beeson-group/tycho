@@ -706,7 +706,7 @@ export class Steps {
     row.append(line ? make('span', 'text', text) : wordsOf(el, described));
     const now = k < 0 || line ? null : effectOf(classesOf(app, el)).id;
     const mark = k < 0 ? ['plus', 'Add Step'] : now === 'out' ? ['eye-off', effect] : now === 'play' ? ['play', effect] : m.plan.finals.includes(i) ? ['last', 'Show Last'] : null;
-    const more = make('button', mark ? 'more' : 'more quiet');
+    const more = make('button', k >= 0 && mark ? 'more' : 'more quiet');
     const r: Row = { el, i, row, more };
     if (this.movable(m, i)) {
       more.type = 'button';
@@ -770,18 +770,24 @@ export class Steps {
     if (!app) return;
     const sel = app.selection;
     const items = sel.kind === 'elements' || sel.kind === 'text' ? sel.items : [];
-    const twins = this.model?.twins;
-    const hit = (el: Element) => [el, twins?.get(el)].some((e) => e && items.some((s) => s === e || s.contains(e) || e.contains(s)));
     const lines = this.model?.lines ?? [];
-    const cur = this.current && lines[this.current.i] && hit(this.current.el) ? this.current : null;
+    const faces = (r: Row) => [r.el, this.model?.twins?.get(r.el)].filter((e): e is Element => !!e);
+    const hit = new Set<Row>();
+    for (const s of items) {
+      const own = this.rows.filter((r) => faces(r).some((e) => s.contains(e)));
+      const around = this.rows.filter((r) => !lines[r.i] && faces(r).some((e) => e.contains(s)));
+      for (const r of own.length ? own : around.filter((r) => !around.some((x) => x !== r && r.el.contains(x.el)))) hit.add(r);
+    }
+    const cur = this.current && lines[this.current.i] && hit.has(this.current) ? this.current : null;
     let first: Row | null = null;
     for (const r of this.rows) {
-      const on = lines[r.i] ? r === cur : hit(r.el) && !(cur && cur.el.parentElement === r.el);
+      const on = hit.has(r) && (lines[r.i] ? r === cur : cur?.el.parentElement !== r.el);
       r.row.classList.toggle('selected', on);
       r.row.setAttribute('aria-selected', String(on));
       if (on && !first) first = r;
     }
-    for (const b of this.badges.children) b.classList.toggle('on', hit((b as HTMLElement & { owner?: Element }).owner as Element));
+    const faced = new Set([...hit].flatMap(faces));
+    for (const b of this.badges.children) b.classList.toggle('on', faced.has((b as HTMLElement & { owner?: Element }).owner as Element));
     if (first && !this.dragging) first.row.scrollIntoView({ block: 'nearest' });
     const plan = this.model?.plan;
     this.play.disabled = !this.playing && !(plan && plan.groups.length + plan.finals.length);

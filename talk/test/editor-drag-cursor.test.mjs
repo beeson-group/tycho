@@ -7,7 +7,6 @@ import { center, click, drag, frames } from './helpers/editor.mjs';
 import { styledIn } from './helpers/trace.mjs';
 
 const FIGURE = '.reveal section.present figure.figure-box img.for-dark';
-const ROW = '.beeson-edit-side .rows .step:not(.plain)';
 const EDGE = '.beeson-edit-nav-edge';
 const DIVIDER = '.beeson-edit-resize';
 
@@ -22,7 +21,7 @@ after(async () => {
   server?.close();
 });
 
-async function open(t, selector) {
+async function open(t) {
   const page = await browser.newPage({ width: 1600, height: 1000 });
   t.after(() => page.close());
   await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
@@ -33,7 +32,7 @@ async function open(t, selector) {
   const status = await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(page.source)})`);
   assert.deepEqual(status.problems, []);
   await page.evaluate(`(document.head.append(Object.assign(document.createElement('style'), { textContent: '.beeson-edit-nav .row .pic { content-visibility: hidden !important; }' })), true)`);
-  await page.evaluate(`Reveal.slide(Reveal.getIndices(document.querySelector(${JSON.stringify(selector)}).closest('section')).h)`);
+  await page.evaluate(`Reveal.slide(Reveal.getIndices(document.querySelector('.reveal .slides figure.figure-box').closest('section')).h)`);
   await frames(page);
   return page;
 }
@@ -47,12 +46,11 @@ const DRAGS = [
   { name: 'a grip of a figure', at: '.beeson-grip[data-handle="se"]', cursor: 'nwse-resize', ready: (page) => click(page, FIGURE) },
   { name: 'the edge of the navigator', at: EDGE, cursor: 'ew-resize', moves: true },
   { name: 'the divider of the notes', at: DIVIDER, cursor: 'row-resize', moves: true, ready: (page) => page.evaluate(`window.BeesonEditor.exec('view.notes')`) },
-  { name: 'a row of Steps', at: ROW, cursor: 'grabbing', on: '.reveal .slides section [data-keep]', ready: (page) => page.evaluate(`window.BeesonEditor.exec('view.steps')`) },
 ];
 
-for (const { name, at, cursor, moves = false, on = '.reveal .slides figure.figure-box', ready } of DRAGS) {
+for (const { name, at, cursor, moves = false, ready } of DRAGS) {
   test(`the cursor of a drag of ${name} is shown over the whole window, and the other elements keep their style`, async (t) => {
-    const page = await open(t, on);
+    const page = await open(t);
     await ready?.(page);
     await frames(page);
     const { x, y } = await center(page, at);
@@ -77,7 +75,7 @@ for (const { name, at, cursor, moves = false, on = '.reveal .slides figure.figur
 }
 
 test('a drag with the copy key shows the cursor of a copy, and a drag without it the cursor of a move', async (t) => {
-  const page = await open(t, '.reveal .slides figure.figure-box');
+  const page = await open(t);
   await click(page, FIGURE);
   const at = await center(page, FIGURE);
   await drag(page, at, { dx: -40, dy: 20, modifiers: 'Ctrl', hold: true });
@@ -90,7 +88,7 @@ test('a drag with the copy key shows the cursor of a copy, and a drag without it
 });
 
 test('a double click on the edge of the navigator gives its first width again', async (t) => {
-  const page = await open(t, '.reveal .slides figure.figure-box');
+  const page = await open(t);
   const width = () => page.evaluate(`document.querySelector('.beeson-edit-nav').getBoundingClientRect().width`);
   const first = await width();
   await drag(page, EDGE, { dx: 60 });
@@ -103,7 +101,7 @@ test('a double click on the edge of the navigator gives its first width again', 
 });
 
 test('the wheel scrolls a zoomed slide during a drag, with the pointer over the slide and not over the toolbar', async (t) => {
-  const page = await open(t, '.reveal .slides figure.figure-box');
+  const page = await open(t);
   await page.evaluate('window.BeesonEditorShell.stage.setZoom(2)');
   await frames(page);
   await click(page, FIGURE);

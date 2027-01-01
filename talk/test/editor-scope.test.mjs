@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { attributeProblem, declarationProblem, themeClasses } from '../src/editor/model/scope.ts';
 import { click, editorPage, press } from './helpers/editor.mjs';
+import { stepRows } from './helpers/steps.mjs';
 
 const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
 
@@ -35,7 +36,7 @@ test('a play once and a hide of a plot are in the scope rule, and the Steps pane
   const page = await editorPage(browser, { deck: 'test/pages/plot-once.html' });
   await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
   await page.waitFor(`document.querySelectorAll('.beeson-edit-side .rows .row').length >= 2`);
-  const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-side .rows .row')].map((r) => r.querySelector('.meta .kind').textContent + ': ' + r.querySelector('.text').textContent)`);
-  assert.deepEqual(rows.filter((r) => r.startsWith('Plot step')), ['Plot step: Show fill line dashed', 'Plot step: Hide fill']);
+  const rows = (await stepRows(page)).filter((r) => r.kind === 'Plot step');
+  assert.deepEqual(rows.map((r) => r.text), ['Show fill line dashed', 'Hide fill']);
   assert.deepEqual(page.errors, []);
 });

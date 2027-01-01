@@ -302,6 +302,12 @@ test('chromeArgs disables MacAppCodeSignClone on macOS only, in the one --disabl
   assert.deepEqual(features('darwin'), ['--disable-features=MacAppCodeSignClone']);
 });
 
+test('chromeArgs replaces the keychain by a mock on macOS only', async () => {
+  const { chromeArgs } = await import('../scripts/chrome.mjs');
+  const mocked = (platform) => chromeArgs({ profile: 'p', platform }).includes('--use-mock-keychain');
+  assert.deepEqual(['darwin', 'linux', 'win32'].map(mocked), [true, false, false]);
+});
+
 function codeSignClones() {
   const folder = join(dirname(execFileSync('getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8' }).trim()), 'X');
   if (!existsSync(folder)) return [];

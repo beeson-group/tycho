@@ -6,6 +6,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { byteExact, center, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { stepRows } from './helpers/steps.mjs';
 
 describe('the figure frame in fields, Align, and snap', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -775,8 +776,8 @@ describe('a plot handled as an opaque figure', () => {
         ['<span class="fragment" data-plot-tab="two">', '<span class="fragment" data-plot-tab="two" data-fragment-index="2">']]);
       await exec(page, 'view.steps');
       await wait(page);
-      const rows = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-side .rows .row .meta')].map((r) => r.textContent)`);
-      assert.ok(rows.some((r) => /^Plot(?! step)/.test(r)), `the Steps pane does not name the plot: ${rows.join(', ')}`);
+      const kinds = (await stepRows(page)).map((r) => r.kind);
+      assert.ok(kinds.includes('Plot'), `the Steps pane does not name the plot: ${kinds.join(', ')}`);
       await roundTrip(page, source);
       const { text } = await saveAndReopen(page, `r20-1-${++saves}.html`);
       assert.equal(text, stepped);

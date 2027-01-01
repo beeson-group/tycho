@@ -5,6 +5,7 @@ import { showText, untypeset } from '../typeset.ts';
 import { icon } from '../ui/icons.ts';
 import { button, chooserButton, checkbox, note, row, section, segmented, type Control, type Run } from './controls.ts';
 import { drawingName, slideBackdrop } from '../commands/backdrop.ts';
+import { transitionRow } from '../review/transition-row.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -174,6 +175,7 @@ export function slidePane(app: App, run: Run): Control[] {
     parts.push({ el: sec.el, sync });
   }
   parts.push(section('Appearance', [
+    transitionRow(app, run),
     hidden,
     checkbox(app, run, 'slide.draft', 'Draft'),
   ]));

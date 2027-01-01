@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { desktopOf, until } from './helpers/devices.mjs';
+import { SyncThread } from '../../desktop/sync-thread.ts';
+import { desktopOf, FAST, until } from './helpers/devices.mjs';
 import { keychain, statusOf, syncServer } from './helpers/sync.mjs';
 
 const signIn = async (desktop) => {
@@ -97,6 +98,32 @@ test('the sync begins again when its thread ends', async (t) => {
   await a.syncing.sync.thread.worker.terminate();
   await b.ask('/api/projects', 'POST', { title: 'Later' });
   await until(async () => (await a.titles()).includes('Later'), 'the talk after the restart of the thread');
+});
+
+test('the sync waits twice as long after each end of its thread, and not after a sync that ended well', async (t) => {
+  const all = [7, 14, 28, 41];
+  const waits = [];
+  const wait = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (work, ms, ...more) => (all.includes(ms) && waits.push(ms), wait(work, ms, ...more)));
+  let ends = true;
+  const { call } = SyncThread.prototype;
+  t.mock.method(SyncThread.prototype, 'call', function (name, given) {
+    if (ends && name === 'open') void this.worker.terminate();
+    return call.call(this, name, given);
+  });
+  const server = await syncServer(t);
+  const desktop = await desktopOf(t, server, { times: { ...FAST, opened: 211, again: all[0], most: all.at(-1) } });
+  const { project } = await desktop.ask('/api/projects', 'POST', { title: 'Open' });
+  await signIn(desktop);
+  await desktop.running.pool.get(project.id, project.slug, project.themeVersion);
+  await until(() => waits.length >= 5, 'the sync to begin again and again');
+  ends = false;
+  assert.deepEqual(waits.slice(0, 5), [...all, 41]);
+  await until(() => !desktop.syncing.wait, 'a sync that ends well');
+  waits.length = 0;
+  await desktop.syncing.sync.thread.worker.terminate();
+  await until(() => waits.length, 'the next begin');
+  assert.deepEqual(waits, all.slice(0, 1));
 });
 
 test('news are told at most once a second, and the last of them is not lost', async (t) => {

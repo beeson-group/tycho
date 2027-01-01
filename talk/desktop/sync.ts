@@ -45,6 +45,7 @@ export type DeviceSyncOptions = {
   journals: DeviceJournals;
   log: (message: string) => void;
   onNews: () => void;
+  onSynced?: () => void;
   onEnd?: () => void;
   times?: Partial<typeof TIMES>;
 };
@@ -261,6 +262,7 @@ export class DeviceSync {
         await this.round();
         this.offline = 0;
         this.told.delete('');
+        if (!this.ended && [...this.live.values()].every(({ ready }) => ready)) this.options.onSynced?.();
       } catch (e) {
         if (this.ended) return;
         rest = this.offline = Math.min(this.times.offlineMost, this.offline * 2 || this.times.offline);

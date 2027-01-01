@@ -24,6 +24,7 @@ export class Syncing {
   private turn: Promise<void> = Promise.resolve();
   private news: NodeJS.Timeout | null = null;
   private again: NodeJS.Timeout | null = null;
+  private wait = 0;
   private more = false;
   private closed = false;
 
@@ -65,6 +66,7 @@ export class Syncing {
   private change(): void {
     const { profile, current } = this.account;
     const { store } = this.server!;
+    if (this.again) clearTimeout(this.again);
     if (profile || store.deviceAccount() !== undefined) store.setDeviceAccount(this.options.userName, profile ?? undefined);
     this.turn = this.turn.then(async () => {
       const before = this.sync;
@@ -77,11 +79,18 @@ export class Syncing {
 
   private run(account: SyncAccount): void {
     const { store, device, person, running } = this.server!;
-    const { dataDir, journals, log, times } = this.options;
-    const onEnd = () => {
-      if (!this.closed) this.again = setTimeout(() => this.change(), times?.again ?? TIMES.again);
-    };
-    this.sync = new DeviceSync({ account, person, dataDir, store, device, pool: running.pool, journals, log, times, onNews: () => this.tell(), onEnd });
+    const { dataDir, journals, log } = this.options;
+    const times = { ...TIMES, ...this.options.times };
+    this.sync = new DeviceSync({
+      ...{ account, person, dataDir, store, device, pool: running.pool, journals, log, times },
+      onNews: () => this.tell(),
+      onSynced: () => void (this.wait = 0),
+      onEnd: () => {
+        if (this.closed) return;
+        this.wait = Math.min(times.most, this.wait * 2 || times.again);
+        this.again = setTimeout(() => this.change(), this.wait);
+      },
+    });
     this.sync.start();
   }
 

@@ -131,13 +131,19 @@ function sameOrigin(ev: MessageEvent): boolean {
 
 window.addEventListener('message', (ev) => { if (typeof ev.data === 'string' && !sameOrigin(ev)) ev.stopImmediatePropagation(); }, true);
 
-function shareMath(view: Document): void {
-  for (const id of ['MJX-SVG-styles', 'MJX-SVG-global-cache']) {
-    const own = document.getElementById(id);
-    const shared = view.getElementById(id);
-    if (!own || own.isEqualNode(shared)) continue;
+const GLYPHS = 'MJX-SVG-global-cache';
+const EDITOR_GLYPHS = 'beeson-editor-glyphs';
+
+function copyMath(from: Document, to: Document, names: [string, string][]): void {
+  for (const [name, as] of names) {
+    const own = from.getElementById(name);
+    if (!own) continue;
+    const copy = to.importNode(own, true);
+    copy.id = as;
+    const shared = to.getElementById(as);
+    if (copy.isEqualNode(shared)) continue;
     shared?.remove();
-    view.body.append(view.importNode(own, true));
+    (own.localName === 'style' ? to.head : to.body).append(copy);
   }
 }
 
@@ -148,7 +154,7 @@ function fromSpeaker(ev: MessageEvent): void {
     if (from?.opener === window) {
       speaker = from;
       if (from.document.readyState === 'loading') from.document.close();
-      shareMath(from.document);
+      copyMath(document, from.document, ['MJX-SVG-styles', GLYPHS, EDITOR_GLYPHS].map((name) => [name, name]));
     }
     if (from?.parent?.opener === window && typeof ev.data === 'string') m = JSON.parse(ev.data);
   } catch {
@@ -471,7 +477,31 @@ async function ensureMathJax(): Promise<void> {
   await startMath();
 }
 
+const OWN_COMMAND = /\\(?:label|let|def|(?:re)?new|Declare|require)/;
+
+function typesetByEditor(slide: HTMLElement): boolean {
+  if (!PLAYED || window.MathJax || slide.querySelector('.label, .plot') || OWN_COMMAND.test(slide.textContent ?? '')) return false;
+  if ([...slide.querySelectorAll('h1, h2')].some(hasTexIn)) return false;
+  try {
+    const math = window.parent.MathJax;
+    if (!math?.typeset) return false;
+    try {
+      math.typeset([slide]);
+    } finally {
+      math.typesetClear([slide]);
+    }
+    for (const formula of slide.querySelectorAll('mjx-container')) formula.replaceWith(formula.cloneNode(true));
+    copyMath(window.parent.document, document, [['MJX-SVG-styles', 'MJX-SVG-styles'], [GLYPHS, EDITOR_GLYPHS]]);
+  } catch {
+    return false;
+  }
+  typesetDone.add(slide);
+  applySteps(slide);
+  return true;
+}
+
 async function typesetCurrent(slide: HTMLElement): Promise<void> {
+  if (typesetByEditor(slide)) return;
   await loadMathJax();
   void startMath();
   await typesetSlide(slide);

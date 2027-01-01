@@ -23,7 +23,7 @@ const FILES = {
   'tikz/one.js': `(window.beesonFigures ??= {}).one = ${JSON.stringify(FIGURE)};`,
 };
 const slide = (title, body = '', attrs = '') => `<section${attrs}>\n  <h2>${title}</h2>\n  ${body}\n</section>\n\n`;
-const START = slide('Three', `<p>A square \\(x^2 + y^2\\)</p>
+const START = slide('Three', `<p>A square \\(\\def\\two{2} x^\\two + y^2\\)</p>
   <img src="figures/three.png" alt="Three" style="width: 200px">
   <div class="tikz" data-figure="one"></div>
   <video poster="figures/poster.png" muted style="width: 200px; height: 200px"></video>

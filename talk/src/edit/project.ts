@@ -220,24 +220,28 @@ function isLink(path: string): boolean {
   }
 }
 
-export function withoutNotes(html: string): string {
+export function forShowLink(html: string): string {
   const tokens = tokenize(html);
   let out = '';
   let from = 0;
   for (let i = 0; i < tokens.length; i++) {
     const open = tokens[i];
-    if (open.type !== 'start' || open.name !== 'aside' || !classesOf(open).includes('notes')) continue;
+    if (open.type !== 'start') continue;
+    const classes = classesOf(open);
+    const hidden = open.name === 'section' && decodeAttr(open.attrs.find((a) => a.name === 'data-visibility')?.value ?? '') === 'hidden';
+    if (!hidden && !(open.name === 'aside' && classes.includes('notes'))) continue;
     let depth = 0;
     let end = html.length;
     for (; i < tokens.length; i++) {
       const token = tokens[i];
-      if (token.type === 'start' && token.name === 'aside') depth++;
-      else if (token.type === 'end' && token.name === 'aside' && --depth === 0) {
+      if (token.type === 'start' && token.name === open.name) depth++;
+      else if (token.type === 'end' && token.name === open.name && --depth === 0) {
         end = token.end;
         break;
       }
     }
     out += html.slice(from, open.start);
+    if (hidden) out += `<section${classes.includes('closing') ? ' class="closing"' : ''} data-visibility="hidden"></section>`;
     from = end;
   }
   return out + html.slice(from);
@@ -308,7 +312,6 @@ function bodyOf(request: Request): Record<string, unknown> | Response {
 const isResponse = (x: unknown): x is Response => !!x && typeof (x as Response).status === 'number' && typeof (x as Response).headers === 'object';
 
 type TransformOptions = {
-  stripNotes: boolean;
   rewriteFp: string | null;
   defer: boolean;
   editing: boolean;
@@ -336,8 +339,6 @@ async function transformIndexHtml(html: string, root: string, opts: TransformOpt
   const coldLinks: { start: number; end: number; url: string; rewriteEdit: EditSpan | null }[] = [];
   const scripts: { start: number; end: number; rewritten: string; srcEdit: EditSpan | null; attrs: Attr[]; emptyBody: boolean }[] = [];
   const backdrops = new Set<string>();
-  let notesDepth = 0;
-  let notesStart = 0;
   let inSlides = false;
   let slideDepth = 0;
   let slideIndex = -1;
@@ -350,18 +351,6 @@ async function transformIndexHtml(html: string, root: string, opts: TransformOpt
 
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i];
-    if (opts.stripNotes) {
-      if (notesDepth > 0) {
-        if (t.type === 'start' && t.name === 'aside') notesDepth++;
-        else if (t.type === 'end' && t.name === 'aside' && --notesDepth === 0) edits.push({ start: notesStart, end: t.end, text: '' });
-        continue;
-      }
-      if (t.type === 'start' && t.name === 'aside' && classesOf(t).includes('notes')) {
-        notesStart = t.start;
-        notesDepth = 1;
-        continue;
-      }
-    }
     if (t.type === 'end') {
       if (t.name === 'section' && slideDepth > 0) {
         slideDepth--;
@@ -421,7 +410,6 @@ async function transformIndexHtml(html: string, root: string, opts: TransformOpt
       if (opts.defer || srcEdit || (loader && emptyBody)) scripts.push({ start: t.start, end: endToken, rewritten, srcEdit, attrs: t.attrs, emptyBody });
     }
   }
-  if (notesDepth > 0) edits.push({ start: notesStart, end: html.length, text: '' });
 
   const firstSlide = firstStart >= 0 && firstEnd > firstStart ? html.slice(firstStart, firstEnd) : '';
   const firstClean = opts.defer ? firstSlide.replace(/<(code|pre|aside)\b[\s\S]*?<\/\1>/gi, '') : '';
@@ -1430,7 +1418,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const refused = new Set<string>();
   let ready = { of: '', pages: new Map<string, TransformedHtml>() };
   let strippedCache = { version: '', text: '' };
-  const strippedText = () => (strippedCache.version === shared.version ? strippedCache.text : (strippedCache = { version: shared.version, text: withoutNotes(shared.text) }).text);
+  const strippedText = () => (strippedCache.version === shared.version ? strippedCache.text : (strippedCache = { version: shared.version, text: forShowLink(shared.text) }).text);
   async function indexHtml(request: Request, caller?: Caller): Promise<Response> {
     const names = paramNames(request.query);
     let version = shared.version;
@@ -1438,10 +1426,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const navigation = mode ? mode === 'navigate' : (request.headers.accept ?? '').includes('text/html');
     const whole = names.has('print-pdf') || (!names.has('session') && (names.has('edit') || !navigation));
     let html = whole ? authority.text : shared.text;
-    const stripNotes = managed && caller?.role === 'show';
-    if (stripNotes && (names.has('edit') || names.has('session') || names.has('version') || names.has('aside'))) {
+    const stripped = managed && caller?.role === 'show';
+    if (stripped && (names.has('edit') || names.has('session') || names.has('version') || names.has('aside'))) {
       return error(403, 'this show link is view only');
     }
+    if (stripped) html = whole ? forShowLink(html) : strippedText();
     const extra: Record<string, string> = managed && caller ? { 'x-slides-managed': '1', 'x-slides-role': caller.role } : {};
     const guard = (text: string): Record<string, string> => {
       if (managed) return {};
@@ -1526,7 +1515,6 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const useCold = Boolean(cold && editorUrls.length && rewriteFp);
     const liveTag = shown ? `<script defer src=".session/live-show.js" data-slides-version="${version.replace(/[^A-Za-z0-9._-]/g, '')}" data-slides-media-rev="${mediaWatcher.rev}"></script>` : '';
     if (!rewriteFp && !defer && !useCold) {
-      if (stripNotes) html = whole ? withoutNotes(html) : strippedText();
       if (liveTag) {
         const closeBody = html.lastIndexOf('</body>');
         html = closeBody >= 0 ? `${html.slice(0, closeBody)}${liveTag}\n${html.slice(closeBody)}` : `${html}\n${liveTag}\n`;
@@ -1543,10 +1531,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const of = `${version} ${tex?.mtimeMs} ${tex?.size}`;
     if (ready.of !== of) ready = { of, pages: new Map() };
     const { pages } = ready;
-    const kind = `${whole} ${stripNotes} ${rewriteFp} ${defer} ${!!injectHead}`;
+    const kind = `${whole} ${stripped} ${rewriteFp} ${defer} ${!!injectHead}`;
     let prepared = useCold ? undefined : pages.get(kind);
     if (!prepared) {
-      prepared = await transformIndexHtml(html, root, { stripNotes, rewriteFp, defer, editing: !!injectHead, cold: useCold, overlays, editorUrls: useCold ? editorUrls : [] });
+      prepared = await transformIndexHtml(html, root, { rewriteFp, defer, editing: !!injectHead, cold: useCold, overlays, editorUrls: useCold ? editorUrls : [] });
       if (!useCold) pages.set(kind, prepared);
     }
     const headChunk = defer ? `${prepared.hasHeadAt ? '\n' : ''}${injectHead}${prepared.injectDefer}` : '';

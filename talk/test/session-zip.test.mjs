@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { startRelay } from '../scripts/relay.mjs';
 import { deckTex } from '../scripts/tex.mjs';
-import { launch as launchWebDriver, serve } from '../scripts/webdriver.mjs';
+import { launch as launchWebDriver, safariSkip, serve } from '../scripts/webdriver.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, IPAD, ONLINE, open, PHONE, sessionUrl, show, SIGTERM_TELLS_THE_PAGES } from './helpers/client.mjs';
 import { click, press as key, type } from './helpers/editor.mjs';
@@ -228,11 +228,7 @@ function assertZip(zip, folder, text) {
 
 function cannotRun(browser) {
   if (browser === 'firefox') return firefoxSkip();
-  if (browser === 'safari') {
-    if (process.platform !== 'darwin') return 'Safari runs on macOS only';
-    return existsSync('/usr/bin/safaridriver') ? null : '/usr/bin/safaridriver is not found';
-  }
-  return null;
+  return browser === 'safari' && safariSkip();
 }
 
 function check(browser, deck, out, limit) {

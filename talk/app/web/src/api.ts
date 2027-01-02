@@ -229,6 +229,7 @@ export const api = {
     request<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteProject: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   restoreProject: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
+  purgeProject: (id: string) => request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/purge`, { method: 'POST' }),
   slides: (id: string, mode: 'dark' | 'light') => request<Covers>(`/api/projects/${encodeURIComponent(id)}/slides?mode=${mode}`),
   setCover: (id: string, slide: string) =>
     request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/cover`, { method: 'PUT', body: JSON.stringify({ slide }) }),

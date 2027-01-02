@@ -3,6 +3,7 @@ import { keptLine, restoredLine } from './copy.ts';
 import { make, style } from './dom.ts';
 import { timeOf } from './labels.ts';
 import { failedLine, lostLine, retry as retryUpload } from './media.ts';
+import { STORAGE_FULL } from '../refused.ts';
 import type { FigureState } from '../protocol.ts';
 import { isLeaving } from './people.ts';
 
@@ -30,7 +31,7 @@ function view(client: Client, done: Compile): View {
   if (client.blocked) return { text: BLOCKED, warn: true, action: 'reload' };
   if (client.reloadPending) return { text: 'Script updated in talk', warn: true, action: 'reload' };
   if (isLeaving()) return { text: 'Leaving…', warn: false, action: null };
-  if (client.storageFull && !client.acked()) return { text: 'Storage Full', warn: true, action: retry };
+  if (client.storageFull && !client.acked()) return { text: STORAGE_FULL, warn: true, action: retry };
   switch (client.connection) {
     case 'joining':
       return { text: 'Joining…', warn: false, action: retry };

@@ -52,6 +52,11 @@ function leftover(server, name, bytes) {
   writeFileSync(join(server.talk, 'figures', name), bytes);
 }
 
+async function dropOnto(page, selector, path) {
+  const at = await page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  for (const type of ['dragEnter', 'dragOver', 'drop']) await page.send('Input.dispatchDragEvent', { type, ...at, data: { items: [], files: [path], dragOperationsMask: 1 } });
+}
+
 const disk = (server, path) => readFileSync(join(server.talk, path));
 const media = (server) => readdirSync(join(server.talk, 'figures')).sort();
 
@@ -67,6 +72,7 @@ async function proxy(t, edit) {
   const p = {
     puts: 0,
     down: false,
+    full: false,
     held,
     url: '',
     next: (...m) => modes.push(...m),
@@ -97,6 +103,10 @@ async function proxy(t, edit) {
       const upload = req.method === 'PUT' && req.url.includes('/.session/media/');
       const mode = !upload ? 'pass' : p.down ? 'cut' : (modes.shift() ?? 'pass');
       if (upload) p.puts++;
+      if (upload && p.full) {
+        if (mode === 'hold') await new Promise((go) => held.push(go));
+        return answer(res, json(413, 'Storage Full'));
+      }
       if (mode === 'stall') return;
       if (mode === 'cut') return req.socket.destroy();
       if (mode === 'refuse') return answer(res, json(500, 'the proxy refused the upload'));
@@ -497,7 +507,7 @@ async function relayed(t, server) {
 }
 
 for (const who of ['host', 'guest']) {
-  test(`an upload that the session refuses although the page of a ${who} did not is given up and named in the save state, and the later edits of the page reach index.html`, { timeout: 120_000 }, async (t) => {
+  test(`an upload that the session refuses although the page of a ${who} did not is given up and named in the save state, or taken out again when the storage is full, and the later edits of the page reach index.html`, { timeout: 120_000 }, async (t) => {
     const browser = await launch({ offline: false });
     t.after(() => browser.close());
     const server = await talk(t);
@@ -521,6 +531,32 @@ for (const who of ['host', 'guest']) {
     await edit(ann, 0, 'p', ' typed');
     await until(() => server.read().includes('<p>First slide typed</p>'), 'the edit in index.html');
     await ann.waitFor(`${STATE} === ${JSON.stringify(who === 'host' ? 'Saved to index.html' : 'Saved')}`, 10_000);
+
+    await dropFiles(ann, [file(server, 'a', 'old.png', DARK)]);
+    await until(() => sources(server.read())[0][0] === 'figures/old.png', 'the picture with room');
+    const ben = await open(browser, sessionUrl(server.edit), { name: 'Ben' });
+    let whole = await converge(server, [ann, ben]);
+    p.full = true;
+    for (const i of [0, 1]) {
+      await show(ann, ['One', 'Two'][i]);
+      p.next('hold');
+      const image = file(server, 'a', 'new.png', LIGHT);
+      if (i) await dropFiles(ann, [image]);
+      else await dropOnto(ann, '.reveal section.present img', image);
+      await until(() => p.held.length === 1, 'the upload');
+      await edit(ann, i, 'p', ' by Ann');
+      await edit(ben, 1 - i, 'p', ' by Ben');
+      for (const [k, who] of [[i, 'Ann'], [1 - i, 'Ben']]) whole = whole.replace(new RegExp(`<p>${['First', 'Second'][k]} slide[^<]*`), `$& by ${who}`);
+      await until(() => server.read() === whole, 'the edits of both without the picture');
+      await front(ann);
+      p.held.shift()();
+      await ann.waitFor(`${SAID} === 'Storage Full'`, 10_000);
+      assert.equal(await converge(server, [ann, ben]), whole);
+      await keys(ann, 'Mod+Z');
+      await keys(ann, 'Mod+Shift+Z');
+      await keys(ann, 'Mod+Shift+Z');
+      assert.equal(await converge(server, [ann, ben]), whole);
+    }
     clean(ann, [/status of 413/]);
   });
 }

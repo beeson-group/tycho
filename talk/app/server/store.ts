@@ -183,6 +183,7 @@ export interface AppStore {
   scheduledBackup(projectId: string): Promise<ScheduledBackup | null>;
   deleteProject(tokenHash: string, projectId: string): Promise<void>;
   restoreProject(tokenHash: string, projectId: string): Promise<void>;
+  expireProject(tokenHash: string, projectId: string): Promise<void>;
   listExpiredProjects(): Promise<string[]>;
   forgetProject(projectId: string): Promise<void>;
   rollbackProjectCreation(projectId: string): Promise<void>;
@@ -635,6 +636,14 @@ export class FileStore implements AppStore {
     this.save();
   }
 
+  async expireProject(tokenHash: string, projectId: string): Promise<void> {
+    const user = this.activeUser(tokenHash);
+    const project = this.state.projects.find((p) => p.id === projectId);
+    if (!project || project.ownerId !== user.id || !restorable(project, Date.now())) throw new Error('project not found');
+    project.deletedAt = 0;
+    this.save();
+  }
+
   async listExpiredProjects(): Promise<string[]> {
     const now = Date.now();
     return this.state.projects.filter((p) => expired(p, now)).map((p) => p.id);
@@ -1007,6 +1016,10 @@ export class ConvexStore implements AppStore {
 
   async restoreProject(tokenHash: string, projectId: string): Promise<void> {
     await this.m('projects:restoreProject', { tokenHash, projectId });
+  }
+
+  async expireProject(tokenHash: string, projectId: string): Promise<void> {
+    await this.m('projects:expireProject', { tokenHash, projectId });
   }
 
   listExpiredProjects(): Promise<string[]> {

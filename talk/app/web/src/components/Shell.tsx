@@ -66,11 +66,20 @@ export function Shell({ user, deleted, onRestored, onGo, onLogout, tools, childr
 }
 
 function RecentlyDeleted({ deleted, onRestored, onClose }: { deleted: DeletedProject[]; onRestored: () => Promise<void>; onClose: () => void }) {
-  const restore = async (id: string) => {
-    await api.restoreProject(id);
+  const [error, setError] = useState('');
+  const taken = async () => {
     if (deleted.length === 1) onClose();
     await onRestored();
     return null;
+  };
+  const remove = async (id: string) => {
+    setError('');
+    try {
+      await api.purgeProject(id);
+    } catch (err) {
+      return setError(failure(err, 'The talk could not be deleted'));
+    }
+    await taken();
   };
   return (
     <Dialog title="Recently Deleted" onClose={onClose}>
@@ -79,13 +88,17 @@ function RecentlyDeleted({ deleted, onRestored, onClose }: { deleted: DeletedPro
           <div key={p.id}>
             <span className="grow">{p.title}</span>
             <span className="muted">{ago(p.deletedAt)}</span>
-            <Action className="btn" run={() => restore(p.id)} failed="The talk could not be restored">
+            <Action className="btn" run={() => api.restoreProject(p.id).then(taken)} failed="The talk could not be restored">
               Restore
             </Action>
+            <Dropdown label={`Actions on ${p.title}`} items={[{ label: 'Delete Permanently', danger: true, onSelect: () => remove(p.id) }]} end />
           </div>
         ))}
       </div>
       <div className="end">
+        <p className="error" role="alert">
+          {error}
+        </p>
         <button type="button" className="btn" onClick={onClose}>
           Done
         </button>

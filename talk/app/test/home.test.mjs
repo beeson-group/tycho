@@ -135,7 +135,7 @@ test('a talk that is restored right after Delete is edited again at once', { tim
   assert.match((await running.pool.get(talk.id, talk.slug, talk.themeVersion)).authority.text, /Undone/);
 });
 
-test('only the owner deletes and restores a talk, and a request without a sign-in is refused', { timeout: 60_000 }, async (t) => {
+test('only the owner deletes and restores a talk, and deletes it for good only while it is deleted, and a request without a sign-in is refused', { timeout: 60_000 }, async (t) => {
   const { running } = await boot(t);
   const base = running.url;
   const [owner, editor, viewer, stranger, admin] = [await signIn(base, 'claudio'), await signIn(base, 'ann'), await signIn(base, 'vic'), await signIn(base, 'sam'), await signIn(base, 'ryne')];
@@ -149,10 +149,21 @@ test('only the owner deletes and restores a talk, and a request without a sign-i
   assert.deepEqual(await codes((who) => who.put(`${api}/cover`, { slide })), [200, 403, 404, 404, 401]);
   assert.deepEqual(await codes((who) => who.patch(api, { title: 'Guarded' })), [200, 403, 404, 404, 401]);
   assert.deepEqual(await codes((who) => who.get(`${api}/slides`)), [200, 200, 404, 404, 401]);
-  assert.equal((await owner.post(`${api}/restore`)).status, 404, 'a talk that is not deleted');
+  const kept = () => existsSync(join(running.pool.projectDir(talk.id), 'index.html'));
+  const refused = async (why) => {
+    for (const action of ['restore', 'purge']) assert.equal((await owner.post(`${api}/${action}`)).status, 404, why);
+    assert.deepEqual(await codes((who) => who.post(`${api}/purge`)), [404, 404, 404, 404, 401], why);
+  };
+  await refused('a talk that is not deleted');
   assert.equal((await owner.remove(api)).status, 200);
-  assert.deepEqual(await codes((who) => who.post(`${api}/restore`)), [404, 404, 404, 404, 401]);
+  for (const action of ['restore', 'purge']) assert.deepEqual(await codes((who) => who.post(`${api}/${action}`)), [404, 404, 404, 404, 401]);
   assert.equal((await owner.post(`${api}/restore`)).status, 200);
+  await refused('a talk that was restored');
+  assert.equal(kept(), true);
+  assert.equal((await owner.remove(api)).status, 200);
+  assert.deepEqual((await Promise.all([1, 2].map(() => owner.post(`${api}/purge`)))).map((r) => r.status).sort(), [200, 404]);
+  assert.equal(kept(), false);
+  await refused('a talk that is deleted for good');
 });
 
 test('the files of a deleted talk are removed once 30 days are over, and not a minute earlier', { timeout: 60_000 }, async (t) => {
@@ -438,7 +449,7 @@ test('no answer without a picture is stored by a browser, and a server that clos
   assert.equal(runs.length, 1);
 });
 
-test('Delete shows Undo, and Recently Deleted restores the talk later', { timeout: 90_000 }, async (t) => {
+test('Delete shows Undo, and Recently Deleted restores the talk later, or deletes it for good', { timeout: 90_000 }, async (t) => {
   const { running } = await boot(t);
   const alice = await signIn(running.url, 'alice', 'Alice');
   for (const title of ['Kept', 'Generals']) await create(alice, title);
@@ -469,12 +480,30 @@ test('Delete shows Undo, and Recently Deleted restores the talk later', { timeou
     assert.ok(await page.evaluate(`(() => { const last = [...document.querySelectorAll('.menu [role=menuitem]')].at(-1); const r = last.getBoundingClientRect(); return document.elementFromPoint(r.right - 2, r.bottom - 2) === last; })()`), 'the message covers the menu of the account');
     await page.press(item('Recently Deleted'));
     await page.waitFor(`${DIALOG} === 'Recently Deleted'`);
-    assert.match(await page.evaluate(`document.querySelector('.dialog .list').textContent`), /^Generals.*Restore$/);
+    assert.match(await page.evaluate(`document.querySelector('.dialog .list').textContent`), /^Generals.*Restore⋯$/);
     await page.press(button('Restore'));
     await page.waitFor(`!document.querySelector('.dialog') && document.querySelectorAll('.tile').length === 2 && !document.querySelector('.toast')`);
     await page.click('.me');
     await page.waitFor(`!!document.querySelector('.menu')`);
     assert.equal((await page.evaluate(ITEMS)).includes('Recently Deleted'), false);
+    await page.key('Escape');
+    await page.choose('Generals', 'Delete');
+    await page.press(item('Delete'));
+    await page.shown(button('Undo'));
+    await page.click('.me');
+    await page.press(item('Recently Deleted'));
+    await asksTwice(page, {
+      width,
+      open: () => page.click('.dialog .list .more'),
+      label: 'Delete Permanently',
+      verb: 'Delete',
+      others: '.tool, .tool *, .me, .tile, .tile :not(img), .dialog, .dialog :not(.menu, .menu *)',
+      kept: async () => (await alice.get('/api/projects')).data.deleted.length === 1,
+    });
+    await page.waitFor(`!document.querySelector('.dialog') && !document.querySelector('.toast') && document.querySelectorAll('.tile').length === 1`);
+    assert.deepEqual((await alice.get('/api/projects')).data.deleted, []);
+    await create(alice, 'Generals');
+    await page.close();
   }
 });
 

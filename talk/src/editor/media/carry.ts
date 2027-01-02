@@ -1,5 +1,6 @@
 import type { App } from '../app.ts';
 import { deckAddress, inApp, type Arrival } from '../commands/origin.ts';
+import { STORAGE_FULL, without } from '../../session/refused.ts';
 import { NOT_TRAJECTORIES, trajectoryText } from '../../session/trajectory.ts';
 import { failure, figureLink, post } from '../tex/request.ts';
 import { applyTextEdits, classesOf, tokenize } from '../tokens.ts';
@@ -323,6 +324,11 @@ async function carryFigures(app: App, arrival: Arrival, figures: Map<string, str
       const { status, value } = await post(link, 'transfer', { name, tag, files }).catch((e: unknown) => ({ status: 0, value: { error: String(e) } as Record<string, unknown> }));
       needs = status === 200 && Array.isArray(value?.needs) ? value.needs : [];
       if (needs.length) continue;
+      if (value?.error === STORAGE_FULL) {
+        arrival.full = true;
+        arrival.texts = arrival.texts.map((text) => without('', text, name, { old: null, box: true }, () => false)).filter((text) => text.trim());
+        continue;
+      }
       if (typeof value?.name === 'string') to.set(name, value.name);
       else gone.push(name);
       if (status === 200 && value?.name === null) lost.push(own[0]);

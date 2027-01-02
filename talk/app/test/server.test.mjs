@@ -2208,12 +2208,14 @@ async function contractScenario(store, travel) {
   await step('the show link of the deleted talk', () => store.getByShowToken('show2'));
   await step('the dashboard with a deleted talk', () => store.listDashboard('e'));
   await step('the admin cannot restore the talk of the owner', () => store.restoreProject('a', project.id));
+  for (const who of ['a', 'v2', 'nobody']) await step(`${who} cannot delete the talk of the owner for good`, () => store.expireProject(who, project.id));
   await step('a new deploy moves the deleted talk to its theme', () => store.setThemeVersion(project.id, 'v2'));
   travel(30 * DAY - 60_000);
   await step('nothing is expired before 30 days', () => store.listExpiredProjects());
   await step('a talk that is not expired is not forgotten', () => store.forgetProject(project.id));
   await step('the owner restores the talk', () => store.restoreProject('e', project.id));
   await step('the owner cannot restore it twice', () => store.restoreProject('e', project.id));
+  await step('the owner cannot delete a restored talk for good', () => store.expireProject('e', project.id));
   await step('the restored talk', () => store.getAccess('e', project.id));
   await step('the show link of the restored talk', () => store.getByShowToken('show2'));
   await step('the dashboard with the restored talk', () => store.listDashboard('e'));
@@ -2224,6 +2226,13 @@ async function contractScenario(store, travel) {
   await step('an expired talk cannot be restored', () => store.restoreProject('e', project.id));
   await step('the expired talk is forgotten', () => store.forgetProject(project.id));
   await step('a forgotten talk is not expired again', () => store.listExpiredProjects());
+  const last = await store.createProject('e', { slug: 'last', title: 'Last', kind: 'talk', themeVersion: 'v1' });
+  await step('a talk that is not deleted cannot be deleted for good', () => store.expireProject('e', last.id));
+  await store.deleteProject('e', last.id);
+  await step('the owner deletes a deleted talk for good', () => store.expireProject('e', last.id));
+  await step('a talk deleted for good is expired at once', () => store.listExpiredProjects());
+  await step('a talk deleted for good cannot be restored', () => store.restoreProject('e', last.id));
+  await step('a talk cannot be deleted for good twice', () => store.expireProject('e', last.id));
   return { results, start, later, finish: Date.now() };
 }
 
@@ -2290,6 +2299,10 @@ test('the file store and the Convex functions answer one scenario of three membe
   assert.deepEqual(deletedOf('an expired talk is not listed'), []);
   assert.deepEqual(answer('an expired talk cannot be restored'), { rejected: 'project not found' });
   assert.deepEqual(answer('a forgotten talk is not expired again'), []);
+  const refused = files.filter(([name]) => /cannot (be deleted|delete) .*for good/.test(name));
+  assert.deepEqual(refused.map(([, result]) => result.rejected), ['project not found', 'project not found', 'sign in required', 'project not found', 'project not found', 'project not found']);
+  assert.deepEqual([answer('the owner deletes a deleted talk for good'), answer('a talk deleted for good is expired at once').length], [undefined, 1]);
+  assert.deepEqual(answer('a talk deleted for good cannot be restored'), { rejected: 'project not found' });
   assert.deepEqual(answer('an eleventh CLI token'), { rejected: 'You have 10 CLI tokens, which is the limit. Delete one to create a new one.' });
   assert.deepEqual(names(answer('CLI tokens')), [
     ['Laptop', true],
@@ -2310,7 +2323,7 @@ function oldFunctions(store) {
   const { query, mutation } = store.client;
   const nameOf = (ref, args, call) => {
     const name = getFunctionName(ref);
-    if (/:(restoreProject|listExpiredProjects|forgetProject)$/.test(name)) throw new Error(`Could not find public function for '${name}'`);
+    if (/:(restoreProject|expireProject|listExpiredProjects|forgetProject)$/.test(name)) throw new Error(`Could not find public function for '${name}'`);
     if (name === 'projects:deleteProject' && Object.keys(args).some((k) => !['tokenHash', 'projectId'].includes(k))) throw new Error('ArgumentValidationError: Object contains an extra field');
     return call(ref, args);
   };

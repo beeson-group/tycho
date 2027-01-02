@@ -3,6 +3,7 @@ import { parseSource } from '../source.ts';
 import { pair, renderDeck, type Pairing } from '../render.ts';
 import { mathLookup } from '../math.ts';
 import { coverSentences } from '../overflow.ts';
+import { isPoster } from '../poster.ts';
 import { make, store, stored } from '../ui/dom.ts';
 import { currentMode, Dialog, host, modePicker } from '../ui/dialog.ts';
 import { display } from '../keymap.ts';
@@ -351,7 +352,7 @@ export function install(app: App): void {
     const lasting: string[] = [];
     if (problems.length) lasting.push(`${plural(problems.length, 'element')} cannot be edited`);
     const past = app.overflow - app.overFigure;
-    if (past) lasting.push(`${plural(past, 'element')} run${past === 1 ? 's' : ''} past the slide or into the footnote`);
+    if (past) lasting.push(`${plural(past, 'element')} run${past === 1 ? 's' : ''} past the ${isPoster() ? 'poster' : 'slide or into the footnote'}`);
     if (app.overFigure) lasting.push(...coverSentences());
     const changed = app.follow?.line();
     if (changed) lasting.push(changed);

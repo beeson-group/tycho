@@ -127,11 +127,11 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
   const items = new Map<string, Item>();
 
   const el = make('aside', 'beeson-file-tree');
-  el.setAttribute('aria-label', 'Files');
+  el.setAttribute('aria-label', 'File Tree');
   el.dataset.ownKeys = KEYS;
   const cover = make('div', 'frame-cover');
   const header = make('header');
-  header.append(make('strong', '', 'Files'), iconButton('close', 'Close', () => host.close()));
+  header.append(make('strong', '', 'File Tree'), iconButton('close', 'Close', () => host.close()));
   const picker = make('input');
   picker.type = 'file';
   picker.multiple = true;
@@ -140,7 +140,7 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
   tools.append(iconButton('newFile', 'New file', () => startDraft('file')), iconButton('newFolder', 'New folder', () => startDraft('folder')), iconButton('upload', 'Upload', () => picker.click()), picker);
   const list = make('div', 'rows');
   list.setAttribute('role', 'tree');
-  list.setAttribute('aria-label', 'Files');
+  list.setAttribute('aria-label', 'File Tree');
   const warning = make('p', 'warning');
   const note = make('p', 'note');
   el.append(list);

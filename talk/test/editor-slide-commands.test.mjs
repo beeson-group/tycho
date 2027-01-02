@@ -133,12 +133,12 @@ for (const platform of PLATFORMS) {
     await byteExact(page);
 
     await row(page, 5);
-    await key(page, 'Alt+ArrowDown');
-    await agree(page, 'after Move Slide Down', { n: 13, current: 6, selected: [6] });
+    await key(page, 'Alt+ArrowRight');
+    await agree(page, 'after Move Slide Right', { n: 13, current: 6, selected: [6] });
     await key(page, UNDO);
-    await agree(page, 'after the undo of Move Slide Down', { n: 13, current: 5, selected: [5] });
+    await agree(page, 'after the undo of Move Slide Right', { n: 13, current: 5, selected: [5] });
     await key(page, REDO(platform));
-    await agree(page, 'after the redo of Move Slide Down', { n: 13, current: 6, selected: [6] });
+    await agree(page, 'after the redo of Move Slide Right', { n: 13, current: 6, selected: [6] });
     await key(page, UNDO);
     await byteExact(page);
     assert.deepEqual(page.errors, []);

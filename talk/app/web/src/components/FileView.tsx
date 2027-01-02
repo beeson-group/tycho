@@ -29,7 +29,6 @@ export function FileView({ projectId, path, size, canEdit, sheet, style, edits, 
   const host = useRef<HTMLDivElement>(null);
   const code = useRef<Code | null>(null);
   const timer = useRef(0);
-  const [dirty, setDirty] = useState(false);
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
 
   const followed = async (draft: Draft): Promise<boolean> => {
@@ -59,10 +58,7 @@ export function FileView({ projectId, path, size, canEdit, sheet, style, edits, 
       const now = await api.readFile(projectId, path);
       Object.assign(draft, { version: now.text === sent ? now.version : draft.version, base: sent, renames: known });
       draft.sent.clear();
-      if (draft.text === sent) {
-        keep(edits, path, null);
-        setDirty(false);
-      }
+      if (draft.text === sent) keep(edits, path, null);
       setNote({ text: `Saved ${path}`, error: false });
       onSaved();
     } catch (err) {
@@ -87,7 +83,6 @@ export function FileView({ projectId, path, size, canEdit, sheet, style, edits, 
     if (kind !== 'text') return;
     let live = true;
     setNote(null);
-    setDirty(drafts.has(path));
     const opened = save().then(async (): Promise<Draft> => {
       const draft = drafts.get(path);
       if (draft) return draft;
@@ -106,7 +101,7 @@ export function FileView({ projectId, path, size, canEdit, sheet, style, edits, 
           onChange: (text) => {
             draft.text = text;
             keep(edits, path, draft);
-            setDirty(true);
+            setNote((n) => (n?.error ? n : null));
             window.clearTimeout(timer.current);
             timer.current = window.setTimeout(save, PAUSE);
           },
@@ -150,18 +145,13 @@ export function FileView({ projectId, path, size, canEdit, sheet, style, edits, 
     <section className={`file-view ${kind}${sheet ? ' sheet' : ''}`} style={style} aria-label={path} onKeyDown={onKeyDown}>
       <header>
         {sheet && (
-          <button type="button" className="icon back" aria-label="Files" title="Files" onClick={onClose} dangerouslySetInnerHTML={{ __html: glyph('back').outerHTML }} />
+          <button type="button" className="icon back" aria-label="File Tree" title="File Tree" onClick={onClose} dangerouslySetInnerHTML={{ __html: glyph('back').outerHTML }} />
         )}
         <strong title={path}>{path}</strong>
         {note && (
           <span className={`note${note.error ? ' error' : ''}`} role={note.error ? 'alert' : 'status'}>
             {note.text}
           </span>
-        )}
-        {kind === 'text' && canEdit && (
-          <button type="button" className="btn primary save" disabled={!dirty} onClick={() => void save()}>
-            Save
-          </button>
         )}
         {!sheet && (
           <button type="button" className="icon" aria-label="Close" title="Close" onClick={onClose} dangerouslySetInnerHTML={{ __html: glyph('close').outerHTML }} />

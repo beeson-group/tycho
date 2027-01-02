@@ -545,6 +545,22 @@ test('a merge and a stop on a chain of 5000 texts of the demo deck block the eve
 
 const noChmod = process.platform === 'win32' || process.getuid?.() === 0 ? 'chmod does not refuse a read or a write on Windows or to root' : false;
 
+test('a folder that is moved away is told before anybody edits, and the edit made meanwhile is written once the folder is back', { timeout: 60_000 }, async (t) => {
+  const told = [];
+  const { dir, file, authority, disk } = setup(t, DECK, { onWriteError: (error) => told.push(error) });
+  disk.start();
+  const away = `${dir} away`;
+  renameSync(dir, away);
+  await until(() => told.length > 0);
+  assert.deepEqual([told[0].code, told[0].unwritten], ['ENOENT', 0]);
+  insert(authority, '</body>', '<p>LATER</p>');
+  await until(() => told.at(-1)?.unwritten === 1);
+  assert.equal(existsSync(dir), false, 'the folder was made again');
+  renameSync(away, dir);
+  await until(() => told.at(-1) === null);
+  assert.ok(readFileSync(file, 'utf8').includes('<p>LATER</p>'));
+});
+
 test('a write that keeps failing is reported with the number of unwritten operations, and the stop of the command exits nonzero', { timeout: 120_000, skip: noChmod }, async (t) => {
   const reports = [];
   const { dir, file, authority, disk } = setup(t, DECK, { quiet: 5, latest: 20, onWriteError: (e) => reports.push(e) });

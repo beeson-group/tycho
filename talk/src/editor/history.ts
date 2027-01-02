@@ -56,6 +56,7 @@ export class History {
   private readonly reselect: (els: Element[]) => void;
   private readonly view: () => (() => void) | null;
   refused?: (entry: Entry, way: 'undo' | 'redo') => void;
+  held?: (entry: Entry) => boolean;
   private readonly settlers: (() => void)[] = [];
   private readonly waiting: (() => void)[] = [];
   private readonly changed: () => (el: Element) => void;
@@ -100,16 +101,13 @@ export class History {
     return this.parts.get(entry) ?? [entry];
   }
 
-  due(way: 'undo' | 'redo'): { parts: readonly Entry[]; transaction: boolean } {
-    if (way === 'undo' && (this.open || this.coming)) return { parts: this.open ?? [], transaction: true };
-    const entry = way === 'undo' ? this.last : this.next;
-    return { parts: entry ? this.partsOf(entry) : [], transaction: !!entry && this.parts.has(entry) };
-  }
-
   async expect<T>(work: () => Promise<T>): Promise<T> {
     const before = this.last;
     const run = work();
-    const coming = Promise.all([this.coming, run.catch(() => {})]).then(() => this.closed).then(() => this.last !== before);
+    const coming = Promise.all([run.then(() => true, () => false), this.coming]).then(async ([made, earlier]) => {
+      await this.closed;
+      return (made && this.last !== before) || !!earlier;
+    });
     this.coming = coming;
     void coming.then(() => {
       if (this.coming === coming) this.coming = null;
@@ -378,8 +376,9 @@ export class History {
       await this.landed;
       await (way === 'undo' ? this.last : this.next)?.ready?.();
       const [from, to] = way === 'undo' ? [this.done, this.undone] : [this.undone, this.done];
-      const entry = from.pop();
-      if (!entry) return;
+      const entry = from.at(-1);
+      if (!entry || this.held?.(entry)) return;
+      from.pop();
       this.typing = null;
       this.busy = true;
       const select = this.changed();

@@ -215,7 +215,7 @@ class Menu {
   readonly options: MenuOptions;
   private readonly restore: Element | null;
   private readonly opened = performance.now();
-  pressed = false;
+  opening = pressing;
   private typed = '';
   anchorRow: HTMLElement | null = null;
   private typedAt = 0;
@@ -283,7 +283,7 @@ class Menu {
     row.el.addEventListener('pointerleave', () => {
       if (!this.child && this.hi === at()) this.highlight(-1);
     });
-    row.el.addEventListener('click', (ev) => (ev.detail === 0 || this.pressed) && this.activate(at()));
+    row.el.addEventListener('click', () => this.activate(at()));
     if (row.act) return row;
     row.el.addEventListener('pointerup', (ev) => {
       if (ev.pointerType === 'mouse' && ev.button === 0 && performance.now() - this.opened > 250) this.activate(at());
@@ -651,6 +651,7 @@ export function closeMenus(): void {
 export const menuOpen = (): boolean => stack.length > 0;
 
 let menuKey = false;
+let pressing = false;
 let textMenu = false;
 
 export function openContextMenu(app: App, kind: Context, target: Element | null, at: { x: number; y: number }, more: MenuItem[] = []): OpenMenu | null {
@@ -701,7 +702,9 @@ export function install(app: App): void {
     if (handled === true) ev.preventDefault();
     return !!handled;
   });
-  window.addEventListener('pointerdown', () => {
+  window.addEventListener('pointerdown', (ev) => {
+    pressing = ev.button === 0;
+    for (const menu of stack) menu.opening = false;
     menuKey = false;
     const kinds = stack[0]?.options.className?.split(' ') ?? [];
     textMenu = kinds.includes('context') && (kinds.includes('text') || kinds.includes('cell'));
@@ -717,15 +720,20 @@ export function install(app: App): void {
   window.addEventListener('pointerdown', (ev) => {
     if (!stack.length) return;
     const t = ev.target instanceof Node ? ev.target : null;
-    const on = t && stack.find((m) => m.el.contains(t));
-    if (on) {
-      on.pressed = true;
+    if (t && stack.some((m) => m.el.contains(t))) {
       ev.stopPropagation();
       return;
     }
     const owner = stack[0].options.owner;
     if (owner && t && owner.contains(t)) return;
     closeMenus();
+  }, true);
+  for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => (pressing = false), true);
+  window.addEventListener('click', (ev) => {
+    const t = ev.target instanceof Node ? ev.target : null;
+    const under = ev.detail > 0 && stack.some((m) => m.opening && m.el.contains(t));
+    for (const menu of stack) menu.opening = false;
+    if (under) ev.stopImmediatePropagation();
   }, true);
   window.addEventListener('blur', () => closeMenus());
   window.addEventListener('resize', () => closeMenus());

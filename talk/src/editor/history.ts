@@ -25,7 +25,7 @@ type Caret = { content: string; place: number | null };
 const PAUSE = 1000;
 const LANDING = 5000;
 
-const REFUSED = new Error('the typing cannot be undone over the changes of others');
+const REFUSED = new Error('the typing cannot be undone over the edits of others');
 
 export class History {
   private done: Entry[] = [];

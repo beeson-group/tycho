@@ -391,9 +391,13 @@ function manifestVerbs(file) {
   });
 }
 
+const UNCLEAR = /\b(?:(?:the|this|a) browser|load (?:the page )?again|hence|the paste|(?:your|their) text)\b/i;
+const SHOWN = /^(?:src\/(?:editor|files|session\/client)|app\/web\/src)\//;
+
 async function codeVerbs(file) {
   const source = read(file);
-  if (!BANNED_VERB.test(source)) return;
+  const unclear = SHOWN.test(file) && UNCLEAR.test(source);
+  if (!unclear && !BANNED_VERB.test(source)) return;
   const { code } = await esbuild.transform(source, { loader: file.endsWith('.tsx') ? 'tsx' : file.endsWith('.ts') ? 'ts' : 'js', jsx: 'transform', legalComments: 'none' });
   const list = [];
   scanStrings(code, 0, list);
@@ -404,6 +408,8 @@ async function codeVerbs(file) {
   };
   for (const s of EMBEDDED_JS.has(file) ? list.flatMap((s) => (s.length > 200 ? inner(s) : [s])) : list) {
     const text = s.trim();
+    const words = unclear && UNCLEAR.exec(text)?.[0];
+    if (words) hit(file, source.split('\n').findIndex((line) => line.includes(words)) + 1, words, 'your browser, Reload, so, what you pasted, or your edits', text);
     const kept = text.replace(/beeson-drawing-(?:line|shape)/g, '').replace(file === 'scripts/pptx.mjs' ? /fill=\\?"hold\\?"/g : /$^/, '');
     if (BANNED_VERB.test(kept) && !BANNED_EXACT.has(`${file}:${text}`)) verbHit(file, source, text);
   }

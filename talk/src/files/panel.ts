@@ -8,7 +8,7 @@ export type MenuEntry = { label: string; onSelect: () => void; danger?: boolean 
 export type Listing = { files: { path: string; size: number }[]; folders: string[] };
 export type Shown = Listing & { canEdit: boolean; canInsert: boolean; sheet: boolean; warning?: string };
 
-type DroppedItem = { name: string; files: { file: File; path: string }[]; empty: string[] };
+type Placed = { file: File; path: string };
 
 export type FilesHost = {
   framed: boolean;
@@ -23,7 +23,7 @@ export type FilesHost = {
   insert(path: string, at: Point | null): Promise<unknown>;
   hint(path: string, at: Point | null): void;
   menu(anchor: HTMLElement, items: MenuEntry[], label: string, asked?: boolean): void;
-  ask(question: string, act: string): Promise<boolean>;
+  ask(question: string, act: string, names: string[]): Promise<boolean>;
 };
 
 export type FilesPanel = { el: HTMLElement; update(shown: Partial<Shown>): void; destroy(): void };
@@ -355,48 +355,51 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
     );
   };
 
-  const replaces = async (name: string): Promise<boolean> => {
+  const replaces = async (names: string[]): Promise<boolean> => {
     const since = performance.now();
-    const yes = await host.ask(`Replace "${name}"?`, 'Replace');
-    return yes && performance.now() - since < DOUBLE_CLICK_MS ? replaces(name) : yes;
+    const yes = await (names.length > 1 ? host.ask(`Replace ${names.length} files?`, 'Replace', names) : host.ask(`Replace "${names[0]}"?`, 'Replace', []));
+    return yes && performance.now() - since < DOUBLE_CLICK_MS ? replaces(names) : yes;
   };
 
-  const itemsOf = async (from: Dropped, target: string | null) => {
+  const placesOf = async (from: Dropped, target: string | null) => {
     const problems = new Set<string>();
+    const files: Placed[] = [];
+    const empty: string[] = [];
     const pathOf = (o: Outcome): string | null => {
       if (o.error !== undefined) problems.add(o.error);
       return o.path ?? null;
     };
-    const placed = (files: File[], into: string | null) =>
-      files.flatMap((file) => {
+    const place = (given: File[], into: string | null) => {
+      for (const file of given) {
         const path = pathOf(dropped(file.name, into));
-        return path === null ? [] : [{ file, path }];
-      });
-    const walk = async (folder: FileSystemDirectoryEntry, into: string | null, item: DroppedItem): Promise<DroppedItem> => {
-      const path = pathOf(droppedFolder(folder.name, into));
-      if (path === null) return item;
-      const { files, folders } = await contentOf(folder);
-      if (!files.length && !folders.length) item.empty.push(path);
-      item.files.push(...placed(files, path));
-      for (const inner of folders) await walk(inner, path, item);
-      return item;
+        if (path !== null) files.push({ file, path });
+      }
     };
-    const items: DroppedItem[] = [];
-    for (const folder of from.folders) items.push(await walk(folder, target, { name: folder.name, files: [], empty: [] }));
-    items.push(...placed(from.files, target).map((one) => ({ name: one.file.name, files: [one], empty: [] })));
-    return { items, problems: [...problems] };
+    const walk = async (folder: FileSystemDirectoryEntry, into: string | null): Promise<void> => {
+      const path = pathOf(droppedFolder(folder.name, into));
+      if (path === null) return;
+      const inside = await contentOf(folder);
+      if (!inside.files.length && !inside.folders.length && !known.has(path)) empty.push(path);
+      place(inside.files, path);
+      for (const inner of inside.folders) await walk(inner, path);
+    };
+    for (const folder of from.folders) await walk(folder, target);
+    place(from.files, target);
+    return { files, empty, problems: [...problems] };
   };
 
   const upload = async (from: Dropped, folder: string | null) => {
     if (!shown.canEdit || !(from.files.length || from.folders.length)) return;
-    const { items, problems } = await itemsOf(from, folder);
+    const { files, empty, problems } = await placesOf(from, folder);
     const sent = new Map<string, { file: File; fresh: boolean }>();
-    const empty: string[] = [];
-    for (const item of items) {
-      const there = new Set(shown.files.map((f) => f.path));
-      if (item.files.some(({ path }) => there.has(path) || sent.has(path)) && !(await replaces(item.name))) continue;
-      for (const { file, path } of item.files) sent.set(path, { file, fresh: !there.has(path) });
-      empty.push(...item.empty.filter((path) => !known.has(path)));
+    const there = new Set(shown.files.map((f) => f.path));
+    const again: Placed[] = [];
+    for (const one of files) {
+      if (there.has(one.path) || sent.has(one.path)) again.push(one);
+      else sent.set(one.path, { file: one.file, fresh: true });
+    }
+    if (again.length && (await replaces(again.map(({ path }) => (folder ? path.slice(folder.length + 1) : path))))) {
+      for (const { file, path } of again) sent.set(path, { file, fresh: !there.has(path) });
     }
     if (!sent.size && !empty.length) {
       if (problems.length) say(problems.join('. '), true);

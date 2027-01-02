@@ -19,7 +19,7 @@ const commands = (): Command[] => [
   },
   {
     id: 'image.resetMask',
-    label: 'Reset Mask',
+    label: 'Reset Crop',
     menu: { bar: 'Format', group: 'mask', order: 9.3, submenu: 'Image' },
     context: ['element'],
     undoable: true,

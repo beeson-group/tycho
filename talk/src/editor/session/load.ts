@@ -20,7 +20,7 @@ async function downloadFull(app: App, text: string): Promise<void> {
   try {
     download(fileName(), await fetchedText(text));
   } catch (e) {
-    app.fail(new Error(`The scenes of the deck could not be read, hence it was not downloaded: ${(e as Error).message}`));
+    app.fail(new Error(`The scenes of the deck could not be read, so it was not downloaded: ${(e as Error).message}`));
   }
 }
 
@@ -53,7 +53,7 @@ export function load(app: App, port: Port): () => Promise<boolean> {
     const [entry, installed] = await Promise.all([loaded, engine]);
     if (!entry || !installed) {
       const failed = [!entry && 'theme/session.js', !installed && 'theme/editor-session.js'].filter(Boolean).join(' and ');
-      void new Dialog({ title: 'The session could not start', text: `${failed} could not be loaded. Load the page again to join the session.`, buttons: [{ label: 'Load again', value: 'reload', primary: true }], dismissable: false, onButton: () => location.reload() }).open('reload');
+      void new Dialog({ title: 'The session could not start', text: `${failed} could not be loaded. Reload the page to join the session.`, buttons: [{ label: 'Reload', value: 'reload', primary: true }], dismissable: false, onButton: () => location.reload() }).open('reload');
       return new Promise(() => {});
     }
     const bar = document.querySelector<HTMLElement>('.beeson-edit-titlebar .people') ?? document.body;

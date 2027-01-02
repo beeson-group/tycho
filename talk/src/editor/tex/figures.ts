@@ -96,7 +96,7 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
   errors.setAttribute('aria-live', 'polite');
   const row = make('div', 'row');
   const hint = make('span', 'hint', `${app.platform === 'mac' ? '⌘↩' : 'Ctrl+Enter'} to apply, Esc to cancel`);
-  const theirsButton = make('button', '', 'Use Their Text');
+  const theirsButton = make('button', '', 'Use Their Version');
   const cancelButton = make('button', '', 'Cancel');
   const applyButton = make('button', 'primary', 'Apply');
   for (const b of [theirsButton, cancelButton, applyButton]) b.type = 'button';
@@ -199,7 +199,7 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
       if (at !== opened) return;
       if (answer.status === 409) {
         theirs = typeof answer.value?.text === 'string' ? answer.value.text : null;
-        said.textContent = `Someone else changed ${ROLE_FOLDERS.tikz}/${opened.name}.tex since this sheet opened. Use their text, or apply yours over it.`;
+        said.replaceChildren(make('code', '', `${opened.name}.tex`), ' was edited by someone else. Use their version, or overwrite it with yours.');
         theirsButton.hidden = false;
         return;
       }

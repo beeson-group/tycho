@@ -252,7 +252,7 @@ test('a project whose move fails is left as it was, and the deploy moves the oth
 
 function stored(s, versions) {
   const file = join(s.dataDir, 'store.json');
-  const record = { kind: 'talk', ownerId: 'usr_1', showLinkEnabled: false, sizeBytes: 0, archived: false, createdAt: 1, updatedAt: 1 };
+  const record = { kind: 'talk', ownerId: 'usr_1', showLinkEnabled: false, archived: false, createdAt: 1, updatedAt: 1 };
   const projects = Object.entries(versions).map(([id, themeVersion]) => ({ id, slug: id, title: id, themeVersion, ...record }));
   writeFileSync(file, JSON.stringify({ users: [], projects }, null, 2) + '\n');
   return () => Object.fromEntries(JSON.parse(readFileSync(file, 'utf8')).projects.map((p) => [p.id, `${p.themeVersion} ${p.updatedAt}`]));

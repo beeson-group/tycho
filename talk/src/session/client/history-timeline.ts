@@ -171,7 +171,7 @@ export class Timeline {
       return was === null ? 'Restored an earlier version' : `Restored the version of ${whenOf(was)}`;
     }
     if (p.agent) return this.nameOf(p);
-    const names = v.authors.map((a) => personOf(this.client, a)?.name ?? 'Changed in index.html outside the editor');
+    const names = v.authors.map((a) => personOf(this.client, a)?.name ?? 'Edited in index.html outside the editor');
     return [...new Set(names)].join(', ');
   }
 

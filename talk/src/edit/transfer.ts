@@ -4,7 +4,8 @@ import { mkdir, open, unlink } from 'node:fs/promises';
 import { basename, dirname, extname } from 'node:path';
 import { deckFigures, figureScript, isCurrent, parseFigure, rehashed } from '../../scripts/figures.mjs';
 import { folderOf, isWritten, ROLE_FOLDERS } from '../layout.mjs';
-import { NO_FOLLOW } from './disk.ts';
+import type { DeckCheck } from '../session/authority.ts';
+import { NO_FOLLOW, readChecked } from './disk.ts';
 import { assertSafeProjectPath, ProjectPathError } from './files.ts';
 import { segmentsOf } from './http.ts';
 
@@ -25,10 +26,11 @@ const TIKZ_FOLDERS = [ROLE_FOLDERS.tikz, 'figures'];
 
 const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 
-export async function readInside(root: string, rel: string): Promise<Buffer | null> {
+export async function readInside(root: string, rel: string, check?: DeckCheck): Promise<Buffer | null> {
   try {
     const { full } = assertSafeProjectPath(root, rel);
     if (!lstatSync(full).isFile()) return null;
+    if (check) return readChecked(full, check, constants.O_RDONLY | NO_FOLLOW);
     const handle = await open(full, constants.O_RDONLY | NO_FOLLOW);
     try {
       return await handle.readFile();
@@ -41,7 +43,7 @@ export async function readInside(root: string, rel: string): Promise<Buffer | nu
   }
 }
 
-export type Undo = { created: string[]; replaced: [string, Buffer][]; wrote: Map<string, string> };
+export type Undo = { created: string[]; replaced: [string, Buffer][]; wrote: Map<string, string>; room?: (bytes: number) => Promise<void> };
 
 export const undoLog = (): Undo => ({ created: [], replaced: [], wrote: new Map() });
 
@@ -50,6 +52,7 @@ export async function writeInside(root: string, rel: string, bytes: Buffer | str
   await mkdir(dirname(first.full), { recursive: true });
   const { full } = assertSafeProjectPath(root, rel, { allowCreate: true });
   const before = exclusive ? null : await readInside(root, rel);
+  await undo.room?.(Buffer.byteLength(bytes) - (before?.length ?? 0));
   if (before) undo.replaced.push([rel, before]);
   const handle = await open(full, constants.O_WRONLY | constants.O_CREAT | (exclusive ? constants.O_EXCL : constants.O_TRUNC) | NO_FOLLOW, 0o644);
   if (!before) undo.created.push(rel);

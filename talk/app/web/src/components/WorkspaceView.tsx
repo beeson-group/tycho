@@ -398,7 +398,7 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
   const appState = () => ({
     type: 'slides:app',
     title: project?.title ?? '',
-    shown: [canEdit && 'slides', 'files', hasGit && 'git', !desktop && 'exports'].filter(Boolean),
+    shown: [canEdit && 'slides', 'files', hasGit && 'git', poster && 'template', !desktop && 'exports'].filter(Boolean),
     share: !desktop,
     showPlace: desktop ? SHOW_PLACE : undefined,
     exportTo: !!desktop,
@@ -412,7 +412,7 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
   };
   useEffect(() => {
     if (ready) tellDeck();
-  }, [ready, project, phone, hasGit]);
+  }, [ready, project, phone, hasGit, poster]);
   useEffect(() => desktop?.onCommand(({ name }) => name === 'history' && askHistory(true)), []);
   useEffect(() => {
     if (!ready || !historyAsked) return;
@@ -425,6 +425,7 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
 
   const COMMANDS: Record<string, () => unknown> = {
     slides: openTransfer,
+    template: () => api.saveTemplate(projectId).catch((err) => setError(failure(err, 'That did not work'))),
     exports: openExports,
   };
   fromDeck.current = (data) => {
@@ -536,8 +537,11 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
       return true;
     },
     disconnect: async () => {
-      if (!window.confirm('Unlink this talk from its GitHub repository?')) return false;
-      await api.gitUnlink(projectId);
+      const { githubRepo } = await api.gitStatus(projectId);
+      if (githubRepo) {
+        if (!window.confirm(`Disconnect this talk from ${githubRepo}?`)) return false;
+        await api.gitUnlink(projectId);
+      }
       await loadMeta();
       return true;
     },
@@ -610,7 +614,7 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
     <div className="workspace">
       {!ready && titlebar}
       {frameSrc ? (
-        <iframe ref={iframeRef} src={frameSrc} title={project?.title ?? 'Slides editor'} allow={`fullscreen; clipboard-read; clipboard-write${desktop ? '; window-management' : ''}`} onLoad={({ currentTarget: frame }) => {
+        <iframe ref={iframeRef} src={frameSrc} title={project?.title ?? 'Slides editor'} sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" allow={`focus-without-user-activation; fullscreen; clipboard-write${project?.readsClipboard ? '; clipboard-read' : ''}${desktop ? '; window-management' : ''}`} onLoad={({ currentTarget: frame }) => {
           if (desktop && document.activeElement === document.body) frame.focus();
           setTimeout(() => frame.isConnected && setWaited(true), 5000);
         }} />
@@ -658,7 +662,6 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
 
       {drawer === 'exports' && (
         <Dialog title="Export on the server" onClose={closeDrawer}>
-          <p className="muted">The server builds the file, also for a phone or a browser that cannot.</p>
           <Segmented label="Mode" value={exportMode} options={[['dark', 'Dark'], ['light', 'Light']]} onChange={setExportMode} />
           <div className="list">
             {(

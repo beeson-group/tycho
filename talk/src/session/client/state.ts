@@ -30,6 +30,7 @@ function view(client: Client, done: Compile): View {
   if (client.blocked) return { text: BLOCKED, warn: true, action: 'reload' };
   if (client.reloadPending) return { text: 'Script updated in deck', warn: true, action: 'reload' };
   if (isLeaving()) return { text: 'Leaving…', warn: false, action: null };
+  if (client.storageFull && !client.acked()) return { text: 'Storage Full', warn: true, action: retry };
   switch (client.connection) {
     case 'joining':
       return { text: 'Joining…', warn: false, action: retry };
@@ -58,7 +59,7 @@ function view(client: Client, done: Compile): View {
   }
 }
 
-const ACTIONS = { retry: ['Try now', 'Reconnect now'], reload: ['Load again', 'Load the page again'], upload: ['Try again', 'Send the file again'] } as const;
+const ACTIONS = { retry: ['Try now', 'Reconnect now'], reload: ['Reload', 'Reload the page'], upload: ['Try again', 'Send the file again'] } as const;
 
 export function install(client: Client): void {
   style('state', CSS);

@@ -116,9 +116,12 @@ function install(client: Client, column: Column, tools: FilesTools): FilesPane {
         );
         menu = { anchor, open };
       },
-      async ask(title, act) {
+      async ask(title, act, names) {
+        const list = make('ul');
+        for (const name of names) list.append(make('li', '', name));
         const dialog = client.shell.dialog({
           title,
+          body: names.length ? list : undefined,
           className: fitClass(),
           buttons: [
             { label: 'Cancel', value: 'cancel' },

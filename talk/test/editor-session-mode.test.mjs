@@ -112,13 +112,13 @@ test('23: begin() clears the changes of the file from the state line, and end() 
   const page = await open('edit&still');
   await typeGo(page);
   edit('Thank you', 'Thanks to everyone');
-  await page.waitFor(`${E}.status().message.includes('The file was changed')`);
+  await page.waitFor(`${E}.status().message.includes('The file was edited')`);
   await page.evaluate(`(${E}.session.begin(), ${E}.session.setStatus('Saved'), true)`);
-  assert.doesNotMatch((await status(page)).message, /The file was changed/);
+  assert.doesNotMatch((await status(page)).message, /The file was edited/);
   const session = await open(SESSION);
   await session.evaluate(`${E}.session.end(), true`);
   edit('Thanks to everyone', 'Thank you all');
-  await session.waitFor(`${E}.status().message.includes('The file was changed')`);
+  await session.waitFor(`${E}.status().message.includes('The file was edited')`);
   assert.equal(await kept(session), true, 'the page was loaded again over its edits');
 });
 
@@ -256,7 +256,7 @@ test('Present and an export in a session give up with the reason when the edits 
     assert.equal(await page.evaluate(`!!document.querySelector('.beeson-edit-show')`), true, 'the show does not take the screen while the click still counts');
     await page.evaluate('window.__timers.run(), true');
     await page.waitFor(`!document.querySelector('.beeson-edit-show')`, 3000);
-    assert.match((await status(page)).message, /^Offline\. Your last changes are not sent yet\. Try again once they are saved(\.|$)/);
+    assert.match((await status(page)).message, /^Offline\. Your last edits are not sent yet\. Try again once they are saved(\.|$)/);
     const pdf = exec(page, 'file.export.pdf');
     await page.waitFor('window.__saves === 2');
     await page.evaluate('window.__timers.run(), true');

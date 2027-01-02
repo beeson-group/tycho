@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { inInches, LONGEST, PAPERS, paperText, parsePaper, SHORTEST } from '../../../../src/paper.ts';
 import { inkOf, toneOf } from '../../../../src/session/protocol.ts';
-import { api, copyText, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch } from '../api.ts';
+import { api, copyText, HttpError, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch } from '../api.ts';
 import { cacheTalk, desktop, type Desktop, type TalkPart } from '../desktop.ts';
 import { LABELS } from '../desktop-labels.ts';
 import { CoverDialog, useCovers } from './CoverDialog.tsx';
@@ -21,7 +21,8 @@ type Props = {
 };
 
 type Start = 'blank' | 'demo' | 'poster';
-const POSTERS = [['better', 'Better Poster'], ['manifolds', 'Manifolds']] as const;
+type PosterTemplate = { id: string; name: string; paper?: string };
+const POSTERS: PosterTemplate[] = [{ id: 'better', name: 'Better Poster' }, { id: 'manifolds', name: 'Manifolds' }];
 type Shown = { kind: 'share' | 'cover' | 'rename'; project: Project };
 type Note = { id: number; text: string; error?: boolean; undo?: string };
 
@@ -269,7 +270,7 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
 
       {choosing && <CoverDialog project={shown.project} {...covers} onSet={() => void load()} onError={fail} onClose={() => setShown(null)} />}
 
-      {showNew && <NewTalkDialog onCreated={(id) => { setShowNew(false); onOpenProject(id); }} onClose={() => setShowNew(false)} />}
+      {showNew && <NewTalkDialog onError={fail} onCreated={(id) => { setShowNew(false); onOpenProject(id); }} onClose={() => setShowNew(false)} />}
 
       {note && <Toast key={note.id} text={note.text} error={note.error} undo={note.undo ? () => void undo(note.undo!) : undefined} onDone={() => setNote(null)} />}
     </Shell>
@@ -309,7 +310,8 @@ const sideOf = (text: string, before: number): number => {
 };
 
 function PaperSize({ paper, onChange }: { paper: string; onChange: (paper: string) => void }) {
-  const [custom, setCustom] = useState(false);
+  const [chosen, setCustom] = useState(false);
+  const custom = chosen || !PAPERS.some((p) => p.paper === paper);
   const sides = inInches(parsePaper(paper)!);
   const set = (side: Partial<typeof sides>) => onChange(paperText({ ...sides, ...side, unit: 'in' }));
   return (
@@ -355,13 +357,31 @@ function SideField({ label, value, onChange }: { label: string; value: number; o
   );
 }
 
-function NewTalkDialog({ onCreated, onClose }: { onCreated: (id: string) => void; onClose: () => void }) {
+function NewTalkDialog({ onCreated, onClose, onError }: { onCreated: (id: string) => void; onClose: () => void; onError: (text: string) => void }) {
   const [title, setTitle] = useState('');
   const [start, setStart] = useState<Start>('blank');
-  const [[poster, posterName], setPoster] = useState<(typeof POSTERS)[number]>(POSTERS[0]);
+  const [poster, setPoster] = useState(POSTERS[0]);
+  const [own, setOwn] = useState<PosterTemplate[]>([]);
   const [paper, setPaper] = useState(PAPERS[0].paper);
+  useEffect(() => {
+    void api.templates().then(({ templates }) => setOwn(templates), () => {});
+  }, []);
+  const choose = (p: PosterTemplate) => {
+    setPoster(p);
+    if (p.paper) setPaper(p.paper);
+  };
+  const remove = async () => {
+    try {
+      await api.deleteTemplate(poster.id);
+    } catch (err) {
+      if (!(err instanceof HttpError && err.status === 404)) return onError('That did not work');
+    }
+    setOwn(own.filter((p) => p.id !== poster.id));
+    setPoster(POSTERS[0]);
+  };
+  const entry = (p: PosterTemplate) => ({ label: p.name, checked: p.id === poster.id, onSelect: () => choose(p) });
   const create = async () => {
-    const { project } = await api.createProject(start === 'poster' ? { title, kind: start, template: poster, paper } : { title, template: start });
+    const { project } = await api.createProject(start === 'poster' ? { title, kind: start, template: poster.id, paper } : { title, template: start });
     onCreated(project.id);
     return null;
   };
@@ -375,14 +395,22 @@ function NewTalkDialog({ onCreated, onClose }: { onCreated: (id: string) => void
         options={[
           ['blank', <><span className="slide" />Blank</>],
           ['demo', <><span className="slide"><Picture src="/api/template/thumb" at="" /></span>Template</>],
-          ['poster', <><span className="slide poster"><Picture src={`/api/template/${poster}/thumb`} at="" /></span>Poster</>],
+          ['poster', <><span className="slide poster"><Picture src={`/api/template/${poster.id}/thumb`} at="" /></span>Poster</>],
         ]}
         onChange={setStart}
       />
       {start === 'poster' && (
         <div className="paper">
-          <Dropdown label="Poster" className="boxed" items={POSTERS.map((p) => ({ label: p[1], checked: p[0] === poster, onSelect: () => setPoster(p) }))}>
-            <span className="value">{posterName}</span>
+          <Dropdown
+            label="Poster"
+            className="boxed"
+            items={[
+              ...POSTERS.map(entry),
+              ...(own.length ? [null, ...own.map(entry)] : []),
+              ...(own.some((p) => p.id === poster.id) ? [{ label: 'Delete Template', danger: true, onSelect: remove }] : []),
+            ]}
+          >
+            <span className="value">{poster.name}</span>
           </Dropdown>
           <PaperSize paper={paper} onChange={setPaper} />
         </div>

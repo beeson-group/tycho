@@ -6,6 +6,7 @@ import { media } from '../media/store.ts';
 import { isPoster } from '../poster.ts';
 import { make, injectStyle } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
+import { slider, slideTo } from '../ui/inputs.ts';
 import { checkbox, choice, kept, numberField, rows, shownWhen, textField, warning, type Control, type Run } from './controls.ts';
 import { countPages, pageOfFigure, pagesOf } from '../media/pdf.ts';
 
@@ -14,14 +15,9 @@ const CSS = `
 .beeson-edit-inspector .ed-play { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ed-text); }
 .beeson-edit-inspector .ed-play:not(:disabled):hover { background: var(--ed-hover); }
 .beeson-edit-inspector :is(.ed-play:disabled, .ed-frame.off output) { color: var(--ed-faint); }
-.beeson-edit-inspector .ed-frame input { appearance: none; -webkit-appearance: none; flex: 1; min-width: 0; height: 28px; margin: 0; background: transparent; }
-.beeson-edit-inspector .ed-frame input::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: var(--ed-edge); }
-.beeson-edit-inspector .ed-frame input::-moz-range-track { height: 2px; border-radius: 1px; background: var(--ed-edge); }
-.beeson-edit-inspector .ed-frame input::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--ed-ink); }
-.beeson-edit-inspector .ed-frame input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--ed-ink); }
+.beeson-edit-inspector .ed-frame input { flex: 1; }
 .beeson-edit-inspector .ed-frame output { flex: none; min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
-.beeson-edit-inspector .ed-frame input:disabled { opacity: 0.45; }
-@media (hover: none) { .beeson-edit-inspector .ed-play { width: 40px; height: 40px; } .beeson-edit-inspector .ed-frame input { height: 40px; } }
+@media (hover: none) { .beeson-edit-inspector .ed-play { width: 40px; height: 40px; } }
 `;
 
 const warningOf = (value: string | null): string => {
@@ -29,7 +25,7 @@ const warningOf = (value: string | null): string => {
   const file = media.get(path);
   if (!file || file.saved) return '';
   const at = path.lastIndexOf('/') + 1;
-  return `${decodeURIComponent(path.slice(at).split(/[?#]/)[0])} is kept in this browser until a save writes it into ${path.slice(0, at)} next to the deck.`;
+  return `${decodeURIComponent(path.slice(at).split(/[?#]/)[0])} is not saved yet.`;
 };
 
 const shownIn = (app: App, el: Element | null): Control =>
@@ -89,12 +85,8 @@ const LOADED = ['loadedmetadata', 'durationchange'] as const;
 
 function frameSlider(app: App, run: Run, video: HTMLVideoElement | null): Control {
   const el = make('div', 'ed-line ed-frame');
-  const input = make('input');
-  input.type = 'range';
-  input.min = '0';
-  input.step = 'any';
+  const input = slider('Poster Frame', 0, 1, 'any');
   input.name = 'poster-frame';
-  input.setAttribute('aria-label', 'Poster Frame');
   const time = make('output');
   const play = make('button', 'ed-play');
   play.type = 'button';
@@ -128,7 +120,7 @@ function frameSlider(app: App, run: Run, video: HTMLVideoElement | null): Contro
   const follow = () => {
     if (!input.isConnected) return void video?.removeEventListener('timeupdate', follow);
     if (video && previewed === video) {
-      input.value = String(video.currentTime);
+      slideTo(input, video.currentTime);
       setPosterTime(video, video.currentTime);
       time.textContent = clock(video.currentTime);
     }
@@ -145,7 +137,7 @@ function frameSlider(app: App, run: Run, video: HTMLVideoElement | null): Contro
     warn.sync();
     shown();
     input.max = String(d || 1);
-    if (document.activeElement !== input && video) input.value = String(Math.min(posterTime(video), d));
+    slideTo(input, document.activeElement !== input && video ? Math.min(posterTime(video), d) : Number(input.value));
     time.textContent = clock(Number(input.value));
   };
   input.addEventListener('input', () => {

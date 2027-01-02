@@ -16,8 +16,11 @@ export type Observer = (op: AppliedOp, text: string) => void;
 
 export type AppliedSeq = [client: string, seq: number, v?: Version];
 
+export type DeckCheck = (next: string | number, before?: string) => void;
+
 export type AuthorityOptions = {
   epoch?: string;
+  check?: DeckCheck;
   maxOps?: number;
   maxBytes?: number;
   now?: () => number;
@@ -36,6 +39,7 @@ const randomEpoch = () => {
 };
 
 export class Authority {
+  readonly check: DeckCheck;
   readonly epoch: string;
   text: string;
   n = 0;
@@ -57,6 +61,7 @@ export class Authority {
     this.maxOps = options.maxOps ?? 1000;
     this.maxBytes = options.maxBytes ?? 32 * 1024 * 1024;
     this.now = options.now ?? Date.now;
+    this.check = options.check ?? (() => {});
     this.knows = options.knows ?? (() => true);
     this.kept = new Map((options.applied ?? []).map(([client, seq, v]) => [client, { seq, v }]));
     while (this.kept.size > CLIENTS) this.kept.delete(this.kept.keys().next().value!);
@@ -181,9 +186,11 @@ export class Authority {
     const grown = patches.reduce((sum, p) => sum + p.text.length - (p.end - p.start), this.text.length);
     if (grown > DECK_MAX && grown > this.text.length) return { answer: this.refuse('invalid') };
     patches = patches.filter((p) => p.start !== p.end || p.text !== '');
+    const next = apply(this.text, patches);
+    this.check(next, this.text);
     const inverse = invert(this.text, patches);
     const lengthBefore = this.text.length;
-    this.text = apply(this.text, patches);
+    this.text = next;
     this.n += 1;
     const op: AppliedOp = { v: this.version, client: request.client, seq: request.seq, author: '', time: this.now(), patches, sum: checksum(this.text) };
     const bytes = 64 + patches.reduce((s, p) => s + p.text.length, 0) + inverse.reduce((s, p) => s + p.text.length, 0);

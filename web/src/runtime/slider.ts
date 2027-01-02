@@ -2,6 +2,7 @@ import { ignoreAutofill } from './autofill.js';
 import { cssColorHex } from './colors.js';
 import { colormapCss, isColormap, type ColormapId } from './colormaps.js';
 import { plainLabel, writeLabel } from './math.js';
+import { CAPTURE_MS, PILL, spring } from './inputs.js';
 import { formatNumber, sliderDecimals } from './readouts.js';
 import { partStyle } from './tokens.js';
 import { keepNextTap } from './touch.js';
@@ -43,7 +44,6 @@ const SNAP_PX = 8;
 const SLOP_PX = 8;
 const ROW_PX = 14;
 const LABEL_GAP_PX = 6;
-const CAPTURE_MS = 180;
 const SAMPLES_FOR_WIDTH = 64;
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 const SUPERSCRIPT: Record<string, string> = {
@@ -85,14 +85,14 @@ const SLIDER_CSS = `
 @media (pointer: coarse) { .box { width: calc(var(--chars) * 1ch + 9px); min-width: var(--box); padding: 0 3px; } }
 .box:hover:enabled { border-color: var(--dim); }
 .rail { grid-column: 2; grid-row: 1; position: relative; height: var(--rail); min-width: 0; cursor: pointer; touch-action: pan-y; -webkit-user-select: none;
-  user-select: none; --c: var(--tint, var(--tone, var(--accent))); --map: var(--ramp, var(--c)); }
+  user-select: none; forced-color-adjust: none; --c: var(--tint, var(--tone, var(--accent))); --map: var(--ramp, var(--c)); }
 .rail > * { position: absolute; pointer-events: none; }
 .track, .fill { top: calc(50% - 2px); height: 4px; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); border-radius: 2px; }
 .track { background: var(--track); }
 .fill { color: var(--bg); background: var(--map); clip-path: inset(0 calc((1 - var(--p, 0)) * 100%) 0 calc(var(--p0, 0) * 100%)); }
 .at { left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--x, 0)); top: 50%; }
-.thumb { width: var(--thumb); height: var(--tall); border-radius: 99px; background: #fff; border: 1px solid transparent;
-  box-shadow: 0 0 0 1px #0004, 0 1px 4px #0002; pointer-events: auto; z-index: 4; transform: translate(-50%, -50%) translateX(calc(var(--td, 0) * var(--ts, 0) * -1px)); }
+.thumb { width: var(--thumb); height: var(--tall); border: 1px solid transparent; ${PILL}
+  pointer-events: auto; z-index: 4; transform: translate(-50%, -50%) translateX(calc(var(--td, 0) * var(--ts, 0) * -1px)); }
 .thumb:focus-visible { outline-offset: 3px; }
 .pressed > .thumb { outline: none; }
 .dk { width: 0; height: 0; z-index: 3; }
@@ -202,7 +202,6 @@ function parseNumber(text: string, unit: string): number | null {
 
 const RANGE_DIGITS = 4;
 const smooth = (k: number) => k * k * (3 - 2 * k);
-const spring = (u: number) => 1 + 3.2 * (u - 1) ** 3 + 2.2 * (u - 1) ** 2;
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 
 interface Dock {

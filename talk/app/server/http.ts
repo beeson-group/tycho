@@ -2,12 +2,13 @@ import { createReadStream, existsSync, lstatSync, mkdirSync, readFileSync, rmSyn
 import { lstat, open, readFile, rm } from 'node:fs/promises';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { basename, extname, isAbsolute, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream';
 import { promisify } from 'node:util';
 import { brotliCompress, brotliCompressSync, constants as zlibConstants, createBrotliCompress, gzip, gzipSync } from 'node:zlib';
 import { STYLE } from '../../scripts/figures.mjs';
+import { readChecked } from '../../src/edit/disk.ts';
 import { engineIn } from '../../src/edit/figure-offers.ts';
 import type { EditJournals } from '../../src/edit/journal.ts';
 import { error, fileInside, MIME, rangeOf, segmentsOf, serveFile, type Request, type Response } from '../../src/edit/http.ts';
@@ -15,7 +16,7 @@ import { personIdOf } from '../../src/edit/people.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
 import { cleanStem, LOGO_CSP, readProjectMeta, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
 import { ENGINE_FOLDER } from '../../src/layout.mjs';
-import { LONGEST, SHORTEST } from '../../src/paper.ts';
+import { LONGEST, paperIn, SHORTEST, withPaper } from '../../src/paper.ts';
 import { diff } from '../../src/session/patch.ts';
 import { canEdit, type AgentVendor, type VersionOrigin } from '../../src/session/protocol.ts';
 import {
@@ -34,7 +35,7 @@ import {
   verifyProjectTicket,
   type TicketPurpose,
 } from './auth.ts';
-import { freeCliTokenName, MAX_TITLE } from './limits.ts';
+import { addressOf, Busy, closed, freeCliTokenName, Gate, MAX_TALKS, MAX_TITLE, Pace, SharedTurns, STORAGE_FULL, Turns } from './limits.ts';
 import { isWildcardOrigin, projectLabel, projectOrigin, type ServerConfig } from './config.ts';
 import { askToDeliver } from './deliver.ts';
 import { newFolderIn, readTalkFolder, type Device, type OpenedFolder, shownPath } from './device.ts';
@@ -46,6 +47,7 @@ import {
   deleteProjectFile,
   deleteProjectSubfolder,
   duplicateProjectFolder,
+  withTitle,
   editablePath,
   initProjectFolder,
   listProjectTree,
@@ -66,13 +68,16 @@ import { authorizeRepoLink, cloneRepo, flushSession, GitAutoBackup, gitBinding, 
 import { APP_KEY_HEADER } from './key.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { pictured } from './picture.ts';
-import { ProjectPool } from './pool.ts';
+import { ProjectPool, type Guard } from './pool.ts';
 import { SYNC_PATH } from '../../src/sync/protocol.ts';
 import type { Mark } from '../web/src/desktop-labels.ts';
 import { isPosterTemplate, posterPaper, type PosterTemplate } from './posters.ts';
-import { FileStore, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
+import { Storage, StorageFull, sizeOnDisk, templatesOf } from './storage.ts';
+import { OwnTemplates } from './templates.ts';
+import { FileStore, isOfLab, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord, type UserRecord } from './store.ts';
 import { SyncServer } from './sync.ts';
 import { themeFiles, themeFingerprint } from './themes.ts';
+import { told } from './told.ts';
 import { transferSlideAssets } from './transfer.ts';
 import { Thumbs, type Picture, type Talk } from './thumbs.ts';
 import { CHECK_MS, WarmVerifier, withCover, type LaunchBrowser, type Mode } from './verify.ts';
@@ -106,6 +111,9 @@ const PURGE_MS = 60 * 60_000;
 const BUSY_MS = 3000;
 const STALLED_MS = 120_000;
 const REQUEST_MS = 30 * 60_000;
+const GUEST_JSON_MAX = 4 * 1024 * 1024;
+const SMALL_BODY = 256 * 1024;
+const NEW_TALK_BYTES = 1024 * 1024;
 const LANDING = '/landing/index.html';
 type Face = 'dashboard' | 'deck' | 'show';
 const digest = (text: string) => createHash('sha256').update(text).digest();
@@ -330,13 +338,23 @@ async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-  const raw = await readBody(req, JSON_MAX);
+const guests = new WeakSet<IncomingMessage>();
+
+async function readJsonBody(req: IncomingMessage, limit = JSON_MAX): Promise<Record<string, unknown>> {
+  const raw = await readBody(req, guests.has(req) ? GUEST_JSON_MAX : limit);
   if (!raw.length) return {};
-  const parsed = JSON.parse(raw.toString('utf8'));
+  const parsed = (() => {
+    try {
+      return JSON.parse(raw.toString('utf8'));
+    } catch {
+      return null;
+    }
+  })();
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('JSON object required');
   return parsed as Record<string, unknown>;
 }
+
+const bytesSent = (req: IncomingMessage): number => Number(req.headers['content-length'] ?? (req.headers['transfer-encoding'] ? Infinity : 0));
 
 function toProjectRequest(req: IncomingMessage, pathname: string, query: string, body: Buffer): Request {
   const headers: Record<string, string> = {};
@@ -375,6 +393,7 @@ function serveStaticSpa(req: IncomingMessage, res: ServerResponse, webDistDir: s
     'Content-Type': contentType,
     'Cache-Control': pathname === LANDING ? 'no-store' : immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
     'Accept-Ranges': 'bytes',
+    ...(ext === '.html' ? { 'Content-Security-Policy': "frame-ancestors 'self'" } : {}),
     ETag: `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`,
     ...(pathname === '/landing/template/index.html' ? { 'Document-Isolation-Policy': 'isolate-and-require-corp' } : {}),
   };
@@ -524,13 +543,33 @@ export async function startAppServer(
   const device = options.device ?? null;
   const sync = device ? null : new SyncServer(config, log, options.freeBytes);
   const engine = engineIn(config.repoRoot);
-  const pool = new ProjectPool(config, log, device, options.journals, () => engine && `${dashboardOrigin}/engine/${engine}`);
+  const storage = device ? null : new Storage(config, store, log);
+  const deckCheck = async (id: string) => storage?.deckCheck(id);
+  const compiles = new SharedTurns(2);
+  const checks = new SharedTurns(config.warmChromeTabs, 3);
+  const zips = new Turns(Infinity, 2, 4);
+  const uploads = new Turns(Infinity, 4);
+  const passes = new Turns(Infinity);
+  const pass = async (person: string): Promise<void> => device ? undefined : passes.run(person, () => new Promise((done) => setImmediate(done)));
+  const gate = new Gate(new Pace(5000, 100), 500);
+  const shows = new Gate(new Pace(50_000, 200), 2000);
+  const guestGit = new Pace(60, 0.1);
+  const isLimited = (user: UserRecord): boolean => !device && !isOfLab(user);
+  const guard: Guard = storage ? {
+    checkDeck: (id) => storage.deckCheck(id),
+    room: (id, bytes) => storage.take(id, bytes),
+    turn: async (id, work) => {
+      const account = await storage.accountOf(id);
+      return compiles.run(account?.ownerId ?? id, account?.ofLab ?? true, work);
+    },
+  } : {};
+  const pool = new ProjectPool(config, log, device, options.journals, () => engine && `${dashboardOrigin}/engine/${engine}`, guard);
   const grants = options.grants ?? new CopyGrants();
   const ticketSecret = config.internalSecret || randomBytes(32).toString('base64url');
   const usedTickets = new Map<string, number>();
   const fileLocks = new Map<string, Promise<unknown>>();
   let closing = false;
-  let closed: Promise<void> | null = null;
+  let shutting: Promise<void> | null = null;
 
   const withFileLock = <T>(projectId: string, work: () => Promise<T>): Promise<T> => {
     const prev = fileLocks.get(projectId) ?? Promise.resolve();
@@ -545,6 +584,24 @@ export async function startAppServer(
     });
     return run;
   };
+
+  const exporter = (user: UserRecord) => ({ person: device ? randomUUID() : user.id, guest: isLimited(user) });
+
+  async function enter(person: string | null, limited: boolean, req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (limited) guests.add(req);
+    if (device || person === null) return;
+    gate.enter(person, res);
+    if (bytesSent(req) > SMALL_BODY) await uploads.hold(person, () => closed(res));
+    await pass(person);
+  }
+
+  function answerTo(e: unknown, req: IncomingMessage, res?: ServerResponse): { status: number; message: string } {
+    const message = device ? (e as Error).message || 'request failed' : told(e, [config.dataDir, config.repoRoot]);
+    if (message !== null) return { status: (e as { status?: number }).status ?? statusFromError(message), message };
+    if (!res?.destroyed) log(`${req.method} ${(req.url ?? '').split('?')[0]} failed: ${e instanceof Error ? e.stack : String(e)}`);
+    return { status: 500, message: 'request failed' };
+  }
+
   let publicUrl = config.publicUrl;
   const githubEnabled = !!(config.githubClientId && config.githubClientSecret);
   let dashboardOrigin = '';
@@ -611,8 +668,9 @@ export async function startAppServer(
   }
 
   async function rollbackCreation(projectId: string, dir: string | null): Promise<void> {
+    storage?.forget(projectId);
     try {
-      if (dir) deleteProjectFolder(dir);
+      if (dir) await deleteProjectFolder(dir);
       device?.forget(projectId);
     } catch (e) {
       log(`could not remove the folder of ${projectId}: ${(e as Error).message}`);
@@ -641,7 +699,6 @@ export async function startAppServer(
     const project = await store.createProject(tokenHash, { slug, title: folder.title.slice(0, MAX_TITLE), kind: folder.kind, themeVersion });
     if (known) pool.renameJournal(known, project.id);
     on.add(project.id, folder.dir);
-    await sized(tokenHash, project, folder.dir);
     return project.id;
   }
 
@@ -665,15 +722,6 @@ export async function startAppServer(
     }
   }
 
-  async function sized(tokenHash: string, project: ProjectRecord, dir: string): Promise<ProjectRecord> {
-    try {
-      return await store.updateProject(tokenHash, project.id, { sizeBytes: await projectSizeBytes(dir) });
-    } catch (e) {
-      log(`could not record the size of ${project.id}: ${(e as Error).message}`);
-      return project;
-    }
-  }
-
   async function pinTheme(projectId: string, { themeVersion }: GitPullResult): Promise<void> {
     if (themeVersion && (await store.setThemeVersion(projectId, themeVersion)) !== null) await store.touchProject(projectId);
   }
@@ -694,18 +742,24 @@ export async function startAppServer(
       return githubRepo ? { ...schedule, repo: githubRepo, branch: githubBranch } : null;
     },
   };
-  const gitAutoBackup = new GitAutoBackup(config, pool, schedules, pinTheme, log);
+  const gitAutoBackup = new GitAutoBackup(config, pool, schedules, pinTheme, log, async (id) => storage?.gitLimits(id) ?? {});
   const verifier = new WarmVerifier(config, pool, log, undefined, undefined, undefined, undefined, options.launchBrowser);
   const logoFiles = new LogoFiles(join(config.dataDir, 'logos'));
+  const ownTemplates = new OwnTemplates(join(config.dataDir, 'templates'), device ? Infinity : MAX_TALKS);
   const themeOf = (): Promise<string> => themeFingerprint(pool.theme.overlays).catch(() => config.currentThemeVersion);
   const talkAt = async (id: string, themeVersion: string): Promise<Talk> => {
     const root = pool.projectDir(id);
-    return { id, root, themeVersion, theme: await themeOf(), poster: readProjectMeta(root)?.kind === 'poster' };
+    return { id, root, themeVersion, theme: await themeOf(), poster: readProjectMeta(root)?.kind === 'poster', checkDeck: await deckCheck(id) };
+  };
+  const talkFor = async (reader: string, { id, themeVersion }: Pick<ProjectRecord, 'id' | 'themeVersion'>): Promise<Talk> => {
+    const talk = await talkAt(id, themeVersion);
+    await pass(reader);
+    return talk;
   };
   let requested = -Infinity;
   const thumbs = new Thumbs(
     join(config.dataDir, 'thumbs'),
-    ({ root, themeVersion, poster }, mode, slides, keep, html, signal) => verifier.thumbnails(root, themeVersion, mode, poster, slides, keep, html, signal),
+    ({ root, themeVersion, poster, checkDeck }, mode, slides, keep, html, signal) => verifier.thumbnails(root, themeVersion, mode, poster, slides, keep, html, signal, checkDeck),
     talkAt,
     log,
     { busy: () => exportsQueue.busy || performance.now() - requested < BUSY_MS },
@@ -729,6 +783,7 @@ export async function startAppServer(
       try {
         await pool.remove(projectId);
         thumbs.remove(projectId);
+        storage?.forget(projectId);
         await store.forgetProject(projectId);
         purged.push(projectId);
       } catch (e) {
@@ -741,7 +796,10 @@ export async function startAppServer(
 
   let purging: Promise<string[]> = Promise.resolve([]);
   const purgeDeleted = () => (purging = purging.catch(() => []).then(purge));
-  const purgeOnTime = () => void purgeDeleted().catch((e) => log(`could not list the deleted talks: ${(e as Error).message}`));
+  const purgeOnTime = () => {
+    void purgeDeleted().catch((e) => log(`could not list the deleted talks: ${(e as Error).message}`));
+    void exportsQueue.deleteOld();
+  };
   purgeOnTime();
   const purger = setInterval(() => {
     purgeOnTime();
@@ -771,14 +829,20 @@ export async function startAppServer(
     return { folder, githubRepo, saved: githubRepo ? gitAutoBackup.savedOf(id, autoBackupMinutes) : undefined };
   }
 
-  async function cardOf({ people, ...project }: Dashboard['projects'][number]) {
+  const mayReadClipboard = async ({ id, ownerId }: Pick<ProjectRecord, 'id' | 'ownerId'>, role: string): Promise<boolean> => {
+    const owner = role === 'owner' ? null : (await store.getAccessForUser(ownerId, id))?.user;
+    return owner === null || (!!owner && mayUseDefaults(owner));
+  };
+
+  async function cardOf({ people, ...project }: Dashboard['projects'][number], reader: string) {
     const pictures = new Map(people.map((p) => [personIdOf(p.id), p.avatarUrl]));
     const owner = people.find((p) => p.id === project.ownerId);
-    const talk = await talkAt(project.id, project.themeVersion);
+    const talk = await talkFor(reader, project);
     const cover = thumbs.cover(talk);
     return {
       ...forRole(project),
       ...(device && { ...(await onDevice(device, project)), mark: options.account?.mark(project.id) }),
+      readsClipboard: await mayReadClipboard(project, project.role),
       thumbRev: cover?.at ?? null,
       thumbOld: cover?.old,
       paper: thumbs.onPaper(talk),
@@ -825,6 +889,9 @@ export async function startAppServer(
       return;
     }
 
+    const auth = await currentUser(req, store, config.secureCookies);
+    await enter(auth?.user.id ?? addressOf(req), !auth || isLimited(auth.user), req, res);
+
     if (path === '/api/auth/github' && method === 'GET') {
       if (!githubEnabled) {
         writeJson(res, 503, { error: 'GitHub OAuth is not configured on this server' });
@@ -845,7 +912,7 @@ export async function startAppServer(
         res.writeHead(302, { Location: '/', 'Set-Cookie': [sessionCookie, clearStateCookie], 'Cache-Control': 'no-store' });
         res.end();
       } catch (e) {
-        const msg = encodeURIComponent((e as Error).message);
+        const msg = encodeURIComponent(answerTo(e, req).message);
         res.writeHead(302, { Location: `/login?error=${msg}`, 'Cache-Control': 'no-store' });
         res.end();
       }
@@ -874,23 +941,16 @@ export async function startAppServer(
     }
 
     if (path === '/api/auth/logout' && method === 'POST') {
-      const auth = await currentUser(req, store, config.secureCookies);
       if (auth) await store.signOut(auth.tokenHash);
       writeJson(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', config.secureCookies) });
       return;
     }
 
     if (path === '/api/auth/me' && method === 'GET') {
-      const auth = await currentUser(req, store, config.secureCookies);
-      if (!auth) {
-        writeJson(res, 200, { user: null });
-        return;
-      }
-      writeJson(res, 200, { user: auth.user, signedIn: options.account && auth.user.account !== undefined });
+      writeJson(res, 200, { user: auth?.user ?? null });
       return;
     }
 
-    const auth = await currentUser(req, store, config.secureCookies);
     if (!auth) {
       writeJson(res, 401, { error: 'sign in required' });
       return;
@@ -962,13 +1022,31 @@ export async function startAppServer(
     const templateThumb = /^\/api\/template\/(?:(\w+)\/)?thumb$/.exec(path);
     if (templateThumb && method === 'GET') {
       const name = templateThumb[1] ?? 'demo';
-      if (name !== 'demo' && !isPosterTemplate(name)) {
+      const own = ownTemplates.find(auth.user.id, name);
+      if (!own && name !== 'demo' && !isPosterTemplate(name)) {
         writeJson(res, 404, { error: 'not found' });
         return;
       }
-      const root = templateDir(name);
-      const talk = { id: basename(root), root, themeVersion: config.currentThemeVersion, theme: await themeOf(), poster: name !== 'demo' };
+      const root = own ?? templateDir(name as PosterTemplate | 'demo');
+      const themeVersion = (own && readProjectMeta(own)?.themeVersion) || config.currentThemeVersion;
+      const talk = { id: own ? `poster-${name}` : basename(root), root, themeVersion, theme: await themeOf(), poster: name !== 'demo' };
       writeThumb(req, res, url, thumbs.coverPicture(talk, modeOf(url), ''));
+      return;
+    }
+
+    if (path === '/api/templates' && method === 'GET') {
+      writeJson(res, 200, { templates: await ownTemplates.list(auth.user.id) });
+      return;
+    }
+
+    const ownTemplate = /^\/api\/templates\/(\w+)$/.exec(path);
+    if (ownTemplate && method === 'DELETE') {
+      const removed = await ownTemplates.remove(auth.user.id, ownTemplate[1]);
+      if (removed) {
+        thumbs.remove(`poster-${ownTemplate[1]}`);
+        storage?.changed(templatesOf(auth.user.id));
+      }
+      writeJson(res, removed ? 200 : 404, removed ? { ok: true } : { error: 'not found' });
       return;
     }
 
@@ -995,7 +1073,7 @@ export async function startAppServer(
         }
         writeJson(res, 200, {
           ...dashboard,
-          projects: await Promise.all(dashboard.projects.map(cardOf)),
+          projects: await Promise.all(dashboard.projects.map((project) => cardOf(project, auth.user.id))),
           launches,
           arriving: options.account?.arriving,
         });
@@ -1011,26 +1089,33 @@ export async function startAppServer(
           writeJson(res, 400, { error: `each side of a poster is ${SHORTEST} to ${LONGEST} in` });
           return;
         }
+        const own = kind === 'poster' ? ownTemplates.find(auth.user.id, body.template) : null;
         const poster = kind === 'poster' && paper ? { template: isPosterTemplate(body.template) ? body.template : 'better' as const, paper } : undefined;
         const slug = `${cleanStem(title, 'talk')}-${randomBytes(3).toString('hex')}`;
         const project = await store.createProject(auth.tokenHash, {
           slug,
           title,
           kind,
-          themeVersion: config.currentThemeVersion,
+          themeVersion: (own && readProjectMeta(own)?.themeVersion) || config.currentThemeVersion,
         });
         let dir: string | null = null;
         try {
           const logos = await withFileLock(`logos of ${auth.user.id}`, async () => logoFiles.forNewTalk((await store.whoami(auth.tokenHash)) ?? auth.user));
+          await storage?.take(project.id, own ? await projectSizeBytes(own) : NEW_TALK_BYTES);
           dir = pool.newProjectDir(project.id, project.title);
-          initProjectFolder(dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, template, poster, repoRoot: config.repoRoot, logos });
+          if (own) {
+            const deck = Buffer.from(withPaper(withTitle(readChecked(join(own, 'index.html'), await deckCheck(project.id)).toString('utf8'), title), paper!), 'utf8');
+            await duplicateProjectFolder(own, dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, deck });
+          } else initProjectFolder(dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, template, poster, repoRoot: config.repoRoot, logos });
         } catch (e) {
           log(`could not create the folder of ${project.id}: ${(e as Error).message}`);
           await rollbackCreation(project.id, dir && (e as NodeJS.ErrnoException).code !== 'EEXIST' ? dir : null);
+          if (e instanceof StorageFull) throw e;
           writeJson(res, 500, { error: e instanceof ProjectPathError ? e.message : 'the project folder could not be created' });
           return;
         }
-        writeJson(res, 201, { project: { ...(await sized(auth.tokenHash, project, dir)), role: 'owner' } });
+        storage?.changed(project.id);
+        writeJson(res, 201, { project: { ...project, role: 'owner' } });
         return;
       }
     }
@@ -1131,14 +1216,12 @@ export async function startAppServer(
 
       if (sub === '') {
         if (method === 'GET') {
-          const sizeBytes = await projectSizeBytes(dir);
           writeJson(res, 200, {
-            project: forRole({ ...project, sizeBytes, role, ...(device && { folder: dir }) }),
+            project: forRole({ ...project, role, readsClipboard: await mayReadClipboard(project, role), ...(device && { folder: dir }) }),
             missing: !!device && !pool.current(project.id) && !existsSync(join(dir, 'index.html')),
             deckOrigin: deckOf(project.id),
             showLinkUrl: role === 'owner' && project.showLinkEnabled && project.showLinkToken ? showUrlOf(project.id, project.showLinkToken) : null,
-            sizeWarning: sizeBytes >= config.projectWarnBytes,
-            projectWarnBytes: config.projectWarnBytes,
+            sizeWarning: !!(await storage?.isLarge(project.id)),
           });
           return;
         }
@@ -1207,16 +1290,47 @@ export async function startAppServer(
             const copy = await store.createProject(auth.tokenHash, { slug, title, kind: again.project.kind, themeVersion: again.project.themeVersion });
             let copyDir: string | null = null;
             try {
+              await storage?.take(copy.id, await projectSizeBytes(dir));
               copyDir = pool.newProjectDir(copy.id, copy.title);
               const deck = source ? Buffer.from(`${source.disk.bom ? '\ufeff' : ''}${source.authority.text}`, 'utf8') : undefined;
-              duplicateProjectFolder(dir, copyDir, { title: copy.title, kind: copy.kind, themeVersion: copy.themeVersion, deck });
+              await duplicateProjectFolder(dir, copyDir, { title: copy.title, kind: copy.kind, themeVersion: copy.themeVersion, deck, checkDeck: await deckCheck(copy.id) });
             } catch (e) {
               log(`could not duplicate ${project.id}: ${(e as Error).message}`);
               await rollbackCreation(copy.id, copyDir && (e as NodeJS.ErrnoException).code !== 'EEXIST' ? copyDir : null);
+              if (e instanceof StorageFull) throw e;
               writeJson(res, 500, { error: 'the project could not be duplicated' });
               return;
             }
-            writeJson(res, 201, { project: { ...(await sized(auth.tokenHash, copy, copyDir)), role: 'owner' } });
+            storage?.changed(copy.id);
+            writeJson(res, 201, { project: { ...copy, role: 'owner' } });
+          },
+          [404, 'project not found'],
+        );
+        return;
+      }
+
+      if (sub === 'template' && method === 'POST') {
+        await withProject(
+          res,
+          auth.tokenHash,
+          access,
+          anyRole,
+          false,
+          async ({ project: { title, themeVersion } }, source) => {
+            const mine = templatesOf(auth.user.id);
+            const checkDeck = await deckCheck(mine);
+            const deck = source ? Buffer.from(`${source.disk.bom ? '\ufeff' : ''}${source.authority.text}`, 'utf8') : readChecked(join(dir, 'index.html'), checkDeck);
+            if (!paperIn(deck.toString('utf8'))) return writeJson(res, 400, { error: 'only a poster with a paper size can be a template' });
+            try {
+              await storage?.take(mine, await projectSizeBytes(dir));
+              const id = await ownTemplates.save(auth.user.id, dir, { name: title, themeVersion, deck, checkDeck });
+              storage?.changed(mine);
+              writeJson(res, 201, { id });
+            } catch (e) {
+              if (e instanceof StorageFull) throw e;
+              log(`could not save ${project.id} as a template: ${(e as Error).message}`);
+              writeJson(res, 500, { error: 'That did not work' });
+            }
           },
           [404, 'project not found'],
         );
@@ -1262,14 +1376,13 @@ export async function startAppServer(
 
       if (sub === 'files' && method === 'GET') {
         const { files, folders } = await listProjectTree(dir);
-        const sizeBytes = await projectSizeBytes(dir);
         const git = project.githubRepo && !device ? { repo: project.githubRepo, branch: project.githubBranch || 'main', head: await gitHead(dir) } : null;
-        writeJson(res, 200, { files, folders, sizeBytes, sizeWarning: sizeBytes >= config.projectWarnBytes, git });
+        writeJson(res, 200, { files, folders, sizeWarning: !!(await storage?.isLarge(project.id)), git });
         return;
       }
 
       if (sub === 'slides' && method === 'GET') {
-        const slides = thumbs.slides(await talkAt(project.id, project.themeVersion), modeOf(url));
+        const slides = thumbs.slides(await talkFor(auth.user.id, project), modeOf(url));
         writeJson(res, slides ? 200 : 404, slides ?? { error: 'file not found' });
         return;
       }
@@ -1291,7 +1404,7 @@ export async function startAppServer(
         const slide = url.searchParams.get('slide');
         const thumb =
           slide === null
-            ? thumbs.coverPicture(await talkAt(project.id, project.themeVersion), modeOf(url), url.searchParams.get('at') ?? '')
+            ? thumbs.coverPicture(await talkFor(auth.user.id, project), modeOf(url), url.searchParams.get('at') ?? '')
             : thumbs.picture(project.id, modeOf(url), slide);
         writeThumb(req, res, url, thumb);
         return;
@@ -1357,6 +1470,7 @@ export async function startAppServer(
         const body = await readJsonBody(req);
         await withFileLock(access.project.id, () =>
           withProject(res, auth.tokenHash, access, canEdit, sub === 'folders-rename', async (_again, session) => {
+            if (sub === 'folders') await storage?.take(project.id, sizeOnDisk(0));
             const result =
               sub === 'folders' ? await makeProjectFolder(dir, String(body.path ?? '')) : await renameInProject(dir, { ...moveOf(body), folder: true }, session!, { person: personIdOf(auth.user.id) });
             await session?.saved();
@@ -1376,6 +1490,7 @@ export async function startAppServer(
         await withFileLock(access.project.id, () =>
           withProject(res, auth.tokenHash, access, canEdit, false, async (_again, session) => {
             const result = await deleteProjectSubfolder(dir, relPath, session);
+            storage?.changed(project.id);
             if (!result.ok) writeJson(res, result.status, { error: result.error });
             else writeJson(res, 200, result);
           }),
@@ -1402,6 +1517,7 @@ export async function startAppServer(
           return;
         }
         const name = rel.slice(rel.lastIndexOf('/') + 1);
+        if (!device) await zips.hold(auth.user.id, () => closed(res));
         let zip;
         try {
           zip = await zipOf(full, name, null, config.exportMaxBytes, () => true);
@@ -1519,8 +1635,9 @@ export async function startAppServer(
           const expectedSha = header('x-slides-expected-sha256');
           const agent = agentOf(req, res);
           if (agent === undefined) return;
-          await withFileLock(access.project.id, () =>
-            withProject(res, auth.tokenHash, access, canEdit, isDeck, async (_again, session) => {
+          const put = (open: boolean) =>
+            withProject(res, auth.tokenHash, access, canEdit, open, async (_again, session) => {
+              if (isDeck && !session) (await deckCheck(project.id))?.(bytes.toString('utf8'));
               const current = async (): Promise<Buffer | null> => (isDeck && session ? deckBytes(session) : ((await readProjectFile(dir, relPath, config.uploadMaxBytes).catch(() => null))?.bytes ?? null));
               if (expected !== null || expectedSha !== null || expectedVersion !== null) {
                 const found = await current();
@@ -1535,6 +1652,8 @@ export async function startAppServer(
                   return;
                 }
               }
+              const before = isDeck && session ? deckBytes(session).length : (await statProjectFile(dir, relPath).catch(() => null))?.size;
+              await storage?.take(project.id, before === undefined ? sizeOnDisk(bytes.length) : bytes.length - before);
               const write = () => writeProjectFile(dir, relPath, bytes, config.uploadMaxBytes, session, personIdOf(auth.user.id));
               const result = await (isDeck && session ? agentWork(session, auth.user.id, agent)(write) : write());
               if (!result.ok) {
@@ -1545,6 +1664,11 @@ export async function startAppServer(
               const answer = isDeck && session ? { ...result, version: String(session.authority.version), sha256: sha256(deckBytes(session)) } : result;
               if (isDeck) await session?.saved();
               writeJson(res, 200, answer);
+            });
+          await withFileLock(access.project.id, () =>
+            put(isDeck).catch((e) => {
+              if (!isDeck || !(e instanceof StorageFull)) throw e;
+              return put(false);
             }),
           );
           return;
@@ -1557,6 +1681,7 @@ export async function startAppServer(
           await withFileLock(access.project.id, () =>
             withProject(res, auth.tokenHash, access, canEdit, false, async (_again, session) => {
               const result = await deleteProjectFile(dir, relPath, session);
+              storage?.changed(project.id);
               if (!result.ok) writeJson(res, result.status, { error: result.error });
               else writeJson(res, 200, result);
             }),
@@ -1589,7 +1714,10 @@ export async function startAppServer(
           } catch {
             themeCss = undefined;
           }
-          const transferred = await transferSlideAssets(pool.projectDir(sourceAccess.project.id), dir, slideHtml, targetSession, themeCss);
+          const transferred = await transferSlideAssets(pool.projectDir(sourceAccess.project.id), dir, slideHtml, targetSession, themeCss, async (bytes) => storage?.take(project.id, bytes), {
+            source: await deckCheck(sourceAccess.project.id),
+            target: await deckCheck(project.id),
+          });
           writeJson(res, 200, transferred);
         });
         return;
@@ -1608,6 +1736,7 @@ export async function startAppServer(
             return;
           }
           const mode = body.mode === 'light' ? 'light' : 'dark';
+          storage?.checkDisk();
           const to = typeof body.to === 'string' ? body.to : undefined;
           if (to !== undefined && (!device || !isAbsolute(to) || (format !== 'pdf' && format !== 'pptx') || extname(to).toLowerCase() !== `.${format}`)) {
             writeJson(res, 400, { error: 'this export cannot be written to a chosen place' });
@@ -1619,6 +1748,7 @@ export async function startAppServer(
             return;
           }
           const job = await exportsQueue.admit(() => store.enqueueExport(auth.tokenHash, project.id, format, mode), {
+            ...exporter(auth.user),
             projectSlug: project.slug,
             themeVersion: project.themeVersion,
             still: body.still === true,
@@ -1680,7 +1810,8 @@ export async function startAppServer(
           writeJson(res, 404, { error: 'export not found' });
           return;
         }
-        const again = await exportsQueue.exportAgain(job, { projectSlug: project.slug, themeVersion: project.themeVersion });
+        storage?.checkDisk();
+        const again = await exportsQueue.exportAgain(job, { ...exporter(auth.user), projectSlug: project.slug, themeVersion: project.themeVersion });
         if (again === 'not expired') {
           writeJson(res, 409, { error: 'this export has not expired' });
           return;
@@ -1708,7 +1839,10 @@ export async function startAppServer(
             async (again, session) => work({ ...again, project: await bound(again.project, dir) }, session),
             denied,
           ),
-        );
+        ).finally(() => storage?.changed(project.id));
+      const gitConfig: ServerConfig = { ...config, ...(await storage?.gitLimits(project.id)) };
+      const asksGithub = sub.startsWith('git/') && (method === 'POST' || url.searchParams.get('fetch') === '1' || sub === 'git/branches');
+      if (asksGithub && !device && !mayUseDefaults(auth.user) && !guestGit.allows(auth.user.id)) throw new Busy();
       const membersOf = async () =>
         (await store.listMembers(auth.tokenHash, project.id)).filter((m) => m.status === 'accepted').map((m) => ({ userId: m.userId, login: m.login, name: m.name }));
       const canManage = (r: ProjectAccess['role']) => r === 'owner';
@@ -1742,9 +1876,9 @@ export async function startAppServer(
           let found: boolean | null = null;
           if (url.searchParams.get('fetch') === '1' && current.githubRepo) {
             try {
-              found = await gitFetch(dir, config, current.githubRepo, branch, auth.user);
+              found = await gitFetch(dir, gitConfig, current.githubRepo, branch, auth.user);
             } catch (e) {
-              fetchError = redact(e instanceof Error ? e.message : String(e));
+              fetchError = redact(answerTo(e, req).message);
               offline = isUnreachable(e);
             }
           }
@@ -1755,7 +1889,7 @@ export async function startAppServer(
             inProgress,
             looseCommits: !!inProgress && (await leavesCommits(dir)),
             backupError: gitAutoBackup.errorOf(project.id, status),
-            conflicts: current.githubRepo ? await gitConflicts(dir, branch, session, members) : null,
+            conflicts: current.githubRepo ? await gitConflicts(dir, branch, session, members, gitConfig.checkDeck) : null,
             fetchError,
             offline,
             branchMissing: status.initialized && found === false,
@@ -1786,7 +1920,7 @@ export async function startAppServer(
 
       if (sub === 'git/deck' && method === 'GET') {
         await withGit(anyRole, async (_again, session) => {
-          const text = await gitDeck(dir, url.searchParams.get('ref') ?? '');
+          const text = await gitDeck(dir, gitConfig, url.searchParams.get('ref') ?? '');
           if (text === null) return writeJson(res, 404, { error: 'the commit has no index.html' });
           writeJson(res, 200, { text: session ? session.short(text.replace(/^\ufeff/, '')) : text });
         });
@@ -1830,9 +1964,9 @@ export async function startAppServer(
         await withGit(canEdit, async ({ project: current }, session) => {
           const branch = current.githubBranch || 'main';
           if (typeof path === 'string') await resolveFile(dir, { branch, sha, path, use, session });
-          else await resolveSlide(dir, { branch, sha, slide: slide as number, use, person: personIdOf(auth.user.id), session });
+          else await resolveSlide(dir, { branch, sha, slide: slide as number, use, person: personIdOf(auth.user.id), session, check: gitConfig.checkDeck });
           await session?.saved();
-          writeJson(res, 200, { conflicts: await gitConflicts(dir, branch, session, members) });
+          writeJson(res, 200, { conflicts: await gitConflicts(dir, branch, session, members, gitConfig.checkDeck) });
         });
         return;
       }
@@ -1866,7 +2000,7 @@ export async function startAppServer(
             const unchanged = target.repo === link.repo && target.branch === link.branch;
             await flushSession(session);
             const linked = await withRemoteRollback(dir, async () => {
-              const done = unchanged ? target : await linkGitRepo(dir, config, target.repo, target.branch);
+              const done = unchanged ? target : await linkGitRepo(dir, gitConfig, target.repo, target.branch);
               await store.setGitBinding(current.id, { repo: done.repo, branch: done.branch, minutes: autoBackupMinutes });
               return done;
             });
@@ -1900,12 +2034,12 @@ export async function startAppServer(
             const authorEmail = userGitEmail(auth.user);
             if (sync) {
               if (!current.githubRepo) throw new GitError('link a GitHub repository before syncing', 400);
-              const result = await gitCommitAndSync(dir, config, { repo: current.githubRepo, branch, message, mergeMessage, authorName, authorEmail, primaryUserId: auth.user.id, members, session, actor: auth.user, agent: harness });
+              const result = await gitCommitAndSync(dir, gitConfig, { repo: current.githubRepo, branch, message, mergeMessage, authorName, authorEmail, primaryUserId: auth.user.id, members, session, actor: auth.user, agent: harness });
               await pinTheme(project.id, result.pull);
               answer = { ...result, coAuthors: result.commit.coAuthors, status: await gitStatus(dir, branch) };
               return;
             }
-            const made = await gitCommit(dir, { message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, agent: harness });
+            const made = await gitCommit(dir, { message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, agent: harness, limits: gitConfig });
             answer = { commit: made, coAuthors: made.coAuthors, status: await gitStatus(dir, branch) };
           });
         await (sync ? gitAutoBackup.pushing(project.id, commit) : commit());
@@ -1923,7 +2057,7 @@ export async function startAppServer(
         await withGit(canEdit, async ({ project: current }, session) => {
           if (!current.githubRepo) throw new GitError('link a GitHub repository before pulling', 400);
           const branch = current.githubBranch || 'main';
-          const pull = await gitPullSafe(dir, config, {
+          const pull = await gitPullSafe(dir, gitConfig, {
             repo: current.githubRepo,
             branch,
             authorName: auth.user.name || auth.user.login,
@@ -1961,16 +2095,17 @@ export async function startAppServer(
           writeJson(res, 403, { error: 'editor permission required' });
           return;
         }
-        const body = JSON.parse((await readBody(req, config.uploadMaxBytes)).toString('utf8') || '{}');
-        const files = (Array.isArray(body?.files) ? body.files : []).map((f: { path?: unknown; base64?: unknown }) => ({ path: String(f?.path ?? ''), bytes: Buffer.from(String(f?.base64 ?? ''), 'base64') }));
+        const body = await readJsonBody(req, config.uploadMaxBytes);
+        const files = (Array.isArray(body.files) ? body.files : []).map((f: { path?: unknown; base64?: unknown }) => ({ path: String(f?.path ?? ''), bytes: Buffer.from(String(f?.base64 ?? ''), 'base64') }));
+        await storage?.take(project.id, files.reduce((sum, { bytes }) => sum + sizeOnDisk(bytes.length), 0));
         const members = await membersOf();
         await withGit(canEdit, async ({ project: current }, session) => {
           if (!current.githubRepo) throw new GitError('the project is not linked to a GitHub repository', 400);
-          const made = await gitOfflineBranch(dir, config, {
+          const made = await gitOfflineBranch(dir, gitConfig, {
             repo: current.githubRepo,
             linkedBranch: current.githubBranch || 'main',
-            branch: String(body?.branch ?? ''),
-            start: String(body?.start ?? ''),
+            branch: String(body.branch ?? ''),
+            start: String(body.start ?? ''),
             files,
             authorName: auth.user.name || auth.user.login,
             authorEmail: userGitEmail(auth.user),
@@ -1991,15 +2126,19 @@ export async function startAppServer(
           writeJson(res, 503, { error: 'the server is stopping' });
           return;
         }
-        const result = await verifier.check({
-          projectId: project.id,
-          projectSlug: project.slug,
-          themeVersion: project.themeVersion,
-          slides,
-          changedOnly: body.changedOnly === true,
-          includeImages: body.includeImages !== false,
-        });
-        writeJson(res, 200, result);
+        const check = async () => {
+          if (res.destroyed) return;
+          const result = await verifier.check({
+            projectId: project.id,
+            projectSlug: project.slug,
+            themeVersion: project.themeVersion,
+            slides,
+            changedOnly: body.changedOnly === true,
+            includeImages: body.includeImages !== false,
+          });
+          writeJson(res, 200, result);
+        };
+        await (device ? check() : checks.run(auth.user.id, isOfLab(auth.user), check));
         return;
       }
 
@@ -2115,6 +2254,14 @@ export async function startAppServer(
           await admittedDone();
         }
         writeJson(res, 200, { ok: true, status });
+        return;
+      }
+      const userStorage = /^\/api\/admin\/users\/([^/]+)\/storage$/.exec(path);
+      if (userStorage && method === 'POST') {
+        const { limitBytes } = await readJsonBody(req);
+        if (!Number.isSafeInteger(limitBytes) || (limitBytes as number) <= 0) return writeJson(res, 400, { error: 'limitBytes must be a positive integer' });
+        await store.setStorageLimit(decodeURIComponent(userStorage[1]), limitBytes as number);
+        writeJson(res, 200, { ok: true });
         return;
       }
       if (path === '/api/admin/projects' && method === 'GET') {
@@ -2292,12 +2439,15 @@ export async function startAppServer(
     }
     if (!first.access) return deny(first);
     const firstAccess = first.access;
-    const limit = req.method === 'PUT' ? config.uploadMaxBytes : JSON_MAX;
+    const limited = isLimited(firstAccess.user);
+    await enter(firstAccess.user.id, limited, req, res);
+    const isJson = (req.headers['content-type'] ?? '').toLowerCase().includes('application/json');
+    const limit = isJson && limited ? GUEST_JSON_MAX : req.method === 'PUT' ? config.uploadMaxBytes : JSON_MAX;
     let body: Buffer;
     try {
       body = await readBody(req, limit);
     } catch {
-      await sendResponse(req, res, error(413, 'the body is too large'));
+      await sendResponse(req, res, limited && rest === '.session/op' ? error(507, STORAGE_FULL) : error(413, 'the body is too large'));
       return;
     }
     if (/^\.copy(\/|$)/.test(rest)) {
@@ -2308,6 +2458,7 @@ export async function startAppServer(
     }
     const role = firstAccess.role;
     const reading = req.method === 'GET' || req.method === 'HEAD';
+    if (!reading && (canEdit(role) || rest.startsWith('.session/comments'))) await storage?.takeRequest(projectId, rest, body);
     const lease = () => pool.lease(projectId, firstAccess.project.slug, firstAccess.project.themeVersion, async (session): Promise<Calling | null> => {
       const again: Calling = ticketSid !== null
         ? await store.getAccess(ticketSid, projectId).then(
@@ -2318,6 +2469,7 @@ export async function startAppServer(
       if (!again.access || again.access.role !== role) return again;
       const caller: Caller = { userId: again.access.user.id, name: again.access.user.name, role: again.access.role, avatarUrl: again.access.user.avatarUrl, direct: true };
       const query = url.search.startsWith('?') ? url.search.slice(1) : '';
+      await pass(caller.userId);
       const response = await session!.handle(toProjectRequest(req, url.pathname, query, body), rest, caller);
       const headers = isolated ? framedBy(response.headers, `'self' ${dashboardOrigin}`) : protect(response.headers);
       await sendResponse(req, res, { ...response, headers: { ...headers, ...extraAuthHeaders, 'x-edit-command': '1' } });
@@ -2333,6 +2485,11 @@ export async function startAppServer(
   }
 
   async function serveShowRoute(req: IncomingMessage, res: ServerResponse, url: URL, match: RegExpExecArray, face: Face): Promise<void> {
+    const address = device ? null : addressOf(req);
+    if (address !== null) {
+      shows.enter(address, res);
+      await pass(address);
+    }
     const home = showOrigin ?? deckOrigin;
     const showToken = decodeURIComponent(match[1]);
     const gone = (): Promise<void> => sendResponse(req, res, /^\/(index\.html)?$/.test(match[2] ?? '/') ? { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: DEAD_SHOW } : error(404, 'show link not found'));
@@ -2367,6 +2524,7 @@ export async function startAppServer(
       if (again?.id !== project.id) return gone();
       const caller: Caller = { userId: `show:${showToken}`, name: 'Show', role: 'show', direct: true };
       const query = url.search.startsWith('?') ? url.search.slice(1) : '';
+      if (address !== null) await pass(address);
       const response = await session!.handle(toProjectRequest(req, url.pathname, query, Buffer.alloc(0)), match[2].slice(1), caller);
       await sendResponse(req, res, { ...response, headers: protect(response.headers) });
     }, true, true);
@@ -2392,8 +2550,8 @@ export async function startAppServer(
       try {
         await handleApi(req, res, url);
       } catch (e) {
-        const message = (e as Error).message || 'request failed';
-        writeJson(res, e instanceof ProjectPathError || e instanceof GitError ? e.status : statusFromError(message), { error: message });
+        const { status, message } = answerTo(e, req, res);
+        writeJson(res, status, { error: message });
       }
       return;
     }
@@ -2403,8 +2561,8 @@ export async function startAppServer(
       try {
         await serveProjectRoute(req, res, url, projectRoute, face === 'deck');
       } catch (e) {
-        const message = (e as Error).message || 'request failed';
-        await sendResponse(req, res, error(statusFromError(message), message));
+        const { status, message } = answerTo(e, req, res);
+        await sendResponse(req, res, error(status, message));
       }
       return;
     }
@@ -2414,8 +2572,8 @@ export async function startAppServer(
       try {
         await serveShowRoute(req, res, url, showRoute, face);
       } catch (e) {
-        const message = (e as Error).message || 'request failed';
-        await sendResponse(req, res, error(statusFromError(message), message));
+        const { status, message } = answerTo(e, req, res);
+        await sendResponse(req, res, error(status, message));
       }
       return;
     }
@@ -2443,7 +2601,7 @@ export async function startAppServer(
     const server = createServer((req, res) => {
       endWhenStalled(req, res);
       void onRequest(req, res, face).catch((e) => {
-        log(`request failed: ${(e as Error).message}`);
+        log(`request failed: ${(e as Error).stack}`);
         if (!res.headersSent) writeJson(res, 500, { error: 'internal server error' });
         else res.destroy();
       });
@@ -2518,6 +2676,6 @@ export async function startAppServer(
     gitAutoBackup,
     verifier,
     purgeDeleted,
-    close: () => (closed ??= shutDown()),
+    close: () => (shutting ??= shutDown()),
   };
 }

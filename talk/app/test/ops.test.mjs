@@ -50,6 +50,8 @@ function dataFolder(root) {
   writeFileSync(join(dataDir, 'projects', 'prj_1', '.session', 'history.jsonl'), '{"kind":"base","time":1,"text":"hi"}\n');
   writeFileSync(join(dataDir, 'projects', 'prj_1', 'media', 'big.mp4'), Buffer.alloc(1024));
   writeFileSync(join(dataDir, 'exports', 'exp_1', 'out.pdf'), '%PDF-1.4');
+  mkdirSync(join(dataDir, 'templates', 'usr_1', 'a1'), { recursive: true });
+  writeFileSync(join(dataDir, 'templates', 'usr_1', 'a1', 'index.html'), 'kept');
   return dataDir;
 }
 
@@ -134,6 +136,7 @@ test('runBackup snapshots metadata and session history to git while skipping lar
   const tracked = trackedIn(bare);
   assert.match(tracked, /store\.json/);
   assert.match(tracked, /projects\/prj_1\/\.session\/history\.jsonl/);
+  assert.match(tracked, /templates\/usr_1\/a1\/index\.html/);
   assert.doesNotMatch(tracked, /big\.mp4/);
   assert.doesNotMatch(tracked, /out\.pdf/);
 });

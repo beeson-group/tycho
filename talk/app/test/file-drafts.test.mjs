@@ -106,7 +106,7 @@ const PUTS = `(() => { const real = window.fetch; window.sent = []; window.fetch
 const FAILS = `window.put = () => Promise.reject(new TypeError('Failed to fetch'))`;
 const LOSES_THE_ANSWER = `window.put = (send) => { window.put = null; return send().then(() => Promise.reject(new TypeError('Failed to fetch'))); }`;
 const ANSWERS_LATE = `window.put = (send) => { window.put = null; const sent = send(); return new Promise((done) => (window.release = () => done(sent))); }`;
-const CHANGED = `${FILE} was changed by someone else since you opened it. Copy your text, open the file again, and redo your change.`;
+const CHANGED = 'File edited by someone else. Copy your edits, then reload the page.';
 
 test('a file that someone else changed is not overwritten, and the own text is kept until the page is loaded again', TIME, async (t) => {
   const at = await twoTalks(t);

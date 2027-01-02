@@ -327,7 +327,7 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   await page.evaluate(`${VIEW('.cm-content')}.focus()`);
   await page.send('Input.insertText', { text: 'x' });
   await page.evaluate(`${VIEW('button.save')}.click()`);
-  await page.waitFor(`${VIEW('.note.error')}?.textContent.includes('was changed by someone else')`, 10_000);
+  await page.waitFor(`${VIEW('.note.error')}?.textContent.startsWith('File edited by someone else')`, 10_000);
   assert.equal(readFileSync(join(dir, 'preamble.tex'), 'utf8'), 'changed elsewhere\n');
 
   await page.evaluate(`${ROW('figures')}.click()`);
@@ -660,6 +660,11 @@ test('an uploaded file replaces a file of the talk only after the question, at 1
       const question = `Replace "${name}"? | Cancel | Replace | Cancel`;
       return page.waitFor(`${ASKED} === ${JSON.stringify(question)}`, 5000).catch(async () => assert.equal(await page.evaluate(ASKED), question, `${what} at ${size.width} px`));
     };
+    const several = async (what) => {
+      const all = 'Replace 2 files? | Cancel | Replace | Cancel';
+      await page.waitFor(`${ASKED} === ${JSON.stringify(all)}`, 5000).catch(async () => assert.equal(await page.evaluate(ASKED), all, `${what} at ${size.width} px`));
+      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.dialog li')].map((e) => e.textContent)`), ['orbits.csv', 'second.csv'], what);
+    };
     const closed = () => page.waitFor(`!document.querySelector('.dialog')`, 5000);
     const click = async (label, count = 1) => {
       const button = `[...document.querySelectorAll('.dialog button')].find((b) => b.textContent === '${label}')`;
@@ -693,15 +698,22 @@ test('an uploaded file replaces a file of the talk only after the question, at 1
     assert.equal(text('orbits.csv'), 'old');
 
     await send('orbits.csv', 'second.csv', 'third.csv');
-    await asked('orbits.csv', 'several files');
+    await several('several files');
     await wait(600);
-    await click('Replace', 2);
-    await asked('second.csv', 'after a double click on Replace');
-    assert.equal(text('orbits.csv'), 'old', 'a file is written before the last answer');
     await click('Cancel');
     await closed();
-    await page.waitFor(`${NOTE} === 'Uploaded 2 files' && !!${ROW('data/third.csv')}`, 10_000);
-    assert.deepEqual(['orbits.csv', 'second.csv', 'third.csv'].map(text), ['new', 'old', 'new']);
+    await page.waitFor(`${NOTE} === 'Uploaded data/third.csv' && !!${ROW('data/third.csv')}`, 10_000);
+    assert.deepEqual(['orbits.csv', 'second.csv', 'third.csv'].map(text), ['old', 'old', 'new']);
+    await send('orbits.csv', 'second.csv');
+    await several('the same files again');
+    await click('Replace', 2);
+    await several('after a double click on Replace');
+    assert.equal(text('orbits.csv'), 'old', 'a file is written before the answer');
+    await wait(600);
+    await click('Replace');
+    await closed();
+    await page.waitFor(`${NOTE} === 'Uploaded 2 files'`, 10_000);
+    assert.deepEqual(['orbits.csv', 'second.csv'].map(text), ['new', 'new']);
 
     writeFileSync(join(running.pool.projectDir(id), 'data', 'late.csv'), 'old');
     await send('late.csv');

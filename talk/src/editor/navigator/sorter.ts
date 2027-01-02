@@ -1,10 +1,10 @@
 import type { App } from '../app.ts';
 import { injectStyle, make, PHONE, stored, store } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
+import { slider, slideTo, switchInput } from '../ui/inputs.ts';
 import { transitionOf } from '../review/transitions.ts';
 import type { MoveSection, RenameSection } from '../commands/slide.ts';
 import { describe, droppedOrder, isHidden, showPlaces, type MoveTo, type Navigator } from './navigator.ts';
-import { draftChip, isDraft } from '../draft-slide.ts';
 import { copies, DELAY, DETAIL, type Copies } from './thumbs.ts';
 
 const SIZE_KEY = 'beeson-sorter-size';
@@ -25,7 +25,7 @@ const NUMBER_LINE = 1.3;
 export const tileSlide = new WeakMap<Element, Element>();
 
 type Group = { key: string; head: Element | null; title: string; slides: Element[] };
-type Tile = { el: HTMLButtonElement; pic: HTMLElement; no: HTMLElement; corner: HTMLElement; dots: HTMLElement; draft: HTMLElement };
+type Tile = { el: HTMLButtonElement; pic: HTMLElement; no: HTMLElement; corner: HTMLElement; dots: HTMLElement };
 type Drag = { slides: Element[]; x: number; y: number; on: boolean; gap: number; head?: Element };
 
 const CSS = `
@@ -57,7 +57,6 @@ html.beeson-editor body > .beeson-edit-sorter[hidden], .beeson-edit-sorter[hidde
 .beeson-edit-sorter .tile .corner[hidden], .beeson-edit-sorter .tile .dots[hidden] { display: none; }
 .beeson-edit-sorter .tile .dots { position: absolute; left: 7px; bottom: 6px; display: flex; gap: 3px; pointer-events: none; }
 .beeson-edit-sorter .tile .dots i { width: 5px; height: 5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); }
-.beeson-edit-sorter .tile .beeson-draft-chip { position: absolute; left: 6px; top: 6px; }
 .beeson-edit-sorter .tile.dragged { opacity: 0.35; }
 .beeson-edit-sorter .drop { position: absolute; width: 4px; margin-left: -2px; border-radius: 2px; background: var(--ed-select); pointer-events: none; }
 .beeson-edit-sorter .drop[hidden] { display: none; }
@@ -66,17 +65,16 @@ html.beeson-editor body > .beeson-edit-sorter[hidden], .beeson-edit-sorter[hidde
 .beeson-edit-sorter .bar label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .beeson-edit-sorter .bar .count { color: var(--ed-muted); }
 .beeson-edit-sorter .bar .size { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--ed-muted); }
-.beeson-edit-sorter .bar input[type="range"] { width: 140px; accent-color: var(--ed-select); }
-.beeson-edit-sorter .bar input[type="checkbox"] { accent-color: var(--ed-select); }
+.beeson-edit-sorter .bar .ed-slider { width: 140px; }
 .beeson-edit-sorter .bar .done { height: 24px; padding: 0 12px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: inherit; }
-.beeson-edit-sorter .bar .done:focus-visible, .beeson-edit-sorter .bar input:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
+.beeson-edit-sorter .bar .done:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
 @media ${PHONE} {
   .beeson-edit-sorter .bar { flex-wrap: wrap; gap: 0 12px; height: auto; padding: 4px 12px; }
   .beeson-edit-sorter .bar label { height: 44px; }
   .beeson-edit-sorter .bar .done { position: relative; height: 36px; margin-left: auto; }
   .beeson-edit-sorter .bar .done::after { content: ''; position: absolute; inset: -5px; }
   .beeson-edit-sorter .bar .size { order: 1; flex: 1 1 100%; margin: 0; }
-  .beeson-edit-sorter .bar input[type="range"] { flex: 1; min-width: 0; }
+  .beeson-edit-sorter .bar .ed-slider { flex: 1; }
 }
 `;
 
@@ -121,8 +119,8 @@ export class Sorter {
   private readonly scroller = make('div', 'groups');
   private readonly drop = make('div', 'drop');
   private readonly count = make('span', 'count');
-  private readonly hide = make('input');
-  private readonly slider = make('input');
+  private readonly hide = switchInput();
+  private readonly slider = slider('Size of the thumbnails', MIN, MAX, 10);
   private readonly tiles = new Map<Element, Tile>();
   private readonly closed = new Set<Element | string>();
   private readonly groups = new Map<Element | string, { head: HTMLButtonElement; title: HTMLElement; count: HTMLElement; box: HTMLElement; slides: Element[] }>();
@@ -144,7 +142,6 @@ export class Sorter {
     this.drop.hidden = true;
     const bar = make('div', 'bar');
     const hideLabel = make('label');
-    this.hide.type = 'checkbox';
     this.hide.checked = stored(HIDE_KEY) === '1';
     this.hide.addEventListener('change', () => {
       store(HIDE_KEY, this.hide.checked ? '1' : null);
@@ -152,12 +149,7 @@ export class Sorter {
     });
     hideLabel.append(this.hide, document.createTextNode('Hide Hidden Slides'));
     const size = make('label', 'size');
-    this.slider.type = 'range';
-    this.slider.min = String(MIN);
-    this.slider.max = String(MAX);
-    this.slider.step = '10';
-    this.slider.value = String(Math.min(MAX, Math.max(MIN, Number(stored(SIZE_KEY)) || DEFAULT)));
-    this.slider.setAttribute('aria-label', 'Size of the thumbnails');
+    slideTo(this.slider, Number(stored(SIZE_KEY)) || DEFAULT);
     this.slider.addEventListener('input', () => {
       store(SIZE_KEY, this.slider.value);
       this.measure();
@@ -267,8 +259,7 @@ export class Sorter {
         t.el.classList.toggle('hidden-slide', hidden);
         t.el.setAttribute('aria-selected', String(picked.has(s)));
         t.el.tabIndex = s === current ? 0 : -1;
-        t.draft.hidden = !isDraft(s);
-        t.el.setAttribute('aria-label', `Slide ${n}: ${title}${hidden ? ', hidden' : ''}${isDraft(s) ? ', draft' : ''}`);
+        t.el.setAttribute('aria-label', `Slide ${n}: ${title}${hidden ? ', hidden' : ''}`);
         t.el.title = `Slide ${n}: ${title}`;
         const transition = transitionOf(this.app, s);
         t.corner.hidden = transition === 'fade';
@@ -382,8 +373,7 @@ export class Sorter {
     const corner = make('span', 'corner');
     const dots = make('span', 'dots');
     dots.append(make('i'), make('i'), make('i'));
-    const draft = draftChip();
-    frame.append(pic, dots, corner, draft);
+    frame.append(pic, dots, corner);
     const no = make('span', 'no');
     el.append(frame, no);
     el.addEventListener('click', (ev) => this.onClick(slide, ev));
@@ -391,7 +381,7 @@ export class Sorter {
     el.addEventListener('contextmenu', () => {
       if (!this.selected().includes(slide)) this.select([slide], slide);
     });
-    return { el, pic, no, corner, dots, draft };
+    return { el, pic, no, corner, dots };
   }
 
   private select(slides: Element[], current: Element | null, anchor: Element | null = current): void {

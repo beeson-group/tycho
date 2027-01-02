@@ -87,7 +87,7 @@ async function conflicted(t, { mine = [3], other = [3] } = {}) {
 const stopped = async (talk) => assert.equal((await talk.api('git/commit', { message: 'Mine', sync: true })).data.pull.status, 'conflict');
 const subjects = (talk, n) => gitAs('Pia', talk.remote, ['log', '--first-parent', `-${n}`, '--format=%s', 'main']).split('\n');
 
-const UNLINK = 'Unlink this talk from its GitHub repository?';
+const unlink = (talk) => `Disconnect this talk from ${talk.remote}?`;
 
 const SEND = `new Promise((done) => {
   addEventListener('message', function heard(ev) { if (ev.data?.type === 'slides:git' && ev.data.id >= 9000) { removeEventListener('message', heard); done(ev.data); } });
@@ -112,7 +112,7 @@ test('a script in the deck cannot change the link of the talk without a yes in t
     assert.deepEqual(await linkOf(talk), before, op);
   }
   const link = `Back up this talk to ${other} on GitHub, branch main, every 5 minutes?`;
-  assert.deepEqual(await at.page.evaluate('asked'), [link, UNLINK, link, UNLINK]);
+  assert.deepEqual(await at.page.evaluate('asked'), [link, unlink(talk), link, unlink(talk)]);
   await at.page.evaluate('answer = true');
   assert.equal((await at.run(SEND, [['connect', connect]])).ok, true);
   assert.deepEqual(await linkOf(talk), { githubRepo: other, githubBranch: 'main', autoBackupMinutes: 5 });
@@ -260,11 +260,11 @@ for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], 
     await at.until(`${FRAMES}.length === 2 && ${FRAMES}.every((d) => d?.querySelectorAll('.beeson-changed-frame').length === 1)`, 30_000);
     assert.deepEqual(await at.run(`${FRAMES}.map((d) => d.querySelector('section.present p').textContent)`), ['The text of slide 3', 'New text 3']);
     assert.deepEqual(await at.run(`[...document.querySelectorAll('${VIEW} .label strong')].map((e) => e.textContent)`), [made, 'Current']);
-    assert.deepEqual(await at.run(`[${Q(VIEW)}.querySelector('.info strong').textContent, ${Q(VIEW)}.querySelector('.info .sub').textContent]`), ['First outline', '2 slides changed since then']);
+    assert.deepEqual(await at.run(`[${Q(VIEW)}.querySelector('.info strong').textContent, ${Q(VIEW)}.querySelector('.info .sub').textContent]`), ['First outline', '2 slides edited since then']);
     assert.equal(await at.run(`(() => { const [a, b] = [...document.querySelectorAll('${VIEW} .box')].map((e) => e.getBoundingClientRect()); return a.bottom < b.top && a.left === b.left && a.width === b.width && b.right <= innerWidth; })()`), true, 'the slides are not one above the other');
     assert.equal(await at.run(PLACES, SHELL.filter((q) => mobile ? !/canvas/.test(q) : true)), mobile ? JSON.stringify(JSON.parse(places).filter((p) => !p.startsWith('.beeson-edit-canvas'))) : places, 'a part was moved by the open version');
     const buttons = await at.run(`[...document.querySelectorAll('${VIEW} button')].filter((b) => b.getClientRects().length).map((b) => { const r = b.getBoundingClientRect(); return [b.textContent || b.getAttribute('aria-label'), b.title, r.top, r.bottom <= document.querySelector('.beeson-edit-bottom').getBoundingClientRect().top]; })`);
-    assert.deepEqual(buttons.map((b) => b[0]), [...(mobile ? ['Changed slides'] : []), 'Restore Slide', 'Restore All Slides', 'Close']);
+    assert.deepEqual(buttons.map((b) => b[0]), [...(mobile ? ['Edited slides'] : []), 'Restore Slide', 'Restore All Slides', 'Close']);
     assert.ok(buttons.every((b) => b[1] === ''), 'a button has a tooltip');
     if (mobile) assert.ok(buttons.every((b) => (b[0].startsWith('Restore') ? b[2] > height * 0.8 && b[3] : b[2] < 130)), JSON.stringify(buttons));
     else {
@@ -278,7 +278,7 @@ for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], 
     await at.run(`actionOf('Restore Slide').click()`);
     await at.until(`!${TEXT}.includes('New text 3')`);
     assert.equal(await at.run(TEXT), before.replace('New text 3', 'The text of slide 3'), 'more than the slide was restored');
-    await at.until(`${Q(VIEW)}.querySelector('.info .sub').textContent === '1 slide changed since then'`);
+    await at.until(`${Q(VIEW)}.querySelector('.info .sub').textContent === '1 slide edited since then'`);
     const versions = async () => {
       const { versions: list } = await at.run(`fetch('.session/history?token=' + window.BeesonSession.client().token).then((r) => r.json())`);
       return Promise.all(list.slice(0, 3).map((x) => at.run(`fetch('?version=' + given[0]).then((r) => r.text())`, x.id)));
@@ -323,10 +323,10 @@ for (const [device, width, height, mobile, theme] of [['a desktop', 1440, 900, f
 
     await at.run(`${Q(GO)}.click()`);
     await shows(3);
-    assert.deepEqual(await at.run(`[...${Q(VIEW)}.querySelectorAll('.info strong, .info .sub')].map((e) => e.textContent)`), ['Slide 3 was changed twice', '1 of 3 slides']);
+    assert.deepEqual(await at.run(`[...${Q(VIEW)}.querySelectorAll('.info strong, .info .sub')].map((e) => e.textContent)`), ['Slide 3 was edited twice', '1 of 3 slides']);
     assert.match(await at.run(`versionOf('GitHub').querySelector('.label span').textContent`), /^Ben, \d+:\d\d [AP]M$/);
     assert.equal(await at.run(`versionOf('Mine').querySelector('.label span').textContent`), '');
-    assert.deepEqual(await at.run(`[...document.querySelectorAll('${VIEW} button')].filter((b) => b.getClientRects().length && !b.matches('.side *')).map((b) => [b.textContent, b.getAttribute('aria-label'), b.title])`), [...(mobile ? [['', 'Changed slides', '']] : []), ['', 'Close', '']]);
+    assert.deepEqual(await at.run(`[...document.querySelectorAll('${VIEW} button')].filter((b) => b.getClientRects().length && !b.matches('.side *')).map((b) => [b.textContent, b.getAttribute('aria-label'), b.title])`), [...(mobile ? [['', 'Edited slides', '']] : []), ['', 'Close', '']]);
     assert.deepEqual(await at.run(PICKS), FREE);
     assert.deepEqual(await at.run(KINDS), ['C', 'C', 'C']);
     const places = await at.run(STILL, SHELL.join());
@@ -364,7 +364,7 @@ for (const [device, width, height, mobile, theme] of [['a desktop', 1440, 900, f
     }
     await at.shows('Commit and Sync', '', 'Merge origin/main into main');
     assert.deepEqual(await at.run(PICKS), ON_MINE);
-    assert.equal(await at.run(`${Q(VIEW)}.querySelector('.info strong').textContent`), 'Slide 10 was changed twice');
+    assert.equal(await at.run(`${Q(VIEW)}.querySelector('.info strong').textContent`), 'Slide 10 was edited twice');
     assert.deepEqual(await at.run(KINDS), ['check', 'check', 'check']);
     await still('the last pick');
 

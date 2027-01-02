@@ -355,8 +355,8 @@ describe('Present in place over the editor', () => {
       const page = await load(t, platform, { n: 2 });
       await page.evaluate(`window.BeesonEditor.exec('slide.hide')`);
       await press(page, 'Mod+Enter');
-      await page.waitFor(`[...document.querySelectorAll('dialog[open] button')].some((b) => b.textContent === 'Discard changes')`);
-      const at = await page.evaluate(`(() => { const r = [...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Discard changes').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await page.waitFor(`[...document.querySelectorAll('dialog[open] button')].some((b) => b.textContent === 'Discard edits')`);
+      const at = await page.evaluate(`(() => { const r = [...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Discard edits').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
       await clickText(page, at);
       await page.waitFor(showReady, 20000);
       assert.equal(await page.evaluate('window.__shows.length'), 0, 'Present opens the show in a new tab');

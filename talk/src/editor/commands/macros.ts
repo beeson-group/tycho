@@ -22,7 +22,7 @@ function copy(app: App): void {
   const { dialog, pre, hint } = sheet!;
   const refused = () => {
     const key = touchOnly() ? '' : `, e.g. with ${display('Mod+C', app.platform)}`;
-    hint.textContent = `The browser did not let the editor write the clipboard. Select the lines and copy them${key}.`;
+    hint.textContent = `Your browser blocked the clipboard. Select the lines and copy them${key}.`;
     hint.hidden = false;
     getSelection()?.selectAllChildren(pre);
   };
@@ -38,7 +38,7 @@ function show(app: App, offs: Off[]): void {
     const body = make('div');
     body.append(pre, hint);
     const dialog = new Dialog({
-      title: 'Define the macros of the paste',
+      title: 'Define the macros of what you pasted',
       text: '',
       body,
       buttons: [
@@ -57,7 +57,7 @@ function show(app: App, offs: Off[]): void {
   const names = (lacking: boolean) => sheet!.offs.filter((o) => o.lacking === lacking).map((o) => o.name);
   const red = names(true).length ? `the formulas that use ${listed(names(true))} are displayed in red` : '';
   const own = names(false).length ? `the formulas that use ${listed(names(false))} are displayed with the definition of this deck` : '';
-  dialog.text.textContent = `Choose File > Preamble… and paste the lines below at the end of the preamble of this deck. Until then, ${[red, own].filter(Boolean).join(', and ')}.`;
+  dialog.text.textContent = `Choose “File > Preamble…” and paste the lines below at the end of the preamble of this deck. Until then, ${[red, own].filter(Boolean).join(', and ')}.`;
   pre.textContent = sheet.offs.map((o) => o.line).join('\n');
   hint.hidden = true;
   dialog.buttons.get('copy')!.textContent = 'Copy';

@@ -1,8 +1,9 @@
 import type { App } from '../app.ts';
 import { translateText, type TagEdit, type Translate } from '../tags.ts';
 import { frameOf } from './hit.ts';
-import { injectStyle, make } from '../ui/dom.ts';
+import { injectStyle, make, PHONE } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
+import { slider, slideTo } from '../ui/inputs.ts';
 
 export const MASK_STYLE = ['object-fit', 'object-position', 'clip-path'] as const;
 const BACKDROP_ZOOM = 4;
@@ -36,9 +37,17 @@ dialog.beeson-mask-bar button { height: 30px; padding: 0 13px; border: 0; border
 dialog.beeson-mask-bar button[hidden] { display: none; }
 dialog.beeson-mask-bar button[aria-pressed=true] { background: var(--ed-highlight); color: var(--ed-text); }
 dialog.beeson-mask-bar button.done { background: var(--ed-ink); color: var(--ed-on-ink); padding: 0 16px; }
-dialog.beeson-mask-bar button:focus-visible, dialog.beeson-mask-bar input:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
-dialog.beeson-mask-bar input[type=range] { width: 150px; accent-color: var(--ed-select); }
+dialog.beeson-mask-bar button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
+dialog.beeson-mask-bar input { width: 150px; }
 dialog.beeson-mask-bar output { min-width: 42px; color: var(--ed-muted); font-variant-numeric: tabular-nums; text-align: right; }
+@media ${PHONE} {
+  dialog.beeson-mask-bar { flex-wrap: wrap; gap: 2px 8px; width: calc(100vw - 16px); height: auto; padding: 4px 10px 8px; }
+  dialog.beeson-mask-bar input { order: -2; flex: 1 1 calc(100% - 50px); width: auto; }
+  dialog.beeson-mask-bar output { order: -1; }
+  dialog.beeson-mask-bar button { height: 40px; border-radius: 20px; }
+  dialog.beeson-mask-bar button.mode { width: 40px; }
+  dialog.beeson-mask-bar button.reset { margin-left: auto; }
+}
 `;
 
 type Box = { left: number; top: number; width: number; height: number };
@@ -223,13 +232,14 @@ export function windowAttrs(view: { cx: number; cy: number; half: number }): Rec
 
 const toSlider = (z: number, lo: number, hi: number) => Math.round((Math.log(z / lo) / Math.log(hi / lo)) * 1000);
 const fromSlider = (v: number, lo: number, hi: number) => lo * Math.pow(hi / lo, v / 1000);
+const percent = (z: number) => Math.round(z * 100);
 
 type Session = {
   kind: 'image' | 'backdrop';
   el: HTMLElement;
   zoom(): number;
   range: [number, number];
-  setZoom(z: number): void;
+  setZoom(z: number, snap: boolean): void;
   pan(dx: number, dy: number): void;
   draw(): void;
   reset(): void;
@@ -266,8 +276,8 @@ class MaskUi {
   readonly image = make('button', 'mode');
   readonly mask = make('button', 'mode');
   readonly fill = make('button', 'fill', 'Fill');
-  readonly reset = make('button', '', 'Reset');
-  readonly slider = make('input');
+  readonly reset = make('button', 'reset', 'Reset');
+  readonly slider = slider('Scale of the image', 0, 1000, 'any');
   readonly value = make('output');
   readonly done = make('button', 'done', 'Done');
   cuts: HTMLElement[] = [];
@@ -290,13 +300,10 @@ class MaskUi {
     }
     this.modes.setAttribute('role', 'group');
     this.layer.append(this.stage);
-    this.slider.type = 'range';
-    this.slider.min = '0';
-    this.slider.max = '1000';
     this.fill.type = this.reset.type = this.done.type = 'button';
     this.fill.title = 'Scale the image to fill its box';
     this.reset.title = 'The image as it was before this edit';
-    this.done.title = 'Apply the mask (Return)';
+    this.done.title = 'Apply the crop (Return)';
     this.bar.tabIndex = -1;
     this.bar.append(this.what, this.modes, this.fill, this.slider, this.value, this.reset, this.done);
   }
@@ -356,8 +363,8 @@ function syncBar(): void {
   const [lo, hi] = session.range;
   ui.slider.dataset.lo = String(lo);
   ui.slider.dataset.hi = String(hi);
-  ui.slider.value = String(toSlider(z, lo, hi));
-  ui.value.textContent = `${Math.round(z * 100)}%`;
+  if (percent(fromSlider(Number(ui.slider.value), lo, hi)) !== percent(z)) slideTo(ui.slider, toSlider(z, lo, hi));
+  ui.value.textContent = `${percent(z)}%`;
   const filled = session.filled?.() ?? null;
   ui.fill.hidden = filled === null;
   ui.fill.setAttribute('aria-pressed', String(!!filled));
@@ -467,7 +474,7 @@ function imageSession(app: App, img: HTMLImageElement): Session | null {
     el: img,
     range: [lo, hi],
     zoom: () => st.z,
-    setZoom: (z) => set(scaled(fit.zc > 1.001 && Math.abs(z - fit.zc) < DETENT * fit.zc ? fit.zc : Math.max(lo, Math.min(hi, z)))),
+    setZoom: (z, snap) => set(scaled(snap && fit.zc > 1.001 && Math.abs(z - fit.zc) < DETENT * fit.zc ? fit.zc : Math.max(lo, Math.min(hi, z)))),
     pan: (dx, dy) => {
       const k = frameOf(app).scale;
       const a = (-angleOf(img) * Math.PI) / 180;
@@ -567,7 +574,7 @@ export function begin(app: App, el: Element): boolean {
   const s = el instanceof HTMLImageElement ? imageSession(app, el) : el.matches('.backdrop') ? backdropSession(app, el as HTMLElement) : null;
   if (!s) return false;
   session = s;
-  ui.what.textContent = s.kind === 'image' ? 'Mask' : 'Window';
+  ui.what.textContent = s.kind === 'image' ? 'Crop' : 'Window';
   ui.what.hidden = s.kind === 'image';
   ui.modes.hidden = s.kind !== 'image';
   ui.mask.disabled = !s.sizable;
@@ -595,10 +602,13 @@ export function maskTarget(app: App, t: Element): Element | null {
 export function install(app: App): void {
   injectStyle('mask', CSS);
   const u = (ui = new MaskUi());
+  let dragged = false;
+  u.slider.addEventListener('pointerdown', () => (dragged = true));
+  u.slider.addEventListener('keydown', () => (dragged = false));
   u.slider.addEventListener('input', () => {
     if (!session) return;
     const [lo, hi] = session.range;
-    session.setZoom(Math.round(fromSlider(Number(u.slider.value), lo, hi) * 100) / 100);
+    session.setZoom(percent(fromSlider(Number(u.slider.value), lo, hi)) / 100, dragged);
   });
   u.fill.addEventListener('click', () => session?.fill?.());
   u.image.addEventListener('click', () => setMode('image'));

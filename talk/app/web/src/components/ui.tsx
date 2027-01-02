@@ -93,7 +93,7 @@ export function Menu({ anchor, items, onClose, label, head, gap = 4, end, byKey 
     const { width: w, height: h } = box.getBoundingClientRect();
     const left = Math.max(8, Math.min(end ? a.right - w : a.left, innerWidth - w - 8));
     const below = a.bottom + gap;
-    const top = below + h > innerHeight - 8 && a.top - h - gap > 8 ? a.top - h - gap : below;
+    const top = below + h <= innerHeight - 8 ? below : a.top - h - gap > 8 ? a.top - h - gap : innerHeight - h - 8;
     setPlace({ top, left, width: w });
     const first = anchor.matches(':focus-visible') ? box.querySelector<HTMLElement>('[role^=menuitem]:not([aria-disabled=true])') : null;
     (first ?? box).focus();

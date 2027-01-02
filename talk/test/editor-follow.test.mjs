@@ -61,6 +61,26 @@ const SERVED_HANDLE = `({
 })`;
 const typeH2 = (from, to) => `(() => { const h = [...document.querySelectorAll('.reveal h2')].find((h) => h.textContent === ${JSON.stringify(from)}); h.firstChild.data = ${JSON.stringify(to)}; h.dispatchEvent(new Event('input', { bubbles: true })); })()`;
 const slideOf = (h2) => `Reveal.getIndices([...document.querySelectorAll('.reveal h2')].find((h) => h.textContent === ${JSON.stringify(h2)}).closest('section')).h + 1`;
+const headers = async (page) => {
+  const seen = [];
+  for (const width of [390, 620, 1280]) {
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+    await page.evaluate(`document.querySelector('.beeson-edit-titlebar .file').textContent = 'a-long-name-'.repeat(5)`);
+    await page.evaluate('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
+    const header = await page.evaluate(`(() => {
+      const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+      const state = document.querySelector('.beeson-edit-titlebar .state'), note = document.querySelector('.beeson-edit-note');
+      const [left, top, , height] = box(state), cut = state.scrollWidth > state.clientWidth;
+      return {
+        places: [...document.querySelectorAll('.beeson-edit-titlebar :is(button, .file)')].map(box),
+        inView: document.elementFromPoint(left + 4, top + height / 2) === state,
+        read: cut ? (note.hidden ? '' : note.textContent) : state.textContent,
+      };
+    })()`);
+    seen.push({ width, ...header });
+  }
+  return seen;
+};
 const h2s = `[...document.querySelectorAll('.reveal h2')].map((h) => h.textContent)`;
 
 test('a change of the file without unsaved edits loads the page again, with the changed slide marked', async (t) => {
@@ -72,7 +92,7 @@ test('a change of the file without unsaved edits loads the page again, with the 
   assert.ok((await page.evaluate(h2s)).includes('Equations, by an agent'));
   const s = await page.evaluate('window.BeesonEditor.status()');
   assert.deepEqual(s.changed, [slide]);
-  assert.equal(s.message, `Loaded the changes of the file on slide ${slide}`);
+  assert.equal(s.message, `Loaded the edits of the file on slide ${slide}`);
   assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-nav .row.changed').length`), 1);
   assert.deepEqual(page.errors, []);
 });
@@ -81,19 +101,26 @@ test('a save merges the edits into a file changed meanwhile, and loads the page 
   const { page, edit, disk } = await servedCopy(t);
   await page.evaluate(`window.BeesonEditor.attach(${SERVED_HANDLE})`);
   const theirs = await page.evaluate(slideOf('Equations are first class citizens'));
+  const before = await headers(page);
   await page.evaluate(typeH2('Show your steps one at a time', 'Steps, by hand'));
   edit('<h2>Equations are first class citizens</h2>', '<h2>Equations, by an agent</h2>');
   await until(page, 'window.BeesonEditor.status().stale !== null');
   let s = await page.evaluate('window.BeesonEditor.status()');
   assert.deepEqual([s.dirty, s.stale, s.changed], [true, [theirs], [theirs]]);
-  assert.match(s.message, new RegExp(`The file was changed on slide ${theirs}, and a save merges your edits into it`));
-  await page.evaluate('window.__before = true; window.BeesonEditor.save()');
+  const merges = new RegExp(`The file was edited on slide ${theirs}, and a save merges your edits into it`);
+  assert.match(s.message, merges);
+  for (const [i, { width, places, inView, read }] of (await headers(page)).entries()) {
+    assert.deepEqual(places, before[i].places, `${width} px`);
+    assert.ok(inView, `${width} px`);
+    assert.match(read, merges, `${width} px`);
+  }
+  await page.evaluate('window.__before = true; void window.BeesonEditor.save()');
   await until(page, reloaded);
   assert.equal(disk(), replaced('<h2>Show your steps one at a time</h2>', '<h2>Steps, by hand</h2>').replace('<h2>Equations are first class citizens</h2>', '<h2>Equations, by an agent</h2>'));
   const shown = await page.evaluate(h2s);
   assert.ok(shown.includes('Steps, by hand') && shown.includes('Equations, by an agent'));
   s = await page.evaluate('window.BeesonEditor.status()');
-  assert.match(s.message, new RegExp(`^Saved 1 edit to index\\.html at \\d.*, merged with the changes of the file on slide ${theirs}$`));
+  assert.match(s.message, new RegExp(`^Saved 1 edit to index\\.html at \\d.*, merged with the edits of the file on slide ${theirs}$`));
   assert.deepEqual([s.dirty, s.changed], [false, [theirs]]);
   assert.deepEqual(page.errors, []);
 });
@@ -112,8 +139,8 @@ test('a save of a text that the file changed too asks which to keep, and Cancel 
   void page.evaluate('window.BeesonEditor.save()');
   await until(page, `${card} !== null`);
   const shown = await page.evaluate(card);
-  assert.equal(shown.head, 'The texts that you edited were changed in the file');
-  assert.match(shown.text, new RegExp(`^You edited texts on slide ${slide} that the file changed too`));
+  assert.equal(shown.head, 'Your edits have conflicts');
+  assert.match(shown.text, new RegExp(`^Slide ${slide} was also edited outside the editor\\.`));
   assert.deepEqual(shown.buttons, ['Keep mine', "Keep the file's", 'Cancel']);
   assert.equal(await page.evaluate(`document.querySelector('.reveal .slides').inert`), true);
   await press('Cancel');
@@ -179,6 +206,6 @@ test('a file read while it is written is read again until it is whole, and the c
   await until(page, reloaded);
   const s = await page.evaluate('window.BeesonEditor.status()');
   assert.deepEqual(s.changed, [slide]);
-  assert.equal(s.message, `Loaded the changes of the file on slide ${slide}`);
+  assert.equal(s.message, `Loaded the edits of the file on slide ${slide}`);
   assert.deepEqual(page.errors, []);
 });

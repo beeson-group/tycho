@@ -155,7 +155,7 @@ test('Keep theirs at a conflict sets the text of the page aside, which Show open
     await pressConflict(ann, 'Keep theirs');
     const theirs = await converge(server, [ann, ben]);
     await ann.waitFor('window.__toasts.length > 0', 20_000);
-    assert.deepEqual(await ann.evaluate('window.__toasts'), ['Your version of these texts was not sent. It is kept under Set aside in History.|status']);
+    assert.deepEqual(await ann.evaluate('window.__toasts'), ['Your edits were not sent. Find them in History, under “Set aside”.|status']);
     await tapOn(ann, button('.beeson-session-toast', 'Show'));
     await ann.waitFor(`${SHOWN} && ${ASIDE}?.getAttribute('aria-current') === 'true'`);
     await ann.waitFor(`${FRAMES}[0]?.querySelector('section.present p')?.textContent === 'Opening slide'`, 30_000);
@@ -202,13 +202,13 @@ test('Keep theirs at a conflict sets the text of the page aside, which Show open
 });
 
 test('a change of index.html from outside over a text that Ann typed is told on every page in a message as wide as its text allows, whose Show opens History with the text of Ann', { timeout: 600_000 }, async (t) => {
-  const OVERWRITTEN = 'index.html was changed outside the editor, and text of this session was replaced. This text is kept in History.';
+  const OVERWRITTEN = 'index.html was edited outside the editor, and some edits were replaced. Find them in History.';
   const TOAST = `(() => {
     const box = document.querySelector('.beeson-session-toast').getBoundingClientRect();
     const span = document.querySelector('.beeson-session-toast span');
     const r = document.createRange();
     r.selectNodeContents(span);
-    return { lines: new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size, inside: box.left >= 0 && box.right <= innerWidth };
+    return { lines: Math.round(r.getBoundingClientRect().height / parseFloat(getComputedStyle(span).lineHeight)), inside: box.left >= 0 && box.right <= innerWidth };
   })()`;
   const { browser, server, pages: [ann, ben] } = await start(t, ['Ann', 'Ben']);
   const cy = await open(browser, sessionUrl(server.edit), { name: 'Cy', width: 390, height: 844, mobile: true });

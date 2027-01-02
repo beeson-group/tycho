@@ -2,8 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { deckFigures } from '../../scripts/figures.mjs';
 import { decodeAttr, tokenize } from '../../src/editor/tokens.ts';
 import { copyFigure, copyUnique, figureSource, namesIn, nextOf, placed, readInside, revert, undoLog, writeInside, type Box, type Copied, type FigureSource, type Reader, type Role, type Undo } from '../../src/edit/transfer.ts';
+import { meterOf } from '../../src/edit/disk.ts';
 import { segmentsOf } from '../../src/edit/http.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
+import type { DeckCheck } from '../../src/session/authority.ts';
 import { ROLE_FOLDERS } from '../../src/layout.mjs';
 import { assertSafeProjectPath, figureFile } from './files.ts';
 
@@ -23,6 +25,8 @@ const ASSET_ATTRS: Record<string, Record<string, Role | null>> = {
   source: { src: 'video' },
   track: { src: null },
 };
+
+type Checks = { source?: DeckCheck; target?: DeckCheck };
 
 const SLIDE_MAX = 4 * 1024 * 1024;
 
@@ -119,8 +123,8 @@ function cssClasses(css: string): Set<string> {
   return out;
 }
 
-async function ownFilesNeeded(sourceRoot: string, targetHtml: string, slideHtml: string, themeCss?: string): Promise<TransferResult['ownFiles']> {
-  const source = (await readInside(sourceRoot, 'index.html'))?.toString('utf8') ?? '';
+async function ownFilesNeeded(sourceRoot: string, targetHtml: string, slideHtml: string, themeCss?: string, check?: DeckCheck): Promise<TransferResult['ownFiles']> {
+  const source = (await readInside(sourceRoot, 'index.html', check))?.toString('utf8') ?? '';
   const own = ownFilesOf(source);
   if (!own.styles.length) return null;
   const used = new Set<string>();
@@ -132,7 +136,7 @@ async function ownFilesNeeded(sourceRoot: string, targetHtml: string, slideHtml:
   const classes = new Set<string>();
   const styles: string[] = [];
   for (const file of own.styles) {
-    const hits = [...cssClasses((await readInside(sourceRoot, file))?.toString('utf8') ?? '')].filter((c) => used.has(c) && !theme.has(c));
+    const hits = [...cssClasses((await readInside(sourceRoot, file, check))?.toString('utf8') ?? '')].filter((c) => used.has(c) && !theme.has(c));
     if (!hits.length) continue;
     styles.push(file);
     for (const c of hits) classes.add(c);
@@ -149,13 +153,15 @@ export async function transferSlideAssets(
   slideHtml: string,
   targetSession?: ProjectSession,
   themeCss?: string,
+  room?: Undo['room'],
+  checks: Checks = {},
 ): Promise<TransferResult> {
   if (slideHtml.length > SLIDE_MAX) throw new Error('the slide is too large to transfer, its limit is 4 MiB');
-  const undo = undoLog();
+  const undo = { ...undoLog(), room };
   try {
-    const result = await transfer(sourceRoot, targetRoot, slideHtml, undo, targetSession);
-    const targetHtml = targetSession?.authority.text ?? (await readInside(targetRoot, 'index.html'))?.toString('utf8') ?? '';
-    return { ...result, ownFiles: await ownFilesNeeded(sourceRoot, targetHtml, slideHtml, themeCss).catch(() => null) };
+    const result = await transfer(sourceRoot, targetRoot, slideHtml, undo, checks, targetSession);
+    const targetHtml = targetSession?.authority.text ?? (await readInside(targetRoot, 'index.html', checks.target))?.toString('utf8') ?? '';
+    return { ...result, ownFiles: await ownFilesNeeded(sourceRoot, targetHtml, slideHtml, themeCss, checks.source).catch(() => null) };
   } catch (e) {
     await revert(targetRoot, undo);
     if (targetSession && undo.created.some(figureFile)) targetSession.figures.changed();
@@ -163,7 +169,7 @@ export async function transferSlideAssets(
   }
 }
 
-async function transfer(sourceRoot: string, targetRoot: string, slideHtml: string, undo: Undo, targetSession?: ProjectSession): Promise<Omit<TransferResult, 'ownFiles'>> {
+async function transfer(sourceRoot: string, targetRoot: string, slideHtml: string, undo: Undo, checks: Checks, targetSession?: ProjectSession): Promise<Omit<TransferResult, 'ownFiles'>> {
   const tokens = tokenize(slideHtml);
   const edits: { start: number; end: number; text: string }[] = [];
   const copiedMedia: Copied[] = [];
@@ -191,7 +197,12 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
     }
   }
 
-  const read: Reader = (rel) => readInside(sourceRoot, rel);
+  const meter = meterOf(checks.source);
+  const read: Reader = async (rel) => {
+    const bytes = await readInside(sourceRoot, rel);
+    meter(bytes?.length ?? 0);
+    return bytes;
+  };
   const sources = new Map<string, FigureSource>();
   for (const figName of figureNames) {
     const found = await figureSource(read, figName);
@@ -241,10 +252,10 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
 
   const addedCitations: string[] = [];
   if (citeKeys.size) {
-    const srcBib = await readInside(sourceRoot, 'references.bib');
+    const srcBib = await readInside(sourceRoot, 'references.bib', checks.source);
     if (srcBib) {
       const srcEntries = extractBibEntries(srcBib.toString('utf8'));
-      const dstRaw = (await readInside(targetRoot, 'references.bib'))?.toString('utf8') ?? '';
+      const dstRaw = (await readInside(targetRoot, 'references.bib', checks.target))?.toString('utf8') ?? '';
       const dstEntries = extractBibEntries(dstRaw);
       const additions: string[] = [];
       for (const key of citeKeys) {
@@ -261,11 +272,11 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
   }
 
   const addedMacros: string[] = [];
-  const srcPreamble = await readInside(sourceRoot, 'preamble.tex');
+  const srcPreamble = await readInside(sourceRoot, 'preamble.tex', checks.source);
   if (srcPreamble) {
     const srcDefs = extractMacroDefinitions(srcPreamble.toString('utf8'));
     if (srcDefs.size) {
-      const dstRaw = (await readInside(targetRoot, 'preamble.tex'))?.toString('utf8') ?? '';
+      const dstRaw = (await readInside(targetRoot, 'preamble.tex', checks.target))?.toString('utf8') ?? '';
       const dstDefs = extractMacroDefinitions(dstRaw);
       const additions: string[] = [];
       for (const macro of findUsedMacros(outHtml)) {

@@ -53,7 +53,7 @@ export function installGithub({ client, git, tools, view, reload, fail }: Option
       },
       { label: 'Auto-Backup', value: every(autoBackupMinutes), items: minutes.map((n) => ({ label: every(n), checked: n === autoBackupMinutes, disabled: off, run: ask('Auto-Backup', 'connect', { repo, branch, autoBackupMinutes: n }) })) },
       { label: 'Change Repository…', disabled: off, run: () => void choose() },
-      { label: 'Disconnect', danger: true, disabled: off, run: ask('Disconnect', 'disconnect') },
+      { label: 'Disconnect', disabled: off, run: ask('Disconnect', 'disconnect') },
     ];
   }
 
@@ -84,7 +84,7 @@ export function installGithub({ client, git, tools, view, reload, fail }: Option
       git<{ branches: string[] }>('branches').then(
         (a) => {
           branches = { repo: v.repo, names: a.branches };
-          if (menu && !document.querySelector('.beeson-edit-menu ~ .beeson-edit-menu, .beeson-edit-menu .twice')) {
+          if (menu && !document.querySelector('.beeson-edit-menu ~ .beeson-edit-menu')) {
             menu.close();
             open(view() ?? v, false);
           }

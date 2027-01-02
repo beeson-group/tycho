@@ -729,7 +729,6 @@ export class DeviceSync {
       const batch = await this.thread.call('arrived', { project: info.id, deck: join(root, DECK) });
       const { sources, text } = deriveTex(root, await readFile(join(root, DECK), 'utf8'));
       if (sources) await writeFile(join(root, 'tex.js'), text);
-      const sizeBytes = await projectSizeBytes(root);
       if (this.ended) return;
       const id = newId('prj');
       const at = pool.newProjectDir(id, meta.title);
@@ -742,7 +741,7 @@ export class DeviceSync {
         if (comments && shared) this.synced.setBase(id, 'comments', { version: comments.version, value: shared });
         this.synced.setBase(id, 'project', { version: parts.get('project')!.version, value: { here: own, there: meta } });
       });
-      store.addRecord({ ...own, id, sizeBytes, updatedAt: info.time, deletedAt: info.deletedAt ?? undefined });
+      store.addRecord({ ...own, id, updatedAt: info.time, deletedAt: info.deletedAt ?? undefined });
       this.walked.set(id, Date.now());
       if (large) this.large.add(id);
     } finally {

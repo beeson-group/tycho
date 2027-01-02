@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FULL_SIZE } from '../../scripts/record.mjs';
+import type { DeckCheck } from '../../src/session/authority.ts';
 
 export type ServerConfig = {
   port: number;
@@ -43,6 +44,10 @@ export type ServerConfig = {
   exportSize: { scale: number; fps: number };
   exportTimeoutMs: number;
   projectWarnBytes: number;
+  accountBytes: number;
+  freeBytes: number;
+  gitRoom?: () => Promise<number>;
+  checkDeck?: DeckCheck;
   historyMaxBytes: number;
   commentThreadsMax: number;
   projectCookieTtlMs: number;
@@ -168,14 +173,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     devAuth,
     secureCookies: overrides.secureCookies ?? publicUrl.startsWith('https://'),
     idleEvictMs: overrides.idleEvictMs ?? positiveInt(env.TYCHO_TALK_IDLE_EVICT_MS, 15 * 60 * 1000),
-    exportConcurrency: overrides.exportConcurrency ?? Math.max(1, positiveInt(env.TYCHO_TALK_EXPORT_CONCURRENCY, 1)),
-    warmChromeTabs: overrides.warmChromeTabs ?? Math.max(1, positiveInt(env.TYCHO_TALK_WARM_CHROME_TABS, 1)),
+    exportConcurrency: overrides.exportConcurrency ?? Math.max(1, positiveInt(env.TYCHO_TALK_EXPORT_CONCURRENCY, 2)),
+    warmChromeTabs: overrides.warmChromeTabs ?? Math.max(1, positiveInt(env.TYCHO_TALK_WARM_CHROME_TABS, 2)),
     warmChromeIdleMs: overrides.warmChromeIdleMs ?? positiveInt(env.TYCHO_TALK_WARM_CHROME_IDLE_MS, 5 * 60 * 1000),
     uploadMaxBytes: overrides.uploadMaxBytes ?? positiveInt(env.TYCHO_TALK_UPLOAD_MAX_BYTES, 64 * 1024 * 1024),
     exportMaxBytes: overrides.exportMaxBytes ?? positiveInt(env.TYCHO_TALK_EXPORT_MAX_BYTES, 2 * 1024 * 1024 * 1024),
     exportSize: overrides.exportSize ?? FULL_SIZE,
     exportTimeoutMs: overrides.exportTimeoutMs ?? (positiveInt(env.TYCHO_TALK_EXPORT_TIMEOUT_MS, 0) || 90 * 60 * 1000),
     projectWarnBytes: overrides.projectWarnBytes ?? positiveInt(env.TYCHO_TALK_PROJECT_WARN_BYTES, 2 * 1024 * 1024 * 1024),
+    accountBytes: overrides.accountBytes ?? positiveInt(env.TYCHO_TALK_ACCOUNT_BYTES, 1024 ** 3),
+    freeBytes: overrides.freeBytes ?? positiveInt(env.TYCHO_TALK_FREE_BYTES, 5 * 1024 ** 3),
     historyMaxBytes: overrides.historyMaxBytes ?? positiveInt(env.TYCHO_TALK_HISTORY_MAX_BYTES, 32 * 1024 * 1024),
     commentThreadsMax: overrides.commentThreadsMax ?? positiveInt(env.TYCHO_TALK_COMMENT_THREADS_MAX, 2000),
     projectCookieTtlMs: overrides.projectCookieTtlMs ?? 60 * 60 * 1000,

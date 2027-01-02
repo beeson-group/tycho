@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
 import { closeSync, constants, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { lstat, open, readdir } from 'node:fs/promises';
+import { cp, lstat, open, readdir, rm } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { deckFigures, parseFigure } from '../../scripts/figures.mjs';
-import { NO_FOLLOW } from '../../src/edit/disk.ts';
+import { NO_FOLLOW, readChecked } from '../../src/edit/disk.ts';
 import { assertSafeProjectPath, editablePath, listProjectTree, ProjectPathError, under, type ProjectFileEntry } from '../../src/edit/files.ts';
 import { segmentsOf, servedSegment } from '../../src/edit/http.ts';
 import { decodeAttr, LOGO_ATTRS, tokenize } from '../../src/editor/tokens.ts';
 import { FOLDERS, inLayout, ROLE_FOLDERS } from '../../src/layout.mjs';
 import type { ProjectKind } from '../../src/edit/project.ts';
+import type { DeckCheck } from '../../src/session/authority.ts';
 import type { NewLogos } from './logos.ts';
 import { bodyTag, placeFigures, posterSlide, type NewPoster } from './posters.ts';
 import { writeProjectMeta } from './themes.ts';
@@ -65,7 +66,7 @@ function deckHtml(title: string, mode: 'dark' | 'light', body: string, slides: s
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title.trim() || 'Your Title')}</title>
+${titleTag(title)}
 <link rel="icon" href="brand/favicon-32x32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="brand/favicon-192x192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="brand/apple-touch-icon-180x180.png">
@@ -135,6 +136,9 @@ function placeLogos(targetDir: string, logos: NewLogos): void {
   writeFileSync(deck, readFileSync(deck, 'utf8').replace(/<body\b/, `<body ${attrs.join(' ')}`), 'utf8');
 }
 
+const titleTag = (title: string): string => `<title>${escapeHtml(title.trim() || 'Your Title')}</title>`;
+export const withTitle = (html: string, title: string): string => html.replace(/<title>(?:(?!<title>)[\s\S])*?<\/title>/i, () => titleTag(title));
+
 export function initProjectFolder(
   targetDir: string,
   options: { title: string; kind: ProjectKind; themeVersion: string; template?: 'blank' | 'demo'; poster?: NewPoster; repoRoot: string; logos?: NewLogos },
@@ -143,7 +147,7 @@ export function initProjectFolder(
   makeFolders(targetDir);
   if (options.template === 'demo' && !options.poster && existsSync(join(options.repoRoot, 'index.html'))) {
     const raw = readFileSync(join(options.repoRoot, 'index.html'), 'utf8');
-    const titled = raw.replace(' with-logo', '').replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(options.title.trim() || 'Your Title')}</title>`);
+    const titled = withTitle(raw.replace(' with-logo', ''), options.title);
     writeFileSync(join(targetDir, 'index.html'), titled, 'utf8');
     for (const file of ['preamble.tex', 'references.bib', 'tex.js', ...deckFiles(options.repoRoot, raw)]) {
       const src = join(options.repoRoot, file);
@@ -230,31 +234,23 @@ export function forgetCreatedTree(root: string): void {
 
 const SKIPPED_IN_COPY = new Set(['project.json', 'check', 'slides.pdf', 'slides.pptx']);
 
-export function duplicateProjectFolder(
+export async function duplicateProjectFolder(
   sourceDir: string,
   targetDir: string,
-  options: { title: string; kind: ProjectKind; themeVersion: string; deck?: Buffer },
-): void {
-  const deck = options.deck ?? readSourceDeck(sourceDir);
+  options: { title: string; kind: ProjectKind; themeVersion: string; deck?: Buffer; checkDeck?: DeckCheck },
+): Promise<void> {
+  if (options.deck) options.checkDeck?.(options.deck.toString('utf8'));
+  const deck = options.deck ?? readChecked(join(sourceDir, 'index.html'), options.checkDeck, constants.O_RDONLY | NO_FOLLOW);
   mkdirSync(targetDir);
   for (const name of readdirSync(sourceDir)) {
     if (!servedSegment(name) || SKIPPED_IN_COPY.has(name)) continue;
     const from = join(sourceDir, name);
     if (lstatSync(from).isSymbolicLink()) continue;
-    cpSync(from, join(targetDir, name), { recursive: true, filter: (path) => !lstatSync(path).isSymbolicLink() });
+    await cp(from, join(targetDir, name), { recursive: true, filter: (path) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === false });
   }
   writeFileSync(join(targetDir, 'index.html'), deck);
   makeFolders(targetDir);
   writeProjectMeta(targetDir, { kind: options.kind, themeVersion: options.themeVersion, title: options.title });
-}
-
-function readSourceDeck(sourceDir: string): Buffer {
-  const fd = openSync(join(sourceDir, 'index.html'), constants.O_RDONLY | NO_FOLLOW);
-  try {
-    return readFileSync(fd);
-  } finally {
-    closeSync(fd);
-  }
 }
 
 export const mediaFile = (rel: string): boolean => under(rel, [ROLE_FOLDERS.image, ROLE_FOLDERS.video, 'media']);
@@ -310,7 +306,7 @@ export async function readProjectFile(root: string, relPath: string, maxBytes = 
 
 export const readOnlyNoFollow = constants.O_RDONLY | NO_FOLLOW;
 
-export function deleteProjectFolder(dir: string): void {
+export async function deleteProjectFolder(dir: string): Promise<void> {
   let info;
   try {
     info = lstatSync(dir);
@@ -318,5 +314,5 @@ export function deleteProjectFolder(dir: string): void {
     return;
   }
   if (info.isSymbolicLink() || !info.isDirectory()) throw new ProjectPathError(403, 'the project folder is not a folder of the projects root');
-  rmSync(dir, { recursive: true, force: true });
+  await rm(dir, { recursive: true, force: true });
 }

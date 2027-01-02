@@ -31,7 +31,7 @@ export type Project = {
   githubRepo?: string;
   githubBranch?: string;
   autoBackupMinutes?: number;
-  sizeBytes: number;
+  readsClipboard: boolean;
   updatedAt: number;
   role: ProjectRole;
   thumbRev?: string | null;
@@ -206,11 +206,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export async function copyText(text: string): Promise<void> {
-  if (!navigator.clipboard?.writeText) throw new Error('This browser does not allow copying here, select the text and copy it by hand');
+  if (!navigator.clipboard?.writeText) throw new Error('Could not copy. Select it and copy it yourself.');
   try {
     await navigator.clipboard.writeText(text);
   } catch {
-    throw new Error('The text could not be copied, select it and copy it by hand');
+    throw new Error('Could not copy. Select it and copy it yourself.');
   }
 }
 
@@ -245,7 +245,7 @@ export const api = {
 
   dashboard: () =>
     request<{ projects: Project[]; launches?: Record<string, ProjectLaunch>; pendingInvites: PendingInvite[]; deleted: DeletedProject[]; arriving?: boolean }>('/api/projects'),
-  createProject: (body: { title: string; kind?: 'talk' | 'poster'; template?: 'blank' | 'demo' | 'better' | 'manifolds'; paper?: string }) =>
+  createProject: (body: { title: string; kind?: 'talk' | 'poster'; template?: string; paper?: string }) =>
     request<{ project: Project }>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
   getProject: (id: string) =>
     request<{
@@ -254,7 +254,6 @@ export const api = {
       deckOrigin: string;
       showLinkUrl: string | null;
       sizeWarning: boolean;
-      projectWarnBytes: number;
     }>(
       `/api/projects/${encodeURIComponent(id)}`,
     ),
@@ -265,6 +264,9 @@ export const api = {
   slides: (id: string, mode: 'dark' | 'light') => request<Covers>(`/api/projects/${encodeURIComponent(id)}/slides?mode=${mode}`),
   setCover: (id: string, slide: string) =>
     request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/cover`, { method: 'PUT', body: JSON.stringify({ slide }) }),
+  templates: () => request<{ templates: { id: string; name: string; paper: string }[] }>('/api/templates'),
+  saveTemplate: (id: string) => request<{ id: string }>(`/api/projects/${encodeURIComponent(id)}/template`, { method: 'POST' }),
+  deleteTemplate: (id: string) => request<{ ok: true }>(`/api/templates/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   duplicateProject: (id: string, title?: string) =>
     request<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}/duplicate`, { method: 'POST', body: JSON.stringify({ title }) }),
 
@@ -283,7 +285,7 @@ export const api = {
     ),
 
   listFiles: (projectId: string) =>
-    request<{ files: FileEntry[]; folders: string[]; sizeBytes: number; sizeWarning: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/files`),
+    request<{ files: FileEntry[]; folders: string[]; sizeWarning: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/files`),
   readFile: (projectId: string, path: string) =>
     request<{ path: string; isText: boolean; size: number; version: string; text?: string; base64?: string }>(
       `/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}`,

@@ -1,5 +1,6 @@
 import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
+import { readdir, rm, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { finished } from 'node:stream/promises';
 import { deckUrl, launch, printView, showStep } from '../../scripts/chrome.mjs';
@@ -9,16 +10,24 @@ import { NoEncoder, recorder } from '../../scripts/record.mjs';
 import { recordScenes, showFirstFrames } from '../../scripts/scenes.mjs';
 import { externalOf, singleOf, SingleTooLarge } from '../../src/edit/single.ts';
 import { deriveTex } from '../../src/edit/tex.ts';
+import type { DeckCheck } from '../../src/session/authority.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
 import { LEFT_OUT } from '../../src/left-out.ts';
 import type { ServerConfig } from './config.ts';
 import { deliver } from './deliver.ts';
+import { Busy, SharedTurns } from './limits.ts';
 import type { ProjectPool } from './pool.ts';
 import { stage, stageProxy, type Staged } from './stage.ts';
 import type { AppStore, ExportJobRecord } from './store.ts';
+import { told } from './told.ts';
+
+const EXPORTS_EACH = 4;
+export const EXPORT_KEPT_MS = 60 * 60_000;
 
 type QueuedTask = {
   job: ExportJobRecord;
+  person: string;
+  guest?: boolean;
   projectSlug: string;
   themeVersion: string;
   still?: boolean;
@@ -152,8 +161,8 @@ const PIECE = 2 * 1024 * 1024;
 const LISTED = 5;
 const BLOCKED = ['https://*', 'ws://*', 'wss://*', 'ftp://*'];
 
-export function projectTex(root: string, html: string): string | null {
-  const derived = deriveTex(root, html);
+export function projectTex(root: string, html: string, check?: DeckCheck): string | null {
+  const derived = deriveTex(root, html, check);
   return derived.sources && !derived.unread.length ? derived.text : null;
 }
 
@@ -257,10 +266,10 @@ export class ExportQueue {
   private readonly store: AppStore;
   private readonly pool: ProjectPool;
   private readonly log: (message: string) => void;
-  private readonly queue: QueuedTask[] = [];
-  private running = 0;
+  private readonly turns: SharedTurns;
+  private readonly unfinished = new Map<string, Promise<void>>();
+  private readonly finished = new Map<string, string[]>();
   private closed = false;
-  private activePromise = new Set<Promise<void>>();
   private admitting = new Set<Promise<unknown>>();
   private readonly again = new Set<string>();
   private readonly stops = new Set<() => Promise<unknown>>();
@@ -272,14 +281,19 @@ export class ExportQueue {
     this.pool = pool;
     this.log = log;
     this.launchExport = launchExport;
+    this.turns = new SharedTurns(config.exportConcurrency, EXPORTS_EACH - 1);
   }
 
   get busy(): boolean {
-    return this.running > 0;
+    return this.turns.busy;
+  }
+
+  private folderOf(jobId: string): string {
+    return join(this.config.dataDir, 'exports', basename(jobId));
   }
 
   artifactPath(jobId: string, fileName: string): string {
-    return join(this.config.dataDir, 'exports', basename(jobId), basename(fileName));
+    return join(this.folderOf(jobId), basename(fileName));
   }
 
   artifactOf(job: ExportJobRecord): string | null {
@@ -320,18 +334,45 @@ export class ExportQueue {
     if (stale) this.log(`exports: marked ${stale} unfinished exports of an earlier run as failed`);
   }
 
+  async deleteOld(now = Date.now()): Promise<void> {
+    const ids = await readdir(join(this.config.dataDir, 'exports')).catch(() => []);
+    for (const id of ids) {
+      const made = (await stat(this.folderOf(id)).catch(() => null))?.mtimeMs ?? now;
+      if (!this.unfinished.has(id) && now - made > EXPORT_KEPT_MS) await this.remove(id);
+    }
+  }
+
+  private async remove(jobId: string): Promise<void> {
+    await rm(this.folderOf(jobId), { recursive: true, force: true }).catch((e: Error) => this.log(`export ${jobId}: could not delete its files: ${e.message}`));
+  }
+
+  private async finish({ job, person }: QueuedTask, fileName: string, message: string): Promise<void> {
+    await this.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName, message });
+    const ids = [...(this.finished.get(person) ?? []).filter((id) => id !== job.id), job.id];
+    this.finished.set(person, ids.slice(-EXPORTS_EACH));
+    for (const id of ids.slice(0, -EXPORTS_EACH)) if (!this.unfinished.has(id)) await this.remove(id);
+  }
+
   enqueue(task: QueuedTask): boolean {
     if (this.closed) {
       void this.fail(task.job.id, 'Server shutting down');
       return false;
     }
-    this.queue.push(task);
-    this.pump();
+    const { job, person, guest } = task;
+    const done = this.turns
+      .run(person, !guest, () => (this.closed ? this.fail(job.id, 'Server shutting down') : this.runOne(task)))
+      .catch((e: Error) => this.fail(job.id, e.message))
+      .finally(() => {
+        this.again.delete(job.id);
+        this.unfinished.delete(job.id);
+      });
+    this.unfinished.set(job.id, done);
     return true;
   }
 
   admit(create: () => Promise<ExportJobRecord>, rest: Omit<QueuedTask, 'job'>): Promise<ExportJobRecord | null> {
     if (this.closed) return Promise.resolve(null);
+    if (this.turns.full(rest.person)) return Promise.reject(new Busy());
     const admitted = (async () => {
       const job = await create().catch((e: unknown) => {
         throw new Error(reasonOf(e));
@@ -351,32 +392,16 @@ export class ExportQueue {
     return admitted;
   }
 
-  private pump(): void {
-    while (!this.closed && this.running < this.config.exportConcurrency && this.queue.length > 0) {
-      const next = this.queue.shift()!;
-      this.running++;
-      const p = this.runOne(next).finally(() => {
-        this.running--;
-        this.again.delete(next.job.id);
-        this.activePromise.delete(p);
-        this.pump();
-      });
-      this.activePromise.add(p);
-    }
-  }
-
   async drain({ stop = false } = {}): Promise<void> {
     this.closed = true;
     if (stop) await Promise.all([...this.stops].map((end) => end()));
     await Promise.allSettled([...this.admitting]);
-    const pending = this.queue.splice(0);
-    await Promise.all(pending.map((task) => this.fail(task.job.id, 'Server shutting down')));
-    await Promise.all([...this.activePromise]);
+    await Promise.all(this.unfinished.values());
   }
 
   private async runOne(task: QueuedTask): Promise<void> {
     const { job, projectSlug, themeVersion } = task;
-    const outDir = join(this.config.dataDir, 'exports', basename(job.id));
+    const outDir = this.folderOf(job.id);
     const modeSuffix = job.format === 'pdf' || job.format === 'pptx' ? `-${job.mode}` : '';
     const ext = job.format === 'single' ? 'html' : job.format;
     const fileName = `${projectSlug}${modeSuffix}.${ext}`;
@@ -397,14 +422,15 @@ export class ExportQueue {
       const session = await this.pool.get(job.projectId, projectSlug, themeVersion);
       const html = session.authority.text;
       const root = session.root;
-      const tex = projectTex(root, html);
+      const { check } = session.authority;
+      const tex = projectTex(root, html, check);
       const resolved = this.pool.theme;
 
       if (job.format === 'single') {
         await this.store.updateExportJob(job.id, { status: 'running', progress: 45, message: 'Inlining theme and media' });
         let built;
         try {
-          built = await singleOf(root, html, tex, limit, resolved.overlays);
+          built = await singleOf(root, html, tex, limit, resolved.overlays, undefined, undefined, check);
         } catch (e) {
           if (e instanceof SingleTooLarge) throw new Error(`the single web page is ${e.bytes} bytes, over ${limit}, the limit of TYCHO_TALK_EXPORT_MAX_BYTES`);
           throw e;
@@ -412,13 +438,13 @@ export class ExportQueue {
         if (!built) throw new Error('the single web page could not be built');
         refuseNetwork(built.external);
         await writePieces(outPath, built.single.size, (at, length) => built.single.piece(at, length));
-        await this.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName, message: readyMessage(built.missing, []) });
+        await this.finish(task, fileName, readyMessage(built.missing, []));
         return;
       }
 
       if (job.format === 'zip') {
         await this.store.updateExportJob(job.id, { status: 'running', progress: 45, message: 'Packaging talk folder archive' });
-        refuseNetwork(await externalOf(root, html, resolved.overlays));
+        refuseNetwork(await externalOf(root, html, resolved.overlays, check));
         let zip;
         try {
           zip = await zipOf(root, projectSlug, { html, bom: session.disk.bom, tex }, limit, () => true, resolved.overlays);
@@ -428,7 +454,7 @@ export class ExportQueue {
         }
         if (!zip) throw new Error('archive builder busy');
         await writePieces(outPath, zip.size, (at, length) => zip.piece(at, length));
-        await this.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName, message: 'Ready to download.' });
+        await this.finish(task, fileName, 'Ready to download.');
         return;
       }
 
@@ -463,17 +489,17 @@ export class ExportQueue {
         stop,
         `the export did not finish within ${seconds} s, hence it was stopped`,
       );
-      const message = readyMessage([], await externalOf(root, html, resolved.overlays), withoutRecordings || scenes > 0);
+      const message = readyMessage([], await externalOf(root, html, resolved.overlays, check), withoutRecordings || scenes > 0);
       if (scenes) this.log(`export ${job.id}: ${scenes} scenes were left out`);
       if (task.to !== undefined) {
         await deliver(outPath, task.to, ended.signal);
-        rmSync(outDir, { recursive: true, force: true });
+        await this.remove(job.id);
       }
-      await this.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName, message });
+      await this.finish(task, fileName, message);
     } catch (e) {
       this.log(`export ${job.id} failed: ${messageOf(e)}`);
-      rmSync(outDir, { recursive: true, force: true });
-      await this.fail(job.id, reasonOf(e));
+      await this.remove(job.id);
+      await this.fail(job.id, this.pool.onDevice ? reasonOf(e) : (told(e, [this.config.dataDir, this.config.repoRoot]) ?? 'request failed'));
     } finally {
       this.stops.delete(stop);
       try {

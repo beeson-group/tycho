@@ -1,5 +1,5 @@
 import type { App, Drafts } from '../app.ts';
-import { store, stored } from '../ui/dom.ts';
+import { make, store, stored } from '../ui/dom.ts';
 import { pageKey } from '../../session/client/page-key.ts';
 import { Dialog } from '../ui/dialog.ts';
 import { canWrite, download, fileName, folder, pickTarget, write } from './files.ts';
@@ -53,7 +53,7 @@ export function install(app: App): void {
   const actions: Record<string, () => unknown> = { restore: () => restore(), copy: () => copy(), discard: () => discard() };
 
   const recover = new Dialog({
-    title: 'Edits that were not saved were found',
+    title: 'Unsaved edits found',
     text: '',
     buttons: [
       { label: 'Restore and save', title: 'Write the edits into the file and show the page again', value: 'restore', primary: true },
@@ -82,7 +82,7 @@ export function install(app: App): void {
   const found = next(async () => (has = (readLocal() ?? (await readRow())) !== null)).catch(() => true);
 
   function tell(e: unknown): void {
-    app.note = { text: `The edits could not be kept in this browser: ${e instanceof Error ? e.message : String(e)}`, warn: true };
+    app.note = { text: `Your edits could not be kept in your browser: ${e instanceof Error ? e.message : String(e)}`, warn: true };
     app.report();
   }
 
@@ -151,8 +151,8 @@ export function install(app: App): void {
       if (app.dirty) keepSoon();
       return;
     }
-    const when = new Date(draft.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-    recover.text.textContent = `Edits of ${fileName()} from ${when} were kept in this browser and not saved. Restore writes the file with them and shows it again, a copy goes to your downloads, and Discard forgets them.`;
+    const when = new Date(draft.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    recover.text.replaceChildren('You edited ', make('code', '', fileName()), ` on ${when} and did not save.`);
     void recover.open('restore');
   }
 

@@ -11,6 +11,7 @@ import { figureHash, figureScript, parseFigure } from '../../scripts/figures.mjs
 import { loadConfig, projectOrigin } from '../server/config.ts';
 import { duplicateProjectFolder, initProjectFolder, projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
+import { Storage } from '../server/storage.ts';
 import { FileStore } from '../server/store.ts';
 import { previewThemeMigration } from '../server/themes.ts';
 
@@ -567,6 +568,130 @@ test('a viewer comments, a disabled user loses polls and CLI tokens, a CLI token
   assert.equal((await jsonReq(base, '/api/auth/me', { cookie: renamed.cookie })).data.user.login, 'alice-renamed');
 });
 
+test('the limit of an account is stored only after its talks are measured', async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'slides-storage-'));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const MB = 1024 ** 2;
+  const account = { ownerId: 'owner', projectIds: ['talk', 'unread'], ofLab: false };
+  const store = { storageOf: async () => ({ ...account }), setStorageLimit: async (_id, limitBytes) => void (account.limitBytes = limitBytes) };
+  const started = () => new Storage({ dataDir, accountBytes: MB, freeBytes: 0, projectWarnBytes: MB }, store);
+  const [talk, unread] = account.projectIds.map((id) => join(dataDir, 'projects', id));
+  mkdirSync(talk, { recursive: true });
+  writeFileSync(join(talk, 'video.mp4'), Buffer.alloc(3 * MB));
+  writeFileSync(unread, '');
+  for (const typed of [false, true]) await assert.rejects(started().take('talk', 1, typed), { message: 'Storage Full', status: typed ? 507 : 413 });
+  account.ofLab = true;
+  for (const typed of [false, true]) await started().take('talk', 1, typed);
+  account.ofLab = false;
+  assert.equal(account.limitBytes, undefined);
+
+  rmSync(unread);
+  const storage = started();
+  const opening = storage.isLarge('talk');
+  await storage.take('talk', 1);
+  await opening;
+  assert.ok(account.limitBytes >= 6 * MB);
+  await storage.take('talk', MB);
+  await assert.rejects(storage.take('talk', 4 * MB), { status: 413 });
+  mkdirSync(join(dataDir, 'templates', 'owner'), { recursive: true });
+  writeFileSync(join(dataDir, 'templates', 'owner', 'video.mp4'), Buffer.alloc(5 * MB));
+  await assert.rejects(started().take('talk', 1), { status: 413 });
+});
+
+test('a stranger with a talk of their own reaches no talk of somebody else, and no answer names a path of the server', async (t) => {
+  const { running, dataDir } = await bootServer(t, { deckPort: 0 });
+  const base = running.url;
+  const admin = await signIn(base, 'ryne');
+  const owner = await signIn(base, 'claudio');
+  const invite = (await jsonReq(base, '/api/admin/invites', { method: 'POST', cookie: admin.cookie, body: { maxUses: 1 } })).data.token;
+  const stranger = await signIn(base, 'mallory', { isOrgMember: false, inviteToken: invite });
+  const make = async ({ cookie }, title) => (await jsonReq(base, '/api/projects', { method: 'POST', cookie, body: { title } })).data.project;
+  const [theirs, own] = [await make(owner, 'Theirs'), await make(stranger, 'Own')];
+  assert.equal((await put(base, `/api/projects/${theirs.id}/files/data/secret.txt`, owner.cookie, 'top secret')).status, 200);
+  const dir = running.pool.projectDir(theirs.id);
+  const files = () => readdirSync(dir, { recursive: true }).filter((name) => !/^\.(session|git)/.test(name)).sort();
+  const before = [files(), readFileSync(join(dir, 'index.html'), 'utf8')];
+  writeFileSync(join(dataDir, 'outside.txt'), 'top secret');
+
+  const refused = async (origin, method, path, cookie, body) => {
+    const answer = await jsonReq(origin, path, { method, cookie, body });
+    assert.ok(answer.status >= 400 && answer.status < 500, `${method} ${path} is answered with ${answer.status}`);
+    assert.doesNotMatch(JSON.stringify(answer.data), /top secret/);
+    assert.ok(!JSON.stringify(answer.data).includes(dataDir), `${method} ${path} names a folder of the server`);
+  };
+  const secret = 'data/secret.txt';
+  for (const [method, path, body] of [
+    ['GET', ''],
+    ['PATCH', '', { title: 'Taken' }],
+    ['DELETE', ''],
+    ['POST', '/ticket'],
+    ['POST', '/duplicate', {}],
+    ['GET', '/shares'],
+    ['POST', '/shares', { login: 'mallory', role: 'editor' }],
+    ['DELETE', `/shares/${owner.id}`],
+    ['POST', '/show-link', { enabled: true }],
+    ['GET', '/files'],
+    ['GET', '/slides'],
+    ['GET', '/thumb'],
+    ['GET', `/files/${secret}`],
+    ['GET', `/files/${secret}?raw=1`],
+    ['PUT', `/files/${secret}`, {}],
+    ['DELETE', `/files/${secret}`],
+    ['GET', '/zip/data'],
+    ['POST', '/files-rename', { from: secret, to: 'data/mine.txt' }],
+    ['DELETE', '/folders/data'],
+    ['GET', '/exports'],
+    ['POST', '/exports', { format: 'zip' }],
+    ['POST', '/check', {}],
+    ['GET', '/git/status'],
+    ['GET', '/git/log'],
+    ['POST', '/git/link', { repo: 'mallory/talk' }],
+    ['POST', '/git/commit', { message: 'Taken' }],
+  ]) {
+    await refused(base, method, `/api/projects/${theirs.id}${path}`, stranger.cookie, body);
+  }
+  await refused(base, 'POST', `/api/projects/${own.id}/transfer-slide`, stranger.cookie, { sourceProjectId: theirs.id, slideHtml: `<section><img src="${secret}"></section>` });
+  await refused(base, 'POST', `/api/projects/${own.id}/git/link`, stranger.cookie, { repo: dir });
+  for (const path of ['..%2f..%2foutside.txt', `..%2f${theirs.id}%2f${encodeURIComponent(secret)}`, encodeURIComponent(join(dataDir, 'outside.txt')), '.git%2fconfig', '%ff']) {
+    await refused(base, 'GET', `/api/projects/${own.id}/files/${path}`, stranger.cookie);
+  }
+
+  const { ticket } = (await jsonReq(base, `/api/projects/${own.id}/ticket`, { method: 'POST', cookie: stranger.cookie })).data;
+  const entered = await jsonReq(running.deckOrigin, `/p/${own.id}/.auth?ticket=${ticket}`);
+  const cookie = entered.setCookie.map((c) => c.split(';')[0]).join('; ');
+  assert.equal((await jsonReq(running.deckOrigin, `/p/${own.id}/index.html`, { cookie })).status, 200);
+  for (const [method, path, body] of [
+    ['GET', 'index.html'],
+    ['GET', secret],
+    ['GET', '.session/live'],
+    ['POST', '.session/hello', { name: '' }],
+    ['POST', '.session/op', {}],
+    ['POST', '.copy', { grant: 'a'.repeat(32), paths: [secret] }],
+  ]) {
+    await refused(running.deckOrigin, method, `/p/${theirs.id}/${path}`, cookie, body);
+  }
+  await refused(running.deckOrigin, 'GET', `/p/${own.id}/..%2f${theirs.id}%2f${encodeURIComponent(secret)}`, cookie);
+  assert.deepEqual([files(), readFileSync(join(dir, 'index.html'), 'utf8')], before);
+
+  const deck = (size, media = '') => `<section>${media}${'a'.repeat(size)}</section>`;
+  const image = `<img src="data:image/png;base64,${'A'.repeat(2_500_000)}">`;
+  for (const [html, guest] of [[deck(1_900_000, image), 200], [deck(2_100_000), 507], [deck(10, image.repeat(4)), 507], [`<body data-paper="36in 48in">${'<section></section>\n'.repeat(1100)}`, 507]]) {
+    for (const [id, { cookie }, status] of [[own.id, stranger, guest], [theirs.id, owner, 200]]) {
+      const answer = await put(base, `/api/projects/${id}/files/index.html`, cookie, html);
+      assert.deepEqual([answer.status, (await answer.json()).error], [status, status === 507 ? 'Storage Full' : undefined]);
+    }
+  }
+  await shareAccepted(base, owner.cookie, theirs.id, 'mallory', stranger.cookie, 'viewer');
+  for (const route of ['duplicate', 'template']) {
+    const copy = await jsonReq(base, `/api/projects/${theirs.id}/${route}`, { method: 'POST', cookie: stranger.cookie, body: {} });
+    assert.deepEqual([copy.status, copy.data.error], [507, 'Storage Full'], route);
+  }
+
+  running.store.listMembers = async () => readFileSync(join(dataDir, 'missing', 'members.json'), 'utf8');
+  const failed = await jsonReq(base, `/api/projects/${own.id}/shares`, { cookie: stranger.cookie });
+  assert.deepEqual([failed.status, failed.data], [500, { error: 'request failed' }]);
+});
+
 test('a mixed PATCH changes nothing, and access lost while a body is read refuses the write', async (t) => {
   const { running } = await bootServer(t);
   const base = running.url;
@@ -913,7 +1038,7 @@ test('a new file outside the layout is refused, while a file of a project not mo
   });
 });
 
-test('a new project and a copy of one have the five folders, and the demo copies the files its deck loads from the layout', (t) => {
+test('a new project and a copy of one have the five folders, and the demo copies the files its deck loads from the layout', async (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'slides-layout-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const repoRoot = join(root, 'talk');
@@ -989,7 +1114,7 @@ test('a new project and a copy of one have the five folders, and the demo copies
   }
 
   rmSync(join(root, 'demo', 'videos'), { recursive: true });
-  duplicateProjectFolder(join(root, 'demo'), join(root, 'copy'), { title: 'Copy', kind: 'talk', themeVersion: '0.0.0' });
+  await duplicateProjectFolder(join(root, 'demo'), join(root, 'copy'), { title: 'Copy', kind: 'talk', themeVersion: '0.0.0' });
   assert.deepEqual(folders(join(root, 'copy')), five);
 });
 
@@ -1603,6 +1728,26 @@ test('a transfer carries every recorded input of a figure, refuses a figure only
   assert.equal(readFileSync(join(outside, 'preamble.tex'), 'utf8'), '');
 });
 
+test('the template of a person is listed, shown, used, and deleted only by this person', async (t) => {
+  const { running } = await bootServer(t);
+  const [alice, bob] = [await signIn(running.url, 'alice'), await signIn(running.url, 'bob')];
+  const ask = (who, path, method = 'GET', body = undefined) => jsonReq(running.url, `/api/${path}`, { method, cookie: who.cookie, body });
+  const deckOf = (made) => readFileSync(join(running.pool.projectDir(made.data.project.id), 'index.html'), 'utf8');
+  const poster = { title: 'Own', kind: 'poster', template: 'manifolds', paper: '36in 48in' };
+  const source = await ask(alice, 'projects', 'POST', poster);
+  assert.equal((await ask(bob, `projects/${source.data.project.id}/template`, 'POST', {})).status, 404);
+  const { id } = (await ask(alice, `projects/${source.data.project.id}/template`, 'POST', {})).data;
+  assert.deepEqual((await ask(alice, 'templates')).data.templates, [{ id, name: 'Own', paper: '36in 48in' }]);
+  assert.deepEqual((await ask(bob, 'templates')).data.templates, []);
+  assert.equal((await ask(bob, `template/${id}/thumb`)).status, 404);
+  assert.equal((await ask(bob, `templates/${id}`, 'DELETE')).status, 404);
+  const made = { ...poster, title: 'New', template: id, paper: '48in 36in' };
+  assert.doesNotMatch(deckOf(await ask(bob, 'projects', 'POST', made)), /Effective potential/);
+  assert.equal(deckOf(await ask(alice, 'projects', 'POST', made)), deckOf(source).replace('36in 48in', '48in 36in').replace('<title>Own</title>', '<title>New</title>'));
+  assert.equal((await ask(alice, `templates/${id}`, 'DELETE')).status, 200);
+  assert.deepEqual((await ask(alice, 'templates')).data.templates, []);
+});
+
 test('a duplicate needs the deck of its source, and a failed creation is rolled back without the credentials of its caller', async (t) => {
   const { running, dataDir } = await bootServer(t);
   const base = running.url;
@@ -1626,24 +1771,6 @@ test('a duplicate needs the deck of its source, and a failed creation is rolled 
   }
   assert.equal(refused.status, 500);
   assert.equal((await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects.length, 1);
-});
-
-test('a creation or a duplicate whose size cannot be recorded is still made once', async (t) => {
-  const { running } = await bootServer(t);
-  const base = running.url;
-  const owner = await signIn(base, 'claudio');
-  const update = running.store.updateProject;
-  running.store.updateProject = async () => {
-    throw new Error('store unavailable');
-  };
-  const made = await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Sized' } });
-  assert.equal(made.status, 201);
-  assert.equal(made.data.project.role, 'owner');
-  const dup = await jsonReq(base, `/api/projects/${made.data.project.id}/duplicate`, { method: 'POST', cookie: owner.cookie, body: {} });
-  assert.equal(dup.status, 201);
-  running.store.updateProject = update;
-  const listed = (await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects;
-  assert.deepEqual(listed.map((p) => p.title).sort(), ['Sized', 'Sized (Copy)']);
 });
 
 test('rapid consecutive saves of index.html over HTTP all land in order', async (t) => {
@@ -1704,7 +1831,7 @@ async function contractScenario(store, travel) {
   await step('the editor dashboard', () => store.listDashboard('e'));
   await step('the editor access', () => store.getAccess('e', project.id));
   await step('the viewer access by user', () => store.getAccessForUser(idOf('vic'), project.id));
-  await step('the editor renames', () => store.updateProject('e', project.id, { title: 'Orbits II', sizeBytes: 12 }));
+  await step('the editor renames', () => store.updateProject('e', project.id, { title: 'Orbits II' }));
   await step('the viewer cannot rename', () => store.updateProject('v', project.id, { title: 'No' }));
   await step('members', () => store.listMembers('v', project.id));
   await step('the editor cannot open a show link', () => store.setShowLink('e', project.id, true, 'show1'));

@@ -150,7 +150,7 @@ function surfaceField(app: App, run: Run, el: HTMLElement | null, name: Field): 
     field.sync();
     const unwritten = drag() !== null && clean(name, drag()!) !== written();
     field.el.classList.toggle('turned', unwritten);
-    field.input.title = unwritten ? 'Turned by a drag. Choose Use Current View to write it.' : '';
+    field.input.title = unwritten ? 'Turned by a drag. Choose “Use Current View” to write it.' : '';
   };
   sync();
   followers.set(field.el, sync);

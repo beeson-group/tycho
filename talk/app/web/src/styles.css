@@ -347,6 +347,12 @@ textarea.field {
   min-width: 0;
 }
 
+.paper .pick .value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .paper .sides,
 .dialog .paper label {
   display: flex;
@@ -1038,6 +1044,15 @@ textarea.field {
   overflow-wrap: anywhere;
 }
 
+.dialog .names {
+  max-height: 40vh;
+  margin: 0;
+  padding-left: 18px;
+  overflow: auto;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 .dialog label {
   display: flex;
   flex-direction: column;
@@ -1160,9 +1175,13 @@ textarea.field {
 
 .menu {
   --row: 24px;
+  box-sizing: border-box;
   position: fixed;
   z-index: 60;
   min-width: 200px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
   padding: 5px;
   border: 1px solid var(--menu-line);
   border-radius: 8px;
@@ -1189,6 +1208,12 @@ textarea.field {
   white-space: nowrap;
   cursor: default;
   position: relative;
+}
+
+.menu [role="menuitemcheckbox"]:not(.choice) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .menu [role="menuitemcheckbox"][aria-checked="true"]::before {

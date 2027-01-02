@@ -110,7 +110,7 @@ Promise.resolve().then(() => (0, eval)(arguments[0])).then(
 );`;
 const withoutEval = (expression) => evaluator.replace('(0, eval)(arguments[0])', () => `(${expression}\n)`);
 
-export async function launch(browser, { env = process.env, timeout = 120000, proxy = null } = {}) {
+export async function launch(browser, { env = process.env, timeout = 120000, proxy = null, starts = 3 } = {}) {
   const { command, capabilities } = driverOf(browser, env, proxy);
   const port = await freePort();
   const child = spawn(command, ['--port', String(port)], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -148,9 +148,12 @@ export async function launch(browser, { env = process.env, timeout = 120000, pro
     await request('POST', `/session/${id}/timeouts`, { script: timeout, pageLoad: timeout });
     await request('POST', `/session/${id}/window/rect`, { width: 1920, height: 1080 });
   } catch (error) {
+    const ended = child.exitCode !== null;
     child.kill();
     await exited;
-    throw error;
+    if (browser !== 'safari' || !ended || starts === 1) throw error;
+    await sleep(1000);
+    return launch(browser, { env, timeout, proxy, starts: starts - 1 });
   }
 
   async function evaluate(expression) {

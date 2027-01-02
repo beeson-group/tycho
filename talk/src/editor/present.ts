@@ -389,7 +389,7 @@ export class Presenter {
     this.reopen = audience ? null : reopen;
     this.parts.audience.textContent = '';
     this.openShow.title = `Open the show in a ${this.app.showPlace} of its own`;
-    this.blockedText.textContent = `The browser blocked the show ${this.app.showPlace}. Allow pop-ups for this page, then press Open Show.`;
+    this.blockedText.textContent = `Your browser blocked the show ${this.app.showPlace}. Allow pop-ups for this page, then press “Open Show”.`;
     this.blocked.hidden = !this.reopen;
     this.times.clear();
     this.elapsed = 0;

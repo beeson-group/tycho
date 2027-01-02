@@ -1,11 +1,13 @@
-import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
+import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { insideOf } from '../../scripts/figures.mjs';
 import { MOST_TEXT } from '../preamble.ts';
 import { citedKeys, folderTex, skippedLines, texScript } from '../texfile.ts';
-import { renameRetried, signature } from './disk.ts';
+import type { DeckCheck } from '../session/authority.ts';
+import { readChecked, renameRetried, signature } from './disk.ts';
+import { reasonOf } from './http.ts';
 
 const STABLE = 300;
 const RETRY = 500;
@@ -32,7 +34,7 @@ export type DerivedTex = {
   key: string;
 };
 
-export function deriveTex(dir: string, html: string): DerivedTex {
+export function deriveTex(dir: string, html: string, check?: DeckCheck): DerivedTex {
   const files = new Map<string, string>();
   const unread: string[] = [];
   const hash = createHash('sha256');
@@ -43,13 +45,13 @@ export function deriveTex(dir: string, html: string): DerivedTex {
       const file = insideOf(dir, name);
       if (file === null) throw Object.assign(new Error(`${name} is outside the talk folder`), { code: 'ENOENT' });
       if (!info.isFile()) throw new Error(`${name} is not a regular file`);
-      const read = name !== 'references.bib' && info.size > MOST_BYTES ? startOf(file) : readFileSync(file, 'utf8');
+      const read = name !== 'references.bib' && info.size > MOST_BYTES ? startOf(file) : readChecked(file, check).toString('utf8');
       if (name === 'preamble.tex' || name === 'references.bib') hash.update(`${name}\n${read.length}\n${read}`);
       return read;
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
       if (!files.has(name)) files.set(name, '');
-      if (code !== 'ENOENT' && code !== 'ENOTDIR') unread.push(`${name} is not read: ${(e as Error).message}`);
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') unread.push(`${name} is not read: ${reasonOf(e)}`);
       return null;
     }
   };
@@ -58,6 +60,7 @@ export function deriveTex(dir: string, html: string): DerivedTex {
 }
 
 export type TexOptions = {
+  check?: DeckCheck;
   log?: (message: string) => void;
   onChange?: () => void;
   onWriteError?: (message: string | null) => void;
@@ -72,6 +75,7 @@ type Seen = { sig: string; at: number } | null;
 export class TexWriter {
   private dir: string;
   private file: string;
+  private check?: DeckCheck;
   private log: (message: string) => void;
   private onChange: () => void;
   private onWriteError: (message: string | null) => void;
@@ -97,6 +101,7 @@ export class TexWriter {
   constructor(dir: string, html: string, options: TexOptions = {}) {
     this.dir = dir;
     this.file = join(dir, 'tex.js');
+    this.check = options.check;
     this.log = options.log ?? (() => {});
     this.onChange = options.onChange ?? (() => {});
     this.onWriteError = options.onWriteError ?? (() => {});
@@ -104,7 +109,7 @@ export class TexWriter {
     this.retry = options.retry ?? RETRY;
     this.html = html;
     this.keys = keysOf(html);
-    const derived = deriveTex(dir, html);
+    const derived = deriveTex(dir, html, this.check);
     this.watched = derived.files;
     this.texts = derived.key;
     this.texSig = sigOf(this.file);
@@ -187,7 +192,7 @@ export class TexWriter {
     const html = this.html;
     const settled = this.settled;
     this.settled = null;
-    const derived = deriveTex(this.dir, html);
+    const derived = deriveTex(this.dir, html, this.check);
     const base = settled ?? this.watched;
     if ([...derived.files].some(([name, sig]) => base.has(name) && base.get(name) !== sig)) return;
     const settle = () => {
@@ -238,7 +243,7 @@ export class TexWriter {
       if (reason === this.failure) return;
       this.failure = reason;
       this.log(`could not write ${this.file}: ${(e as Error).message}`);
-      this.onWriteError((e as Error).message);
+      this.onWriteError(reasonOf(e));
     }
   }
 }

@@ -7,7 +7,7 @@ import { icon } from '../ui/icons.ts';
 import { closeMenus, menuItems, openMenu, type MenuItem } from '../ui/menu.ts';
 import { hostBar, shownMenus } from './menu-data.ts';
 
-const MIN_STATE = 96;
+const MIN_STATE = 160;
 
 const CSS = `
 .beeson-edit-titlebar { display: grid; grid-template-columns: minmax(0, 1fr) max-content minmax(max-content, 1fr); align-items: center; column-gap: 12px; height: var(--ed-top-row); padding: 0 10px; box-sizing: border-box; font: 13px/1 var(--ed-font); color: var(--ed-text); user-select: none; -webkit-user-select: none; }
@@ -20,9 +20,9 @@ const CSS = `
 .beeson-edit-titlebar button:disabled { color: var(--ed-faint); }
 .beeson-edit-titlebar button[hidden] { display: none; }
 .beeson-edit-titlebar button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
-.beeson-edit-titlebar .doc { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; height: 20px; overflow: hidden; line-height: 20px; white-space: nowrap; }
+.beeson-edit-titlebar .doc { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; overflow: hidden; line-height: 20px; white-space: nowrap; }
 .beeson-edit-titlebar .file { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.beeson-edit-titlebar .state { flex: 1 1 ${MIN_STATE}px; min-width: ${MIN_STATE}px; overflow: hidden; text-overflow: ellipsis; color: var(--ed-muted); font-size: 12px; }
+.beeson-edit-titlebar .state { flex: 1 1 ${MIN_STATE}px; min-width: 0; min-height: 16px; overflow: hidden; text-overflow: ellipsis; color: var(--ed-muted); font-size: 12px; line-height: 16px; }
 .beeson-edit-titlebar .file:empty + .state { display: none; }
 .beeson-edit-titlebar .state.warn { color: var(--ed-guide); }
 .beeson-edit-titlebar .right { display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
@@ -32,7 +32,7 @@ const CSS = `
 @media ${PHONE} {
   .beeson-edit-titlebar { grid-template-columns: minmax(0, 1fr) max-content; column-gap: 8px; padding: 0 6px; }
   .beeson-edit-titlebar button { min-width: 40px; height: 40px; }
-  .beeson-edit-titlebar .state { position: absolute; width: 1px; min-width: 0; height: 1px; clip-path: inset(50%); }
+  .beeson-edit-titlebar .state { flex-basis: 100%; }
 }
 .beeson-edit-note { grid-area: canvas; align-self: end; justify-self: center; position: relative; z-index: 56; display: flex; align-items: flex-start; max-width: min(720px, calc(100% - 16px)); max-height: 30%; margin: 0 8px 4px; box-sizing: border-box; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); color: var(--ed-guide); font: 12px/1.35 var(--ed-font); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); }
 .beeson-edit-note > span { min-width: 0; max-height: 100%; padding: 8px 0 8px 10px; box-sizing: border-box; align-self: stretch; overflow-y: auto; overflow-wrap: anywhere; }
@@ -64,7 +64,7 @@ export function install(app: App): void {
   const right = make('div', 'right');
   const which = make('button', 'which');
   which.type = 'button';
-  which.title = 'List the texts that cannot be edited';
+  which.title = 'List the elements that cannot be edited';
   which.setAttribute('aria-label', which.title);
   which.hidden = true;
   which.append(icon('warning', 16));
@@ -100,7 +100,7 @@ export function install(app: App): void {
   });
 
   const isCut = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
-  const isRead = () => stateEl.getClientRects().length > 0 && stateEl.offsetTop === fileEl.offsetTop && !isCut(stateEl);
+  const isRead = () => stateEl.getClientRects().length > 0 && !isCut(stateEl);
 
   const note = make('div', 'beeson-edit-note');
   note.setAttribute('aria-live', 'polite');
@@ -116,6 +116,7 @@ export function install(app: App): void {
   let told: Warning[] = [];
   function warn(): void {
     const { session, line } = app;
+    stateEl.title = line.title || (isCut(stateEl) ? line.state : '');
     const said = app.note?.warn ? app.note : null;
     const all = [session?.warning, said && { key: said, text: said.text }, ...line.lasting].filter((w) => !!w);
     closed = new Set(all.map((w) => w.key).filter((k) => closed.has(k)));
@@ -146,7 +147,6 @@ export function install(app: App): void {
     stateEl.setAttribute('aria-live', app.session?.warning ? 'off' : 'polite');
     stateEl.textContent = app.line.state;
     stateEl.classList.toggle('warn', app.line.lasting.length > 0 || !!app.session?.warning);
-    stateEl.title = app.line.title || (isCut(stateEl) ? app.line.state : '');
     warn();
   });
   new ResizeObserver(warn).observe(row);

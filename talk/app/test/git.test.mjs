@@ -513,13 +513,34 @@ test('pulls refuse links, submodules, and reserved folders, and fetch failures a
   const sessionPull = await post(srv, alice.cookie, `${base}/git/pull`);
   assert.equal(sessionPull.status, 422);
   assert.match((await sessionPull.json()).error, /\.session\/foo/);
+
+  await post(srv, alice.cookie, '/api/admin/allowlist', { login: 'mallory' });
+  const guest = await login(srv.url, 'mallory', 'Mallory');
+  await post(srv, alice.cookie, `${base}/shares`, { login: 'mallory', role: 'editor' });
+  await post(srv, guest.cookie, `${base}/invite/respond`, { action: 'accept' });
+  assert.equal((await post(srv, alice.cookie, `/api/admin/projects/${project.id}/reassign`, { newOwnerId: guest.user.id })).status, 200);
+  git(peer, 'rm', '-q', '-r', '.session');
+  git(peer, 'commit', '-q', '-m', 'Take it back');
+  const big = deck.replace('</section>', `${'a'.repeat(2_100_000)}</section>`);
+  for (const [path, text, answer] of [
+    ['index.html', big, 'Storage Full'],
+    ['.gitignore', big, 'Storage Full'],
+    ...['d'.repeat(300), 'Index.html', 'Index.html/a', 'Project.json', '.Gitignore', '.ſession/foo'].map((name) => [name, big, 'the remote branch was not taken, since it contains ']),
+  ]) {
+    git(peer, 'update-index', '--add', '--cacheinfo', `100644,${execFileSync('git', ['-C', peer, 'hash-object', '-w', '--stdin'], { encoding: 'utf8', input: text }).trim()},${path}`);
+    git(peer, 'commit', '-q', '-m', 'Use up the server');
+    git(peer, 'push', '-q', '-f', 'origin', 'main');
+    const fullPull = await post(srv, guest.cookie, `${base}/git/pull`);
+    assert.ok((await fullPull.json()).error.startsWith(answer), path);
+    git(peer, 'reset', '-q', '--hard', 'HEAD~');
+  }
   assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
   assert.equal(readFileSync(join(dir, 'index.html'), 'utf8'), deck);
   assert.equal(existsSync(join(dir, 'hosts')), false);
   assert.equal(existsSync(join(dir, '.session', 'foo')), false);
 
-  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: join(root, 'missing.git') })).status, 200);
-  const failed = await send(`${srv.url}${base}/git/status?fetch=1`, { headers: { Cookie: alice.cookie } });
+  rmSync(bare, { recursive: true });
+  const failed = await send(`${srv.url}${base}/git/status?fetch=1`, { headers: { Cookie: guest.cookie } });
   assert.equal(failed.status, 200);
   assert.match((await failed.json()).fetchError, /git fetch failed/);
 });

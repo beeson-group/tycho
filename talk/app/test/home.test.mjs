@@ -414,7 +414,7 @@ test('no answer without a picture is stored by a browser, and a server that clos
   };
   const runs = [];
   running.verifier.thumbnails = (...args) => new Promise((done) => {
-    const signal = args.at(-1);
+    const signal = args.find((arg) => arg instanceof AbortSignal);
     runs.push(signal);
     signal.addEventListener('abort', done);
   });

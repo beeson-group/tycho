@@ -17,7 +17,14 @@ const EMBEDDED = [
 <script>
 ${readFileSync(join(here, 'deck.js'), 'utf8')}</script>`,
   ],
+  ['<script src="theme/mathjax-config.js"></script>', ''],
+  ['<script src="theme/vendor/mathjax/tex-svg.js"></script>', ''],
+  ['<script src="theme/vendor/reveal/reveal.js"></script>', ''],
   ['<script src="theme/vendor/reveal/notes.js"></script>', ''],
+  ['<script src="theme/vendor/reveal/highlight.js"></script>', ''],
+  ['<script src="theme/vendor/tycho/tycho.js"></script>', ''],
+  ['<script src="theme/beeson.js"></script>', ''],
+  ['<script>Beeson.start({});</script>', '<script>startDeck();</script>'],
   ['<body>', '<body class="no-lockup no-logo">'],
 ];
 

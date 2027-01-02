@@ -188,10 +188,16 @@ function passing(): Place {
     to = desk();
   return { x: mix(from.x, to.x, share), y: mix(from.y, to.y, share), unit: mix(from.unit, to.unit, share) };
 }
-function redrawn() {
-  const at = editor.share ? desk() : plot();
-  if (Math.abs(at.unit / areas.seat.unit - 1) <= 0.001) return;
-  areas.place(at, w, h);
+let fitting = false;
+async function redrawn() {
+  const seat = () => (editor.share ? desk() : plot()),
+    fits = () => Math.abs(seat().unit / areas.seat.unit - 1) <= 0.001;
+  if (fitting || fits()) return;
+  fitting = true;
+  if (!still.matches) await areas.prepare(seat().unit);
+  fitting = false;
+  if (fits()) return;
+  areas.place(seat(), w, h);
   wake(true);
 }
 
@@ -279,16 +285,38 @@ function paint() {
 
 const chores: (() => Promise<unknown>)[] = [files, async () => frame.src || openDeck(), preloadMedia, () => typeset('x')];
 let working = false,
+  calm = false,
+  finger = false,
   resting: ReturnType<typeof setTimeout> | undefined;
+function settled(now: boolean) {
+  calm = now;
+  frame.contentWindow!.postMessage({ calm }, '*');
+}
+function calmed() {
+  if (finger) return;
+  if (!calm) settled(true);
+  void chore();
+}
+for (const name of ['pointerdown', 'pointerup', 'pointercancel'] as const)
+  addEventListener(
+    name,
+    () => {
+      finger = name === 'pointerdown';
+      wake();
+    },
+    true,
+  );
 async function chore() {
   if (slide || working || !chores.length) return;
   working = true;
   await chores.shift()!().catch(() => {});
   working = false;
-  wake();
+  clearTimeout(resting);
+  if (!raf) resting = setTimeout(calmed, QUIET);
 }
 function wake(full = false) {
   clearTimeout(resting);
+  if (calm) settled(false);
   dirty ||= full;
   if (!raf) raf = requestAnimationFrame(tick);
 }
@@ -333,7 +361,7 @@ function tick(now: number) {
   if (editor.moving) {
     const first = !editor.share;
     editor.tick(dt);
-    if (first || !editor.share) redrawn();
+    if (first || !editor.share) void redrawn();
     dirty = busy = true;
   } else busy = editor.tick(dt) || busy;
   const next = passing();
@@ -341,7 +369,7 @@ function tick(now: number) {
     areas.now = next;
     dirty = true;
     bodies.redraw();
-    if (!editor.moving) redrawn();
+    if (!editor.moving) void redrawn();
   }
   areas.playing = play && progress > 0.6 && sky.classList.contains('shown');
   const drawnAreas = areas.version;
@@ -357,7 +385,7 @@ function tick(now: number) {
   busy = lens.frame(dt) || busy;
   if (busy) return wake();
   last = 0;
-  resting = setTimeout(chore, QUIET);
+  resting = setTimeout(calmed, QUIET);
 }
 
 function follow(dt: number) {
@@ -823,7 +851,7 @@ function go(to: number) {
   if (to < YOU) editor.close(false, still.matches || from === LAST);
   else if (to === LAST) editor.close(true, still.matches);
   else if (editor.opened) unfold(from === LAST);
-  if (from === LAST) redrawn();
+  if (from === LAST) void redrawn();
   if (to === HTML || to === LATEX) groups[1].dataset.face = to === LATEX ? 'latex' : 'html';
   if (to && to !== LAST) areas.docked = to === LATEX;
   law.classList.toggle('docked', to === LATEX);
@@ -1331,27 +1359,27 @@ $('#tex').append(formula.box);
 
 const step = (method: 'next' | 'prev') => frame.contentWindow!.postMessage(JSON.stringify({ method }), '*');
 let awake = false;
-const tell = () => frame.contentWindow!.postMessage({ theme: root.dataset.theme, awake }, '*');
+const tell = () => frame.contentWindow!.postMessage({ theme: root.dataset.theme, awake, calm }, '*');
 function rouse(now: boolean) {
   awake = now;
   tell();
 }
 async function files() {
   const html = await (await fetch(`${TEMPLATE}index.html`)).text(),
-    parts = [...new Set(html.match(/(?<=")[\w./-]+\.(?:js|png)(?=")/g))].map((name) => TEMPLATE + name);
+    parts = [...new Set(html.match(/(?<=["'])[\w./-]+\.(?:js|png)(?=["'])/g))].map((name) => TEMPLATE + name);
   await Promise.all([...parts, earthDay, earthRelief].map(async (url) => (await fetch(url)).blob()));
 }
+let prepared = () => {};
 function openDeck() {
   frame.src = `${TEMPLATE}index.html?theme=${root.dataset.theme}`;
-  return new Promise((done) => frame.addEventListener('load', done, { once: true }));
+  return Promise.all([new Promise((done) => frame.addEventListener('load', done, { once: true })), new Promise<void>((done) => (prepared = done))]);
 }
-frame.onload = () => {
-  tell();
-  frame.classList.add('ready');
-};
+frame.onload = tell;
 addEventListener('message', ({ source, data }) => {
   if (source !== frame.contentWindow) return;
   if (data.wheel) scroll(data.wheel);
+  else if (data.shown) frame.classList.add('ready');
+  else if (data.prepared) prepared();
   else if (data.ends) [back.disabled, forward.disabled] = data.ends;
 });
 forward.onclick = () => step('next');

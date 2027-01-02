@@ -1,24 +1,19 @@
 import { ROLE_FOLDERS } from '../../layout.mjs';
-import { toggle } from '../inspector/controls.ts';
+import type { Control } from '../inspector/controls.ts';
 import { make, injectStyle } from '../ui/dom.ts';
 import { errorLine, failure, post, sourceOf } from './figures.ts';
 import { COLORS, csvOf, curveFor, fromHeader, headerOf, MARK, readFigure, texText, writeFigure, type DataFigure, type Kind, type Labels } from './from-data.ts';
 import type { TexHost } from './install.ts';
 
 const CSS = `
-.beeson-edit-inspector .ed-tikz fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-.beeson-edit-inspector .ed-tikz fieldset:disabled { opacity: 0.45; }
-.beeson-edit-inspector .ed-tikz .ed-row > :is(select, input, .ed-btn, .path, .name) { flex: 1; min-width: 0; }
-.beeson-edit-inspector .ed-tikz input[type="text"] { height: 24px; box-sizing: border-box; padding: 0 7px; border: 0; border-radius: 6px; background: var(--ed-control); box-shadow: inset 0 0 0 1px var(--ed-control-line); color: var(--ed-text); font: 12px/1 var(--ed-font); }
-.beeson-edit-inspector .ed-tikz :is(.path, .name) { padding-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px/1.3 ui-monospace, Menlo, Consolas, monospace; color: var(--ed-text); }
-.beeson-edit-inspector .ed-tikz .state { display: -webkit-box; height: 3lh; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
-.beeson-edit-inspector .ed-tikz .curve { display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--ed-line); }
-.beeson-edit-inspector .ed-tikz .curve h6 { margin: 0; font: 600 11px/1.3 var(--ed-font); color: var(--ed-muted); }
+.beeson-edit-inspector .ed-compiled { height: 3lh; overflow: auto; color: var(--ed-muted); overflow-wrap: anywhere; }
+.beeson-edit-inspector .ed-compiled.error { color: var(--ed-guide); }
 `;
 
 const KINDS: [Kind, string][] = [['line', 'Line'], ['points', 'Points'], ['both', 'Line and Points']];
 const LABELS: [Labels, string][] = [['curves', 'At the Curves'], ['legend', 'Legend'], ['none', 'None']];
 const toneName = (c: string): string => c.replace(/^data(\d)$/, 'Data $1').replace(/^\w/, (l) => l.toUpperCase());
+const TONES = COLORS.map((c): [string, string] => [c, toneName(c)]);
 const time = (t: number): string => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
 async function textOf(path: string): Promise<string | null> {
@@ -26,65 +21,39 @@ async function textOf(path: string): Promise<string | null> {
   return r?.ok ? r.text() : null;
 }
 
-export function figurePane(host: TexHost, el: HTMLElement, figure: HTMLElement): () => void {
+export function figurePane(host: TexHost, figure: HTMLElement): Control {
   injectStyle('tikz-pane', CSS);
+  const { dropdown, readout, row, rows, textButton, textField, toggle } = host.controls;
   const app = host.app;
   const name = figure.dataset.figure ?? '';
-
-  const sec = (title: string, ...parts: Node[]): HTMLElement => {
-    const s = make('div', 'ed-sec');
-    s.append(make('h5', '', title), ...parts);
-    return s;
-  };
-  const row = (label: string | null, ...parts: Node[]): HTMLElement => {
-    const r = make('div', 'ed-row');
-    if (label) r.append(make('span', 'ed-label', label));
-    r.append(...parts);
-    return r;
-  };
-  const button = (text: string, run: () => unknown, aria?: string): HTMLButtonElement => {
-    const b = make('button', 'ed-btn', text);
-    b.type = 'button';
-    if (aria) b.setAttribute('aria-label', aria);
-    b.addEventListener('click', () => void run());
-    return b;
-  };
-  const choice = <T extends string>(aria: string, options: [T, string][], value: T, set: (v: T) => void): HTMLSelectElement => {
-    const s = make('select', 'beeson-edit-select');
-    s.setAttribute('aria-label', aria);
-    for (const [v, text] of options) s.append(new Option(text, v, false, v === value));
-    if (!options.some(([v]) => v === value)) s.append(new Option(value, value, false, true));
-    s.addEventListener('change', () => set(s.value as T));
-    return s;
-  };
-  const text = (aria: string, value: string, set: (v: string) => void): HTMLInputElement => {
-    const i = make('input');
-    i.type = 'text';
-    i.value = value;
-    i.spellcheck = false;
-    i.setAttribute('aria-label', aria);
-    i.addEventListener('change', () => set(i.value));
-    return i;
-  };
-
-  const state = make('div', 'ed-note state');
-  const edit = button('Edit Source…', () => app.commands.run('format.tikzSource'));
-  const said = make('div', 'ed-note warn');
-  const body = make('div');
-  el.replaceChildren(sec('File', row('Name', make('span', 'name', `${name}.tex`)), row(null, edit), state, said), body);
-  const say = (t: string): void => {
-    said.textContent = t;
-    said.hidden = !t;
-  };
-  say('');
 
   let base: string | null | undefined;
   let shape: DataFigure | null = null;
   let last: DataFigure | null = null;
   let columns: string[] = [];
   let seen: string | null = null;
+  let said = '';
+  let turns = 0;
   let writing: Promise<void> = Promise.resolve();
+  let fields: Control[] = [];
+  const on = (): boolean => !!shape && !host.why() && !figure.hasAttribute('data-locked');
 
+  const compiled = make('div', 'ed-compiled');
+  compiled.setAttribute('aria-live', 'polite');
+  const state = (): void => {
+    const s = host.link()?.state();
+    const error = s && s.compiling !== name ? s.errors[name]?.[0] : undefined;
+    compiled.classList.toggle('error', !!error);
+    compiled.textContent = compiled.title = !s ? '' : error ? errorLine(name, error) : s.compiling === name ? 'Compiling…' : !s.outputs[name] ? 'Not compiled' : s.compiled[name] ? `Compiled at ${time(s.compiled[name])}` : 'Compiled';
+  };
+  const head = rows([readout(app, { label: 'Name', value: () => `${name}.tex`, warning: () => said || (host.why() ?? '') }), { el: compiled, sync: state }]);
+  const el = make('div');
+  el.append(head.el);
+
+  const say = (t: string): void => {
+    said = t;
+    head.sync();
+  };
   const write = (): Promise<void> =>
     (writing = writing.then(async () => {
       const link = host.link();
@@ -105,6 +74,7 @@ export function figurePane(host: TexHost, el: HTMLElement, figure: HTMLElement):
     if (!shape) return;
     fn(shape);
     if (redraw) draw(true);
+    else for (const c of fields) c.sync();
     void write();
   };
 
@@ -120,11 +90,14 @@ export function figurePane(host: TexHost, el: HTMLElement, figure: HTMLElement):
     change(() => (shape = { ...fromHeader(path, columns), axes: was.axes, labels: was.labels }), true);
   }
 
-  function draw(marked: boolean): void {
-    if (!marked) return body.replaceChildren();
-    const f = shape ?? last ?? fromHeader('', []);
-    const fields = make('fieldset');
-    fields.disabled = !shape || !!host.why();
+  const pick = <T extends string>(label: string, options: [T, string][], now: () => T, set: (v: T) => void): Control => dropdown(app, {
+    label,
+    value: () => options.find(([v]) => v === now())?.[1] ?? now(),
+    items: () => options.map(([v, text]) => ({ label: text, checked: v === now(), run: () => set(v) })),
+    enabled: on,
+  });
+
+  function dataRows(f: DataFigure): Control {
     const picker = make('input');
     picker.type = 'file';
     picker.accept = '.csv,text/csv';
@@ -135,95 +108,84 @@ export function figurePane(host: TexHost, el: HTMLElement, figure: HTMLElement):
       picker.value = '';
       if (file) void replace(file).catch((e: unknown) => say(String(e)));
     });
-    const options = (c: number): [string, string][] => [...new Set([...columns.keys()].slice(1).concat(c))].map((k) => [String(k), columns[k] || `Column ${k + 1}`]);
-    const curves = f.curves.map((c, i) => {
-      const one = make('div', 'curve');
-      const n = i + 1;
-      one.append(
-        make('h6', '', `Curve ${n}`),
-        row('Column', choice(`Column of curve ${n}`, options(c.column), String(c.column), (v) => change((g) => (g.curves[i].column = Number(v))))),
-        row('Kind', choice(`Kind of curve ${n}`, KINDS, c.kind, (v) => change((g) => (g.curves[i].kind = v)))),
-        row('Color', choice(`Color of curve ${n}`, COLORS.map((t) => [t, toneName(t)] as [string, string]), c.color, (v) => change((g) => (g.curves[i].color = v)))),
-        row('Label', text(`Label of curve ${n}`, c.label, (v) => change((g) => (g.curves[i].label = v)))),
-      );
-      const remove = button('Delete Curve', () => change((g) => g.curves.splice(i, 1), true), `Delete curve ${n}`);
-      remove.disabled = f.curves.length < 2;
-      one.append(row(null, remove));
-      return one;
-    });
-    const add = button('Add Curve', () => change((g) => {
+    const why = () => (shape ? '' : 'The source is no longer in the shape written with From Data, hence these fields are off. Edit it with Edit Source…');
+    return rows([
+      readout(app, { label: 'Data', value: () => f.data, warning: why }),
+      row([textButton('Replace…', () => picker.click(), on), { el: picker, sync: () => {} }]),
+    ]);
+  }
+
+  function curveRows(f: DataFigure, i: number): Control {
+    const c = f.curves[i];
+    const options = [...new Set([...columns.keys()].slice(1).concat(c.column))].map((k): [string, string] => [String(k), columns[k] || `Column ${k + 1}`]);
+    return rows([
+      textField(app, { label: `Curve ${i + 1}`, name: `curve-${i + 1}`, value: () => c.label, enabled: on, commit: (v) => change(() => (c.label = v)) }),
+      pick('Column', options, () => String(c.column), (v) => change(() => (c.column = Number(v)))),
+      pick('Kind', KINDS, () => c.kind, (v) => change(() => (c.kind = v))),
+      pick('Color', TONES, () => c.color, (v) => change(() => (c.color = v))),
+      row([textButton('Delete Curve', () => change((g) => g.curves.splice(i, 1), true), () => on() && f.curves.length > 1)]),
+    ], `Curve ${i + 1}`);
+  }
+
+  function axisRows(f: DataFigure, key: 'x' | 'y'): Control {
+    const a = f.axes[key];
+    const limit = (label: string, end: 'min' | 'max'): Control => textField(app, { label, name: `${key}-${end}`, value: () => a[end], enabled: on, commit: (v) => change(() => (a[end] = v.trim())) });
+    const { el: log, input } = toggle('Logarithmic');
+    input.addEventListener('change', () => change(() => (a.log = input.checked)));
+    const sync = () => {
+      input.checked = a.log;
+      input.disabled = !on();
+      log.classList.toggle('off', input.disabled);
+    };
+    sync();
+    const title = `${key.toUpperCase()} Axis`;
+    return rows([
+      textField(app, { label: title, name: `${key}-axis`, value: () => a.label, enabled: on, commit: (v) => change(() => (a.label = v)) }),
+      row([limit('Min', 'min'), limit('Max', 'max')]),
+      { el: log, sync },
+    ], title);
+  }
+
+  function draw(marked: boolean): void {
+    const f = shape ?? last ?? fromHeader('', []);
+    const add = textButton('Add Curve', () => change((g) => {
       const k = [...columns.keys()].slice(1).find((c) => !g.curves.some((x) => x.column === c)) ?? g.curves[0]?.column ?? 1;
       g.curves.push(curveFor(g, k, columns[k] ?? ''));
-    }, true));
-    const axis = (key: 'x' | 'y') => {
-      const a = f.axes[key];
-      const { el: check, input: log } = toggle('Logarithmic');
-      log.checked = a.log;
-      log.setAttribute('aria-label', `Logarithmic ${key} axis`);
-      log.addEventListener('change', () => change((g) => (g.axes[key].log = log.checked)));
-      return sec(`${key.toUpperCase()} Axis`,
-        row('Label', text(`Label of the ${key} axis`, a.label, (v) => change((g) => (g.axes[key].label = v)))),
-        row('Min', text(`Min of the ${key} axis`, a.min, (v) => change((g) => (g.axes[key].min = v.trim())))),
-        row('Max', text(`Max of the ${key} axis`, a.max, (v) => change((g) => (g.axes[key].max = v.trim())))),
-        row(null, check));
-    };
-    const seg = make('div', 'ed-seg');
-    seg.setAttribute('role', 'group');
-    seg.setAttribute('aria-label', 'Labels');
-    for (const [v, t] of LABELS) {
-      const b = make('button', '', t);
-      b.type = 'button';
-      b.setAttribute('aria-pressed', String(f.labels === v));
-      b.addEventListener('click', () => change((g) => {
-        g.labels = v;
-        for (const c of g.curves) c.label ||= texText(columns[c.column] ?? '');
-      }, true));
-      seg.append(b);
-    }
-    fields.append(
-      sec('Data', row(null, make('span', 'path', f.data)), row(null, button('Replace…', () => picker.click()), picker)),
-      sec('Curves', ...curves, row(null, add)),
-      axis('x'),
-      axis('y'),
-      sec('Labels', row(null, seg)),
-    );
-    const off = make('div', 'ed-sec');
-    off.append(make('div', 'ed-note', 'The source is no longer in the shape written with From Data, hence these fields are off. Edit it with Edit Source…'));
-    body.replaceChildren(...(shape ? [] : [off]), fields);
+    }, true), on);
+    const labels = pick('Labels', LABELS, () => f.labels, (v) => change((g) => {
+      g.labels = v;
+      for (const c of g.curves) c.label ||= texText(columns[c.column] ?? '');
+    }));
+    fields = marked ? [dataRows(f), ...f.curves.map((_, i) => curveRows(f, i)), rows([row([add])]), axisRows(f, 'x'), axisRows(f, 'y'), rows([labels])] : [];
+    el.replaceChildren(head.el, ...fields.map((c) => c.el));
   }
 
   async function refresh(): Promise<void> {
+    const turn = ++turns;
+    const was = base;
     const source = await sourceOf(name).catch(() => null);
-    if (source === base) return;
+    if (source === base || turn !== turns) return;
+    const next = source === null ? null : readFigure(source);
+    const header = next ? headerOf((await textOf(next.data)) ?? '') : columns;
+    if (turn !== turns) return;
+    if (base !== was) return refresh();
+    if (base !== undefined && shape && writeFigure(shape) !== base) return void write();
     base = source;
-    shape = source === null ? null : readFigure(source);
-    if (shape) {
-      last = shape;
-      columns = headerOf((await textOf(shape.data)) ?? '');
-    }
+    shape = next;
+    last = next ?? last;
+    columns = header;
     draw(!!source?.startsWith(`${MARK}\n`));
   }
 
-  return () => {
-    const link = host.link();
-    const s = link?.state() ?? null;
-    const no = host.why();
-    edit.disabled = !app.commands.enabled('format.tikzSource') || !!no;
-    body.querySelector('fieldset')?.toggleAttribute('disabled', !shape || !!no);
-    let t: string;
-    let warn = false;
-    if (!link || !s) t = no ?? '';
-    else if (s.compiling === name) t = 'Compiling…';
-    else if (s.errors[name]?.length) [t, warn] = [errorLine(name, s.errors[name][0]), true];
-    else if (!s.outputs[name]) [t, warn] = ['Not compiled', true];
-    else t = s.compiled[name] ? `Compiled at ${time(s.compiled[name])}` : 'Compiled';
-    if (link && s && no) [t, warn] = [`${no}. ${t}`, true];
-    state.textContent = state.title = t;
-    state.classList.toggle('warn', warn);
+  const sync = (): void => {
+    head.sync();
+    for (const c of fields) c.sync();
+    const s = host.link()?.state();
     const now = s ? JSON.stringify([s.outputs[name], s.compiled[name], s.errors[name]?.length]) : '';
-    if (link && now !== seen) {
+    if (s !== undefined && now !== seen) {
       seen = now;
       void refresh();
     }
   };
+  return { el, sync, flush: () => fields.forEach((c) => c.flush?.()) };
 }

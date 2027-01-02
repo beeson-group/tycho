@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckUrl, launch } from '../scripts/chrome.mjs';
-import { launch as launchDriver, serve } from '../scripts/webdriver.mjs';
+import { launch as launchDriver, safariSkip, serve } from '../scripts/webdriver.mjs';
 import { click, editorPage, frames, press, render, state, typeKeys, undo } from './helpers/editor.mjs';
 import { firefoxSkip } from './helpers/firefox.mjs';
 
@@ -12,7 +12,7 @@ const mac = process.platform === 'darwin';
 const SKIP = {
   chrome: false,
   firefox: firefoxSkip(),
-  safari: (!mac || !existsSync('/usr/bin/safaridriver')) && 'Safari runs on macOS only',
+  safari: safariSkip(),
 };
 
 const CODES = { Backspace: '\ue003', Shift: '\ue008', Enter: '\ue007', End: '\ue010', Home: '\ue011', ArrowLeft: '\ue012', ArrowRight: '\ue014', Delete: '\ue017', Meta: '\ue03d' };

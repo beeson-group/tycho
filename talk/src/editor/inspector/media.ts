@@ -5,7 +5,7 @@ import { posterTime, setPosterTime } from '../media/actions.ts';
 import { media } from '../media/store.ts';
 import { make, injectStyle } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
-import { checkbox, choice, kept, note, numberField, rows, section, shownWhen, textField, warning, type Control, type Run } from './controls.ts';
+import { checkbox, choice, kept, numberField, rows, shownWhen, textField, warning, type Control, type Run } from './controls.ts';
 import { countPages, pageOfFigure, pagesOf } from '../media/pdf.ts';
 
 const CSS = `

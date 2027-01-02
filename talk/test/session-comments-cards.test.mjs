@@ -162,6 +162,24 @@ const PLACES = `(() => {
 
 const kept = (was, now, names) => assert.deepEqual(Object.fromEntries(names.map((n) => [n, now[n]])), Object.fromEntries(names.map((n) => [n, was[n]])));
 
+const line = (page, id) => page.evaluate(`(() => {
+  const [who, time, count, tools] = ['.who', '.time', '.replies', '.tools'].map((s) => document.querySelector('${ARTICLE(id)}').querySelector(s));
+  const r = (e) => e.getBoundingClientRect();
+  return {
+    name: who.scrollWidth > who.clientWidth,
+    time: time.scrollWidth > time.clientWidth,
+    count: count.scrollWidth > count.clientWidth || r(count).height > 1.5 * r(time).height,
+    overlap: r(time).right > r(count).left || r(count).right > (tools ? r(tools).left : r(count.parentElement).right),
+    level: r(count).top === r(time).top,
+  };
+})()`);
+
+const WIDE = '"DejaVu Sans", Verdana';
+async function setFont(page, font) {
+  await page.evaluate(`document.documentElement.style.setProperty('--ed-font', ${JSON.stringify(font)})`);
+  await frame(page);
+}
+
 for (const [name, options] of [['at 1280 px', {}], ['on a phone of 390 px', { width: 390, height: 844, mobile: true }]]) {
   test(`${name}, the headers, the threads above, and the thread itself stay in place when a thread is opened or read, and when the resolved threads are unfolded`, { timeout: 300_000 }, async (t) => {
     const { pages: [a, b] } = await session(t, ['Ann', 'Ben'], undefined, options);
@@ -237,17 +255,6 @@ for (const [name, options] of [['at 1280 px', {}], ['on a phone of 390 px', { wi
       const reply = await a.evaluate(`(() => { const r = document.querySelector('${ARTICLE(opened)} .reply').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
       return { ...(await a.evaluate(PLACES)), reply };
     };
-    const line = (id) => a.evaluate(`(() => {
-      const [who, time, count, tools] = ['.who', '.time', '.replies', '.tools'].map((s) => document.querySelector('${ARTICLE(id)}').querySelector(s));
-      const r = (e) => e.getBoundingClientRect();
-      return {
-        name: who.scrollWidth > who.clientWidth,
-        time: time.scrollWidth > time.clientWidth,
-        count: count.scrollWidth > count.clientWidth || r(count).height > 1.5 * r(time).height,
-        overlap: r(time).right > r(count).left || r(count).right > (tools ? r(tools).left : r(count.parentElement).right),
-        level: r(count).top === r(time).top,
-      };
-    })()`);
     const unread = (id) => a.evaluate(`(() => { const n = document.querySelector('${ARTICLE(id)}'); return [getComputedStyle(n.querySelector('.avatar'), '::before').width, n.getAttribute('aria-label').endsWith(', unread')]; })()`);
     const texts = `[...document.querySelectorAll('${ARTICLE(opened)} .text')].map((p) => p.textContent)`;
     const was = await at();
@@ -260,8 +267,11 @@ for (const [name, options] of [['at 1280 px', {}], ['on a phone of 390 px', { wi
       assert.deepEqual([await a.evaluate(count(opened)), await a.evaluate(count(mine))], [text, text]);
     }
     assert.deepEqual(await unread(opened), ['6px', true]);
-    for (const id of [opened, closed]) assert.deepEqual(await line(id), { name: true, time: false, count: false, overlap: false, level: true });
-    assert.deepEqual(await line(mine), { name: false, time: false, count: false, overlap: false, level: true });
+    for (const font of [WIDE, '']) {
+      await setFont(a, font);
+      for (const id of [opened, closed]) assert.deepEqual(await line(a, id), { name: true, time: false, count: false, overlap: false, level: true }, font);
+      assert.deepEqual(await line(a, mine), { name: false, time: false, count: false, overlap: false, level: true }, font);
+    }
 
     await click(a, `${ARTICLE(opened)} .reply textarea`);
     await a.waitFor(`document.activeElement?.matches('${ARTICLE(opened)} .reply textarea')`);
@@ -279,6 +289,25 @@ for (const [name, options] of [['at 1280 px', {}], ['on a phone of 390 px', { wi
     await pressAt(a, `document.querySelector('${ARTICLE(opened)} .reply .primary')`);
     await sees(a, texts, ['Opened', 'Before', 'After 1', 'After 2', 'After 3', 'Mine']);
     assert.equal(await a.evaluate(count(opened)), null);
+    clean(a);
+    clean(b);
+  });
+
+  test(`${name}, a short name is whole beside a date that is cut`, { timeout: 300_000 }, async (t) => {
+    const { pages: [a, b] } = await session(t, ['Ann', 'Ben'], undefined, options);
+    const ids = [await post(a, 0, 'Of Ann'), await post(b, 0, 'Of Ben')];
+    for (const id of ids) await act(b, id, 'reply', { text: 'A reply' });
+    await a.evaluate(`{ const D = Date; window.Date = class extends D { constructor(...of) { super(...(of.length ? of : [D.now() + 40 * 864e5])); } }; }`);
+    await openPane(a);
+    await sees(a, `[...document.querySelectorAll('${PANE} .replies')].map((n) => n.textContent)`, ['1 reply', '1 reply']);
+    for (const font of [WIDE, '']) {
+      await setFont(a, font);
+      for (const id of ids) {
+        const { time, ...rest } = await line(a, id);
+        assert.deepEqual(rest, { name: false, count: false, overlap: false, level: true }, font);
+        if (!options.mobile) assert.equal(time, true, 'the date is cut');
+      }
+    }
     clean(a);
     clean(b);
   });

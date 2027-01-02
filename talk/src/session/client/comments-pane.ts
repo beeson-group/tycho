@@ -41,7 +41,8 @@ const CSS = `
 .beeson-comments-pane .item > .avatar { position: relative; margin-top: 3px; outline: 1.5px solid var(--tone); outline-offset: 1.5px; }
 .beeson-comments-pane article.unread > .item:first-child > .avatar::before { content: ''; position: absolute; left: -7px; top: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--ed-focus); }
 .beeson-comments-pane .who { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.beeson-comments-pane .time { flex: 1 1 auto; min-width: 8ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ed-muted); font-variant-numeric: tabular-nums; }
+.beeson-comments-pane .time { flex: 1 0 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ed-muted); font-variant-numeric: tabular-nums; }
+.beeson-comments-pane .time.long { flex-basis: 7ch; }
 .beeson-comments-pane .resolved-by { margin: 0 0 0 31px; color: var(--ed-muted); overflow-wrap: anywhere; }
 .beeson-comments-pane .replies { position: absolute; top: 7px; right: 10px; margin: 0; color: var(--ed-muted); font-variant-numeric: tabular-nums; }
 .beeson-comments-pane .item.one:first-child:has(.tools) ~ .replies { right: 34px; }
@@ -454,7 +455,8 @@ class Pane {
     const head = make('div', 'head');
     const who = make('span', 'who', this.nameOf(i.author));
     who.dir = 'auto';
-    head.append(who, make('span', 'time', whenIn(i.time) + (i.edited ? ' (edited)' : '')));
+    const time = whenIn(i.time) + (i.edited ? ' (edited)' : '');
+    head.append(who, make('span', time.length > 'Yesterday'.length ? 'time long' : 'time', time));
     body.append(head);
     if (root) {
       const anchor = make('p', 'anchor', this.label(t, this.comments.places().get(t.id) ?? null));

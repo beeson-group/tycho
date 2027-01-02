@@ -700,7 +700,7 @@ for (const [width, height, mobile] of [[390, 844, true], [768, 1024, true], [128
     await click(ann, '.beeson-edit-note button.close');
     assert.equal(await ann.evaluate(`${NOTE} === null && ${C}.app.note === null`), true);
     await dropFiles(ann, [file(server, 'a', 'scan.tiff', Buffer.alloc(16))]);
-    await ann.waitFor(`(${SAID} ?? '').startsWith('scan.tiff')`);
+    await ann.waitFor(`(${SAID} ?? '').startsWith('.tiff files')`);
     assert.equal(await ann.evaluate(`document.querySelector('.beeson-session-action').getClientRects().length`), 0, 'the button of the closed message is beside the reason of another one');
     clean(ann, PROXIED);
   });

@@ -397,7 +397,7 @@ test('a change of index.html from outside over a text that Ann typed is told on 
     const span = document.querySelector('.beeson-session-toast span');
     const r = document.createRange();
     r.selectNodeContents(span);
-    return { lines: new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size, inside: box.left >= 0 && box.right <= innerWidth };
+    return { lines: Math.round(r.getBoundingClientRect().height / parseFloat(getComputedStyle(span).lineHeight)), inside: box.left >= 0 && box.right <= innerWidth };
   })()`;
   const { browser, server, pages: [ann, ben] } = await start(t, ['Ann', 'Ben']);
   const cy = await open(browser, sessionUrl(server.edit), { name: 'Cy', width: 390, height: 844, mobile: true });

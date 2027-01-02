@@ -80,7 +80,7 @@ test('an autosave keeps the reason of an error, and a closed message on a text p
   await page.waitFor(`window.BeesonEditor.status().message.includes('past the slide')`);
   await run('file.save');
   await saved();
-  await page.waitFor(`/^\\d+ texts? runs? past the slide/.test(${said})`);
+  await page.waitFor(`/^\\d+ elements? runs? past the slide/.test(${said})`);
   await click(page, '.beeson-edit-note button.close');
   for (const words of [401, 402]) {
     await write(words);

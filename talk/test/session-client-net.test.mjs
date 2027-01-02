@@ -1328,7 +1328,7 @@ test('an edit of this page that a live merge drops to keep the tags in order is 
   const moved = server.read();
   await ann.evaluate(`__net.clear() && __net.release('/.session/op')`);
   await ann.waitFor(`window.__toasts.length > 0`);
-  assert.deepEqual(await ann.evaluate('window.__toasts'), ['Your edit clashed with an edit of another person, and was dropped. It is kept under Set aside in History.']);
+  assert.deepEqual(await ann.evaluate('window.__toasts'), ['Someone else edited the same part, and your edits were not applied. Find them in History, under “Set aside”.']);
   assert.equal(await converge(server, [ann, ben]), moved);
   clean(ann);
   clean(ben);

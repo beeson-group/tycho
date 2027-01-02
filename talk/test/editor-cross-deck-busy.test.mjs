@@ -56,7 +56,7 @@ async function heldPaste(t, before = 'true', opened = OPEN) {
 test('the page is inert behind a dialog while the files are read, and one undo takes back the paste', async (t) => {
   const { a, b } = await heldPaste(t);
   assert.equal(await b.evaluate(`!!document.activeElement?.closest('${BUSY}[open]')`), true);
-  assert.equal(await b.evaluate(`document.querySelector('${BUSY} h3').textContent`), 'Copying the files of the paste…');
+  assert.equal(await b.evaluate(`document.querySelector('${BUSY} h3').textContent`), 'Copying the files of what you pasted…');
   await press(b, 'Backspace');
   await press(b, 'x');
   hold = false;

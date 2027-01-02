@@ -202,7 +202,7 @@ test('without the file pickers, a save is a download of the file with the edits'
   assert.equal(await page.evaluate('window.__blob.text()'), replaced('<h2>Show your steps one at a time</h2>', '<h2>Downloaded</h2>'));
   const after = await page.evaluate('window.BeesonEditor.status()');
   assert.equal(after.dirty, false);
-  assert.match(after.message, /^Saved a copy with 1 edit\. Replace test-deck\.html in \/.*, or set the browser to ask where to save each download/);
+  assert.match(after.message, /^Saved a copy with 1 edit\. Replace test-deck\.html in \/.* with it, or set your browser to ask where to save each download/);
   assert.deepEqual(page.errors, []);
 });
 

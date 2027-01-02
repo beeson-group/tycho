@@ -44,6 +44,7 @@ export class History {
   private readonly parts = new WeakMap<Entry, Entry[]>();
   private readonly typed = new WeakMap<Entry, { before: string; after: string }>();
   private readonly dead = new WeakSet<Entry>();
+  readonly refusal = REFUSED;
   private readonly alone: () => boolean;
   private readonly snapshot: (host: Element) => string;
   private readonly restore: (host: Element, content: string, place: number | null) => Promise<void>;
@@ -461,6 +462,23 @@ export class History {
       this.awaited = { move, done };
       setTimeout(done, LANDING);
     });
+  }
+
+  until(landed: Promise<unknown>): void {
+    this.landed = Promise.race([landed, new Promise((done) => setTimeout(done, LANDING))]).then(() => {});
+  }
+
+  typings(): () => void {
+    const kept = this.done.flatMap((e) => {
+      const state = this.typed.get(e);
+      return state && !this.dead.has(e) ? [{ e, state, was: { ...state } }] : [];
+    });
+    return () => {
+      for (const { e, state, was } of kept) {
+        Object.assign(state, was);
+        this.dead.delete(e);
+      }
+    };
   }
 
   clear(): void {

@@ -156,6 +156,15 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
     if (at?.el) figuresApi().preview?.(at.name, null);
     close();
   };
+  async function applied(name: string, before: string, after: string): Promise<void> {
+    const write = (from: string, to: string) => async () => {
+      const answer = await post(host.link()!, 'source', { name, source: to, base: from });
+      if (answer.status === 409) throw app.history.refusal;
+      if (answer.status !== 200) throw failure(answer);
+      figuresApi().preview?.(name, null);
+    };
+    await app.history.transact('Edit Source…', () => app.history.push({ label: 'Edit Source…', undo: write(after, before), redo: write(before, after) }));
+  }
   async function apply(): Promise<void> {
     const link = host.link();
     if (!at || !link) return;
@@ -187,7 +196,9 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
         if (!listening) link.on(settle);
         listening = true;
       }
+      const was = theirs === undefined ? opened.base : theirs;
       close();
+      if (was !== null && was !== source) await applied(opened.name, was, source);
     } catch (e) {
       said.textContent = e instanceof Error ? e.message : String(e);
     } finally {

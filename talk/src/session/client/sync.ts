@@ -1,5 +1,6 @@
 import type { AppliedOp, Newer, OpAnswer, OpPost, Patch, Token, Version } from '../protocol.ts';
-import { Replica, type Side } from '../replica.ts';
+import { apply } from '../patch.ts';
+import { Replica, type Sent, type Side } from '../replica.ts';
 
 export type Whole = { text: string; v: Version; past?: Version[]; apart?: true };
 
@@ -8,8 +9,20 @@ export class Sync {
   private lost = false;
   private applied: number | undefined;
 
-  constructor(client: string, text: string, v: Version) {
+  constructor(client: string, text: string, v: Version, accepted?: Sent) {
     this.replica = new Replica(client, text, v);
+    if (!accepted) return;
+    this.replica.resume(accepted);
+    this.applied = accepted.seq;
+  }
+
+  get sent(): Sent | undefined {
+    return this.replica.sent;
+  }
+
+  get agreed(): string {
+    const { base, sent } = this.replica;
+    return sent && this.applied !== undefined && sent.seq <= this.applied ? apply(base, sent.patches) : base;
   }
 
   get lineage(): Version[] {
@@ -40,6 +53,10 @@ export class Sync {
     return this.replica.base;
   }
 
+  get sum(): string {
+    return this.replica.sum;
+  }
+
   get mine(): string {
     return this.replica.mine;
   }
@@ -66,6 +83,7 @@ export class Sync {
 
   outgoing(token: Token, held?: (text: string) => string[]): OpPost | null {
     const op = this.replica.outgoing(held);
+    if (op) this.applied = undefined;
     return op && { ...op, token };
   }
 
@@ -73,8 +91,12 @@ export class Sync {
     this.replica.answer(post, answer);
   }
 
-  receive(ops: AppliedOp[], dropped?: Patch[]): string | null {
-    return this.replica.receiveAll(ops, dropped);
+  receive(ops: AppliedOp[], dropped?: Patch[], check = true): string | null {
+    return this.replica.receiveAll(ops, dropped, check);
+  }
+
+  distrust(): void {
+    this.replica.needsResync = true;
   }
 
   resync({ text, v, past }: Whole, wins?: Side): string | null {

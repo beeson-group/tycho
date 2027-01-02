@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, press, render, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, panes, press, render, saveAndReopen, type } from './helpers/editor.mjs';
 
 const EQUATIONS = 3;
 const DISPLAY = String.raw`\[\ddot x - \class{coriolis}{2\dot y} = -\frac{\partial \class{potential}{\tilde U}}{\partial x},\qquad \ddot y + \class{coriolis}{2\dot x} = -\frac{\partial \class{potential}{\tilde U}}{\partial y},\]`;
@@ -75,7 +75,7 @@ async function selectDisplay(page) {
   await sleep(300);
   await press(page, 'Escape');
   await sleep(300);
-  assert.equal(await page.evaluate(`document.querySelector('${FORMAT} .ed-panes')?.dataset.pane`), 'formula');
+  assert.equal((await panes(page))[0], 'formula');
 }
 
 const selectInField = (page, part) =>
@@ -197,9 +197,9 @@ for (const platform of ['mac', 'other']) {
     t.after(() => page.close?.());
     await selectDisplay(page);
     await selectInField(page, String.raw`\ddot y`);
-    await clickText(page, await center(page, `${FORMAT} .ed-tones button[aria-label="Violet"]`));
+    await clickText(page, await center(page, `${FORMAT} .ed-symbol .ed-swatches button[aria-label="Violet"]`));
     await chooseStep(page, 'Step 4');
-    await click(page, await center(page, `${FORMAT} button[data-command="math.color"]`));
+    await click(page, await center(page, `${FORMAT} .ed-btn[data-command="math.color"]`));
     await sleep(600);
     await byteExact(page, [
       [DISPLAY, DISPLAY.replace(String.raw`\ddot y`, String.raw`\class{y}{\ddot y}`)],
@@ -220,9 +220,9 @@ for (const platform of ['mac', 'other']) {
     t.after(() => page.close?.());
     await selectDisplay(page);
     await selectInField(page, String.raw`\ddot x`);
-    await clickText(page, await center(page, `${FORMAT} .ed-tones button[aria-label="Blue"]`));
+    await clickText(page, await center(page, `${FORMAT} .ed-symbol .ed-swatches button[aria-label="Blue"]`));
     await chooseStep(page, 'Step 2');
-    await click(page, await center(page, `${FORMAT} button[data-command="math.color"]`));
+    await click(page, await center(page, `${FORMAT} .ed-btn[data-command="math.color"]`));
     await sleep(600);
     await byteExact(page, [
       [DISPLAY, DISPLAY.replace(String.raw`\ddot x`, String.raw`\class{x}{\ddot x}`)],

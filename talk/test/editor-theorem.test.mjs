@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { kindsOf } from '../src/kinds.ts';
-import { byteExact, click, clickText, drag, press, render, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, press, render, saveAndReopen, showPane, type } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/tex/index.html';
 const SOURCE = readFileSync(DECK, 'utf8');
@@ -190,12 +190,10 @@ async function pane(page, selector) {
   await settle(page);
   if (!(await page.evaluate(`window.BeesonEditor.state('shell.format').checked`))) await exec(page, 'shell.format');
   await sleep(150);
-  const tabs = await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].map((b) => b.textContent)`);
-  if (tabs.length) await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].find((b) => b.textContent === 'Text').click()`);
-  await sleep(100);
+  await showPane(page, 'text');
 }
 const theoremSection = (page) => page.evaluate(`(() => {
-  const s = [...document.querySelectorAll('${PANEL} .ed-sec')].find((x) => x.querySelector(':scope > h5')?.textContent === 'Theorem');
+  const s = document.querySelector('${PANEL} [data-pane="text"] > :has([aria-label="Kind"])');
   if (!s) return null;
   const warning = s.querySelector('.ed-warn');
   return { kind: s.querySelector('[aria-label="Kind"]')?.textContent.trim(), name: s.querySelector('input[name="theorem-name"]')?.value, warning: getComputedStyle(warning).visibility === 'visible' ? warning.title : null };
@@ -211,7 +209,7 @@ async function setName(page, value) {
   await settle(page);
 }
 
-test('the section Theorem of the Text pane sets the kind and the name of a theorem, each undone, with the heads shown again', async (t) => {
+test('the rows Kind and Name of the Text pane sets the kind and the name of a theorem, each undone, with the heads shown again', async (t) => {
   const page = await open();
   t.after(() => page.close?.());
   await show(page, 'Theorems');

@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import { textProblems } from '../src/editor/model/scope.ts';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, frames, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { click, frames, panes, press, saveAndReopen, type } from './helpers/editor.mjs';
 import { clickRow, pickStep, ROW, rowMenu, stepRows } from './helpers/steps.mjs';
 
 const PLATFORMS = ['mac', 'other'];
@@ -38,11 +38,11 @@ function sameText(actual, expected, message = 'the text differs') {
 const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
 const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})).then(() => true)`);
 
-async function startPreview(page, { id = 'steps.preview', before = '' } = {}) {
+async function startPreview(page, { step = 0, before = '' } = {}) {
   const state = await page.evaluate(`(() => {
     ${before}
-    const command = window.BeesonEditor.state(${js(id)});
-    window.BeesonEditor.exec(${js(id)});
+    const command = window.BeesonEditor.state('preview.steps');
+    window.BeesonEditor.exec('preview.steps', { step: ${step} });
     return { started: document.documentElement.classList.contains('beeson-previewing'), command, fragments: document.querySelectorAll('.reveal section.present .fragment').length };
   })()`);
   assert.ok(state.started, `the command did not start the preview: ${JSON.stringify(state)}`);
@@ -111,7 +111,7 @@ async function selectVideo(page) {
   const sel = await page.evaluate(`(() => { const v = [...document.querySelectorAll('.reveal section.present video')].find((v) => v.getClientRects().length); return v.classList.contains('for-light') ? 'video.for-light' : v.classList.contains('for-dark') ? 'video.for-dark' : 'video'; })()`);
   await click(page, `.reveal section.present ${sel}`);
   await frames(page);
-  assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'video');
+  assert.deepEqual(await panes(page), ['video', 'arrange']);
 }
 
 async function saved(page, name) {
@@ -191,20 +191,20 @@ for (const platform of PLATFORMS) {
     await saved(page, `r37-1-${++saves}.html`);
   });
 
-  if (platform === 'other') test(`${platform}: Start on a click of the Video pane sets the effect Play of a video without a pair, and dims Play while the slide is shown`, async (t) => {
+  if (platform === 'other') test(`${platform}: Start on a click of the Video pane sets the effect Play of a video without a pair, and dims Autoplay`, async (t) => {
     const page = await open(t, platform, { pane: 'format' });
     const source = page.source;
     await selectVideo(page);
     const list = await checks(page);
     const at = list.findIndex((c) => c.command === 'figure.autoplay');
-    assert.deepEqual(list[at], { command: 'figure.autoplay', text: 'Play while the slide is shown', checked: true, disabled: false });
+    assert.deepEqual(list[at], { command: 'figure.autoplay', text: 'Autoplay', checked: true, disabled: false });
     assert.deepEqual(list[at + 1], { command: 'figure.startOnClick', text: 'Start on a click', checked: false, disabled: false });
 
     await toggle(page, 'figure.startOnClick');
     const played = source.replace(CLIP, clip(' class="fragment play" data-fragment-index="3"'));
     sameText(await rendered(page), played);
     assert.equal((await checkOf(page, 'figure.startOnClick')).checked, true);
-    assert.deepEqual(await checkOf(page, 'figure.autoplay'), { command: 'figure.autoplay', text: 'Play while the slide is shown', checked: false, disabled: true });
+    assert.deepEqual(await checkOf(page, 'figure.autoplay'), { command: 'figure.autoplay', text: 'Autoplay', checked: false, disabled: true });
     assert.equal(await undoLabel(page), 'Undo Start on a Click');
     await undoRedo(page, platform, source, played);
     assert.equal((await checkOf(page, 'figure.startOnClick')).checked, true);
@@ -213,7 +213,7 @@ for (const platform of PLATFORMS) {
     const faded = source.replace(CLIP, clip(' class="fragment" data-fragment-index="3"'));
     sameText(await rendered(page), faded);
     assert.equal((await checkOf(page, 'figure.startOnClick')).checked, false);
-    assert.deepEqual(await checkOf(page, 'figure.autoplay'), { command: 'figure.autoplay', text: 'Play while the slide is shown', checked: false, disabled: false });
+    assert.deepEqual(await checkOf(page, 'figure.autoplay'), { command: 'figure.autoplay', text: 'Autoplay', checked: false, disabled: false });
     await undoRedo(page, platform, played, faded);
     await saved(page, `r37-1-${++saves}.html`);
   });
@@ -223,7 +223,7 @@ for (const platform of PLATFORMS) {
     const source = page.source;
     await selectVideo(page);
     assert.equal((await checkOf(page, 'figure.startOnClick')).checked, true);
-    assert.deepEqual(await checkOf(page, 'figure.autoplay'), { command: 'figure.autoplay', text: 'Play while the slide is shown', checked: false, disabled: true });
+    assert.deepEqual(await checkOf(page, 'figure.autoplay'), { command: 'figure.autoplay', text: 'Autoplay', checked: false, disabled: true });
     await toggle(page, 'figure.startOnClick');
     const faded = withPair(source, pairOf(' fragment" data-fragment-index="1'));
     sameText(await rendered(page), faded);
@@ -233,6 +233,13 @@ for (const platform of PLATFORMS) {
     sameText(await rendered(page), source);
     await undoRedo(page, platform, faded, source);
     await saved(page, `r37-1-${++saves}.html`);
+  });
+
+  if (platform === 'other') test(`${platform}: Play Steps of the menu bar stops a preview that the Steps column started`, async (t) => {
+    const page = await open(t, platform, { deck: 'test-deck.html', slide: CLICK_SLIDE });
+    await startPreview(page);
+    await exec(page, 'preview.steps');
+    assert.deepEqual(await page.evaluate(`[document.documentElement.classList.contains('beeson-previewing'), document.querySelectorAll('.beeson-edit-play').length]`), [false, 0]);
   });
 
   if (platform === 'other') test(`${platform}: a preview of the steps of slide 12 plays its video at its step and rewinds it at its end`, async (t) => {
@@ -323,25 +330,16 @@ for (const platform of PLATFORMS) {
     sameText(await rendered(page), source, 'an undo does not give the file before the drop');
   });
 
-  if (platform === 'other') test(`${platform}: the hint of the QR pane says "displayed without the logo" when a text is displayed without the logo`, async (t) => {
+  if (platform === 'other') test(`${platform}: a QR code whose text is too long for the logo is displayed without it`, async (t) => {
     const page = await open(t, platform, { slide: 2, pane: 'format' });
     const source = page.source;
     await click(page, '.reveal section.present .qr');
     await frames(page);
-    assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'qr');
+    assert.deepEqual(await panes(page), ['qr', 'arrange']);
     const FIELD = `${PANEL} textarea[name="qr"]`;
-    const hintOf = (p) => p.evaluate(`document.querySelector('${FIELD}').closest('.ed-field').querySelector('.ed-note').textContent`);
-    const retype = async (p, text) => {
-      await p.evaluate(`document.querySelector('${FIELD}').focus(); document.querySelector('${FIELD}').select(); true`);
-      await type(p, text);
-      await frames(p);
-    };
     const long = 'https://example.com/' + 'a'.repeat(1280);
-    await retype(page, long);
-    assert.equal(await hintOf(page), '1300 of 2331 bytes, displayed without the logo');
-    await retype(page, 'https://example.com/' + 'a'.repeat(1253));
-    assert.equal(await hintOf(page), '1273 of 2331 bytes');
-    await retype(page, long);
+    await page.evaluate(`document.querySelector('${FIELD}').focus(); document.querySelector('${FIELD}').select(); true`);
+    await type(page, long);
     await press(page, 'Enter');
     await page.evaluate('window.BeesonEditor.status()');
     await frames(page);
@@ -352,16 +350,11 @@ for (const platform of PLATFORMS) {
     await page.evaluate(`document.activeElement?.blur(); true`);
     await undoRedo(page, platform, source, edited);
     await saved(page, `r37-1-${++saves}.html`);
-
-    const plain = await open(t, platform, { deck: 'test/pages/qr-plain.html', pane: 'format' });
-    await click(plain, '.reveal section.present .qr');
-    await frames(plain);
-    await retype(plain, long);
-    assert.equal(await hintOf(plain), '1300 of 2331 bytes');
   });
 }
 
 const VIEWERS = 'test/pages/viewer-play.html';
+const AUTOPLAY = 'test/pages/viewer-autoplay.html';
 const scene = (attrs) => `<tycho-viewer theme="dark" kiosk id="play"${attrs}>`;
 const SCENE = scene(' class="figure-box fragment play" data-fragment-index="2"');
 const LATER = (n) => `<p class="fragment" data-fragment-index="${n}">A later step.</p>`;
@@ -371,7 +364,7 @@ const AFTER = (n) => `<p class="fragment" data-fragment-index="${n}">A paragraph
 async function selectScene(page) {
   await click(page, '.reveal section.present tycho-viewer');
   await frames(page);
-  assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane`), 'arrange');
+  assert.deepEqual(await panes(page), ['viewer', 'arrange']);
 }
 
 for (const platform of PLATFORMS) {
@@ -466,16 +459,52 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
+  if (platform === 'other') test(`${platform}: a viewer with data-autoplay keeps the attribute when Start on a click is checked and unchecked`, async (t) => {
+    const page = await open(t, platform, { deck: AUTOPLAY, slide: 1, pane: 'format' });
+    await selectScene(page);
+    await toggle(page, 'figure.startOnClick');
+    assert.equal((await checkOf(page, 'figure.startOnClick')).checked, true);
+    await toggle(page, 'figure.startOnClick');
+    sameText(await rendered(page), page.source);
+    assert.deepEqual(page.errors, []);
+  });
+
+  if (platform === 'other') test(`${platform}: a viewer with data-autoplay is at rest in the editor after a preview of the steps, as before it`, async (t) => {
+    const page = await open(t, platform, { deck: AUTOPLAY, slide: 1, motion: true });
+    const state = `({ playing: auto.playing, time: auto.time })`;
+    await page.waitFor('!!auto.state');
+    await sleep(500);
+    assert.deepEqual(await page.evaluate(state), { playing: false, time: 0 });
+    await page.evaluate('auto.seek(2)');
+    await startPreview(page);
+    await page.waitFor(`!document.documentElement.classList.contains('beeson-previewing')`, 20000);
+    await sleep(500);
+    assert.deepEqual(await page.evaluate(state), { playing: false, time: 2 });
+    assert.deepEqual(page.errors, []);
+  });
+
+  if (platform === 'other') test(`${platform}: the play button of the Steps pane is not shown beside the Slide Sorter`, async (t) => {
+    const page = await open(t, platform, { deck: VIEWERS });
+    const shown = () => page.evaluate(`document.querySelector('.beeson-edit-side .play').checkVisibility({ visibilityProperty: true })`);
+    assert.equal(await shown(), true);
+    for (const want of [false, true]) {
+      await exec(page, 'view.lightTable');
+      await frames(page);
+      assert.equal(await shown(), want);
+    }
+    assert.deepEqual(page.errors, []);
+  });
+
   if (platform === 'other') test(`${platform}: a preview from a step at which a viewer is shown, after another preview, plays the scene from its start`, async (t) => {
     const page = await open(t, platform, { deck: VIEWERS, motion: true });
     await page.waitFor(`!!document.getElementById('play').state`);
-    await exec(page, 'steps.preview');
+    await exec(page, 'preview.steps', { step: 0 });
     await page.waitFor(`!document.documentElement.classList.contains('beeson-previewing')`, 20000);
     await page.waitFor(`document.getElementById('play').playing && document.getElementById('play').time > 1.5`, 20000);
     await clickRow(page, 'A later step');
     await frames(page);
     await startPreview(page, {
-      id: 'steps.playFrom',
+      step: 2,
       before: `
       const html = document.documentElement;
       const v = document.getElementById('play');

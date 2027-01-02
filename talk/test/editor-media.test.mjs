@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { click, frames, press, render, state, undo } from './helpers/editor.mjs';
+import { click, frames, panes, press, render, state, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -180,16 +180,7 @@ async function choose(page, paths) {
   await page.send('DOM.setFileInputFiles', { files: paths, objectId: result.objectId });
 }
 
-async function tap(page, name) {
-  const at = await page.evaluate(`(() => {
-    const b = [...document.querySelectorAll('${PANEL} button')].find((b) => b.textContent.trim() === ${JSON.stringify(name)});
-    if (!b) return null;
-    const r = b.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-  assert.ok(at, `the inspector does not have a button ${name}`);
-  await click(page, at);
-}
+const warning = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-warn')].find((b) => getComputedStyle(b).visibility === 'visible')?.title ?? null`);
 
 const waitText = (page, text) => page.waitFor(`window.BeesonEditor.render().includes(${JSON.stringify(text)})`, 30000);
 
@@ -344,17 +335,18 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`${platform}: Replace… and Capture Poster of the inspector change the file of a figure`, async () => {
+  if (platform === 'other') test(`${platform}: Replace… and Capture Poster change the file of a figure`, async () => {
     const page = await mediaPage(platform, slideWith('<figure class="figure-box fragment"'));
     await click(page, await centerOf(page, '.reveal section.present figure.figure-box > img'));
     await frames(page);
-    assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane ?? null`), 'image');
+    assert.deepEqual(await panes(page), ['image', 'arrange']);
     const shown = (await shownFrom(page, '.reveal section.present figure.figure-box > img')).length;
     assert.equal(shown, 2);
     const dark = await page.evaluate(`getComputedStyle(document.querySelector('.reveal section.present figure.figure-box > img.for-dark')).display !== 'none'`);
     const old = dark ? DARK : LIGHT;
-    await tap(page, 'Replace…');
+    const replaced = exec(page, 'media.replace');
     await choose(page, [IMAGE]);
+    await replaced;
     await waitText(page, 'figures/figure-light-2.png');
     const after = page.source.replace(old, old.replace(/src="[^"]*"/, 'src="figures/figure-light-2.png"'));
     assert.equal(await render(page), after);
@@ -363,8 +355,7 @@ for (const platform of PLATFORMS) {
     assert.match((await shownFrom(page, `.reveal section.present figure.figure-box > img.${dark ? 'for-dark' : 'for-light'}`))[0], /^blob:/);
     await inScope(page);
     await frames(page);
-    const pane = await page.evaluate(`document.querySelector('${PANEL} .ed-well .name')?.textContent ?? null`);
-    assert.equal(pane, 'figure-light-2.png');
+    assert.equal(await warning(page), 'figure-light-2.png is kept in this browser until a save writes it into figures/ next to the deck.');
     const saved = await page.evaluate(SAVE_INTO(`replace-${platform}`));
     assert.equal(saved.text, after);
     assert.deepEqual(Object.keys(saved.files), ['figures/figure-light-2.png']);
@@ -375,8 +366,9 @@ for (const platform of PLATFORMS) {
     const base = await render(page);
     await click(page, await centerOf(page, '.reveal section.present .figure-box > video'));
     await frames(page);
-    assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane ?? null`), 'video');
-    await tap(page, 'Capture Poster');
+    assert.deepEqual(await panes(page), ['video', 'arrange']);
+    assert.equal(await warning(page), null);
+    await exec(page, 'media.poster');
     await waitText(page, 'poster="videos/clip-dark-2.png"');
     const captured = base.replace(CLIP, CLIP.replace('poster="../../videos/clip-dark.png"', 'poster="videos/clip-dark-2.png"'));
     assert.equal(await render(page), captured);

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
 import { editProblems, themeClasses } from '../src/editor/model/scope.ts';
 
 describe('Tab, Italic, and list styles on lists', () => {
@@ -542,38 +542,33 @@ describe('the chevron, ring, and dash of lists', () => {
       await roundTrip(page);
     });
 
-    if (platform === 'other') test(`the Text pane chooses the kind of a list in one selector (${platform})`, async (t) => {
+    if (platform === 'other') test(`the Text pane chooses the kind of a list by two icons, and a second press gives paragraphs (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
-      const textPane = async () => {
-        if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-        await page.waitFor(`!!document.querySelector('.beeson-edit-inspector .ed-tabs button')`);
-        const tab = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === 'Text'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-        await click(page, tab);
-        await settle(page);
-      };
       await caretIn(page, 'Bravo');
-      await textPane();
+      await showPane(page, 'text');
       const kinds = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector [role="group"][aria-label="List"] button')].map((b) => {
       const r = b.getBoundingClientRect();
-      return { id: b.dataset.command, text: b.textContent.trim(), pressed: b.getAttribute('aria-pressed'), height: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      return { id: b.dataset.command, name: b.getAttribute('aria-label'), pressed: b.getAttribute('aria-pressed'), height: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 };
     })`);
       const pressed = async () => (await kinds()).map((k) => k.pressed);
       const choose = async (n) => {
         await click(page, (await kinds())[n]);
         await settle(page);
       };
-      assert.deepEqual((await kinds()).map((k) => [k.id, k.text]), [['text.list.none', 'Paragraphs'], ['text.list.ul', 'Bullets'], ['text.list.ol', 'Numbers']]);
+      assert.deepEqual((await kinds()).map((k) => [k.id, k.name]), [['text.list.ul', 'Bullets'], ['text.list.ol', 'Numbers']]);
       assert.ok((await kinds()).every((k) => k.height >= 24), `a target is less than 24 px high: ${js(await kinds())}`);
-      assert.deepEqual(await pressed(), ['false', 'true', 'false']);
-      await choose(2);
+      assert.deepEqual(await pressed(), ['true', 'false']);
+      await choose(1);
       assert.equal(await render(page), page.source.replace('<ul>\n    <li>Alpha', '<ol>\n    <li>Alpha').replace('<li>Bravo</li>\n  </ul>', '<li>Bravo</li>\n  </ol>'));
       assert.equal(await undoLabel(page), 'Undo List Style');
-      assert.deepEqual(await pressed(), ['false', 'false', 'true']);
+      assert.deepEqual(await pressed(), ['false', 'true']);
       assert.ok(await page.evaluate(`!!getSelection().anchorNode?.parentElement?.closest('li')`), 'the caret left the text');
-      await choose(1);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(await pressed(), ['false', 'true', 'false']);
       await choose(0);
+      assert.equal(await render(page), page.source);
+      assert.deepEqual(await pressed(), ['true', 'false']);
+      await choose(0);
+      assert.equal((await state(page, 'text.list.none')).checked, true);
+      assert.deepEqual(await pressed(), ['false', 'false']);
       await roundTrip(page);
       assert.deepEqual(page.errors, []);
     });
@@ -586,7 +581,7 @@ describe('the chevron, ring, and dash of lists', () => {
       await settle(page);
       assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((el) => el.className)'), ['dots', 'dashes']);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-      const bullets = `[...document.querySelectorAll('.beeson-edit-inspector [role="group"][aria-label="List"] button')].find((b) => b.textContent.trim() === 'Bullets')`;
+      const bullets = `[...document.querySelectorAll('.beeson-edit-inspector [role="group"][aria-label="List"] button')].find((b) => b.getAttribute('aria-label') === 'Bullets')`;
       await page.waitFor(`${bullets}?.getAttribute('aria-pressed') === 'false'`);
       await click(page, await page.evaluate(`(() => { const r = ${bullets}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
       await settle(page);
@@ -595,18 +590,8 @@ describe('the chevron, ring, and dash of lists', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`Format > Text lists Arrows between Paragraphs and Numbers, and Numbers in a new text box is written once its text is typed (${platform})`, async (t) => {
+    if (platform === 'other') test(`Numbers in a new text box is written once its text is typed (${platform})`, async (t) => {
       const page = await load(t, platform, KINDS);
-      await caretIn(page, 'Bravo');
-      const text = await page.evaluate(`(() => {
-      const E = window.BeesonEditor;
-      const walk = (items) => items.flatMap((i) => i.rule ? [] : i.command ? [E.state(i.command).label] : walk(typeof i.items === 'function' ? i.items() : i.items));
-      const format = window.BeesonEditorShell.menuItems('Format');
-      const items = format.find((i) => i.label === 'Text').items;
-      return walk(typeof items === 'function' ? items() : items);
-    })()`);
-      const at = text.indexOf('Arrows');
-      assert.deepEqual(text.slice(at - 1, at + 2), ['Paragraphs', 'Arrows', 'Numbers']);
       await page.evaluate(`Reveal.slide(${DASHES})`);
       await frames(page);
       await exec(page, 'insert.text');
@@ -1054,14 +1039,6 @@ describe('Start at and starts of cut lists', () => {
 
   const starts = (page) => page.evaluate(`[...document.querySelectorAll('.reveal section.present > ol')].map((ol) => ol.start)`);
 
-  async function showTab(page, name) {
-    if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-    await frames(page);
-    const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === ${js(name)}); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    if (at) await click(page, at);
-    await frames(page);
-  }
-
   const START = '.beeson-edit-inspector input[name="Start at"]';
   const field = (page) => page.evaluate(`document.querySelector(${js(START)}).value`);
 
@@ -1076,7 +1053,7 @@ describe('Start at and starts of cut lists', () => {
     test(`the field Start at refuses a value that is not a whole number and keeps the value before (${platform})`, async (t) => {
       const page = await load(t, platform, LISTS, 0);
       await click(page, await pointOf(page, 'Bravo'));
-      await showTab(page, 'Text');
+      await showPane(page, 'text');
       await typeStart(page, '12');
       const twelve = await render(page);
       assert.equal(twelve, page.source.replace('<ol>', '<ol start="12">'));
@@ -1142,7 +1119,7 @@ describe('Start at and starts of cut lists', () => {
       const page = await load(t, platform, LISTS, 0);
       await cutAfterBravo(page);
       await click(page, await pointOf(page, 'Charlie'));
-      await showTab(page, 'Text');
+      await showPane(page, 'text');
       await typeStart(page, '10');
       assert.ok((await render(page)).includes('<ol start="10">\n    <li>Charlie'));
       await caretIn(page, 'Alpha');

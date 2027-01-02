@@ -62,12 +62,12 @@ function sentencesOf(pairs: { text: Element; fig: Element }[]): string[] {
 }
 
 const CSS = `
-html.beeson-editing .reveal .beeson-overflow { outline: 2px dashed var(--accent, #f80) !important; outline-offset: 6px; }
+html.beeson-editing .reveal .beeson-overflow { outline: 2px dashed var(--accent) !important; outline-offset: 6px; }
 `;
 
 export function install(app: App): void {
   injectStyle('overflow', CSS);
-  app.onRefresh(ALL, (flags) => {
+  app.onRefresh([...ALL, 'live'], (flags) => {
     if (flags.size === 1 && flags.has('selection')) return;
     const slide = app.current();
     const box = app.slides().getBoundingClientRect();

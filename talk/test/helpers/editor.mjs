@@ -4,6 +4,9 @@ import { deckSettled, deckUrl } from '../../scripts/chrome.mjs';
 
 const ready = 'window.BeesonEditor && window.BeesonEditor.ready.then(() => true)';
 
+export const LIVE_THUMBS = 'HTMLCanvasElement.prototype.toBlob = (done) => done(null);';
+export const PICTURED = `(() => { const pics = [...document.querySelectorAll('.beeson-edit-nav .row .pic')]; return pics.length > 0 && pics.every((pic) => pic.shadowRoot?.querySelector('.beeson-picture')) && !document.querySelector('.beeson-edit-nav [data-due]'); })()`;
+
 export const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 export const render = (page) => page.evaluate('window.BeesonEditor.render()');
 export const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
@@ -12,6 +15,29 @@ export const state = (page, id) => page.evaluate(`window.BeesonEditor.state(${JS
 export const places = (page, changed = '.ed-num') => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector *')]
   .filter((el) => !el.closest('${changed}') && !el.closest('svg') && el.getClientRects().length)
   .map((el) => { const r = el.getBoundingClientRect(); return [el.localName + '.' + el.className, r.left, r.top, r.width, r.height].join(' '); })`);
+
+export const VALUE = '.ed-drop .value, .ed-drop:not(:has(> .label))';
+
+export const withoutHover = (page) => page.evaluate(`matchMedia('(hover: none)').matches`);
+
+export async function choose(page, name, label) {
+  await click(page, `.beeson-edit-inspector .ed-drop [aria-label="${name}"]`);
+  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => (i.getAttribute('aria-label') ?? i.querySelector('.label').textContent) === ${JSON.stringify(label)}).click()`);
+  await frames(page);
+}
+
+export const panes = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector [data-pane]')].map((el) => el.dataset.pane)`);
+
+export async function showPane(page, kind) {
+  if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format').then(() => true)`);
+  await frames(page);
+  await page.evaluate(`(() => {
+    const pane = document.querySelector('.beeson-edit-inspector [data-pane="${kind}"]');
+    pane?.querySelector('.ed-fold[aria-expanded="false"]')?.click();
+    pane?.scrollIntoView({ block: 'nearest' });
+  })()`);
+  await frames(page);
+}
 
 const BITS = { Alt: 1, Ctrl: 2, Meta: 4, Shift: 8 };
 

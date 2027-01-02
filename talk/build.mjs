@@ -142,7 +142,7 @@ const history = await build({
   write: false,
   banner: { js: `/*! session-history.js ${version}, the History panel of the synchronous editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. */` },
 });
-writeApart(history, 'theme/session-history.js', { from: inputsOf(session), shared: ['src/editor/tokens.ts', 'src/session/protocol.ts', 'src/session/slides.ts', 'src/session/client/dom.ts', 'src/session/client/labels.ts', 'src/session/client/trusted.ts'], allowed: 'may share with theme/session.js only modules without state of their own, and takes the others from src/session/client/history.ts', write: false });
+writeApart(history, 'theme/session-history.js', { from: inputsOf(session), shared: ['src/editor/merge.ts', 'src/editor/tokens.ts', 'src/session/protocol.ts', 'src/session/slides.ts', 'src/session/client/dom.ts', 'src/session/client/labels.ts', 'src/session/client/trusted.ts'], allowed: 'may share with theme/session.js only modules without state of their own, and takes the others from src/session/client/history.ts', write: false });
 writeApart(history, 'theme/session-history.js', sessionToEditor);
 
 const files = await build({
@@ -155,6 +155,6 @@ const files = await build({
   write: false,
   banner: { js: `/*! session-files.js ${version}, the File Tree of the synchronous editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. The table icon is taken from Lucide, https://lucide.dev (ISC). */` },
 });
-const PURE = ['src/layout.mjs', 'src/shared-icons.ts', '../web/src/runtime/icons.ts'];
+const PURE = ['src/files/dropped.ts', 'src/layout.mjs', 'src/shared-icons.ts', '../web/src/runtime/icons.ts'];
 writeApart(files, 'theme/session-files.js', { from: inputsOf(session), shared: [...PURE, 'src/session/client/dom.ts'], allowed: 'may share with theme/session.js only modules without state of their own, and takes the others from src/session/client/files.ts', write: false });
 writeApart(files, 'theme/session-files.js', { ...sessionToEditor, shared: [...sessionToEditor.shared, ...PURE] });

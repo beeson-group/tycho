@@ -138,7 +138,7 @@ test('the address of the template deck cannot change its options, and its speake
 
 test('the landing page starts on its first slide when its stylesheet arrives after its script', { timeout: 120_000 }, async (t) => {
   const running = await boot(t);
-  const slow = createServer(async (req, res) => {
+  const answer = async (req, res) => {
     const file = await fetch(`${running.url}${req.url}`);
     const type = file.headers.get('content-type');
     if (type.startsWith('text/css')) await new Promise((done) => setTimeout(done, 300));
@@ -146,12 +146,12 @@ test('the landing page starts on its first slide when its stylesheet arrives aft
     const body = Buffer.from(await file.arrayBuffer());
     const late = (link) => `<script>document.head.append(document.createRange().createContextualFragment('${link}'))</script>`;
     res.end(type.startsWith('text/html') ? body.toString().replace(/<link rel="stylesheet"[^>]*>/, late) : body);
-  });
+  };
+  const slow = createServer((req, res) => answer(req, res).catch(() => res.destroy()));
   await new Promise((done) => slow.listen(0, '127.0.0.1', done));
   t.after(() => slow.close());
   const page = await open(t);
   await page.goto(`http://127.0.0.1:${slow.address().port}/`);
-  await page.waitFor(`document.querySelector('#scroll i').getBoundingClientRect().height > 0`);
   const start = `[document.querySelector('main').dataset.slide, document.querySelector('#number').value, document.querySelector('#engraving').width]`;
   await page.waitFor(`${start}[0] !== undefined`);
   assert.deepEqual(await page.evaluate(start), ['0', '01', 1440]);
@@ -171,43 +171,39 @@ test(
     await page.goto(`${running.url}/`);
     await page.waitFor(`!!document.querySelector('.theme-switch')`);
     await choose(2);
-    const turn = `(() => {
-    for (const step of document.querySelectorAll('#scroll i')) step.style.height = '500px';
-    scrollTo({ top: 0, behavior: 'instant' });
-    dispatchEvent(new Event('resize'));
-    return [scrollY, document.querySelector('main').dataset.slide];
-  })()`;
-    assert.deepEqual(await page.evaluate(turn), [1000, '2']);
-    await page.evaluate(`document.querySelectorAll('#scroll i').forEach((step) => step.removeAttribute('style')), dispatchEvent(new Event('resize'))`);
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 1440, deviceScaleFactor: 1, mobile: false });
+    await page.waitFor(`document.querySelector('#engraving').width === 900`);
+    assert.equal(await page.evaluate(SLIDE(2)), true);
 
-    await choose(1);
-    await page.waitFor(`!!document.querySelector('#math svg')`);
-    const box = `document.querySelector('#latex')`;
+    const box = `document.querySelector('#tex textarea')`;
+    await page.evaluate(`${box}.focus()`);
+    await page.waitFor(`document.querySelector('#latex').hasAttribute('data-complete') && !!document.querySelector('#equation svg')`);
     for (const [tex, tag] of [
       ['x\\label{a}', 'mi'],
       ['2\\label{a}', 'mn'],
     ]) {
-      await page.evaluate(`${box}.value = String.raw\`${tex}\`, ${box}.dispatchEvent(new Event('input')), true`);
+      await page.evaluate(`${box}.value = String.raw\`${tex}\`, ${box}.dispatchEvent(new Event('input', { bubbles: true })), true`);
       await page.waitFor(
-        `document.querySelectorAll('#math [data-mml-node=mi], #math [data-mml-node=mn]').length === 1 && !!document.querySelector('#math [data-mml-node=${tag}]')`,
+        `document.querySelectorAll('#equation [data-mml-node=mi], #equation [data-mml-node=mn]').length === 1 && !!document.querySelector('#equation [data-mml-node=${tag}]')`,
       );
       assert.equal(await page.evaluate(`${box}.hasAttribute('aria-invalid')`), false);
     }
 
-    await choose(3);
+    await choose(4);
     const deck = `document.querySelector('iframe').contentWindow`;
     await page.waitFor(`!!${deck}?.Reveal?.isReady?.()`, 30_000);
     assert.equal(await page.evaluate(`${deck}.document.documentElement.requestFullscreen().then(() => !${deck}.document.fullscreenElement)`), true);
     await page.evaluate(`document.querySelector('iframe').focus()`);
     assert.equal(await page.evaluate(`document.activeElement.tagName`), 'IFRAME');
     await choose(0);
-    assert.deepEqual(await page.evaluate(`[document.activeElement.tagName, getComputedStyle(document.querySelector('iframe')).display]`), ['BODY', 'none']);
+    assert.deepEqual(await page.evaluate(`[document.activeElement.tagName, document.querySelector('#template').inert]`), ['BODY', true]);
   },
 );
 
-test('every slide of the landing page works, and nothing moves when its values change', { timeout: 180_000 }, async (t) => {
+test('every slide of the landing page works, its diagram stays as it was left, and nothing moves when its values change', { timeout: 180_000 }, async (t) => {
   const running = await boot(t);
   const page = await open(t);
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await page.goto(`${running.url}/`);
   await page.waitFor(`!!document.querySelector('.theme-switch')`);
   await page.evaluate('document.fonts.ready.then(() => true)');
@@ -219,40 +215,100 @@ test('every slide of the landing page works, and nothing moves when its values c
     page.evaluate(
       `${JSON.stringify(queries)}.map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); })`,
     );
+  const mouse = (type, x, y) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: 1, clickCount: 1 });
 
   const mode = await page.evaluate('document.documentElement.dataset.theme');
-  const cover = ['#login', '.mark', '#next', '#number', '.theme-switch'];
+  const cover = ['#login', '.mark', '#next', '#number', '.theme-switch', '#present'];
   const before = await places(...cover);
   await page.evaluate(`document.querySelector('.theme-switch').click()`);
-  await page.waitFor(`document.documentElement.dataset.theme !== '${mode}'`);
+  await page.waitFor(`document.documentElement.dataset.theme !== '${mode}' && !document.getAnimations().length`);
   assert.deepEqual(await places(...cover), before);
 
-  await next(1);
-  await page.waitFor(`!!document.querySelector('#math svg') && document.querySelector('#sentence').textContent === 'Equal areas in equal times.'`);
-  const write = (tex) =>
-    page.evaluate(`(() => { const box = document.querySelector('#latex'); box.value = String.raw\`${tex}\`; box.dispatchEvent(new Event('input')); })()`);
-  const text = ['h2', '#claim', '#source'];
-  const still = await places(...text);
-  await write('A_1 = A_2');
-  await page.waitFor(`!!document.querySelector('#math [data-mml-node=msub]')`);
-  assert.deepEqual(await places(...text), still);
-  await write('\\unknowncmd{x}');
-  await page.waitFor(`document.querySelector('#latex').getAttribute('aria-invalid') === 'true'`);
-  await page.evaluate(`document.querySelector('#reset').click()`);
-  await page.waitFor(`!document.querySelector('#latex').hasAttribute('aria-invalid')`);
+  const [[x, y, width, height]] = await places('#word');
+  const from = [x + width / 2, y + height / 2];
+  await page.evaluate(`navigator.vibrate = (ms) => (window.vibrated = (window.vibrated ?? 0) + ms) > 0`);
+  await mouse('mousePressed', ...from);
+  await mouse('mouseMoved', from[0] + 90, from[1] + 70);
+  assert.deepEqual(await places('#word'), [[x + 90, y + 70, width, height]]);
+  await mouse('mouseMoved', from[0] + 6, from[1] - 5);
+  await mouse('mouseReleased', from[0] + 6, from[1] - 5);
+  assert.deepEqual(await places('#word', ...cover), [[x, y, width, height], ...before]);
+  assert.equal(await page.evaluate('window.vibrated'), 10);
 
-  await next(2);
-  const controls = ['#play', '#ecc', '#val', '#next', 'h2'];
+  await next(1);
+  const controls = ['#play', '#ecc', '#next', '#sources h2', '#html p'];
   const placed = await places(...controls);
-  for (const value of [0, 7, 75]) {
-    await page.evaluate(`(() => { const slider = document.querySelector('#ecc'); slider.value = ${value}; slider.dispatchEvent(new Event('input')); })()`);
-    assert.equal(await page.evaluate(`document.querySelector('#val').value`), (value / 100).toFixed(2));
+  const diagram = `(() => { const { orbit, eccentricity, view } = document.querySelector('#areas').dataset; return [orbit, Number(eccentricity), view]; })()`;
+  for (const value of [0, 0.0167, 0.07, 0.75, 0.3]) {
+    await page.evaluate(
+      `(() => { const slider = document.querySelector('#ecc'); slider.value = ${value}; slider.dispatchEvent(new Event('input', { bubbles: true })); })()`,
+    );
+    assert.deepEqual(await page.evaluate(diagram), ['moon', value, '2d']);
     assert.deepEqual(await places(...controls), placed);
   }
   await page.evaluate(`document.querySelector('#play').click()`);
   assert.deepEqual(await places(...controls), placed);
 
+  await next(2);
+  await page.waitFor(`!!document.querySelector('#equation svg')`);
+  const box = `document.querySelector('#tex textarea')`;
+  const write = (tex) => page.evaluate(`${box}.value = String.raw\`${tex}\`, ${box}.dispatchEvent(new Event('input', { bubbles: true })), true`);
+  const text = ['#sources h2', '#law', '#tex', '#next'];
+  const still = await places(...text);
+  await write('A_1 = A_2');
+  await page.waitFor(`!!document.querySelector('#equation [data-mml-node=msub]')`);
+  assert.deepEqual(await places(...text), still);
+  await write('\\unknowncmd{x}');
+  await page.waitFor(`${box}.getAttribute('aria-invalid') === 'true'`);
+  assert.deepEqual(await places(...text), still);
+  await write('x');
+  await page.waitFor(`!${box}.hasAttribute('aria-invalid')`);
+
+  const labels = () =>
+    page.evaluate(
+      `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done([...document.querySelectorAll('#areas i')].map((label) => label.style.transform)))))`,
+    );
+  const spin = async () => {
+    await mouse('mousePressed', 1150, 300);
+    for (const x of [1100, 900, 700]) await mouse('mouseMoved', x, 340);
+    await mouse('mouseReleased', 700, 340);
+    return labels();
+  };
+  const flat = await labels();
+  assert.deepEqual(await spin(), flat, 'a flat diagram does not turn');
+
   await next(3);
+  await page.waitFor(`document.querySelector('#lens').dataset.owner === 'you'`);
+  assert.deepEqual(await page.evaluate(diagram), ['earth', 0.3, '3d']);
+  await page.waitFor(`!!document.querySelector('iframe').contentWindow?.Reveal?.isReady?.()`, 30_000);
+  const solid = await labels();
+  assert.notDeepEqual(solid, flat);
+  assert.deepEqual(await spin(), solid, 'the diagram does not turn under the lens');
+  const title = `[...document.querySelectorAll('#lens textarea')].find((area) => area.value.startsWith('<h2>'))`;
+  const agents = ['#agents h2', '#together', '#next'];
+  const there = await places(...agents);
+  await page.evaluate(`${title}.value = ${title}.value.replace('agents', 'you'), ${title}.dispatchEvent(new Event('input', { bubbles: true })), true`);
+  assert.match(await page.evaluate(`document.querySelector('#agents h2').textContent`), /you$/);
+  assert.deepEqual(await places(...agents), there);
+  await page.evaluate(`document.querySelector('#prev').click()`);
+  await page.waitFor(`${SLIDE(2)} && !document.getAnimations().length`);
+  assert.deepEqual(await page.evaluate(diagram), ['earth', 0.3, '3d']);
+  await spin();
+  const prev = async (n) => {
+    await page.evaluate(`document.querySelector('#prev').click()`);
+    await page.waitFor(`${SLIDE(n)} && !document.getAnimations().length`);
+  };
+  await prev(1);
+  const turned = await labels();
+  assert.notDeepEqual(turned, solid, 'a drag turns the view');
+  await prev(0);
+  await next(1);
+  assert.deepEqual(await labels(), turned, 'the view is kept');
+  await next(2);
+  await next(3);
+  assert.deepEqual(await labels(), turned, 'the view is kept under the lens');
+
+  await next(4);
   const deck = `document.querySelector('iframe').contentWindow`;
   await page.waitFor(`!!${deck}?.Reveal?.isReady?.() && !document.querySelector('#forward').disabled`, 30_000);
   assert.equal(await page.evaluate(`document.querySelector('#back').disabled`), true);
@@ -272,4 +328,74 @@ test('every slide of the landing page works, and nothing moves when its values c
   const lost = `[window, ${deck}].flatMap((w) => w.performance.getEntriesByType('resource')).filter((r) => r.responseStatus >= 400 || !r.name.startsWith(location.origin)).map((r) => r.name)`;
   assert.deepEqual(await page.evaluate(lost), []);
   assert.deepEqual(page.errors, []);
+});
+
+test('the HTML under the lens is read while it is typed, and nothing but words, text styles, and labels is taken from it', { timeout: 60_000 }, async (t) => {
+  const running = await boot(t);
+  const page = await open(t);
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await page.goto(`${running.url}/`);
+  await page.evaluate(`document.querySelectorAll('nav button')[3].click()`);
+  await page.waitFor(`document.querySelector('#lens').dataset.owner === 'you'`);
+  const write = (label, text, shown) =>
+    page.evaluate(`(() => {
+      const box = document.querySelector('textarea[aria-label="${label}"]');
+      box.value = ${JSON.stringify(text)};
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      return ${shown};
+    })()`);
+  const title = `document.querySelector('#agents h2').innerHTML`;
+  for (const [text, shown] of [
+    ['<h2>One<br>two</h2>', 'One<br>two'],
+    ['<H2>One <em>two <b>three</em> four</h2> five', 'One <em>two <b>three</b></em> four'],
+    ['<h2>a < b &amp; c &lt; d', 'a &lt; b &amp; c &lt; d'],
+    ['<h2><img src=x onerror="lost = 1"><script>lost = 1</script><sup onclick="lost = 1">2</sup></h2>', 'lost = 1<sup>2</sup>'],
+    ['<h3>gone</h3>', 'lost = 1<sup>2</sup>'],
+  ])
+    assert.equal(await write('HTML of the title', text, title), shown, text);
+  const labels = `[...document.querySelectorAll('#areas i')].map((label) => label.className + ' ' + label.innerHTML).join()`;
+  const figure = '<figure data-orbit="moon" data-view="2d" data-eccentricity="0.3"><i class="violet">B<sub>1</sub></i><p>x</p><i class="orange">C</i></figure>';
+  assert.equal(await write('HTML of the diagram', figure, labels), 'violet B<sub>1</sub>,orange C');
+  assert.equal(await page.evaluate(`document.querySelector('#areas').dataset.orbit + document.querySelector('#areas').dataset.eccentricity`), 'moon0.3');
+  assert.equal(await page.evaluate(`typeof lost`), 'undefined');
+  assert.deepEqual(page.errors, []);
+});
+
+test('the Earth of the diagram has no line through its center when the canvas is painted on the processor', { timeout: 60_000 }, async (t) => {
+  const running = await boot(t);
+  const page = await open(t, { scale: 1.25 });
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  const source = `{
+    const open = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, options) { return open.call(this, kind, kind === '2d' ? { ...options, willReadFrequently: true } : options); };
+  }`;
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source });
+  await page.goto(`${running.url}/`);
+  await page.evaluate(`document.querySelectorAll('nav button')[3].click()`);
+  await page.waitFor(`document.querySelector('#areas').dataset.orbit === 'earth' && document.querySelector('#lens').dataset.owner === 'you'`);
+  const look = () =>
+    page.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
+      const canvas = document.querySelector('#areas canvas');
+      const { data, width, height } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      const at = (x, y, channel) => data[4 * (y * width + x) + channel];
+      const tint = (x, y) => at(x, y, 0) - at(x, y, 1);
+      const found = [];
+      for (let y = 1, rows = 0; y < height - 1; y++) {
+        let start = 0, from = 0, length = 0;
+        for (let x = 0; x < width; x++) {
+          if (at(x, y - 1, 3) < 255 || at(x, y, 3) < 255 || at(x, y + 1, 3) < 255) start = x + 1;
+          else if (x + 1 - start > length) [from, length] = [start, x + 1 - start];
+        }
+        if (length < 60) continue;
+        let sum = 0;
+        for (let x = from; x < from + length; x++) sum += tint(x, y) - (tint(x, y - 1) + tint(x, y + 1)) / 2;
+        if (!rows++ || Math.abs(sum / length) > 12) found.push(rows === 1 ? 'the Earth' : y);
+      }
+      done(found);
+    })))`);
+  while (!(await look()).length);
+  for (let height = 900; height < 908; height++) {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height, deviceScaleFactor: 1.25, mobile: false });
+    assert.deepEqual(await look(), ['the Earth'], `${height} px`);
+  }
 });

@@ -201,16 +201,18 @@ test('in the offline editor, the File Tree shows figures/logos/, and a logo repl
   }
   await page.waitFor(has('figures/logos/mark.svg'), 10_000);
 
-  await page.evaluate('window.confirm = () => true');
   const desk = join(server.root, 'mark.svg');
   writeFileSync(desk, svg(80));
   const at = await center(page, row('figures/logos'));
   for (const type of ['dragEnter', 'dragOver', 'drop']) await page.send('Input.dispatchDragEvent', { type, ...at, data: { items: [], files: [desk], dragOperationsMask: 1 } });
+  await page.waitFor(`document.querySelector('dialog[open] h3')?.textContent === 'Replace "mark.svg"?'`, 5000);
+  await new Promise((done) => setTimeout(done, 600));
+  await click(page, 'dialog[open] .danger');
   await until(() => readFileSync(file, 'utf8') === svg(80), 'the logo to be replaced');
   await page.waitFor(`${lockup}.includes('figures/logos/mark.svg') && ${lockup} !== ${js(first)}`, 10_000);
 
   await page.evaluate(`document.querySelector(${js(row('figures/logos/mark.svg'))}).focus()`);
-  await press(page, 'Delete');
+  for (const key of ['Delete', 'ArrowRight', 'Enter']) await press(page, key);
   await page.waitFor(`${lockup} === 'none'`, 10_000);
   assert.equal(existsSync(file), false);
   assert.equal(server.read(), deck);

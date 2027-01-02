@@ -6,20 +6,13 @@ import { frameOf, frameRect, lineAt, linePoints, movablesOf, onCanvas, snapBoxOf
 import { bendTo, gripOf, parseStroke, rebend, strokeText, withKind, type Ends, type Kind, type Point, type Stroke } from '../canvas/stroke.ts';
 import { LAYOUT_GUIDES, snapMove, snapPoint, type Box, type Targets } from '../canvas/snap.ts';
 import { angleOf, locked, placeOf, record, scrollOf, standIns, writePlace, type Place } from '../canvas/drag.ts';
+import { TONES } from '../text/inline.ts';
 import { toFront } from './order.ts';
 
 export { distance } from '../canvas/stroke.ts';
 export type { Ends, Point };
 export type Heads = 'none' | 'start' | 'end' | 'both';
 
-export const LINE_TONES: [string, string, string][] = [
-  ['text', 'Text', '--text'],
-  ['muted', 'Muted', '--muted'],
-  ['accent', 'Accent', '--accent'],
-  ['violet', 'Violet', '--violet'],
-  ['blue', 'Blue', '--blue'],
-  ['red', 'Red', '--red'],
-];
 export const HEADS: [Heads, string][] = [['none', 'No Arrowheads'], ['start', 'Arrowhead at Start'], ['end', 'Arrowhead at End'], ['both', 'Arrowheads at Both Ends']];
 export const KINDS: [Kind, string][] = [['straight', 'Straight'], ['curve', 'Curved'], ['elbow', 'Elbow']];
 export const WEIGHTS = [2, 3, 6, 8];
@@ -35,7 +28,7 @@ const CSS = `
 .beeson-line-end { position: fixed; width: 11px; height: 11px; margin: -7px 0 0 -7px; border-radius: 50%; border: 1px solid #444; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); pointer-events: auto; touch-action: none; cursor: crosshair; }
 .beeson-line-end.bend { background: #444; border-color: #fff; }
 .beeson-line-end.locked { border-color: #8a8a8a; background: #d9d9d9; pointer-events: none; }
-.beeson-line-draft { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; color: var(--ed-select, #7048e8); }
+.beeson-line-draft { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; color: var(--ed-select); }
 .beeson-line-draft > path { stroke: currentColor; stroke-width: 2; fill: none; }
 .beeson-line-draft marker { overflow: visible; }
 .beeson-line-draft marker path { fill: currentColor; }
@@ -106,7 +99,7 @@ export function headsOf(svg: Element): Heads {
 }
 
 export function toneOf(svg: Element): string {
-  return LINE_TONES.find(([t]) => svg.classList.contains(`tone-${t}`))?.[0] ?? 'text';
+  return Object.keys(TONES).find((t) => svg.classList.contains(`tone-${t}`)) ?? 'text';
 }
 
 export function selectedLines(app: App): Element[] {
@@ -446,7 +439,7 @@ export function install(app: App): void {
   }, true);
   app.listen('resize', draw);
   app.selection.listen(draw);
-  app.onRefresh(['content', 'selection', 'slide', 'layout'], draw);
+  app.onRefresh(['content', 'selection', 'slide', 'layout', 'live'], draw);
 
   const startDrawing = (heads: Heads, kind: Kind = 'straight') => async (a: App, arg?: unknown) => {
     const at = arg as { from?: Point; to?: Point } | undefined;
@@ -470,29 +463,26 @@ export function install(app: App): void {
   for (const [id, face] of [['insert.line', 'straight'], ['insert.arrow', 'arrow'], ['insert.curve', 'curve'], ['insert.elbow', 'elbow']]) setItemIcon(id, `line-${face}`);
 
   const some = (a: App) => ready(a) && selectedLines(a).length > 0;
-  const lineMenu = (group: string, order: number) => ({ bar: 'Format', group, order, submenu: 'Line' });
-  LINE_TONES.forEach(([tone, label], i) => {
+  Object.entries(TONES).forEach(([tone, label]) => {
     c.define({
       id: `line.tone.${tone}`,
       label,
-      menu: lineMenu('line-tone', 80 + i),
       enabled: some,
       checked: (a) => some(a) && selectedLines(a).every((svg) => toneOf(svg) === tone),
       undoable: true,
       undo: 'Line Color',
       run: (a) => {
         const classes: Record<string, boolean> = {};
-        for (const [t] of LINE_TONES) if (t !== 'text') classes[`tone-${t}`] = t === tone;
+        for (const t of Object.keys(TONES)) if (t !== 'text') classes[`tone-${t}`] = t === tone;
         for (const svg of selectedLines(a)) a.doc.setTag(svg, { classes }, 'line tone');
         a.invalidate('content');
       },
     });
   });
-  HEADS.forEach(([heads, label], i) => {
+  HEADS.forEach(([heads, label]) => {
     c.define({
       id: `line.heads.${heads}`,
       label,
-      menu: lineMenu('line-heads', 90 + i),
       enabled: some,
       checked: (a) => some(a) && selectedLines(a).every((svg) => headsOf(svg) === heads),
       undoable: true,
@@ -507,11 +497,10 @@ export function install(app: App): void {
       },
     });
   });
-  KINDS.forEach(([kind, label], i) => {
+  KINDS.forEach(([kind, label]) => {
     c.define({
       id: `line.kind.${kind}`,
       label,
-      menu: lineMenu('line-kind', 100 + i),
       enabled: (a) => some(a) && selectedLines(a).every((svg) => !!kindOf(svg)),
       checked: (a) => some(a) && selectedLines(a).every((svg) => kindOf(svg) === kind),
       run: (a) =>
@@ -535,11 +524,10 @@ export function install(app: App): void {
         }),
     });
   });
-  WEIGHTS.forEach((w, i) => {
+  WEIGHTS.forEach((w) => {
     c.define({
       id: `line.weight.${w}`,
       label: `${w} px`,
-      menu: lineMenu('line-weight', 110 + i),
       enabled: some,
       checked: (a) => some(a) && selectedLines(a).every((svg) => weightOf(svg) === w),
       undoable: true,
@@ -555,7 +543,6 @@ export function install(app: App): void {
   c.define({
     id: 'line.dashed',
     label: 'Dashed',
-    menu: lineMenu('line-dash', 120),
     enabled: some,
     checked: (a) => some(a) && selectedLines(a).every((svg) => svg.classList.contains('dashed')),
     undoable: true,

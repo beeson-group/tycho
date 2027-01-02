@@ -521,8 +521,8 @@ for (const name of Object.keys(SKIP)) {
     });
 
     test('a delay on a locked row stays as it is when another row is moved', { timeout: 60_000 }, async (t) => {
-      const page = await open(t);
-      await page.evaluate(`window.BeesonEditor.exec('steps.start', { el: document.querySelector('.reveal section.present li'), start: 'after' })`);
+      const text = SOURCE.replace('"1">Alpha', '"1" data-autoslide="500">Alpha');
+      const page = await open(t, 0, { text });
       await page.input.click(await at(page, ROW('Alpha words'), { x: 0.3 }));
       await page.evaluate(`window.BeesonEditor.exec('arrange.lock')`);
       const delayed = (steps) => stepped(steps).replace('"1">Alpha', '"1" data-autoslide="500" data-locked>Alpha');
@@ -666,11 +666,11 @@ for (const name of Object.keys(SKIP)) {
       assert.deepEqual(joined['row After the list'][0][2], before['row After the list'][0][2], 'the width of the row');
       await page.evaluate(`window.BeesonEditor.undo()`);
       await settle(page);
-      await page.evaluate(`(window.BeesonEditor.exec('steps.preview'), true)`);
+      await page.evaluate(`(window.BeesonEditor.exec('preview.steps', { step: 0 }), true)`);
       await page.waitFor(`!!document.querySelector('${COLUMN} .step.now')`);
       const playing = await page.evaluate(PLACES);
       assert.deepEqual(playing, before, 'while the steps play');
-      await page.evaluate(`window.BeesonEditor.exec('steps.preview')`);
+      await page.evaluate(`window.BeesonEditor.exec('preview.steps', { step: 0 })`);
       await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
       await settle(page);
       const tabs = await page.evaluate(`['first', 'last'].map((k) => { const r = document.querySelector('.beeson-edit-inspector .tabs button:' + k + '-child').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })`);

@@ -73,7 +73,7 @@ export function install(app: App): void {
     text: '',
     buttons: [
       { label: 'Keep mine', title: 'Write your version of these texts into the file', value: 'ours', primary: true },
-      { label: "Keep the file's", title: 'Drop your edits of these texts, and keep the version in the file', value: 'theirs' },
+      { label: "Keep the file's", title: 'Drop your edits of these texts, and keep the version in the file', value: 'theirs', danger: true },
       { label: 'Cancel', title: 'Go on editing without a save', value: 'cancel' },
     ],
     className: 'conflict',

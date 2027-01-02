@@ -284,7 +284,7 @@ test('a deck opened by itself and the slides of the speaker view are not covered
   const { talk, browser } = await chrome(t);
   const page = await browser.newPage({ width: 960, height: 600 });
   const release = talk.hold(PARTS['a TikZ figure']);
-  void page.goto(`${talk.show}#/2`);
+  const loaded = page.goto(`${talk.show}#/2`);
   await page.waitFor('!!window.Reveal?.isReady?.()');
   assert.deepEqual(await page.evaluate(COVER('window')), [false, '1']);
   await page.waitFor(`Reveal.getCurrentSlide().querySelector('h2').checkVisibility({ visibilityProperty: true })`);
@@ -293,4 +293,5 @@ test('a deck opened by itself and the slides of the speaker view are not covered
   await page.waitFor(`!!document.getElementById('receiver').contentWindow.Reveal?.isReady?.()`);
   assert.deepEqual(await page.evaluate(COVER(`document.getElementById('receiver').contentWindow`)), [false, '1']);
   release();
+  await loaded;
 });

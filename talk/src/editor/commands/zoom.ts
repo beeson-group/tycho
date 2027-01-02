@@ -44,9 +44,4 @@ export function install(app: App): void {
     menu: menu('step', 24),
     run: (a) => void (inNotes(a, -1) || a.stage.zoomOut()),
   });
-  const notes = (id: string, label: string, order: number, way: 1 | -1 | 0) =>
-    c.define({ id, label, menu: menu('notes', order), enabled: (a) => a.notes.shown(), run: (a) => a.notes.zoomText(way) });
-  notes('notes.zoomIn', 'Bigger Notes Text', 30, 1);
-  notes('notes.zoomOut', 'Smaller Notes Text', 31, -1);
-  notes('notes.zoomReset', 'Notes Text at 100%', 32, 0);
 }

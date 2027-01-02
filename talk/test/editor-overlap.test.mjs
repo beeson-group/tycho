@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { arrange } from '../src/editor/commands/layout.ts';
-import { center, clickText, drag, frames, press, render, saveAndReopen } from './helpers/editor.mjs';
+import { clickText, drag, frames, panes, press, render, saveAndReopen } from './helpers/editor.mjs';
 
 describe('a text over a figure after Change Layout', () => {
   const DECK = 'test-deck.html';
@@ -84,7 +84,6 @@ describe('a text over a figure after Change Layout', () => {
   }
 
   const waitText = (page, text) => page.waitFor(`window.BeesonEditor.render().includes(${js(text)})`, 30000);
-  const tabs = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].map((t) => t.textContent.trim())`);
 
   async function saveInto(page, folder) {
     const saved = await page.evaluate(`(async () => {
@@ -150,7 +149,7 @@ describe('a text over a figure after Change Layout', () => {
         await frames(page);
         const before = await render(page);
         assert.match(before, /<img src="figures\/figure-dark-2.png" class="for-dark"/);
-        assert.ok((await tabs(page)).includes('Image'), `the inspector shows only ${await tabs(page)}`);
+        assert.deepEqual(await panes(page), ['image', 'arrange']);
         const replace = await page.evaluate(`window.BeesonEditor.state('media.replace')`);
         assert.equal(replace.enabled, true);
         assert.match(replace.label, /Light Mode/);
@@ -428,22 +427,18 @@ describe('empty captions and the report of a table', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the button of the well names the choice of the twin of a picture hidden by its mode (${platform})`, async (t) => {
+    test(`Replace Image… names the choice of the twin of a picture hidden by its mode (${platform})`, async (t) => {
       const page = await load(t, platform, STEPS, '&theme=light');
       const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
       await choose(page, [DARK_FILE]);
       await insert;
       await page.waitFor(`window.BeesonEditor.render().includes('figures/figure-dark-2.png')`, 30000);
       await frames(page);
-      const label = () => page.evaluate(`(() => { const b = document.querySelector('.beeson-edit-inspector .ed-well .ed-btn'); return b ? { text: b.textContent.trim(), title: b.title } : null; })()`);
-      assert.equal((await label())?.text, 'Replace…');
+      const label = () => page.evaluate(`window.BeesonEditor.state('media.replace').label`);
+      assert.equal(await label(), 'Replace Image…');
       await exec(page, 'figure.mode.dark');
       await frames(page);
-      const state = await page.evaluate(`window.BeesonEditor.state('media.replace')`);
-      assert.equal(state.label, 'Choose Image for Light Mode…');
-      const b = await label();
-      assert.equal(b?.text, 'Choose for Light Mode…', `the button reads ${js(b)}`);
-      assert.equal(b.title, state.label);
+      assert.equal(await label(), 'Choose Image for Light Mode…');
       assert.deepEqual(page.errors, []);
     });
 

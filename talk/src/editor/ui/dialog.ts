@@ -2,7 +2,7 @@ import type { App } from '../app.ts';
 import { injectStyle, make } from './dom.ts';
 import { icon } from './icons.ts';
 
-export type DialogButton = { label: string; value: string; title?: string; primary?: boolean };
+export type DialogButton = { label: string; value: string; title?: string; primary?: boolean; danger?: boolean };
 export type DialogOptions = { title: string; text?: string; body?: HTMLElement; buttons: DialogButton[]; className?: string; dismissable?: boolean; stay?: string[]; onButton?: (value: string) => void };
 
 const CSS = `
@@ -18,7 +18,8 @@ dialog.beeson-edit-dialog[open]::backdrop { animation: beeson-scrim-in 160ms eas
   dialog.beeson-edit-dialog { --sheet: #313133; --sheet-line: rgba(255, 255, 255, 0.16); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6), 0 0 0 0.5px rgba(0, 0, 0, 0.8); }
   dialog.beeson-edit-dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 }
-dialog.beeson-edit-dialog h3 { margin: 0 0 6px; font: 600 14px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; }
+dialog.beeson-edit-dialog h3 { overflow-wrap: break-word; margin: 0 0 6px; font: 600 14px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; }
+dialog.beeson-edit-dialog h3:has(+ .row) { margin-bottom: 12px; }
 dialog.beeson-edit-dialog p { margin: 0 0 16px; color: var(--ed-muted); }
 dialog.beeson-edit-dialog ul { margin: 0 0 16px; padding-left: 18px; max-height: 50vh; overflow-y: auto; color: var(--ed-muted); }
 dialog.beeson-edit-dialog code { font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--ed-text); word-break: break-all; }
@@ -26,6 +27,7 @@ dialog.beeson-edit-dialog .row { display: flex; flex-wrap: wrap; justify-content
 dialog.beeson-edit-dialog .row button { font: inherit; min-width: 72px; padding: 4px 14px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); cursor: default; white-space: nowrap; box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.12); }
 dialog.beeson-edit-dialog .row button:hover { filter: brightness(0.97); }
 dialog.beeson-edit-dialog .row button.primary { border-color: transparent; background: var(--ed-ink); color: var(--ed-on-ink); }
+dialog.beeson-edit-dialog .row button.danger { color: var(--ed-error); }
 dialog.beeson-edit-dialog .row button:is(:disabled, [aria-disabled="true"]) { opacity: 0.4; }
 dialog.beeson-edit-dialog .row button[hidden] { display: none; }
 dialog.beeson-edit-dialog button:focus-visible { outline: 3px solid var(--ed-focus); outline-offset: 1px; }
@@ -56,6 +58,7 @@ dialog.beeson-edit-dialog .status { width: 0; min-width: 100%; height: 1.4em; ma
 const FOCUSABLE = 'button:not([disabled]):not([hidden]):not([tabindex="-1"]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]):not([hidden]), .cm-content, [tabindex]:not([tabindex="-1"])';
 
 let returnPressesDefault = false;
+const onDanger = (ev: Event) => ev.target instanceof HTMLButtonElement && ev.target.classList.contains('danger');
 
 export function trapTab(root: HTMLElement, ev: KeyboardEvent): void {
   const list = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0 || el === document.activeElement);
@@ -104,12 +107,13 @@ export class Dialog {
         ev.preventDefault();
         if (options.dismissable !== false) this.close(null);
       } else if (ev.key === 'Tab') trapTab(this.el, ev);
-      else if (ev.key === 'Enter' && !ev.isComposing && (returnPressesDefault || ev.target instanceof HTMLInputElement)) {
-        const primary = this.row.querySelector<HTMLButtonElement>('button.primary:not(:disabled)');
-        if (!primary && !(returnPressesDefault && ev.target instanceof HTMLButtonElement)) return;
+      else if (ev.key === 'Enter' && !ev.isComposing && (returnPressesDefault || ev.target instanceof HTMLInputElement || onDanger(ev))) {
+        const cancel = this.row.querySelector('button.danger') ? this.buttons.get('cancel') : undefined;
+        const main = cancel ?? this.row.querySelector<HTMLButtonElement>('button.primary:not(:disabled)');
+        if (!main && !onDanger(ev) && !(returnPressesDefault && ev.target instanceof HTMLButtonElement)) return;
         ev.preventDefault();
         ev.stopPropagation();
-        primary?.click();
+        main?.click();
       }
       else if ((ev.key === 'Enter' || ev.key === ' ') && ev.target instanceof HTMLButtonElement) ev.stopPropagation();
     });
@@ -119,7 +123,7 @@ export class Dialog {
   setButtons(buttons: DialogButton[]): void {
     this.buttons.clear();
     this.row.replaceChildren(...buttons.map((b) => {
-      const el = make('button', b.primary ? 'primary' : '', b.label);
+      const el = make('button', b.danger ? 'danger' : b.primary ? 'primary' : '', b.label);
       el.type = 'button';
       el.value = b.value;
       if (b.title) el.title = b.title;

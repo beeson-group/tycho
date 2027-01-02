@@ -5,7 +5,7 @@ import { display } from '../keymap.ts';
 import { button, injectStyle, make } from '../ui/dom.ts';
 import { trapTab } from '../ui/dialog.ts';
 import { menuItems, type MenuItem } from '../ui/menu.ts';
-import { MENUS } from './menubar.ts';
+import { MENUS } from './menu-data.ts';
 
 const CSS = `
 .beeson-edit-keys { width: min(980px, calc(100vw - 32px)); max-height: calc(100vh - 32px); box-sizing: border-box; padding: 0; border: 1px solid var(--ed-line, #555); border-radius: 10px; background: var(--ed-panel, #f6f6f6); color: var(--ed-text, #1d1d1f); font: 12px/1.4 var(--ed-font, system-ui, sans-serif); box-shadow: 0 16px 48px rgba(0, 0, 0, 0.35); }
@@ -15,7 +15,7 @@ const CSS = `
 .beeson-edit-keys .head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid var(--ed-line, #555); }
 .beeson-edit-keys h2 { margin: 0; font: 600 14px/1.4 var(--ed-font, system-ui, sans-serif); }
 .beeson-edit-keys .head button { font: inherit; padding: 2px 12px; border: 1px solid var(--ed-line, #555); border-radius: 6px; background: var(--ed-segment, transparent); color: inherit; cursor: default; }
-.beeson-edit-keys .head button:focus-visible { outline: 2px solid var(--ed-select, #8a2be2); outline-offset: 1px; }
+.beeson-edit-keys .head button:focus-visible { outline: 2px solid var(--ed-select); outline-offset: 1px; }
 .beeson-edit-keys .body { display: flex; gap: 28px; min-height: 0; padding: 10px 16px 14px; overflow: auto; }
 .beeson-edit-keys .column { flex: 1; min-width: 0; }
 .beeson-edit-keys section { margin-bottom: 10px; }

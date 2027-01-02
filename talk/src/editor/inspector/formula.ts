@@ -6,7 +6,7 @@ import { editing } from '../ui/code.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import type { MenuItem } from '../ui/menu.ts';
-import { dropdown, keepFocus, note, row, section, type Control, type Run } from './controls.ts';
+import { dropdown, group, keepFocus, row, rows, shownWhen, swatches, type Control, type Run } from './controls.ts';
 
 const CSS = `
 .beeson-edit-inspector .ed-tex { display: flex; flex-direction: column; gap: 8px; }
@@ -15,15 +15,18 @@ const CSS = `
 .beeson-edit-inspector .ed-tex .cm-editor { border-radius: 6px; box-shadow: inset 0 0 0 1px var(--ed-control-line); font-size: 12px; }
 .beeson-edit-inspector .ed-tex .cm-scroller { min-height: 84px; max-height: 40vh; overflow: auto; }
 .beeson-edit-inspector .ed-tex .cm-content { padding: 7px 4px; }
+.beeson-edit-inspector .ed-result { display: grid; box-sizing: border-box; }
+.beeson-edit-inspector .ed-result > * { grid-area: 1 / 1; }
+.beeson-edit-inspector .ed-result > .error { align-self: center; padding: 8px 12px; }
 .beeson-edit-inspector .ed-tex .preview { min-height: 44px; font-size: 20px; overflow: hidden; }
 .beeson-edit-inspector .ed-tex .preview svg { max-width: 100%; height: auto; }
 `;
 
 export const COLOR_CSS = `
-.beeson-edit-inspector .ed-tones { display: flex; gap: 10px; }
-.beeson-edit-inspector .ed-tones button { width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px var(--ed-edge); cursor: default; }
-.beeson-edit-inspector .ed-tones button[aria-pressed="true"] { outline: 2px solid var(--ed-select); outline-offset: 2px; }
-.beeson-edit-inspector .ed-colored { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.beeson-edit-inspector :is(.ed-step, .ed-symbol) .ed-swatches { gap: calc((100% - 168px) / 6); }
+.beeson-edit-inspector .ed-symbol .ed-swatches { justify-content: flex-start; }
+.beeson-edit-inspector .ed-symbol .ed-btn { flex: none; }
+.beeson-edit-inspector .ed-colored { display: flex; flex-direction: column; gap: 2px; min-height: 26px; margin: 0 -6px; padding: 0; list-style: none; }
 .beeson-edit-inspector .ed-colored li { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 0 4px 0 6px; border-radius: 6px; }
 .beeson-edit-inspector .ed-colored li:hover { background: var(--ed-hover); }
 .beeson-edit-inspector .ed-colored .dot { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px var(--ed-edge); }
@@ -31,6 +34,7 @@ export const COLOR_CSS = `
 .beeson-edit-inspector .ed-colored .at { color: var(--ed-muted); font-size: 11px; white-space: nowrap; }
 .beeson-edit-inspector .ed-colored button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--ed-muted); display: flex; align-items: center; justify-content: center; cursor: default; }
 .beeson-edit-inspector .ed-colored button:hover { background: var(--ed-pressed); color: var(--ed-text); }
+@media (hover: none) { .beeson-edit-inspector :is(.ed-colored, .ed-colored li) { min-height: 44px; } .beeson-edit-inspector .ed-colored button { width: 40px; height: 40px; } }
 `;
 
 const swatchOf = (app: App, tone: Tone): string => {
@@ -44,11 +48,20 @@ type Shared = { formula: () => Element | null; field: HTMLTextAreaElement | null
 
 function texPart(app: App, run: Run, shared: Shared): Control {
   const el = make('div', 'ed-tex beeson-tex');
-  const ed = texEditor({ display: () => !!displayOf(shared.formula()), label: 'TeX of the formula' });
+  const result = make('div', 'ed-result');
+  const ed = texEditor({
+    display: () => !!displayOf(shared.formula()),
+    label: 'TeX of the formula',
+    shown: () => {
+      const { height } = result.getBoundingClientRect();
+      if (height) result.style.minHeight = `${height}px`;
+    },
+  });
+  result.append(ed.preview, ed.message);
   const { field } = ed;
   field.name = 'tex';
   shared.field = field;
-  el.append(field, ed.preview, ed.message);
+  el.append(field, result);
   let shown = '';
   let target: Element | null = null;
   const commit = async () => {
@@ -90,30 +103,19 @@ let chosenTone: Tone = 'accent';
 let chosenStep: string | null = null;
 
 function colorPart(app: App, run: Run, shared: Shared): Control {
-  const el = make('div', 'ed-sec');
-  el.append(make('h5', '', 'Color at a Step'));
-  const tip = make('div', 'ed-note');
-  const tones = make('div', 'ed-tones');
-  tones.setAttribute('role', 'radiogroup');
-  tones.setAttribute('aria-label', 'Color of the symbol');
-  const toneButtons = TONES.map(([tone, label]) => {
-    const b = make('button');
-    b.type = 'button';
-    b.title = label;
-    b.setAttribute('role', 'radio');
-    b.setAttribute('aria-label', label);
-    keepFocus(b);
-    b.addEventListener('click', () => {
-      chosenTone = tone;
-      sync();
-    });
-    tones.append(b);
-    return { b, tone };
+  const tones = swatches(app, run, {
+    label: 'Color of the symbol',
+    tones: TONES,
+    command: () => 'math.color',
+    choose: (tone) => {
+      chosenTone = tone as Tone;
+      tones.sync();
+    },
+    pressed: () => (tone) => tone === chosenTone,
   });
   const apply = make('button', 'ed-btn', 'Color Symbol');
   apply.type = 'button';
   apply.dataset.command = 'math.color';
-  apply.style.flex = '0 0 auto';
   keepFocus(apply);
   const list = make('ul', 'ed-colored');
   list.setAttribute('aria-label', 'Colored symbols');
@@ -127,7 +129,6 @@ function colorPart(app: App, run: Run, shared: Shared): Control {
     choose: (o) => ((chosenStep = o?.label ?? null), sync()),
     enabled: () => options.length > 0,
   });
-  el.append(tip, tones, row([step, { el: apply, sync: () => {} }]).el, list);
   const selected = (): { start: number; end: number } | null => {
     const f = shared.field;
     if (!f || f.selectionStart === f.selectionEnd) return null;
@@ -142,24 +143,9 @@ function colorPart(app: App, run: Run, shared: Shared): Control {
     void run('math.color', { el: f, tex: shared.field.value, start: sel.start, end: sel.end, tone: chosenTone, step: o.step, ...(o.step === null ? { with: o.with } : {}) });
   });
 
-  const sync = () => {
+  const symbols = () => {
     const f = shared.formula();
-    options = f ? colorSteps(app, f) : [];
-    for (const { b, tone } of toneButtons) {
-      b.style.setProperty('--swatch', swatchOf(app, tone));
-      b.setAttribute('aria-checked', String(tone === chosenTone));
-      b.setAttribute('aria-pressed', String(tone === chosenTone));
-      b.disabled = !f;
-    }
-    const o = current();
-    step.sync();
-    const sel = selected();
-    apply.disabled = !f || !sel || !o;
-    tip.textContent = !f ? '' : !options.length
-      ? 'A symbol is colored at a step after its formula, and the slide does not have one. Give a sentence after the formula a step first.'
-      : sel ? `${toneName(chosenTone)} from ${o?.label.split(':')[0]} on.` : 'Select a symbol in the TeX, then choose its color and its step.';
     const colored = f ? coloredOf(app, f) : [];
-    list.hidden = !colored.length;
     list.replaceChildren(...colored.map((c) => {
       const li = coloredItem(app, c, c.step === null ? 'not colored' : `${toneName(c.tone ?? 'accent')}, Step ${c.step + 1}`, () => void run('math.uncolor', { el: f, name: c.name }), 'math.uncolor');
       li.querySelector('.sym')!.setAttribute('title', `\\class{${c.name}}{${c.body}}`);
@@ -172,9 +158,16 @@ function colorPart(app: App, run: Run, shared: Shared): Control {
       return li;
     }));
   };
+  const part = group(make('div', 'ed-symbol'), [tones, row([step, { el: apply, sync: () => {} }]), { el: list, sync: symbols }]);
+  const sync = () => {
+    const f = shared.formula();
+    options = f ? colorSteps(app, f) : [];
+    apply.disabled = !f || !selected() || !current();
+    part.sync();
+  };
   shared.changed.push(sync);
   sync();
-  return { el, sync };
+  return { el: part.el, sync };
 }
 
 type StepOptions = { label?: string; options(): ColorStep[]; current(): ColorStep | null; start?: string; empty?: string; choose(o: ColorStep | null): void; enabled(): boolean };
@@ -217,27 +210,14 @@ export function formulaPane(app: App, run: Run): Control[] {
   injectStyle('inspector-formula', CSS);
   injectStyle('inspector-color', COLOR_CSS);
   const shared: Shared = { formula: () => formulaOf(app), field: null, changed: [] };
-  const tex = texPart(app, run, shared);
-  const texSection = section('TeX', [tex]);
-  const syncTex = texSection.sync;
-  texSection.sync = () => {
-    const f = shared.formula();
-    texSection.el.style.display = f && sheetTarget() === f ? 'none' : '';
-    syncTex();
-  };
-  texSection.sync();
-  return [
-    texSection,
-    colorPart(app, run, shared),
-    section(null, [row([note(() => (app.platform === 'mac' ? 'Press ⌥⌘E to put an inline formula at the caret of a text.' : 'Press Alt+= to put an inline formula at the caret of a text.'))])]),
-  ];
+  return [rows([shownWhen(texPart(app, run, shared), () => !shared.formula() || sheetTarget() !== shared.formula()), colorPart(app, run, shared)])];
 }
 
-export function formulaView(app: App): { tabs: ('formula' | 'text' | 'arrange')[]; items: Element[] } | null {
+export function formulaView(app: App): { panes: ('formula' | 'text' | 'arrange')[]; items: Element[] } | null {
   const f = formulaOf(app);
   if (!f) return null;
   const display = displayOf(f);
-  if (display) return { tabs: ['formula', 'arrange'], items: [display] };
+  if (display) return { panes: ['formula', 'arrange'], items: [display] };
   const host = app.hostOf(f);
-  return host ? { tabs: ['formula', 'text', 'arrange'], items: [host] } : null;
+  return host ? { panes: ['text', 'formula', 'arrange'], items: [host] } : null;
 }

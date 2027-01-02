@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, center, click, drag, frames, press, render, saveAndReopen, state, type, undo } from './helpers/editor.mjs';
+import { byteExact, center, click, drag, frames, panes, press, render, saveAndReopen, state, type, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -90,9 +90,9 @@ for (const platform of PLATFORMS) {
     assert.ok(Math.abs(turned.azimuth + 60) > 10, `the azimuth is ${turned.azimuth}`);
     assert.ok(turned.elevation > 32);
     await byteExact(page);
-    assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-panes').dataset.pane`), 'surface');
+    assert.deepEqual(await panes(page), ['surface', 'arrange']);
     assert.equal(await page.evaluate(`document.querySelector('${PANEL} input[name="azimuth"]').value`), String(Math.round(turned.azimuth)));
-    await click(page, `${PANEL} button[data-command="surface.useView"]`);
+    await exec(page, 'surface.useView');
     const az = Math.round(turned.azimuth), el = Math.round(turned.elevation);
     const tag = '<div class="surface" data-function="effective-potential" data-mu="0.05">';
     const edit = [tag, tag.replace('>', ` data-azimuth="${az}" data-elevation="${el}">`)];
@@ -150,7 +150,6 @@ for (const platform of PLATFORMS) {
     await frames(page);
     await drag(page, '.reveal section.present .surface', { dx: -60, dy: 20 });
     await frames(page);
-    assert.match(await page.evaluate(`document.querySelector('${PANEL}').textContent`), new RegExp(`The surface on slide ${first + 2} has the same attributes`));
     const v = await page.evaluate(`Beeson.surfaces.find((s) => document.querySelector('.reveal section.present').contains(s.el)).view()`);
     await exec(page, 'surface.useView');
     const az = Math.round(v.azimuth), el = Math.round(v.elevation);
@@ -186,7 +185,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(await fields(), [m[1], m[2]]);
     assert.ok(await page.evaluate(`document.querySelector('${PANEL} input[name="azimuth"]').closest('.ed-num').classList.contains('turned')`));
     await byteExact(page);
-    await click(page, `${PANEL} button[data-command="surface.useView"]`);
+    await exec(page, 'surface.useView');
     const tag = '<div class="surface" data-function="effective-potential" data-mu="0.05">';
     await roundTrip(page, [[tag, tag.replace('>', ` data-azimuth="${m[1]}" data-elevation="${m[2]}">`)]], 'Use Current View');
     assert.equal(await page.evaluate(`document.querySelector('${PANEL} input[name="azimuth"]').closest('.ed-num').classList.contains('turned')`), false);

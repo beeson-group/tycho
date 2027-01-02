@@ -153,7 +153,7 @@ const HELPER = `window.__animate ??= (() => {
       clock.install();
       let turn = 0, period = 0, once = false, offset = 0;
       if (surface) {
-        surface.fit(config.width / box.width, devicePixelRatio);
+        surface.fit(config.width / box.width);
         turn = surface.view().written.turn;
         if (from !== null) {
           const before = fragments(all()[from]).map((f) => f.classList.contains('visible'));

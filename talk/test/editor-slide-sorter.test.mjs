@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { open, TALK } from './helpers/client.mjs';
-import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, selectFigure, type } from './helpers/editor.mjs';
+import { byteExact, choose as chooseValue, click, clickText, drag, frames, LIVE_THUMBS, press, render, saveAndReopen, selectFigure, type } from './helpers/editor.mjs';
 import { managed } from './helpers/managed.mjs';
 import { lineText } from '../src/editor/commands/line.ts';
 
@@ -542,25 +542,6 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
     page.source = text;
   }
 
-  async function tap(page, name) {
-    const at = await page.evaluate(`(() => {
-    const b = [...document.querySelectorAll('${PANEL} button')].find((b) => b.textContent.trim() === ${js(name)} || b.title === ${js(name)} || b.getAttribute('aria-label') === ${js(name)});
-    if (!b) return null;
-    const r = b.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-    assert.ok(at, `the inspector does not have a button ${name}`);
-    await click(page, at);
-    await frames(page);
-  }
-
-  const itemAt = (page, label) => page.evaluate(`(() => {
-  const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
-  if (!item) return null;
-  const r = item.getBoundingClientRect();
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-})()`);
-
   function reordered(source, order) {
     const units = [...source.matchAll(/\s*(?:<!--[\s\S]*?-->\s*)*<section[\s\S]*?<\/section>/g)];
     const start = units[0].index;
@@ -674,8 +655,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       assert.equal((await state(page, 'arrange.distribute.vertical')).enabled, true);
       assert.equal((await state(page, 'arrange.alignTo.selection')).enabled, false);
       assert.equal((await state(page, 'arrange.alignTo.slide')).checked, true);
-      await tap(page, 'Arrange');
-      await tap(page, 'Horizontally');
+      await exec(page, 'arrange.distribute.horizontal');
       const text = await render(page);
       const dx = Number(text.match(/<figure class="figure-box fragment" data-fragment-index="2" style="translate: (-?\d+)px 0px">/)?.[1]);
       assert.ok(dx < 0, `the offset of the figure is ${dx}`);
@@ -685,8 +665,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       assert.ok(Math.abs(frame.x - slide.x) <= 1.5, `the figure is centered at ${frame.x}, and the slide at ${slide.x}`);
       await roundTrip(page, text);
       await selectFigure(page, IMG);
-      await tap(page, 'Arrange');
-      await tap(page, 'Vertically');
+      await exec(page, 'arrange.distribute.vertical');
       const both = await render(page);
       const dy = Number(both.match(/data-fragment-index="2" style="translate: -?\d+px (-?\d+)px">/)?.[1]);
       assert.ok(Number.isFinite(dy) && dy !== 0, `the vertical offset of the figure is ${dy}`);
@@ -703,15 +682,15 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       await click(page, { x: p.right + 3, y: p.y }, { modifiers: 'Shift' });
       await frames(page);
       assert.equal((await state(page, 'arrange.alignTo.selection')).enabled, true);
-      for (const ref of ['Slide', 'Selection']) {
-        await tap(page, ref);
-        assert.equal((await state(page, 'arrange.distribute.horizontal')).enabled, false, `two elements are distributed with Align to ${ref}`);
+      for (const ref of ['slide', 'selection']) {
+        await exec(page, `arrange.alignTo.${ref}`);
+        assert.equal((await state(page, 'arrange.distribute.horizontal')).enabled, false, `two elements are distributed with Align to the ${ref}`);
       }
       assert.equal(await render(page), page.source);
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Arrowhead at Start in the Line pane and in Format > Line writes marker-start alone (${platform})`, async (t) => {
+    test(`Arrowhead at Start in the Line pane writes marker-start alone (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       await exec(page, 'insert.line', { from: { x: 300, y: 500 }, to: { x: 800, y: 500 } });
       await frames(page);
@@ -721,10 +700,10 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       assert.ok(start.includes('<line x1="0" y1="0" x2="500" y2="0" marker-start="url(#line-1)"></line>'));
       page.source = await render(page);
       assert.ok(page.source.includes(plain));
-      await tap(page, 'Arrowhead at Start');
+      await chooseValue(page, 'Arrowheads', 'Arrowhead at Start');
       await byteExact(page, [[plain, start]]);
       assert.equal((await state(page, 'line.heads.start')).checked, true);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} [data-command="line.heads.start"]').getAttribute('aria-pressed')`), 'true');
+      assert.equal(await page.evaluate(`document.querySelector('${PANEL} [aria-label="Arrowheads"]').title`), 'Arrowhead at Start');
       const grips = await page.evaluate(`Object.fromEntries([...document.querySelectorAll('.beeson-line-end')].filter((g) => !g.hidden).map((g) => { const r = g.getBoundingClientRect(); return [g.dataset.end, r.left + r.width / 2]; }))`);
       const ends = await page.evaluate(`(() => { const s = document.querySelector('.reveal .slides'), r = s.getBoundingClientRect(), k = r.width / s.offsetWidth; return [r.left + 300 * k, r.left + 800 * k]; })()`);
       assert.ok(Math.abs(grips[1] - ends[0]) <= 1, `the grip of the start is at ${grips[1]}, and the start at ${ends[0]}`);
@@ -737,16 +716,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       await frames(page);
       page.source = await render(page);
       assert.ok(page.source.includes(end));
-      await click(page, await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === 'Format').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
-      await frames(page);
-      const sub = await itemAt(page, 'Line');
-      assert.ok(sub, 'Format does not have the submenu Line');
-      await click(page, sub);
-      await frames(page);
-      const item = await itemAt(page, 'Arrowhead at Start');
-      assert.ok(item, 'Format > Line does not list Arrowhead at Start');
-      await click(page, item);
-      await frames(page);
+      await chooseValue(page, 'Arrowheads', 'Arrowhead at Start');
       await byteExact(page, [[end, start]]);
       await roundTrip(page, await render(page));
       assert.deepEqual(page.errors, []);
@@ -758,7 +728,7 @@ test('the tiles of the Slide Sorter display their slides when it is first opened
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const { edit } = await managed(t, TALK);
-  const page = await open(browser, edit, { script: `document.addEventListener('beeson:ready', () => { window.__deckReady = true; });` });
+  const page = await open(browser, edit, { script: `${LIVE_THUMBS}document.addEventListener('beeson:ready', () => { window.__deckReady = true; });` });
   await page.waitFor('window.__deckReady', 30_000);
   assert.equal(await page.evaluate(`'__slidesDefer' in window`), true, 'the scripts of the session are not deferred, and the case is not checked');
   await page.evaluate(`window.BeesonEditor.exec('view.lightTable').then(() => true)`);

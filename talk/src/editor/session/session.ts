@@ -3,12 +3,12 @@ import type { App } from '../app.ts';
 import type { MathLookup } from '../math.ts';
 import type { Edit } from '../merge.ts';
 import type { Pairing, Rendered } from '../render.ts';
-import type { Source, SrcEl } from '../source.ts';
+import type { Source } from '../source.ts';
 import type { Mark } from './caret.ts';
 import type { Applied, Engine, Tracked } from './port.ts';
 import { apply as applyEdits, caretOf, contentRange, edits, elementRange, headRegion, mapOffset, markOf, mathLookup, media, mergeTexts, moved, movePage, onlyMoved, pair, pairElement, parseSource, putCaret, renderDeck, renderTextElement, shared, stateOf, textIn, tokenize } from './host.ts';
 import { applyAt, partial, refresh, repairText, type Done } from './apply.ts';
-import { graft, locate, retag, windowOf, type Spot, type Window } from './tree.ts';
+import { graft, locate, retag, windowOf, type Next, type Spot, type Window } from './tree.ts';
 
 type Page = { MathJax?: { typesetPromise?(els: Element[]): Promise<unknown> } };
 
@@ -40,6 +40,19 @@ function placedAt(a: string, b: string, w: Window, places: readonly number[]): W
     }
   }
   return null;
+}
+
+function cutsOf(was: string, { text, edits }: Rendered): [Edit, number][] | null {
+  const out: [Edit, number][] = [];
+  let from = 0, to = 0;
+  for (const e of [...edits].sort((a, b) => a.start - b.start || a.end - b.end)) {
+    const at = to + e.start - from;
+    if (e.start < from || was.slice(from, e.start) !== text.slice(to, at) || !text.startsWith(e.text, at)) return null;
+    out.push([e, at]);
+    from = e.end;
+    to = at + e.text.length;
+  }
+  return was.slice(from) === text.slice(to) ? out : null;
 }
 
 function byLine(text: string, e: Edit): Edit[] {
@@ -107,26 +120,6 @@ function headPatch(beforeHtml: string, afterHtml: string): 'applied' | 'reload' 
     if (now.localName === 'title' && was.textContent !== now.textContent) document.title = now.textContent ?? '';
   }
   return 'applied';
-}
-
-function sectionHunks(source: Source, target: string): Edit[][] | null {
-  const list = edits(source.text, target);
-  if (list.length < 2) return null;
-  const sections = source.slides.children
-    .filter((c): c is SrcEl => c.kind === 'element' && c.tag === 'section')
-    .map((c) => elementRange(c))
-    .filter((r): r is { start: number; end: number } => !!r);
-  if (sections.length < 2) return null;
-  const grouped = new Map<number, Edit[]>();
-  for (const e of list) {
-    const idx = sections.findIndex((r) => e.start > r.start && e.end < r.end);
-    if (idx < 0) return null;
-    const bucket = grouped.get(idx);
-    if (bucket) bucket.push(e);
-    else grouped.set(idx, [e]);
-  }
-  if (grouped.size < 2) return null;
-  return [...grouped.entries()].sort((a, b) => b[0] - a[0]).map(([, hunks]) => hunks);
 }
 
 export function install(app: App, tracked: Tracked): Engine {
@@ -291,15 +284,10 @@ export function install(app: App, tracked: Tracked): Engine {
   }
 
   function rebase(rendered: Rendered, math: MathLookup): boolean {
-    const cuts = [...rendered.edits].sort((a, b) => b.start - a.start);
-    let ok = true;
-    for (let i = 0; i < cuts.length && ok; i++) {
-      const e = cuts[i];
-      if (i > 0 && e.end > cuts[i - 1].start) ok = false;
-      else ok = rebaseOne(app.source!.text.slice(0, e.start) + e.text + app.source!.text.slice(e.end), math);
-    }
+    const ok = cutsOf(app.source!.text, rendered)?.reverse().every(([e, at]) => rebaseOne(e, rendered.text, at - e.start, math));
     app.tagEdits.clear();
-    if (ok && app.source!.text === rendered.text) {
+    if (ok) {
+      app.source!.text = rendered.text;
       clean = true;
       return true;
     }
@@ -314,11 +302,12 @@ export function install(app: App, tracked: Tracked): Engine {
     return clean;
   }
 
-  function rebaseOne(next: string, math: MathLookup): boolean {
-    const source = app.source!;
-    const w = windowOf(source.text, next);
+  function rebaseOne(e: Edit, text: string, d: number, math: MathLookup): boolean {
+    const source = app.source!, was = source.text;
+    const w = windowOf(was.slice(e.start, e.end), e.text);
     if (!w) return true;
-    const spot = locate(source, app.pairing!, w.start, w.endA);
+    const next: Next = { length: was.length + w.endB - w.endA, slice: (start, end) => was.slice(start, Math.min(end, e.start)) + text.slice(Math.max(start, e.start) + d, end + d) };
+    const spot = locate(source, app.pairing!, e.start + w.start, e.start + w.endA);
     if (spot.kind === 'tag') return retag(source, spot.el, next);
     if (spot.kind !== 'text') return false;
     const textEl = app.pairing!.byLive.get(spot.live)!;
@@ -449,8 +438,7 @@ export function install(app: App, tracked: Tracked): Engine {
     const seen = virtual(bare ?? deck);
     if (text === REREAD) text = handed ?? seen;
     const from = handed ?? seen;
-    let target = text ?? seen;
-    if (text !== null && from !== seen) target = mergeTexts(from, text, seen);
+    const target = text === null || text === from ? seen : from === seen ? text : mergeTexts(from, text, seen);
     if (text !== null) handed = text;
     const kept = (): string => (bare !== null ? mergeTexts(seen, target, virtual(deck), true) : target);
     if (rendered && !rebase(rendered, math)) partial(kept());
@@ -544,26 +532,9 @@ export function install(app: App, tracked: Tracked): Engine {
     }
     const tagged = bodyPatch(app.source!, target);
     if (tagged !== null && !put(tagged)) return reload();
-    const hunks = tracked.live() ? sectionHunks(app.source!, target) : null;
-    if (hunks) {
-      let partitionedOk = true;
-      for (const group of hunks) {
-        const r = put(applyEdits(app.source!.text, group));
-        if (r === false) {
-          partitionedOk = false;
-          break;
-        }
-        if (r === null && !around(group)) {
-          partitionedOk = false;
-          break;
-        }
-      }
-      if (!partitionedOk) return app.source!.text === was ? reload() : partial(kept());
-    } else {
-      const first = put(target, target === text ? places : []);
-      if (first === false) return reload();
-      if (first === null && !around(edits(app.source!.text, target))) return app.source!.text === was ? reload() : partial(kept());
-    }
+    const first = put(target, target === text ? places : []);
+    if (first === false) return reload();
+    if (first === null && !around(edits(app.source!.text, target))) return app.source!.text === was ? reload() : partial(kept());
     const shown = app.source!.text;
     app.saved = shown;
     const without = reading ? shown.slice(0, reading.start) + reading.text + shown.slice(reading.end) : shown;

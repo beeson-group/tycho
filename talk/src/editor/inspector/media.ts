@@ -1,94 +1,49 @@
 import type { App } from '../app.ts';
 import { capacity } from '../../qr.ts';
 import { QR_MAX, bytesOf, paneImageOf, paneVideoOf, qrOf } from '../commands/figure.ts';
-import { posterTime, setPosterTime, unreadable } from '../media/actions.ts';
+import { posterTime, setPosterTime } from '../media/actions.ts';
 import { media } from '../media/store.ts';
 import { make, injectStyle } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
-import { button, checkbox, note, numberField, row, section, segmented, textField, type Control, type Run } from './controls.ts';
+import { checkbox, choice, kept, note, numberField, rows, section, shownWhen, textField, warning, type Control, type Run } from './controls.ts';
 import { countPages, pageOfFigure, pagesOf } from '../media/pdf.ts';
 
 const CSS = `
-.beeson-edit-inspector .ed-well { display: grid; grid-template-columns: 56px 1fr; gap: 4px 10px; align-items: center; }
-.beeson-edit-inspector .ed-well .thumb { grid-row: span 2; width: 56px; height: 40px; border-radius: 5px; background: var(--ed-pressed) center / contain no-repeat; box-shadow: inset 0 0 0 1px var(--ed-line); }
-.beeson-edit-inspector .ed-well .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/1.3 var(--ed-font); color: var(--ed-text); }
-.beeson-edit-inspector .ed-well .ed-btn { flex: 0 0 auto; justify-self: start; }
-.beeson-edit-inspector .ed-frame { display: grid; grid-template-columns: auto auto 1fr auto; gap: 8px; align-items: center; font: 12px/1.3 var(--ed-font); color: var(--ed-text); }
-.beeson-edit-inspector .ed-frame .ed-play { width: 24px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: var(--ed-pressed); color: var(--ed-text); display: flex; align-items: center; justify-content: center; }
-.beeson-edit-inspector .ed-frame input { width: 100%; min-width: 0; margin: 0; accent-color: var(--ed-select); }
-.beeson-edit-inspector .ed-frame output { min-width: 4.5em; text-align: right; color: var(--ed-muted); font-variant-numeric: tabular-nums; }
-.beeson-edit-inspector .ed-frame.off { opacity: 0.45; }
+.beeson-edit-inspector .ed-frame { gap: 6px; }
+.beeson-edit-inspector .ed-play { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ed-text); }
+.beeson-edit-inspector .ed-play:not(:disabled):hover { background: var(--ed-hover); }
+.beeson-edit-inspector :is(.ed-play:disabled, .ed-frame.off output) { color: var(--ed-faint); }
+.beeson-edit-inspector .ed-frame input { appearance: none; -webkit-appearance: none; flex: 1; min-width: 0; height: 28px; margin: 0; background: transparent; }
+.beeson-edit-inspector .ed-frame input::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: var(--ed-edge); }
+.beeson-edit-inspector .ed-frame input::-moz-range-track { height: 2px; border-radius: 1px; background: var(--ed-edge); }
+.beeson-edit-inspector .ed-frame input::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--ed-ink); }
+.beeson-edit-inspector .ed-frame input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--ed-ink); }
+.beeson-edit-inspector .ed-frame output { flex: none; min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+.beeson-edit-inspector .ed-frame input:disabled { opacity: 0.45; }
+@media (hover: none) { .beeson-edit-inspector .ed-play { width: 40px; height: 40px; } .beeson-edit-inspector .ed-frame input { height: 40px; } }
 `;
 
-const pathOf = (value: string | null) => media.pathOf(value);
-const fileName = (src: string | null) => {
-  const path = pathOf(src);
-  return path ? decodeURIComponent(path.split(/[?#]/)[0].split('/').pop() ?? path) : '';
-};
-const folderOf = (src: string | null) => {
-  const path = pathOf(src) ?? '';
-  return path.slice(0, path.lastIndexOf('/') + 1);
-};
-const unsaved = (value: string | null) => {
-  const f = media.get(pathOf(value));
-  return !!f && !f.saved;
+const warningOf = (value: string | null): string => {
+  const path = media.pathOf(value) ?? '';
+  const file = media.get(path);
+  if (!file || file.saved) return '';
+  const at = path.lastIndexOf('/') + 1;
+  return `${decodeURIComponent(path.slice(at).split(/[?#]/)[0])} is kept in this browser until a save writes it into ${path.slice(0, at)} next to the deck.`;
 };
 
-type Label = () => { text: string; title: string };
-function well(app: App, run: Run, url: () => string | null, name: () => string, command: string, arg: unknown, text: string, labelOf?: Label): Control {
-  const el = make('div', 'ed-well');
-  const thumb = make('div', 'thumb');
-  const label = make('div', 'name');
-  const b = button(app, run, { command, arg, text });
-  el.append(thumb, label, b.el);
-  const sync = () => {
-    const raw = url();
-    const u = media.get(raw)?.url ?? raw;
-    thumb.style.backgroundImage = u ? `url("${u.replace(/"/g, '%22')}")` : '';
-    label.textContent = name() || 'None';
-    label.title = label.textContent;
-    b.sync();
-    if (labelOf) {
-      const { text: t, title } = labelOf();
-      const span = b.el.querySelector('span');
-      if (span) span.textContent = t;
-      b.el.title = title;
-    }
-  };
-  sync();
-  return { el, sync };
-}
-
-const replaceLabel = (app: App): Label => () => {
-  const title = app.commands.state('media.replace').label;
-  return { text: title.startsWith('Choose') ? title.replace(/ (Image|Video) for /, ' for ') : 'Replace…', title: title.startsWith('Choose') ? title : '' };
-};
-
-const keptNote = (value: () => string | null) =>
-  note(() => (unsaved(value()) ? `${fileName(value())} is kept in this browser until a save writes it into ${folderOf(value())} next to the deck.` : ''));
-
-const modes = (app: App, run: Run, what: string): Control =>
-  section(`Shown in`, [
-    row([segmented(app, run, [
-      { command: 'figure.mode.both', icon: 'contrast', text: 'Both' },
-      { command: 'figure.mode.dark', icon: 'mode-dark', text: 'Dark' },
-      { command: 'figure.mode.light', icon: 'mode-light', text: 'Light' },
-    ], 'Shown in')]),
-    note(() => `A pair of ${what}s, one for each mode of the deck, is marked Dark and Light. On a pair, Dark or Light swaps the two, and Both keeps this ${what} alone.`),
-  ]);
+const shownIn = (app: App, el: Element | null): Control =>
+  choice(app, 'Shown in', [['both', 'Both'], ['dark', 'Dark'], ['light', 'Light']].map(([mode, label]) => ({ command: `figure.mode.${mode}`, label })), { warning: () => warningOf(el?.getAttribute('src') ?? null) });
 
 function pageRow(app: App, run: Run, img: HTMLImageElement): Control {
-  const r = row([numberField(app, { label: 'Page', unit: '', min: 1, step: 1, refuse: true, value: () => pageOfFigure(img), enabled: () => img.isConnected, commit: (page) => run('media.pdfPage', { el: img, page }) })]);
   let path = '';
   let counting = false;
-  const show = () => {
-    r.el.style.visibility = (pagesOf(path) ?? (counting ? 1 : 2)) > 1 ? '' : 'hidden';
-  };
+  const field = numberField(app, { label: 'Page', unit: '', min: 1, step: 1, refuse: true, value: () => pageOfFigure(img), enabled: () => img.isConnected, commit: (page) => run('media.pdfPage', { el: img, page }) });
+  const r = kept(field, () => (pagesOf(path) ?? (counting ? 1 : 2)) > 1);
   const count = async (of: string) => {
     await countPages(of).catch(() => {});
     if (of !== path) return;
     counting = false;
-    show();
+    r.sync();
   };
   const sync = () => {
     const now = img.getAttribute('data-pdf') ?? '';
@@ -97,41 +52,24 @@ function pageRow(app: App, run: Run, img: HTMLImageElement): Control {
       counting = true;
       void count(now);
     }
-    show();
     r.sync();
   };
   sync();
   return { ...r, sync };
 }
 
-const pdfSection = (app: App, run: Run, img: HTMLImageElement): Control =>
-  section('PDF', [
-    pageRow(app, run, img),
-    checkbox(app, run, 'media.matchMode', 'Match the Mode, with an image for each mode'),
-    note(() => `Page ${pageOfFigure(img)} of ${fileName(img.getAttribute('data-pdf'))}. With Match the Mode, the black of the PDF is displayed in the color of the text, and its white in the color of the slide.`),
-  ]);
-
 export function imagePane(app: App, run: Run): Control[] {
-  injectStyle('inspector-media', CSS);
   const img = paneImageOf(app);
+  if (!img) return [];
+  const pdf = (c: Control) => shownWhen(c, () => img.hasAttribute('data-pdf'));
   return [
-    section('File', [
-      well(app, run, () => img?.currentSrc || img?.src || '', () => fileName(img?.getAttribute('src') ?? null), 'media.replace', { el: img }, 'Replace…', replaceLabel(app)),
-      keptNote(() => img?.getAttribute('src') ?? null),
-    ]),
-    ...(img?.hasAttribute('data-pdf') ? [pdfSection(app, run, img)] : []),
-    section('Appearance', [
+    rows([
       checkbox(app, run, 'figure.caption', 'Caption'),
-      checkbox(app, run, 'figure.invert', 'Invert in dark mode, for a black-on-white plot'),
+      pdf(checkbox(app, run, 'media.matchMode', 'Dynamic Light/Dark Mode')),
+      shownIn(app, img),
+      kept(checkbox(app, run, 'figure.invert', 'Invert'), () => app.commands.applies('figure.invert')),
+      pdf(pageRow(app, run, img)),
     ]),
-    section('Mask', [
-      row([
-        button(app, run, { command: 'image.editMask', text: 'Edit Mask' }),
-        button(app, run, { command: 'image.resetMask', icon: 'reset', text: 'Reset Mask' }),
-      ]),
-      note(() => 'Drag the image inside its box and scale it, or double-click the image.'),
-    ]),
-    modes(app, run, 'image'),
   ];
 }
 
@@ -149,7 +87,7 @@ const stopping = new WeakSet<App>();
 const LOADED = ['loadedmetadata', 'durationchange'] as const;
 
 function frameSlider(app: App, run: Run, video: HTMLVideoElement | null): Control {
-  const el = make('label', 'ed-frame');
+  const el = make('div', 'ed-line ed-frame');
   const input = make('input');
   input.type = 'range';
   input.min = '0';
@@ -158,7 +96,12 @@ function frameSlider(app: App, run: Run, video: HTMLVideoElement | null): Contro
   input.setAttribute('aria-label', 'Poster Frame');
   const time = make('output');
   const play = make('button', 'ed-play');
-  el.append(make('span', '', 'Frame'), play, input, time);
+  play.type = 'button';
+  const warn = warning(app, () => {
+    const poster = video?.getAttribute('poster') ?? null;
+    return poster ? warningOf(poster) : 'The video does not have a poster for the PDF.';
+  });
+  el.append(make('span', 'label', 'Frame'), warn.el, play, input, time);
   let was: boolean | null = null;
   const shown = () => {
     const on = !!video && previewed === video && !video.paused;
@@ -198,6 +141,7 @@ function frameSlider(app: App, run: Run, video: HTMLVideoElement | null): Contro
     input.disabled = !enabled;
     play.disabled = !enabled;
     el.classList.toggle('off', !enabled);
+    warn.sync();
     shown();
     input.max = String(d || 1);
     if (document.activeElement !== input && video) input.value = String(Math.min(posterTime(video), d));
@@ -226,55 +170,34 @@ function frameSlider(app: App, run: Run, video: HTMLVideoElement | null): Contro
 export function videoPane(app: App, run: Run): Control[] {
   injectStyle('inspector-media', CSS);
   const video = paneVideoOf(app);
-  const poster = () => video?.getAttribute('poster') ?? null;
   return [
-    section('File', [
-      well(app, run, poster, () => fileName(video?.getAttribute('src') ?? null), 'media.replace', { el: video }, 'Replace…', replaceLabel(app)),
-      keptNote(() => video?.getAttribute('src') ?? null),
-    ]),
-    section('Poster', [
-      well(app, run, poster, () => fileName(poster()), 'media.poster', { el: video }, 'Capture Poster', () => (video && unreadable(video)
-        ? { text: 'Capture Poster…', title: 'Capture the frame of the slider as the poster. In a deck opened from a file, you are asked once for the file of the video, since its frames cannot be read from the page' }
-        : { text: 'Capture Poster', title: 'Capture the frame of the slider as the poster' })),
+    rows([
       frameSlider(app, run, video),
-      note(() => (poster() ? 'The frame shown before the video plays and printed in the PDF. Drag the slider to choose another one.' : 'The video does not have a poster for the PDF.'), () => !poster()),
-      note(() => (video && unreadable(video) ? `In a deck opened from a file, the browser keeps the frames of ${fileName(video.getAttribute('src'))} from the page, hence Capture Poster asks once for the file.` : '')),
-      keptNote(poster),
-    ]),
-    section('Playback', [
-      checkbox(app, run, 'figure.autoplay', 'Play while the slide is shown'),
+      checkbox(app, run, 'figure.autoplay', 'Autoplay'),
       checkbox(app, run, 'figure.startOnClick', 'Start on a click'),
       checkbox(app, run, 'figure.loop', 'Loop'),
       checkbox(app, run, 'figure.muted', 'Muted'),
+      shownIn(app, video),
     ]),
-    modes(app, run, 'video'),
   ];
 }
 
-const LOGO_MAX = capacity(40, 'H');
-
-const withLogo = (qr: Element) => {
-  const image = getComputedStyle(qr).getPropertyValue('--logo').trim();
-  return image !== '' && image !== 'none';
-};
+export const viewerPane = (app: App, run: Run): Control[] => [rows([checkbox(app, run, 'figure.startOnClick', 'Start on a click')])];
 
 export function qrPane(app: App, run: Run): Control[] {
   const qr = qrOf(app);
   return [
-    section(null, [textField(app, {
+    rows([textField(app, {
       label: 'Text',
       name: 'qr',
       multiline: true,
-      placeholder: 'https://example.com',
       value: () => qr?.getAttribute('data-qr') ?? '',
       enabled: () => !!qr?.isConnected,
       commit: (value) => run('figure.qr', { value, el: qr }),
-      hint: (text) => {
+      warning: (text) => {
         const n = bytesOf(text);
-        const plain = n > LOGO_MAX && n <= QR_MAX && !!qr && withLogo(qr) ? ', displayed without the logo' : '';
-        return { text: !text.trim() ? 'The text cannot be empty.' : `${n} of ${QR_MAX} bytes${plain}`, warn: !text.trim() || n > QR_MAX };
+        return !text.trim() ? 'The text cannot be empty.' : n > QR_MAX ? `${n} of ${QR_MAX} bytes` : '';
       },
     })]),
-    section(null, [note(() => 'A shorter text is displayed with fewer and larger modules, which are read from farther back in the room.')]),
   ];
 }

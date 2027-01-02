@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, captured, click, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, captured, click, drag, frames, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const PANEL = '#beeson-edit-panel-format';
@@ -87,6 +87,13 @@ async function shownIn(page, files) {
     assert.equal(s.files[0], files[mode], `the ${mode} mode shows ${s.files[0]}`);
   }
   await setMode(page, 'light');
+}
+
+async function shownAs(page, label) {
+  await click(page, `${PANEL} [aria-label="Shown in"]`);
+  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === ${js(label)}).click()`);
+  await sleep(150);
+  await frames(page);
 }
 
 async function tap(page, text) {
@@ -181,25 +188,25 @@ for (const platform of PLATFORMS) {
     await selectPicture(page);
     assert.deepEqual(await selection(page), ['img.for-light']);
 
-    await tap(page, 'Both');
+    await shownAs(page, 'Both');
     await byteExact(page, [[`${DARK}\n    ${LIGHT}`, LIGHT.replace(' class="for-light"', '')]]);
     await shownIn(page, { dark: files.light, light: files.light });
     assert.equal((await state(page, 'figure.mode.both')).checked, true);
-    await tap(page, 'Light');
+    await shownAs(page, 'Light');
     await byteExact(page);
     await shownIn(page, files);
-    await tap(page, 'Both');
+    await shownAs(page, 'Both');
     await roundTrip(page);
 
     const page2 = await load(t, platform, { n: FIGURE });
     await selectPicture(page2);
-    await tap(page2, 'Dark');
+    await shownAs(page2, 'Dark');
     await byteExact(page2, [[DARK, DARK.replace('for-dark', 'for-light')], [LIGHT, LIGHT.replace('for-light', 'for-dark')]]);
     await shownIn(page2, { dark: files.light, light: files.dark });
     assert.deepEqual(await selection(page2), ['img.for-light'], 'the image shown after the swap is not selected');
     await roundTrip(page2);
     await selectPicture(page2);
-    await tap(page2, 'Dark');
+    await shownAs(page2, 'Dark');
     await byteExact(page2, [[DARK.replace('for-dark', 'for-light'), DARK], [LIGHT.replace('for-light', 'for-dark'), LIGHT]]);
     await shownIn(page2, files);
   });
@@ -208,7 +215,7 @@ for (const platform of PLATFORMS) {
     const page = await load(t, platform, { n: FIGURE });
     await selectPicture(page);
     assert.equal((await state(page, 'figure.invert')).enabled, true);
-    await tap(page, 'Invert in dark mode');
+    await tap(page, 'Invert');
     await byteExact(page, [[DARK, DARK.replace('for-dark', 'for-dark invert')]]);
     assert.equal((await state(page, 'figure.invert')).checked, true);
     await setMode(page, 'dark');
@@ -221,7 +228,7 @@ for (const platform of PLATFORMS) {
     const page = await load(t, platform, { n: FIGURE });
     const before = await page.evaluate(LAID);
     assert.equal(before.figures.length, 1);
-    await dropFiles(page, await centerOf(page, '.reveal .slides > section.present > p'), [resolve('figures/figure-light.png')]);
+    await choose(page, 'insert.image', [resolve('figures/figure-light.png')]);
     await page.waitFor(`window.BeesonEditor.render().includes('<img src="figures/figure-light')`, 20000);
     await sleep(300);
     await frames(page);
@@ -273,10 +280,9 @@ for (const platform of PLATFORMS) {
     await frames(page);
     assert.equal(await render(page), both);
     assert.equal((await state(page, 'edit.undo')).label, 'Undo Distribute Evenly');
-    await page.evaluate(`[...document.querySelectorAll('${PANEL} [role=tab]')].find((t) => t.textContent === 'Arrange')?.click()`);
-    await frames(page);
-    const buttons = await page.evaluate(`[...document.querySelectorAll('${PANEL} button')].map((b) => b.textContent.trim())`);
-    assert.deepEqual(buttons.filter((b) => ['Horizontally', 'Vertically', 'Evenly'].includes(b)), ['Horizontally', 'Vertically', 'Evenly']);
+    await showPane(page, 'arrange');
+    const buttons = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector [role="group"][aria-label="Distribute"] button')].map((b) => b.title)`);
+    assert.deepEqual(buttons, ['Distribute Horizontally', 'Distribute Vertically', 'Distribute Evenly']);
     await roundTrip(page);
   });
 }
@@ -404,28 +410,10 @@ for (const platform of ['other']) {
   }
 }
 
-const NOTE = 'Only the width is written';
-const notes = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-note')].filter((n) => !n.hidden).map((n) => n.textContent)`);
 const NOTE_FILE = join(mkdtempSync(join(tmpdir(), 'r9-9-')), 'note.txt');
 writeFileSync(NOTE_FILE, 'a note, not a picture\n');
 
 for (const platform of PLATFORMS) {
-  if (platform === 'other') test(`${platform}: the Size section of a locked figure does not have the note on the width`, async (t) => {
-    const page = await load(t, platform, { n: FIGURE });
-    await click(page, await centerOf(page, shownImage));
-    await frames(page);
-    assert.deepEqual(await selection(page), ['figure.figure-box.beeson-movable']);
-    await tap(page, 'Arrange');
-    assert.ok(!(await notes(page)).some((n) => n.startsWith(NOTE)), 'the note is shown on the figure before the lock');
-    await press(page, 'Mod+L');
-    await frames(page);
-    assert.equal((await state(page, 'arrange.unlock')).enabled, true, 'the figure is not locked');
-    assert.ok(!(await notes(page)).some((n) => n.startsWith(NOTE)), 'the note is shown on the locked figure');
-    await press(page, platform === 'mac' ? 'Mod+Alt+L' : 'Mod+Shift+L');
-    await frames(page);
-    assert.ok(!(await notes(page)).some((n) => n.startsWith(NOTE)), 'the note is shown after the unlock');
-  });
-
   if (platform === 'other') test(`${platform}: a file that is not a picture is not offered a drop, and a picture still is`, async (t) => {
     const page = await load(t, platform, { n: 2 });
     const at = await centerOf(page, '.reveal .slides > section.present > p');

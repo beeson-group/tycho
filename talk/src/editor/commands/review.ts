@@ -5,9 +5,6 @@ import { Sorter } from '../navigator/sorter.ts';
 import { Presenter, useTimings, usingTimings } from '../present.ts';
 import { presentAt } from './file.ts';
 import { magicMoveCopy, nextShown, paired, preview, setTransition, transitionOf, type Transition } from '../review/transitions.ts';
-import { MENUS } from '../shell/menubar.ts';
-
-if (!MENUS.includes('Play')) MENUS.splice(MENUS.indexOf('View') + 1, 0, 'Play');
 
 const navOf = (app: App): Navigator => app.nav as Navigator;
 const ready = (app: App): boolean => !!app.pairing?.root;
@@ -35,16 +32,7 @@ export function install(app: App): void {
     run: async (a) => {
       const from = a.current();
       const shown = await presentAt(a, false, true);
-      if (shown) void presenter.open('present', from, shown.win, false, async () => (await presentAt(a, false, true))?.win ?? null);
-    },
-  });
-  c.define({
-    id: 'play.customizePresenter',
-    label: 'Customize Presenter View…',
-    menu: play(21),
-    enabled: (a) => ready(a) && !showing(),
-    run: (a) => {
-      void presenter.open('present', a.current(), null, true);
+      if (shown) void presenter.open('present', from, shown.win, async () => (await presentAt(a, false, true))?.win ?? null);
     },
   });
   c.define({
@@ -80,7 +68,7 @@ export function install(app: App): void {
     },
   });
 
-  const names: [Transition, string][] = [['none', 'None'], ['fade', 'Fade'], ['magic', 'Magic Move'], ['push', 'Push']];
+  const names: [Transition, string][] = [['none', 'None'], ['fade', 'Fade'], ['magic', 'Magic Move'], ['push', 'Push ←'], ['push-up', 'Push ↑']];
   names.forEach(([t, label], i) => {
     c.define({
       id: `slide.transition.${t}`,

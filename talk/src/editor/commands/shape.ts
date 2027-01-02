@@ -4,7 +4,7 @@ import { injectStyle } from '../ui/dom.ts';
 import { setItemIcon } from '../ui/icons.ts';
 import { overlay, view, wh } from '../canvas/frames.ts';
 import { frameOf, onCanvas } from '../canvas/hit.ts';
-import { LINE_TONES } from './line.ts';
+import { TONES } from '../text/inline.ts';
 import { toFront } from './order.ts';
 import { DRAWN, shapePath } from '../../shapes.ts';
 
@@ -57,9 +57,8 @@ const choiceOf = (el: Element, family: [string, string, string | null][]): strin
 const choose = (family: [string, string, string | null][], id: string): Record<string, boolean> =>
   Object.fromEntries(family.filter(([, , cls]) => cls).map(([k, , cls]) => [cls!, k === id]));
 
-const shapeTones = (): [string, string, string | null][] => LINE_TONES.map(([t, label]) => [t, label, t === 'text' ? null : `tone-${t}`]);
+const shapeTones = (): [string, string, string | null][] => Object.entries(TONES).map(([t, label]) => [t, label, t === 'text' ? null : `tone-${t}`]);
 export const toneOfShape = (el: Element): string => choiceOf(el, shapeTones());
-export const isShapeTone = (tone: string): boolean => shapeTones().some(([t]) => t === tone);
 
 export function setShapeTone(app: App, els: Element[], tone: string): void {
   for (const el of els) app.doc.setTag(el, { classes: choose(shapeTones(), tone) }, 'Shape Color');
@@ -314,14 +313,12 @@ export function install(app: App): void {
   });
 
   const some = (a: App) => ready(a) && selectedShapes(a).length > 0;
-  const shapeMenu = (group: string, order: number) => ({ bar: 'Format', group, order, submenu: 'Shape' });
-  const family = (prefix: string, list: [string, string, string | null][], undo: string, group: string, at: number, only?: (el: Element, id: string) => boolean, read = (el: Element) => choiceOf(el, list)) =>
-    list.forEach(([id, label], i) => {
+  const family = (prefix: string, list: [string, string, string | null][], undo: string, only?: (el: Element, id: string) => boolean, read = (el: Element) => choiceOf(el, list)) =>
+    list.forEach(([id, label]) => {
       const fit = (a: App) => some(a) && (!only || selectedShapes(a).every((el) => only(el, id)));
       c.define({
         id: `shape.${prefix}.${id}`,
         label,
-        menu: shapeMenu(group, at + i),
         enabled: fit,
         checked: (a) => fit(a) && selectedShapes(a).every((el) => read(el) === id),
         undoable: true,
@@ -332,16 +329,15 @@ export function install(app: App): void {
         },
       });
     });
-  family('tone', shapeTones(), 'Shape Color', 'shape-tone', 80);
-  family('fill', FILLS, 'Shape Fill', 'shape-fill', 90);
+  family('tone', shapeTones(), 'Shape Color');
+  family('fill', FILLS, 'Shape Fill');
   const translucent = (el: Element) => el.classList.contains('fill-translucent');
-  family('weight', WEIGHTS, 'Outline', 'shape-weight', 100, (el, id) => id !== '3' || !translucent(el), (el) => (translucent(el) && choiceOf(el, WEIGHTS) === '3' ? 'none' : choiceOf(el, WEIGHTS)));
-  family('corner', CORNERS, 'Corners', 'shape-corner', 110, (el) => el.classList.contains('rounded'));
-  SHAPE_KINDS.forEach(([kind, label], i) => {
+  family('weight', WEIGHTS, 'Outline', (el, id) => id !== '3' || !translucent(el), (el) => (translucent(el) && choiceOf(el, WEIGHTS) === '3' ? 'none' : choiceOf(el, WEIGHTS)));
+  family('corner', CORNERS, 'Corners', (el) => el.classList.contains('rounded'));
+  SHAPE_KINDS.forEach(([kind, label]) => {
     c.define({
       id: `shape.kind.${kind}`,
       label,
-      menu: shapeMenu('shape-kind', 120 + i),
       enabled: some,
       checked: (a) => some(a) && selectedShapes(a).every((el) => kindOf(el) === kind),
       undoable: true,

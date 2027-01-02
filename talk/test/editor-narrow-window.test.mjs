@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { center, click, clickText, contrast, drag, editorPage, GROUND, INK, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { center, click, clickText, contrast, drag, editorPage, GROUND, INK, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 
 describe('Find scopes', () => {
@@ -315,13 +315,6 @@ describe('the inspector and toolbar fit the window', () => {
   return { cut, scroll: panel.scrollWidth - panel.clientWidth };
 })()`);
 
-  async function arrangeTab(page) {
-    const tab = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-inspector .ed-tabs button')].find((b) => b.textContent.trim() === 'Arrange'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    assert.ok(tab, 'the inspector does not have an Arrange tab');
-    await clickText(page, tab);
-    await frames(page);
-  }
-
   for (const platform of PLATFORMS) {
     if (platform === 'other') test(`every button of the Arrange pane lies inside the inspector at 1920, 1024, and 760 px, for a figure and a picture (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 4, width: 1920, height: 1080 });
@@ -333,9 +326,8 @@ describe('the inspector and toolbar fit the window', () => {
           await press(page, 'Escape');
           for (let i = 0; i < clicks; i++) await clickText(page, 'section.present img');
           await frames(page);
-          await arrangeTab(page);
-          const labels = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector .panel.format .ed-btn')].map((b) => b.textContent.trim())`);
-          assert.ok(labels.includes('Evenly'), `the Arrange pane does not show Evenly at ${width} px`);
+          await showPane(page, 'arrange');
+          assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-inspector .ed-places input').length`), 4, `the Arrange pane does not have its four fields at ${width} px`);
           assert.equal(await page.evaluate('window.BeesonEditor.selection()[0].localName'), clicks === 2 ? 'img' : 'figure', `the selection at ${width} px after ${clicks} clicks`);
           const { cut, scroll } = await cutControls(page);
           assert.deepEqual(cut, [], `controls are cut at the right edge of the inspector at ${width} px after ${clicks} clicks`);
@@ -623,7 +615,7 @@ describe('the last small texts', () => {
         await page.waitFor(`!!document.querySelector('.beeson-badge')`);
         seen.push(await measure(page, '.beeson-badge'));
         await page.evaluate(`(() => { window.open = () => null; return true; })()`);
-        await exec(page, 'play.customizePresenter');
+        await exec(page, 'play.rehearse');
         await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open] .hint')`);
         seen.push(await measure(page, 'dialog.beeson-edit-presenter .hint'));
         assert.equal(seen.length, 5);

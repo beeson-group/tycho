@@ -5,9 +5,9 @@ import { injectStyle, make } from './dom.ts';
 import { icon } from './icons.ts';
 
 export type MenuItem =
-  | { command: string; arg?: unknown; label?: string; path?: string[]; icon?: string }
+  | { command: string; arg?: unknown; label?: string; enabled?: boolean; checked?: boolean | null; path?: string[]; icon?: string; picture?: () => Node }
   | { label: string; items: MenuItem[] | (() => MenuItem[]); value?: string; disabled?: boolean }
-  | { label: string; run: () => unknown; checked?: boolean | null; disabled?: boolean; keys?: string }
+  | { label: string; run: () => unknown; checked?: boolean | null; disabled?: boolean; keys?: string; danger?: boolean }
   | { note: string }
   | { search: { bars: string[] } }
   | { rule: true };
@@ -20,8 +20,10 @@ export type MenuOptions = {
   owner?: HTMLElement | null;
   keyboard?: boolean;
   focus?: boolean;
+  asked?: boolean;
   label?: string;
   className?: string;
+  columns?: number;
   onClose?: () => void;
   onSibling?: (step: 1 | -1) => void;
 };
@@ -31,7 +33,9 @@ export interface OpenMenu {
   close(): void;
 }
 
-type Row = { el: HTMLElement; item: Exclude<MenuItem, { rule: true } | { note: string } | { search: unknown }>; enabled: boolean; submenu: (() => MenuItem[]) | null; text: string };
+type Row = { el: HTMLElement; item: Exclude<MenuItem, { rule: true } | { note: string } | { search: unknown }>; enabled: boolean; submenu: (() => MenuItem[]) | null; text: string; act?: () => void };
+
+const DOUBLE_CLICK_MS = 500;
 
 const CSS = `
 .beeson-edit-menu { position: fixed; z-index: 90; box-sizing: border-box; min-width: 220px; max-width: 420px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 5px; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); color: var(--ed-text); font: 13px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 10px 32px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.12); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6); outline: none; user-select: none; -webkit-user-select: none; }
@@ -43,8 +47,15 @@ const CSS = `
 .beeson-edit-menu .item .arrow { display: flex; justify-content: flex-end; color: var(--ed-muted); }
 .beeson-edit-menu .item.hi { background: var(--ed-highlight); color: var(--ed-text); }
 .beeson-edit-menu .item.hi .keys, .beeson-edit-menu .item.hi .arrow { color: inherit; }
+.beeson-edit-menu .item.danger { color: var(--ed-error); }
 .beeson-edit-menu .item[aria-disabled="true"] { color: var(--ed-faint); }
 .beeson-edit-menu .item[aria-disabled="true"] .keys { color: var(--ed-faint); }
+.beeson-edit-menu .twice { box-sizing: border-box; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 1px 3px; }
+.beeson-edit-menu .twice > * { display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 0; border: 1px solid var(--ed-control-line); border-radius: 4px; background: var(--ed-control); cursor: default; white-space: nowrap; }
+.beeson-edit-menu .twice > .cancel:hover { background: linear-gradient(var(--ed-hover), var(--ed-hover)), var(--ed-control); }
+.beeson-edit-menu .twice > .danger { border-color: transparent; background: var(--ed-error); color: #fff; font-weight: 600; }
+.beeson-edit-menu .twice > .danger:hover { background: color-mix(in srgb, var(--ed-error) 85%, var(--ed-panel)); }
+.beeson-edit-menu .twice > .hi { outline: 2px solid var(--ed-focus); }
 .beeson-edit-menu .rule { height: 1px; margin: 5px 8px; background: var(--ed-menu-line); }
 .beeson-edit-menu .empty { padding: 3px 12px; color: var(--ed-faint); }
 .beeson-edit-menu .note { max-width: 300px; padding: 3px 8px 2px 26px; color: var(--ed-faint); font-size: 12px; white-space: normal; }
@@ -58,6 +69,10 @@ const CSS = `
 .beeson-edit-menu .search input:focus { border-color: transparent; box-shadow: 0 0 0 3px var(--ed-focus); }
 .beeson-edit-menu .search input::-webkit-search-cancel-button { display: none; }
 .beeson-edit-menu .heading { padding: 4px 8px 2px; color: var(--ed-muted); font-size: 11px; font-weight: 600; }
+.beeson-edit-menu.pictures { display: grid; gap: 2px; min-width: 0; padding: 6px; }
+.beeson-edit-menu.pictures .item { display: grid; grid-template-columns: auto; place-items: center; min-width: 40px; height: 36px; box-sizing: border-box; padding: 0 4px; border-radius: 8px; }
+.beeson-edit-menu.pictures .item[aria-checked="true"] { background: var(--ed-pressed); }
+@media (hover: none) { .beeson-edit-menu.pictures .item { min-width: 44px; height: 44px; } }
 .beeson-edit-split { display: inline-flex; align-items: stretch; }
 `;
 
@@ -86,65 +101,29 @@ function canRun(app: App, commands: Command[]): boolean {
   return counted.some((c) => app.commands.enabled(c.id));
 }
 
-type Place = { parent?: string; group: string; order?: number; flat?: boolean; keep?: boolean };
-const LAYOUT: Record<string, Record<string, Place>> = {
-  Edit: {
-    'Spelling and Grammar': { group: 'substitutions', keep: true },
-  },
-  Format: {
-    Font: { group: 'text', order: -1000 },
-    Text: { group: 'text', order: -1000 },
-    font: { parent: 'Font', group: 'font' },
-    'Text Color': { parent: 'Font', group: 'more' },
-    'Paragraph Style': { parent: 'Text', group: 'style', flat: true },
-    List: { parent: 'Text', group: 'list', flat: true },
-    '*': { group: 'objects', order: 1000 },
-  },
-};
-
 const LIVE = new Map<string, (app: App) => MenuItem[]>();
 export const liveSubmenu = (bar: string, submenu: string, items: (app: App) => MenuItem[]) => void LIVE.set(`${bar} > ${submenu}`, items);
 
-function placeOf(c: Command): { path: string[]; group: string; order: number } {
-  const m = c.menu as NonNullable<Command['menu']>;
-  const layout = LAYOUT[m.bar] ?? {};
-  const p = layout[m.submenu ?? m.group];
-  if (!m.submenu) return { path: p?.parent ? [p.parent] : [], group: p?.group ?? m.group, order: m.order };
-  if (!p?.parent) return { path: [m.submenu], group: m.group, order: m.order };
-  return p.flat ? { path: [p.parent], group: p.group, order: m.order } : { path: [p.parent, m.submenu], group: m.group, order: m.order };
-}
-
 export function menuItems(app: App, bar: string, submenu?: string): MenuItem[] {
-  type Entry = { group: string; order: number; item: MenuItem };
-  const placed = app.commands.list().filter((c) => c.menu?.bar === bar).map((c) => ({ c, ...placeOf(c) }));
-  const at = submenu === undefined ? [] : (() => {
-    const p = placed.find((x) => x.path.includes(submenu))?.path;
-    return p ? p.slice(0, p.indexOf(submenu) + 1) : null;
-  })();
-  if (!at) return [];
-  const live = submenu === undefined ? undefined : LIVE.get(`${bar} > ${submenu}`);
+  const live = LIVE.get(`${bar} > ${submenu}`);
   if (live) return live(app);
-  const inside = placed.filter((x) => at.every((name, i) => x.path[i] === name));
-  const entries: Entry[] = inside.filter((x) => x.path.length === at.length).map((x) => ({ group: x.group, order: x.order, item: { command: x.c.id } }));
-  const subs = new Map<string, typeof placed>();
-  for (const x of inside) if (x.path.length > at.length) subs.set(x.path[at.length], [...(subs.get(x.path[at.length]) ?? []), x]);
-  for (const [name, members] of subs) {
-    const first = [...members].sort((a, b) => a.order - b.order)[0];
-    const p = LAYOUT[bar]?.[name] ?? (at.length === 0 ? LAYOUT[bar]?.['*'] : undefined);
-    const group = p && (at.length === 0 ? !p.parent : p.parent === at.at(-1)) ? p.group : first.group;
-    const order = first.order + (p?.order ?? 0);
-    const item: MenuItem = members.length === 1 && !p?.keep && !LIVE.has(`${bar} > ${name}`) ? { command: first.c.id } : { label: name, items: () => menuItems(app, bar, name), disabled: !canRun(app, members.map((x) => x.c)) };
-    entries.push({ group, order, item });
-  }
-  entries.sort((a, b) => a.order - b.order);
+  const placed = app.commands.list().filter((c) => c.menu?.bar === bar && (submenu === undefined || c.menu.submenu === submenu)).sort((a, b) => a.menu!.order - b.menu!.order);
   const groups = new Map<string, MenuItem[]>();
-  for (const e of entries) groups.set(e.group, [...(groups.get(e.group) ?? []), e.item]);
-  const out: MenuItem[] = [];
-  for (const items of groups.values()) {
-    if (out.length) out.push({ rule: true });
-    out.push(...items);
+  const seen = new Set<string>();
+  for (const c of placed) {
+    const name = c.menu!.submenu;
+    let group = c.menu!.group;
+    let item: MenuItem = { command: c.id };
+    if (name !== undefined && name !== submenu) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      if (bar === 'Format') group = 'objects';
+      const members = placed.filter((m) => m.menu!.submenu === name);
+      if (members.length > 1 || LIVE.has(`${bar} > ${name}`)) item = { label: name, items: () => menuItems(app, bar, name), disabled: !canRun(app, members) };
+    }
+    groups.set(group, [...(groups.get(group) ?? []), item]);
   }
-  return out;
+  return [...groups.values()].flatMap((items, i) => (i ? [{ rule: true as const }, ...items] : items));
 }
 
 export type MenuEntry = { command: string; label: string; path: string[] };
@@ -240,6 +219,7 @@ class Menu {
   anchorRow: HTMLElement | null = null;
   private typedAt = 0;
   private ids = 0;
+  private cancel: Row | null = null;
   private search: { input: HTMLInputElement; results: HTMLElement; rows: Row[]; bars: string[] } | null = null;
 
   constructor(app: App, items: MenuItem[], options: MenuOptions, parent: Menu | null) {
@@ -252,11 +232,16 @@ class Menu {
     this.el.tabIndex = -1;
     if (options.label) this.el.setAttribute('aria-label', options.label);
     if (options.className) this.el.classList.add(...options.className.split(' '));
+    if (options.columns) {
+      this.el.classList.add('pictures');
+      this.el.style.gridTemplateColumns = `repeat(${options.columns}, auto)`;
+    }
     this.build(items);
     const field = (ev: Event) => ev.target instanceof Element && !!ev.target.closest('.search input');
     this.el.addEventListener('pointerdown', (ev) => field(ev) || ev.preventDefault());
     this.el.addEventListener('mousedown', (ev) => field(ev) || ev.preventDefault());
     this.el.addEventListener('contextmenu', (ev) => ev.preventDefault());
+    this.el.addEventListener('pointerleave', () => this.rest());
     layer().append(this.el);
     this.place();
     if (options.owner) options.owner.setAttribute('aria-expanded', 'true');
@@ -267,7 +252,8 @@ class Menu {
     } else if (options.focus) this.el.focus({ preventScroll: true });
   }
 
-  private build(items: MenuItem[]): void {
+  private build(given: MenuItem[]): void {
+    const items = given.flatMap((it): MenuItem[] => ('danger' in it && it.danger ? [{ rule: true }, it] : [it]));
     const clean = items.filter((it, i) => !('rule' in it) || (i > 0 && i < items.length - 1 && !('rule' in items[i - 1])));
     if (!clean.length) {
       this.el.append(make('div', 'empty', 'No items'));
@@ -297,6 +283,7 @@ class Menu {
       if (!this.child && this.hi === at()) this.highlight(-1);
     });
     row.el.addEventListener('click', () => this.activate(at()));
+    if (row.act) return row;
     row.el.addEventListener('pointerup', (ev) => {
       if (ev.pointerType === 'mouse' && ev.button === 0 && performance.now() - this.opened > 250) this.activate(at());
     });
@@ -357,8 +344,8 @@ class Menu {
     if ('command' in item) {
       const c = this.app.commands.get(item.command);
       label = item.label ?? this.app.commands.label(item.command);
-      enabled = !!c && this.app.commands.enabled(item.command);
-      checked = c?.checked?.(this.app) ?? null;
+      enabled = item.enabled ?? (!!c && this.app.commands.enabled(item.command));
+      checked = item.checked !== undefined ? item.checked : c?.checked?.(this.app) ?? null;
       keys = this.app.commands.shortcuts(item.command)[0] ?? '';
       el.dataset.command = item.command;
     } else if ('items' in item) {
@@ -377,6 +364,12 @@ class Menu {
     if (checked !== null) el.setAttribute('aria-checked', String(checked));
     if (!enabled) el.setAttribute('aria-disabled', 'true');
     if (submenu) el.setAttribute('aria-haspopup', 'menu');
+    if (this.options.columns) {
+      el.title = label;
+      el.setAttribute('aria-label', label);
+      el.append('picture' in item && item.picture ? item.picture() : label);
+      return { el, item, enabled, submenu, text: label.toLowerCase() };
+    }
     const check = make('span', 'check');
     if (checked) check.append(icon('check', 14));
     const arrow = make('span', 'arrow');
@@ -385,7 +378,52 @@ class Menu {
     if ('path' in item && item.path?.length) name.append(make('span', 'path', item.path.join(' ▸ ')));
     if ('icon' in item && item.icon) name.prepend(icon(item.icon, 16));
     el.append(check, name, make('span', 'keys', keys), arrow);
-    return { el, item, enabled, submenu, text: label.toLowerCase() };
+    const row: Row = { el, item, enabled, submenu, text: label.toLowerCase() };
+    if ('danger' in item && item.danger) {
+      el.classList.add('danger');
+      row.act = () => this.ask(row);
+    }
+    return row;
+  }
+
+  ask(row = this.rows.find((r) => r.act && r.enabled)): void {
+    if (!row) return;
+    const time = performance.now();
+    const box = make('div', 'twice');
+    box.setAttribute('role', 'group');
+    box.style.height = `${row.el.getBoundingClientRect().height}px`;
+    this.el.style.width = `${this.el.getBoundingClientRect().width}px`;
+    const button = (className: string, label: string, press: (ev: MouseEvent) => void): Row => {
+      const el = make('div', className, label);
+      el.id = `${this.el.id}-${++this.ids}`;
+      el.setAttribute('role', 'menuitem');
+      el.addEventListener('click', press);
+      box.append(el);
+      return { el, item: row.item, enabled: true, submenu: null, text: label.toLowerCase() };
+    };
+    const back = () => {
+      box.replaceWith(row.el);
+      this.cancel = null;
+      this.swap(cancel, 2, row);
+    };
+    const cancel: Row = { ...button('cancel', 'Cancel', back), act: back };
+    const red = button('danger', row.el.querySelector('.label')?.textContent ?? '', (ev) => (ev.detail && ev.timeStamp - time < DOUBLE_CLICK_MS ? back() : this.activate(this.rows.indexOf(red))));
+    box.addEventListener('pointermove', () => ![cancel, red].includes(this.rows[this.hi]) && this.rest());
+    row.el.replaceWith(box);
+    this.cancel = cancel;
+    this.swap(row, 1, cancel, red);
+    this.el.focus({ preventScroll: true });
+  }
+
+  private rest(): void {
+    if (this.cancel) this.highlight(this.rows.indexOf(this.cancel));
+  }
+
+  private swap(from: Row, count: number, ...to: Row[]): void {
+    const at = this.rows.indexOf(from);
+    this.highlight(-1);
+    this.rows.splice(at, count, ...to);
+    this.highlight(at);
   }
 
   private place(): void {
@@ -495,6 +533,7 @@ class Menu {
       this.openChild(true);
       return;
     }
+    if (row.act) return row.act();
     const app = this.app;
     app.menuItem = row.el.getBoundingClientRect();
     setTimeout(() => (app.menuItem = null), 0);
@@ -514,8 +553,18 @@ class Menu {
     return -1;
   }
 
+  private across(step: number): number {
+    for (let i = this.hi + step; i >= 0 && i < this.rows.length; i += step) if (this.rows[i].enabled) return i;
+    return this.hi;
+  }
+
   key(ev: KeyboardEvent): boolean | 'field' {
     const row = this.rows[this.hi];
+    const step = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -this.options.columns!, ArrowDown: this.options.columns! } as Record<string, number>)[ev.key];
+    if (this.options.columns && step) {
+      this.highlight(this.hi < 0 ? this.next(-1, 1) : this.across(step));
+      return true;
+    }
     if (this.search && document.activeElement === this.search.input) {
       const empty = !this.search.input.value;
       if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
@@ -537,11 +586,13 @@ class Menu {
         this.highlight(this.next(0, -1));
         return true;
       case 'ArrowRight':
-        if (row?.submenu && row.enabled) this.openChild(true);
+        if (this.cancel) this.highlight(this.next(this.hi, 1));
+        else if (row?.submenu && row.enabled) this.openChild(true);
         else if (!this.parent) this.options.onSibling?.(1);
         return true;
       case 'ArrowLeft':
-        if (this.parent) {
+        if (this.cancel) this.highlight(this.next(this.hi, -1));
+        else if (this.parent) {
           this.parent.closeChild();
           this.parent.el.focus({ preventScroll: true });
         } else this.options.onSibling?.(-1);
@@ -552,7 +603,8 @@ class Menu {
         else if (ev.key === 'Enter') this.closeAll();
         return true;
       case 'Escape':
-        if (this.parent) this.parent.closeChild();
+        if (this.cancel) this.cancel.act!();
+        else if (this.parent) this.parent.closeChild();
         else this.closeAll();
         return true;
       case 'Tab':
@@ -587,6 +639,7 @@ export function openMenu(app: App, items: MenuItem[], options: MenuOptions): Ope
   closeMenus();
   const menu = new Menu(app, items, options, null);
   stack.push(menu);
+  if (options.asked) menu.ask();
   return { el: menu.el, close: () => (stack.includes(menu) ? menu.closeAll() : undefined) };
 }
 

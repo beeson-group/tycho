@@ -1,4 +1,4 @@
-import { App } from './app.ts';
+import { ALL, App } from './app.ts';
 import { installKeys } from './commands.ts';
 import { install as installTrusted } from '../session/client/trusted.ts';
 import { pair } from './render.ts';
@@ -22,6 +22,7 @@ import { install as installToolbar } from './shell/toolbar.ts';
 import { install as installStatusbar } from './shell/statusbar.ts';
 import { install as installShell } from './shell/shell.ts';
 import { install as installMenubar } from './shell/menubar.ts';
+import { install as installMenuData, menuBar, runEntry } from './shell/menu-data.ts';
 import { install as installKeysSheet } from './shell/keys-sheet.ts';
 import { install as installMenu } from './ui/menu.ts';
 import { install as installDialog } from './ui/dialog.ts';
@@ -95,7 +96,7 @@ const steps = new Steps({
   slide: () => app.current(),
   edits: app.tagEdits,
   markDirty: () => app.markDirty(),
-  layout: () => app.relayout(),
+  layout: () => app.stage.place(),
   show: (el) => app.showSlide(el),
   record: (e) => app.history.push(e),
   changed: () => app.invalidate('content'),
@@ -107,12 +108,11 @@ const shownSteps = new ShownSteps(() => app.current(), () => {
 app.nav = nav;
 app.steps = steps;
 app.shownSteps = shownSteps;
-app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout'], (flags) => {
+app.onRefresh([...ALL, 'live'], () => {
   shownSteps.refresh();
   steps.refresh();
-  if (flags.has('content') || flags.has('structure')) nav.refresh();
-  else nav.follow();
 });
+app.onRefresh(ALL, (flags) => (flags.has('content') || flags.has('structure') ? nav.refresh() : nav.follow()));
 
 installTrusted();
 installCanvas(app);
@@ -170,6 +170,7 @@ installLineCommands(app);
 installShapeCommands(app);
 installMaskCommands(app);
 installToolbar(app);
+installMenuData(app);
 const session = installSession(app);
 if (/[?&]session(=|&|$)/.test(location.search) && /[?&]edit(=|&|$)/.test(location.search)) session.begin();
 const startSession = loadSession(app, session);
@@ -210,7 +211,7 @@ async function init(): Promise<void> {
     d.on('resize', () => {
       if (app.stage?.zooming) return;
       app.emit('resize');
-      app.invalidate();
+      app.invalidate('layout');
     });
     app.relayout();
   }
@@ -285,6 +286,7 @@ const BeesonEditor = {
   },
   exec: (id: string, arg?: unknown) => app.commands.run(id, arg),
   state: (id: string) => app.commands.state(id),
+  menuBar: { read: () => menuBar(app), run: (id: string, arg?: unknown) => runEntry(app, id, arg) },
   selection: () => app.selection.elements(),
   doc,
   session,

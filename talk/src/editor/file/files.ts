@@ -8,6 +8,7 @@ import { currentMode, Dialog, host, modePicker } from '../ui/dialog.ts';
 import { display } from '../keymap.ts';
 import { forget, loadRecents, pageOf, recentsOfPage, remember, type Recent } from './recent.ts';
 import { shownDeck, startShow, writeDeck } from '../show.ts';
+import { sentences } from '../text/sentences.ts';
 import { withTheme } from '../tokens.ts';
 import { themeUrl } from '../ui/script.ts';
 import { texScript, type Tex } from '../../texfile.ts';
@@ -131,11 +132,6 @@ export function fileActions(): FileActions {
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-export function sentences(list: (string | null | undefined)[]): string {
-  const said = [...new Set(list.filter((p) => !!p))] as string[];
-  return said.map((p, i) => (i < said.length - 1 ? p.replace(/\.$/, '') : p)).join('. ');
-}
-
 export function install(app: App): void {
   const fail = (e: unknown) => app.fail(e);
   const later = (action: () => unknown) => Promise.resolve().then(action).catch(fail);
@@ -157,7 +153,7 @@ export function install(app: App): void {
     title: 'Do you want to revert to the most recently saved version?',
     text: 'Your current changes will be lost.',
     buttons: [
-      { label: 'Revert', title: 'Forget the edits since the last save, and show the deck as it is saved in its file', value: 'revert', primary: true },
+      { label: 'Revert', title: 'Forget the edits since the last save, and show the deck as it is saved in its file', value: 'revert', danger: true },
       { label: 'Cancel', title: 'Go on editing', value: 'cancel' },
     ],
     className: 'revert',
@@ -316,7 +312,7 @@ export function install(app: App): void {
     ask.text.textContent = words.text;
     ask.setButtons([
       { label: words.save[0], title: words.save[1], value: 'save', primary: true },
-      { label: words.discard[0], title: words.discard[1], value: 'discard' },
+      { label: words.discard[0], title: words.discard[1], value: 'discard', danger: action === 'open' || action === 'present' },
       { label: 'Cancel', title: 'Go on editing', value: 'cancel' },
     ]);
     const choice = await ask.open('cancel');

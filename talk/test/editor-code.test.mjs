@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { click, clickText, drag, editorPage, frames, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { click, clickText, editorPage, frames, panes, press, saveAndReopen, type } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const PANEL = '#beeson-edit-panel-format';
@@ -60,9 +60,8 @@ const ranges = (page, name) => page.evaluate(`[...CSS.highlights.get('beeson-cod
   const el = range.startContainer.parentElement;
   return getComputedStyle(el, '::highlight(beeson-code-${name})').color !== getComputedStyle(el).color;
 }).length`);
-const pane = (page) => page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.dataset.pane ?? null`);
 const language = (page) => page.evaluate(`document.querySelector('${PANEL} [aria-label="Language"] .value').textContent`);
-const groups = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-groups li')].map((li) => li.querySelector('.lines')?.textContent + ' · ' + li.querySelector('.at')?.textContent)`);
+const steps = (page) => page.evaluate(`document.querySelector('${PANEL} input[name="line-steps"]').value`);
 
 async function choose(page, label) {
   const at = await page.evaluate(`(() => {
@@ -101,7 +100,7 @@ for (const platform of PLATFORMS) {
     const dom = await page.evaluate(`document.querySelector('.reveal section.present pre').innerHTML`);
     await clickText(page, await linePoint(page, 2));
     await frames(page);
-    assert.equal(await pane(page), 'code');
+    assert.deepEqual(await panes(page), ['code', 'arrange']);
     assert.equal(await language(page), 'Python');
     await clickText(page, `${PANEL} [aria-label="Language"]`);
     await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
@@ -134,12 +133,12 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`the line steps of a code box are typed, added from the selected lines, and removed on ${platform}`, async (t) => {
+  if (platform === 'other') test(`the line steps of a code box are typed and removed on ${platform}`, async (t) => {
     const page = await open(t, platform);
     const source = page.source;
     await clickText(page, await linePoint(page, 1));
     await frames(page);
-    assert.deepEqual(await groups(page), ['Lines 1–3 · With the slide', 'Line 4 · Step 1', 'Lines 5–7 · Step 2', 'Lines 8–9 · Step 3']);
+    assert.equal(await steps(page), '1-3|4|5-7|8-9');
     await clickText(page, `${PANEL} input[name="line-steps"]`);
     await page.evaluate(`document.querySelector('${PANEL} input[name="line-steps"]').select()`);
     await type(page, '1-2 | 4');
@@ -147,7 +146,6 @@ for (const platform of PLATFORMS) {
     await frames(page);
     const typed = source.replace(CODE, CODE.replace('1-3|4|5-7|8-9', '1-2|4'));
     assert.equal(await rendered(page), typed);
-    assert.deepEqual(await groups(page), ['Lines 1–2 · With the slide', 'Line 4 · Step 1']);
     await page.evaluate(`document.querySelector('${PANEL} input[name="line-steps"]').select()`);
     await type(page, '1-|x');
     await press(page, 'Enter');
@@ -155,27 +153,9 @@ for (const platform of PLATFORMS) {
     assert.equal(await rendered(page), typed);
     assert.match((await page.evaluate('window.BeesonEditor.status()')).message, /not a group of lines/);
     await press(page, 'Escape');
+    await frames(page);
+    assert.equal(await steps(page), '1-2|4');
     await undoRedo(page, platform, source, typed);
-    const from = await linePoint(page, 5);
-    const to = await linePoint(page, 6, true);
-    await clickText(page, from);
-    await drag(page, from, { dx: to.x - from.x, dy: to.y - from.y });
-    await frames(page);
-    assert.match(await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-note')].map((n) => n.textContent).join(' ')`), /Lines 5–6 are selected in the code/);
-    await click(page, `${PANEL} button[data-command="code.addGroup"]`);
-    await frames(page);
-    const added = source.replace(CODE, CODE.replace('1-3|4|5-7|8-9', '1-2|4|5-6'));
-    assert.equal(await rendered(page), added);
-    assert.deepEqual(await groups(page), ['Lines 1–2 · With the slide', 'Line 4 · Step 1', 'Lines 5–6 · Step 2']);
-    const row = await page.evaluate(`(() => { const r = document.querySelectorAll('${PANEL} .ed-groups li')[1].getBoundingClientRect(); return { x: r.left + 30, y: r.top + r.height / 2 }; })()`);
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: row.x, y: row.y });
-    await frames(page);
-    assert.equal(await ranges(page, 'dim'), 8, 'the 8 lines outside line 4 are not dimmed');
-    await clickText(page, `${PANEL} .ed-groups li:nth-child(2) button`);
-    await frames(page);
-    const removed = source.replace(CODE, CODE.replace('1-3|4|5-7|8-9', '1-2|5-6'));
-    assert.equal(await rendered(page), removed);
-    await undoRedo(page, platform, added, removed);
     await page.evaluate(`document.querySelector('${PANEL} input[name="line-steps"]').select()`);
     await type(page, '');
     await press(page, 'Backspace');
@@ -184,7 +164,7 @@ for (const platform of PLATFORMS) {
     const numbered = source.replace(CODE, CODE.replace('="1-3|4|5-7|8-9"', ''));
     assert.equal(await rendered(page), numbered);
     assert.equal(await page.evaluate(`document.querySelector('${PANEL} input[data-command="code.numbers"]').checked`), true);
-    await clickText(page, `${PANEL} label.ed-check`);
+    await click(page, `${PANEL} input[data-command="code.numbers"]`);
     await frames(page);
     const bare = source.replace(CODE, CODE.replace(' data-line-numbers="1-3|4|5-7|8-9"', ''));
     assert.equal(await rendered(page), bare);
@@ -208,7 +188,7 @@ test('a new code box gets a language, is colored, and is shown in the Code pane'
   assert.match(await rendered(page), /<pre><code class="language-python">for x in range\(3\):<\/code><\/pre>/);
   assert.ok((await ranges(page, 'keyword')) >= 2, 'the keywords of a new code box are not colored');
   assert.ok((await ranges(page, 'number')) >= 1, 'the number of a new code box is not colored');
-  assert.equal(await pane(page), 'code');
+  assert.deepEqual(await panes(page), ['code', 'arrange']);
   assert.equal(await language(page), 'Python');
   assert.deepEqual(page.errors, []);
 });

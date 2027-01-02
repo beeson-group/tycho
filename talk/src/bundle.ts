@@ -435,7 +435,7 @@ export class Bundle {
     const cs = getComputedStyle(this.el), css = (name: string, fallback: RGB) => rgb(cs.getPropertyValue(name), fallback);
     const bg = css('--bg', [0.02, 0.02, 0.02]), text = css('--text', [0.95, 0.95, 0.94]);
     const set = (target: Three.Vector3, c: RGB) => target.set(c[0], c[1], c[2]);
-    this.subtle = cs.getPropertyValue('--subtle').trim() || '#a6a6a0';
+    this.subtle = cs.getPropertyValue('--subtle').trim() || '#c8c8c8';
     for (const k of ['accent', 'blue', 'bg'] as const) this.colors[k] = cs.getPropertyValue(`--${k}`).trim() || '#808080';
     set(this.line.material.uniforms.uColor.value, text);
     set(this.dot.material.uniforms.uColor.value, text);

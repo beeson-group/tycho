@@ -10,7 +10,7 @@ html.beeson-editor .reveal .slides .beeson-placeholder { position: absolute; ins
 html.beeson-editor .reveal .slides .plate > .beeson-placeholder { inset: 200px 120px 250px; }
 html.beeson-editor .reveal .slides .beeson-placeholder .row { display: grid; grid-template-columns: repeat(2, 96px); gap: 20px; }
 html.beeson-editor .reveal .slides .beeson-placeholder button { width: 96px; height: 96px; padding: 0; display: grid; place-items: center; box-sizing: border-box; border: 2px solid transparent; border-radius: 16px; background: color-mix(in srgb, var(--muted, #888) 14%, transparent); color: var(--muted, #888); cursor: pointer; pointer-events: auto; }
-html.beeson-editor .reveal .slides .beeson-placeholder button:hover, html.beeson-editor .reveal .slides .beeson-placeholder button:focus-visible { border-color: var(--ed-select, #8a2be2); color: var(--ed-select, #8a2be2); background: color-mix(in srgb, var(--ed-select, #8a2be2) 12%, transparent); outline: none; }
+html.beeson-editor .reveal .slides .beeson-placeholder button:hover, html.beeson-editor .reveal .slides .beeson-placeholder button:focus-visible { border-color: var(--ed-select); color: var(--ed-select); background: color-mix(in srgb, var(--ed-select) 12%, transparent); outline: none; }
 html.beeson-editor .reveal .slides .beeson-placeholder button svg { width: 52px; height: 52px; }
 html.beeson-editor .reveal .slides .beeson-placeholder::after { content: "Click an icon to add it, or drop an image or a video here"; max-width: 90%; color: var(--muted, #888); font: 26px/1.3 system-ui, sans-serif; text-align: center; }
 html.beeson-editor.beeson-previewing .reveal .slides .beeson-placeholder { display: none !important; }

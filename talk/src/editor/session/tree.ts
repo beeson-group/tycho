@@ -4,6 +4,7 @@ import type { Range, Token } from '../tokens.ts';
 import { contentRange, decode, elementRange, fragmentRoot, isTextElement, parseFragment, RAW_TEXT, segmentsOf, shared, tokenize, VOID } from './host.ts';
 
 export type Window = { start: number; endA: number; endB: number };
+export type Next = { length: number; slice(start: number, end: number): string };
 
 export function windowOf(a: string, b: string): Window | null {
   if (a === b) return null;
@@ -65,7 +66,7 @@ export function closing(bytes: string, el: SrcEl): 'closed' | 'open' | 'out' {
   return open.length === 0 || (open.length === 1 && !el.close) ? 'closed' : 'open';
 }
 
-export function graft(source: Source, el: SrcEl, text: string, keep: (root: SrcEl) => boolean = () => true): SrcEl | null {
+export function graft(source: Source, el: SrcEl, text: Next, keep: (root: SrcEl) => boolean = () => true): SrcEl | null {
   const r = elementRange(el);
   const parent = el.parent;
   if (!r || !parent) return null;
@@ -89,13 +90,12 @@ export function graft(source: Source, el: SrcEl, text: string, keep: (root: SrcE
   root.parent = parent;
   shiftAfter(parent, index, d);
   parent.children[index] = root;
-  source.text = text;
   return root;
 }
 
 type StartTag = Extract<Token, { type: 'start' }>;
 
-export function startTag(source: Source, el: SrcEl, text: string): StartTag | null {
+export function startTag(source: Source, el: SrcEl, text: Next): StartTag | null {
   const open = el.open;
   if (!open || (!el.parent && el !== source.body)) return null;
   const bytes = text.slice(open.start, open.end + text.length - source.text.length);
@@ -104,7 +104,7 @@ export function startTag(source: Source, el: SrcEl, text: string): StartTag | nu
   return tokens.length === 1 && t.type === 'start' && t.name === el.tag.toLowerCase() && t.end === bytes.length ? t : null;
 }
 
-export function retag(source: Source, el: SrcEl, text: string, t = startTag(source, el, text)): boolean {
+export function retag(source: Source, el: SrcEl, text: Next, t = startTag(source, el, text)): boolean {
   const open = el.open;
   if (!t || !open || (!el.parent && el !== source.body)) return false;
   const d = text.length - source.text.length;
@@ -116,7 +116,6 @@ export function retag(source: Source, el: SrcEl, text: string, t = startTag(sour
   move(el.close, d);
   if (el.parent) shiftAfter(el.parent, el.parent.children.indexOf(el), d);
   else shiftNode(source.slides, d);
-  source.text = text;
   return true;
 }
 

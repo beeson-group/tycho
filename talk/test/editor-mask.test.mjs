@@ -59,18 +59,6 @@ async function selectImage(page) {
   await click(page, IMG);
 }
 
-async function tap(page, name) {
-  const at = await page.evaluate(`(() => {
-    const b = [...document.querySelectorAll('${PANEL} button')].find((b) => b.textContent.trim() === ${JSON.stringify(name)} || b.title === ${JSON.stringify(name)} || b.getAttribute('aria-label') === ${JSON.stringify(name)});
-    if (!b) return null;
-    const r = b.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-  assert.ok(at, `the inspector does not have a button ${name}`);
-  await click(page, at);
-  await frames(page);
-}
-
 async function zoomTo(page, z) {
   await page.evaluate(`(() => {
     const s = document.querySelector('${BAR} input[type=range]');
@@ -145,7 +133,7 @@ for (const platform of PLATFORMS) {
     await click(page, IMG);
     await click(page, IMG);
     if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-    await tap(page, 'Edit Mask');
+    await exec(page, 'image.editMask');
     await page.waitFor(`!!document.querySelector('${BAR}[open]')`);
     await click(page, `${BAR} button.fill`);
     assert.equal(await page.evaluate(`document.querySelector('${BAR} button.fill').getAttribute('aria-pressed')`), 'true');
@@ -177,8 +165,8 @@ for (const platform of PLATFORMS) {
     const page = await maskPage(platform, 2);
     const lab = `(() => { const r = document.querySelector('section.present .backdrop .label').getBoundingClientRect(); return { x: r.left, y: r.top }; })()`;
     const before = await page.evaluate(lab);
-    assert.equal((await state(page, 'backdrop.editWindow')).enabled, true);
-    await exec(page, 'backdrop.editWindow');
+    assert.equal((await state(page, 'backdrop.edit')).enabled, true);
+    await exec(page, 'backdrop.edit');
     await page.waitFor(`!!document.querySelector('${BAR}[open]')`);
     assert.equal(await page.evaluate(`document.querySelector('${BAR} .what').textContent`), 'Window');
     const box = await page.evaluate(`(() => { const r = document.querySelector('.beeson-mask-window').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);

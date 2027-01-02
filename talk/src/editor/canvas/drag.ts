@@ -13,15 +13,15 @@ import { injectStyle } from '../ui/dom.ts';
 import { editItem, outlineItem } from '../text/outline.ts';
 
 const CSS = `
-html.beeson-dragging.beeson-copying, html.beeson-dragging.beeson-copying * { cursor: copy !important; }
-html.beeson-sizing, html.beeson-sizing * { cursor: var(--beeson-grip-cursor) !important; user-select: none !important; }
+html.beeson-dragging.beeson-copying .beeson-cursor-shield { cursor: copy; }
+html.beeson-sizing .beeson-cursor-shield { display: block; }
 html.beeson-editing.beeson-pick .reveal .slides * { cursor: move; }
 html.beeson-editing.beeson-pick-locked .reveal .slides * { cursor: default; }
 `;
 
 function holdGrip(grip: HTMLElement): void {
   view.held = grip;
-  document.documentElement.style.setProperty('--beeson-grip-cursor', getComputedStyle(grip).cursor);
+  overlay().shield.style.cursor = getComputedStyle(grip).cursor;
   document.documentElement.classList.add('beeson-sizing');
 }
 
@@ -521,8 +521,8 @@ export function install(app: App): void {
     const at = c ? xy(c.left + dx, c.top + dy) : '';
     view.readout = { text: `${ghosts.shown() ? 'Copy  ' : ''}${at}`, x: ev.clientX + 14, y: ev.clientY + 18, at: 'pointer' };
     document.documentElement.classList.add('beeson-dragging');
-    frames.draw();
-    app.invalidate('content');
+    app.invalidate('live');
+    app.flush();
   };
 
   const setSize = (p: Press, width: number, height: number | null) => {
@@ -593,8 +593,8 @@ export function install(app: App): void {
     const unturned = p.framed && captionsOf(p.framed).length ? unturnedRect(p.framed) : null;
     const caption = unturned ? (unturned.box.height - unturned.picture.height) / f.scale : 0;
     view.readout = { text: wh(size.width, size.height + caption), x: ev.clientX + 14, y: ev.clientY + 18, at: 'pointer' };
-    frames.draw();
-    app.invalidate('content');
+    app.invalidate('live');
+    app.flush();
   };
 
   const rotatedResize = (p: Press, ev: PointerEvent, dx: number, dy: number, deg: number, o: { aspect: number | null; center: boolean; free: boolean }, height: boolean) => {
@@ -644,8 +644,8 @@ export function install(app: App): void {
     view.guides = [];
     view.spacing = [];
     view.readout = { text: wh(whole ? picture().width : box.width, box.height), x: ev.clientX + 14, y: ev.clientY + 18, at: 'pointer' };
-    frames.draw();
-    app.invalidate('content');
+    app.invalidate('live');
+    app.flush();
   };
 
   const follow = (p: Press, handle: Handle, kx: number, ky: number, center: boolean) => {
@@ -681,6 +681,7 @@ export function install(app: App): void {
     press = null;
     app.stage?.edgeScroll(null);
     document.documentElement.classList.remove('beeson-dragging', 'beeson-sizing');
+    overlay().shield.style.cursor = '';
     view.moving = null;
     view.resizing = false;
     view.held = null;

@@ -5,7 +5,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { attributeProblem, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { boxOf, distance, fixHeads, lineText, stepped } from '../src/editor/commands/line.ts';
-import { byteExact, click, drag, frames, openTurned, press, render, saveAndReopen, state } from './helpers/editor.mjs';
+import { byteExact, choose, click, drag, frames, openTurned, panes, press, render, saveAndReopen, state } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -112,7 +112,7 @@ for (const platform of PLATFORMS) {
     assert.equal((await state(page, 'line.heads.none')).enabled, true);
     if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
     await frames(page);
-    assert.ok(await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].some((b) => b.textContent === 'Line')`));
+    assert.deepEqual(await panes(page), ['line', 'arrange']);
     await inScope(page);
     await undo(page);
     await byteExact(page);
@@ -120,6 +120,18 @@ for (const platform of PLATFORMS) {
     assert.equal(await inserted(page), svg);
     const { text: saved } = await saveAndReopen(page, `line-${platform}.html`);
     assert.ok(saved.includes(svg));
+    assert.deepEqual(page.errors, []);
+  });
+
+  if (platform === 'other') test('the crosshair of Insert > Line is kept while the line is drawn', async () => {
+    const page = await linePage(platform);
+    await exec(page, 'insert.line');
+    const a = await screen(page, 200, 300);
+    const b = await screen(page, 600, 330);
+    await drag(page, a, { dx: b.x - a.x, dy: b.y - a.y, hold: true });
+    assert.equal(await page.evaluate(`document.documentElement.classList.contains('beeson-dragging')`), true);
+    assert.equal(await page.evaluate(`getComputedStyle(document.elementFromPoint(${b.x}, ${b.y})).cursor`), 'crosshair');
+    await press(page, 'Escape');
     assert.deepEqual(page.errors, []);
   });
 
@@ -174,8 +186,7 @@ for (const platform of PLATFORMS) {
     const accent = await page.evaluate(`getComputedStyle(Reveal.getCurrentSlide()).getPropertyValue('--accent').trim()`);
     assert.ok(accent);
     assert.equal(await inserted(page), svg.replace('class="line"', 'class="line tone-accent"'));
-    await click(page, `${PANEL} [data-command="line.heads.both"]`);
-    await frames(page);
+    await choose(page, 'Arrowheads', 'Arrowheads at Both Ends');
     [l] = await lines(page);
     assert.equal(l.start, `url(#${l.id})`);
     assert.equal(l.end, `url(#${l.id})`);
@@ -297,6 +308,11 @@ describe('curved and elbow arrows with weights and dashes', async () => {
   });
 
   const js = (v) => JSON.stringify(v);
+  const weigh = async (page, label) => {
+    await click(page, `${PANEL} [aria-label="Weight"]`);
+    await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === ${js(label)}).click()`);
+    await frames(page);
+  };
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg ? `, ${js(arg)}` : ''})`);
   const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
@@ -396,8 +412,8 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       assert.equal(await undoLabel(page), 'Undo Insert Curved Arrow');
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
       await frames(page);
-      assert.ok(await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-tabs button')].some((b) => b.textContent === 'Line')`));
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} [data-command="line.kind.curve"]')?.getAttribute('aria-pressed')`), 'true');
+      assert.deepEqual(await panes(page), ['line', 'arrange']);
+      assert.equal(await page.evaluate(`document.querySelector('${PANEL} [aria-label="Line"]').title`), 'Curved');
       assert.equal((await state(page, 'line.kind.curve')).checked, true);
       await roundTrip(page);
       page.source = await render(page);
@@ -637,7 +653,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`the segment Weight and the switch Dashed write a class on the svg, and the head grows with the weight, on ${platform}`, async (t) => {
+    if (platform === 'other') test(`the row Weight and the switch Dashed write a class on the svg, and the head grows with the weight, on ${platform}`, async (t) => {
       const page = await load(t, platform);
       await curve(page);
       await frames(page);
@@ -649,8 +665,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       assert.equal(l.dash, 'none');
       assert.equal((await state(page, 'line.weight.3')).checked, true);
       const head = l.head;
-      await click(page, `${PANEL} [data-command="line.weight.6"]`);
-      await frames(page);
+      await weigh(page, '6 px');
       [l] = await lines(page);
       assert.equal(l.cls, 'line weight-6');
       assert.equal(l.weight, '6px');
@@ -658,16 +673,13 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       assert.equal(await undoLabel(page), 'Undo Line Weight');
       await roundTrip(page);
       await reselect(page, 700, 503);
-      await click(page, `${PANEL} [data-command="line.weight.2"]`);
-      await frames(page);
+      await weigh(page, '2 px');
       [l] = await lines(page);
       assert.equal(l.cls, 'line weight-2');
       assert.equal(l.weight, '2px');
-      await click(page, `${PANEL} [data-command="line.weight.8"]`);
-      await frames(page);
+      await weigh(page, '8 px');
       assert.equal((await lines(page))[0].weight, '8px');
-      await click(page, `${PANEL} [data-command="line.weight.3"]`);
-      await frames(page);
+      await weigh(page, '3 px');
       await byteExact(page);
       await click(page, `${PANEL} input[data-command="line.dashed"]`);
       await frames(page);

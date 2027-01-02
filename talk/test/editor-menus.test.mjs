@@ -269,7 +269,7 @@ describe('clipboard commands and keys in the menus', () => {
         for (const k of shown) assert.ok(!TAKEN[platform].includes(k), `${c.id} shows ${k}, which a browser takes before the page`);
       }
       const pinned = Object.fromEntries(keys.map((c) => [c.id, c.keys]));
-      assert.deepEqual(pinned['arrange.lock'], mac ? ['Mod+L', 'Ctrl+Mod+L'] : ['Mod+L']);
+      assert.deepEqual(pinned['arrange.toggleLock'], mac ? ['Mod+L', 'Ctrl+Mod+L'] : ['Mod+L']);
       const arrange = Object.fromEntries((await barMenu(page, 'Arrange')).map((r) => [r.label, r.keys]));
       assert.equal(arrange.Lock, mac ? '⌘L' : 'Ctrl+L');
       await page.evaluate('window.BeesonEditorShell.closeMenus()');
@@ -406,7 +406,7 @@ describe('the Edit menu in the order of Keynote', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`the list buttons of the Text pane make a selected paragraph a list and a selected list paragraphs (${platform})`, async (t) => {
+    if (platform === 'other') test(`the list buttons of the Text pane make a selected paragraph a list and a second press on the icon of a selected list makes it paragraphs (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       const p = '.reveal section.present > p:first-of-type';
       await clickText(page, p);
@@ -428,7 +428,7 @@ describe('the Edit menu in the order of Keynote', () => {
       await press(page, 'Escape');
       await frames(page);
       assert.equal((await state(page, 'text.list.ol')).checked, true);
-      await click(page, `${PANEL} [data-command="text.list.none"]`);
+      await click(page, `${PANEL} [data-command="text.list.ol"]`);
       await frames(page);
       await roundTrip(page, [[
         '<ol>\n    <li class="fragment" data-fragment-index="3">A first step</li>\n    <li class="fragment" data-final>A final step</li>\n  </ol>',
@@ -1285,11 +1285,9 @@ describe('Save as Picture… and Spelling', () => {
       const page = await load(t, platform);
       await openBar(page, 'Edit');
       const edit = (await rows(page))[0];
-      const spelling = edit.find((r) => r.label === 'Spelling and Grammar');
-      assert.ok(spelling?.submenu, 'Spelling and Grammar is not a submenu of Edit');
-      assert.ok(labels(edit).indexOf('Spelling and Grammar') < labels(edit).indexOf('Substitutions'));
+      assert.equal(labels(edit).indexOf('Check Spelling While Typing'), labels(edit).indexOf('Substitutions') - 1);
       assert.equal((await state(page, 'edit.spelling')).checked, true);
-      await pick(page, 'Spelling and Grammar', 'Check Spelling While Typing');
+      await pick(page, 'Check Spelling While Typing');
       assert.equal((await state(page, 'edit.spelling')).checked, false);
       assert.equal(await page.evaluate(`document.querySelector(${js(P)}).spellcheck`), false);
       assert.equal(await page.evaluate(`document.querySelector('.reveal section.present h2').spellcheck`), false);
@@ -1302,7 +1300,7 @@ describe('Save as Picture… and Spelling', () => {
       assert.equal((await state(page, 'edit.spelling')).checked, false);
       assert.equal(await page.evaluate(`document.querySelector(${js(P)}).spellcheck`), false);
       await openBar(page, 'Edit');
-      await pick(page, 'Spelling and Grammar', 'Check Spelling While Typing');
+      await pick(page, 'Check Spelling While Typing');
       assert.equal((await state(page, 'edit.spelling')).checked, true);
       assert.equal(await page.evaluate(`document.querySelector(${js(P)}).spellcheck`), true);
       assert.equal(await page.evaluate(`localStorage.getItem('beeson-spelling')`), null);
@@ -1368,7 +1366,7 @@ describe('Save as Picture… and Spelling', () => {
       await search(page, 'spelling');
       found = (await rows(page))[0];
       assert.equal(found[0].label, 'Check Spelling While Typing');
-      assert.equal(found[0].path, 'Edit ▸ Spelling and Grammar');
+      assert.equal(found[0].path, 'Edit');
       assert.ok(found[0].hi);
       await press(page, 'ArrowDown');
       assert.ok(!(await rows(page))[0][0].hi);

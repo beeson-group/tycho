@@ -39,6 +39,8 @@ export class History {
   private closing: Entry[] | null = null;
   private closed: Promise<void> = Promise.resolve();
   private landed: Promise<void> = Promise.resolve();
+  private coming: Promise<boolean> | null = null;
+  private readonly asked = { undo: new Set<object>(), redo: new Set<object>() };
   private awaited: { move: Move; done(): void } | null = null;
   private readonly known = new WeakMap<Element, string>();
   private readonly parts = new WeakMap<Entry, Entry[]>();
@@ -71,11 +73,11 @@ export class History {
   }
 
   get canUndo(): boolean {
-    return this.done.length > 0 || !!this.open?.length;
+    return this.done.length > 0 || !!this.open?.length || !!this.coming || this.asked.redo.size > 0;
   }
 
   get canRedo(): boolean {
-    return this.undone.length > 0;
+    return this.undone.length > 0 || this.asked.undo.size > 0;
   }
 
   get undoLabel(): string | null {
@@ -96,6 +98,23 @@ export class History {
 
   partsOf(entry: Entry): readonly Entry[] {
     return this.parts.get(entry) ?? [entry];
+  }
+
+  due(way: 'undo' | 'redo'): { parts: readonly Entry[]; transaction: boolean } {
+    if (way === 'undo' && (this.open || this.coming)) return { parts: this.open ?? [], transaction: true };
+    const entry = way === 'undo' ? this.last : this.next;
+    return { parts: entry ? this.partsOf(entry) : [], transaction: !!entry && this.parts.has(entry) };
+  }
+
+  async expect<T>(work: () => Promise<T>): Promise<T> {
+    const before = this.last;
+    const run = work();
+    const coming = Promise.all([this.coming, run.catch(() => {})]).then(() => this.closed).then(() => this.last !== before);
+    this.coming = coming;
+    void coming.then(() => {
+      if (this.coming === coming) this.coming = null;
+    });
+    return run;
   }
 
   idle(): Promise<void> {
@@ -350,7 +369,14 @@ export class History {
   }
 
   private step(way: 'undo' | 'redo'): Promise<void> {
-    const run = this.queue.then(() => this.closed).then(() => this.landed).then(() => (way === 'undo' ? this.last : this.next)?.ready?.()).then(async () => {
+    const coming = way === 'undo' ? this.coming : null;
+    const ask = {};
+    this.asked[way].add(ask);
+    const run = this.queue.then(async () => {
+      if ((await coming) === false) return;
+      await this.closed;
+      await this.landed;
+      await (way === 'undo' ? this.last : this.next)?.ready?.();
       const [from, to] = way === 'undo' ? [this.done, this.undone] : [this.undone, this.done];
       const entry = from.pop();
       if (!entry) return;
@@ -361,6 +387,7 @@ export class History {
         await entry[way]();
       } catch (e) {
         if (e !== REFUSED) from.push(entry);
+        this.asked[way].delete(ask);
         this.onChange();
         if (e !== REFUSED) throw e;
         this.refused?.(entry, way);
@@ -373,7 +400,7 @@ export class History {
       if (els?.length === 1) select(els[0]);
       to.push(entry);
       this.onChange();
-    });
+    }).finally(() => this.asked[way].delete(ask));
     this.queue = run.catch(() => {});
     return run;
   }

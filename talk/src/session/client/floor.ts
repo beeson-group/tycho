@@ -79,9 +79,7 @@ function refused(app: App, presence: Presence, spanned: () => Element[], c: Comm
     return holding(sel.kind === 'slides' ? sel.items : current ? [current] : []);
   }
   if (c.id === 'edit.undo' || c.id === 'edit.redo') {
-    const entry = c.id === 'edit.undo' ? app.history.last : app.history.next;
-    const parts = entry ? app.history.partsOf(entry) : [];
-    const transaction = parts.length !== 1 || parts[0] !== entry;
+    const { parts, transaction } = app.history.due(c.id === 'edit.undo' ? 'undo' : 'redo');
     for (const part of parts) {
       for (const el of part.touches ?? []) {
         const by = presence.holderOf(el, !part.parents?.includes(el));

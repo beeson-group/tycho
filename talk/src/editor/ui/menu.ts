@@ -215,6 +215,7 @@ class Menu {
   readonly options: MenuOptions;
   private readonly restore: Element | null;
   private readonly opened = performance.now();
+  pressed = false;
   private typed = '';
   anchorRow: HTMLElement | null = null;
   private typedAt = 0;
@@ -282,7 +283,7 @@ class Menu {
     row.el.addEventListener('pointerleave', () => {
       if (!this.child && this.hi === at()) this.highlight(-1);
     });
-    row.el.addEventListener('click', () => this.activate(at()));
+    row.el.addEventListener('click', (ev) => (ev.detail === 0 || this.pressed) && this.activate(at()));
     if (row.act) return row;
     row.el.addEventListener('pointerup', (ev) => {
       if (ev.pointerType === 'mouse' && ev.button === 0 && performance.now() - this.opened > 250) this.activate(at());
@@ -716,7 +717,9 @@ export function install(app: App): void {
   window.addEventListener('pointerdown', (ev) => {
     if (!stack.length) return;
     const t = ev.target instanceof Node ? ev.target : null;
-    if (t && stack.some((m) => m.el.contains(t))) {
+    const on = t && stack.find((m) => m.el.contains(t));
+    if (on) {
+      on.pressed = true;
       ev.stopPropagation();
       return;
     }

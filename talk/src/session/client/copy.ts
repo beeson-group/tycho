@@ -585,6 +585,10 @@ export function install(client: Client): void {
       }));
   };
 
+  const forget = (): void => {
+    if ((st.stored || st.stashedAt) && client.acked()) drop();
+  };
+
   const stop = (): void => {
     clearInterval(st.timer);
     st.timer = 0;
@@ -600,7 +604,7 @@ export function install(client: Client): void {
     }
     st.since = null;
     stop();
-    if (st.stored) drop();
+    forget();
     if (st.restored) {
       const numbers = st.restored;
       st.restored = null;
@@ -626,6 +630,7 @@ export function install(client: Client): void {
       .catch(() => {});
 
   client.on('state', update);
+  client.on('settled', forget);
   client.on('rebased', (before) => {
     if (st.kept?.mine === before) st.kept = client.snapshot();
   });
@@ -637,6 +642,7 @@ export function install(client: Client): void {
     update();
   });
   const hide = (): void => {
+    forget();
     const s = current(client, st);
     if (client.ended || client.acked() || !s || keeps(client)) return;
     const t = Date.now();

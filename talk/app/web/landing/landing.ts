@@ -501,7 +501,7 @@ function watch() {
   const at = lens.spot(figure.area, figure.value.indexOf('\n'));
   if (!at) return;
   const right = innerWidth - 12 - $('#lens .flag').offsetWidth - 0.84 * lens.radius;
-  lens.to(Math.min(at.x - (compact ? 0.1 : 0.35) * lens.radius, right), at.y + (compact ? -0.05 : 0.5) * lens.radius);
+  lens.to(Math.min(at.x - (compact ? 0.1 : 0.55) * lens.radius, right), at.y + (compact ? -0.05 : 0.5) * lens.radius);
 }
 
 async function edit(run: Run, after: string, was: string, now: string) {

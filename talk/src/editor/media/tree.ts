@@ -112,7 +112,7 @@ async function insert(app: App, path: string, near: string[], at: Point | null):
 
 export function treeHooks(app: App): TreeHooks {
   return {
-    insert: (path, near, at) => insert(app, path, near, at),
+    insert: (path, near, at) => app.history.expect(() => insert(app, path, near, at)),
     hint(path, at) {
       const kind = placeable(path);
       const t = kind && at ? targetOf(app, kind, at) : null;

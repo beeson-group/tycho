@@ -41,7 +41,7 @@ let sentences: string[] = [];
 export const coverSentences = (): string[] => sentences;
 
 const many = (n: number, word: string): string => (n === 1 ? `a ${word}` : `${n} ${word}${word.endsWith('x') ? 'es' : 's'}`);
-const texts = (n: number): string => `${n} text${n === 1 ? '' : 's'}`;
+const elements = (n: number): string => `${n} element${n === 1 ? '' : 's'}`;
 const are = (n: number): string => (n === 1 ? 'is' : 'are');
 function figures(fs: Set<Element>): string {
   const count = new Map<string, number>();
@@ -56,7 +56,7 @@ function sentencesOf(pairs: { text: Element; fig: Element }[]): string[] {
     if (!some.length) continue;
     const fs = new Set(some.map((p) => p.fig));
     const ts = new Set(some.map((p) => p.text)).size;
-    out.push(`${texts(ts)} ${are(ts)} ${up ? 'under' : 'over'} ${figures(fs)}`);
+    out.push(`${elements(ts)} ${are(ts)} ${up ? 'under' : 'over'} ${figures(fs)}`);
   }
   return out;
 }

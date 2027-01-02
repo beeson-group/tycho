@@ -344,6 +344,7 @@ export function install(app: App): void {
   };
 
   const onDown = (ev: PointerEvent) => {
+    if (words && words.id !== ev.pointerId && !(ev.target instanceof Element && onCanvas(ev.target, app, { x: ev.clientX, y: ev.clientY }))) return;
     setWords(null);
     if (press && ev.pointerType === 'touch') {
       tapped = null;
@@ -444,11 +445,11 @@ export function install(app: App): void {
     }
     if (el && host) {
       const editing = editingIn(el);
+      if (touch && !locked(el) && (editing || (boxFirst(el) && sel.only() === el))) setWords({ host, id: ev.pointerId, x: ev.clientX, y: ev.clientY, on: false });
       if (ev.shiftKey || commandHeld(ev) || (boxFirst(el) && sel.only() !== el && !editing)) pressElement(ev, el, target);
       else if ((boxFirst(el) || heldTable(el)) && sel.only() === el && !editing && !locked(el)) {
         const { clientX: x, clientY: y } = ev;
         pressElement(ev, el, target, () => (heldTable(el) && selectCellOf(target)) || placeCaretAt(host, x, y));
-        if (touch) setWords({ host, id: ev.pointerId, x, y, on: false });
       }
       return;
     }
@@ -485,7 +486,7 @@ export function install(app: App): void {
     if (words?.id === ev.pointerId && (words.on || Math.hypot(ev.clientX - words.x, ev.clientY - words.y) >= TAP)) {
       const w = words;
       if (!w.on) {
-        press!.click = null;
+        if (press) press.click = null;
         onUp(null);
         placeCaretAt(w.host, w.x, w.y);
         setWords({ ...w, on: true });

@@ -27,6 +27,7 @@ const TEMPLATE = /^(template|poster-\w+)$/;
 
 const slideOf = (at: string | null | undefined): string | undefined => at?.split('.')[0];
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const turn = () => new Promise((done) => setImmediate(done));
 const keyOf = (id: string, mode: Mode): string => `${basename(id)}-${mode}`;
 
 export class Thumbs {
@@ -272,7 +273,7 @@ export class Thumbs {
     this.working = true;
     this.since = Date.now();
     while (this.queue.size) {
-      await new Promise((done) => setImmediate(done));
+      await turn();
       await this.idle(() => !!this.queue.size && [...this.queue.values()].every(({ rank }) => rank === LATER));
       const first = [...this.queue.values()].sort((a, b) => this.turnOf(a) - this.turnOf(b))[0];
       if (!first) break;
@@ -300,8 +301,10 @@ export class Thumbs {
     const { talk, mode } = job;
     const known = this.known(talk);
     const found = !known || this.missing(job, known).size ? this.read(talk) : null;
+    await turn();
     const missing = found ? this.missing(job, found.deck) : new Map<number, string>();
     const count = missing.size;
+    await turn();
     if (found && count) {
       this.running!.keys = this.keysOf(talk, found.deck).join();
       const keep = async (slide: number, image: Buffer) => {

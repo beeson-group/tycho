@@ -1,6 +1,6 @@
-import { createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { once } from 'node:events';
-import { readdir, rm, stat } from 'node:fs/promises';
+import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { finished } from 'node:stream/promises';
 import { deckUrl, launch, printView, showStep } from '../../scripts/chrome.mjs';
@@ -521,7 +521,7 @@ export class ExportQueue {
       const limit = this.config.exportMaxBytes;
       if (pdf.length > limit) throw new Error(`the PDF is ${pdf.length} bytes, over ${limit}, the limit of TYCHO_TALK_EXPORT_MAX_BYTES`);
       const scenes = number(await page.evaluate(LEFT_OUT_SCENES));
-      writeFileSync(outPath, pdf);
+      await writeFile(outPath, pdf);
       return scenes;
     } finally {
       await browser.close();
@@ -613,7 +613,7 @@ export class ExportQueue {
           if (video.data) continue;
           const file = await localVideoFile(video, deck);
           keep(statSync(file).size);
-          if (!files.has(file)) files.set(file, readFileSync(file));
+          if (!files.has(file)) files.set(file, await readFile(file));
           video.data = files.get(file);
           const { x, y, width, height } = video;
           video.poster = await page.screenshot({ x, y: slide.offsets.at(-1) + y, width, height, scale: 1 });
@@ -621,7 +621,7 @@ export class ExportQueue {
         }
       }
       await progress(95, 'Writing PowerPoint file');
-      writeFileSync(outPath, pptx(slides));
+      await writeFile(outPath, pptx(slides));
       return number(await page.evaluate(LEFT_OUT_SCENES));
     } finally {
       await browser.close();

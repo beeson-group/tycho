@@ -12,6 +12,7 @@ import { reasonOf } from './http.ts';
 const STABLE = 300;
 const RETRY = 500;
 const MOST_BYTES = 3 * MOST_TEXT + 1;
+const MOST_LOGGED = 100;
 
 const keysOf = (html: string) => citedKeys(html).sort().join(',');
 
@@ -115,7 +116,7 @@ export class TexWriter {
     this.texSig = sigOf(this.file);
     if (derived.sources && !derived.unread.length) {
       this.skipped = derived.skipped.join('\n');
-      for (const line of derived.skipped) this.log(line);
+      for (const line of derived.skipped.slice(0, MOST_LOGGED)) this.log(line);
     } else if (derived.sources) this.log(unreadLine(derived.unread));
   }
 
@@ -214,7 +215,7 @@ export class TexWriter {
     }
     if (derived.skipped.join('\n') !== this.skipped) {
       this.skipped = derived.skipped.join('\n');
-      for (const line of derived.skipped) this.log(line);
+      for (const line of derived.skipped.slice(0, MOST_LOGGED)) this.log(line);
     }
     const old = await readFile(this.file, 'utf8').catch(() => null);
     if (old === derived.text) {

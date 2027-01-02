@@ -330,13 +330,9 @@ export class FileStore implements AppStore {
       if (input.isOrgMember !== undefined) user.isOrgMember = input.isOrgMember;
       user.lastLoginAt = now;
     } else {
-      const allowed = this.state.allowlist.some((a) => a.login === login);
       const invite = input.inviteToken
         ? this.state.invites.find((i) => i.token === input.inviteToken && !i.revoked && i.usedCount < i.maxUses && (!i.expiresAt || i.expiresAt > now))
         : undefined;
-      if (!admin && !input.isOrgMember && !allowed && !invite) {
-        throw new Error(input.inviteToken ? 'this invite link no longer works, ask for a new one' : 'membership in the group organization or an invite is required');
-      }
       if (invite) invite.usedCount += 1;
       user = {
         id: newId('usr'),

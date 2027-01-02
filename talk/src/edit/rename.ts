@@ -1,13 +1,13 @@
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
-import { deckFigures, figureScript, figureStates, insideReader, parseFigure, readFigure, rehashed } from '../../scripts/figures.mjs';
+import { deckFigures, figureScript, figureState, figureStates, insideReader, parseFigure, rehashed } from '../../scripts/figures.mjs';
 import { pdfSlug, renderTail } from '../files/tree.ts';
 import { folderRefusal, inLayout, outsideLayout, ROLE_FOLDERS } from '../layout.mjs';
 import { figureName, follow, followBack, movedPath, movesBack, refers, type Move } from '../references.ts';
 import type { Authority } from '../session/authority.ts';
 import { apply } from '../session/patch.ts';
-import { renameRetried } from './disk.ts';
+import { meterOf, renameRetried } from './disk.ts';
 import { meteredReader } from './figures.ts';
 import { assertSafeProjectPath, changedFolder, creatable, editablePath, failure, listProjectTree, ProjectPathError, submitDeck, writeNoFollow, writtenFile, type Failure, type Told } from './files.ts';
 
@@ -54,7 +54,8 @@ export async function followMoves(root: string, moves: Move[], session: Told, by
     undo.push(() => writeNoFollow(full, before));
     await writeNoFollow(full, text);
   };
-  const reader = meteredReader(insideReader(real), session.authority.check);
+  const meter = meterOf(session.authority.check);
+  const reader = meteredReader(insideReader(real), meter);
   const textOf = (path: string) => reader(join(real, path)) as string | Buffer | null as string | null;
   const wasReader = (file: string, encoding?: string) => {
     const path = relative(real, file).split(sep).join('/');
@@ -71,13 +72,14 @@ export async function followMoves(root: string, moves: Move[], session: Told, by
       await renameRetried(join(real, from), join(real, to));
       undo.push(() => renameRetried(join(real, to), join(real, from)));
     }
-    const states = figureStates(real, session.authority.text, (name: string) => readFigure(real, name, wasReader), wasReader) as Current[];
+    const states = figureStates(real, session.authority.text, (figure: Current) => figureState(real, figure, wasReader)) as Current[];
     const figures = states.filter((figure) => figure.state === 'current');
     const back = movesBack(all);
     for (const listed of paths) {
       const path = movedPath(listed, pending) ?? listed;
       if (path === DECK || !refers(path)) continue;
       const bytes = await readFile(join(real, path));
+      meter(bytes.length);
       const text = bytes.toString('utf8');
       const old = movedPath(path, back) ?? path;
       const patches = patchesOf(text, old, undone?.texts.get(path));

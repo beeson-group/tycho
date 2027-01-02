@@ -170,7 +170,7 @@ export function initProjectFolder(
   if (options.logos) placeLogos(targetDir, options.logos);
   writeProjectMeta(targetDir, { kind: options.kind, themeVersion: options.themeVersion, title: options.title });
   mkdirSync(join(targetDir, '.session'), { recursive: true });
-  writeFileSync(createdTreeFile(targetDir), `${JSON.stringify(treeDigests(targetDir))}\n`, 'utf8');
+  writeFileSync(createdTreeFile(targetDir), `${JSON.stringify(Object.fromEntries(treePaths(targetDir).map((path) => [path, digestOf(targetDir, path)])))}\n`, 'utf8');
 }
 
 export const makeFolders = (dir: string): void => {
@@ -204,16 +204,15 @@ function deckFiles(root: string, html: string): string[] {
 const OUTSIDE_TREE = new Set(['.git', '.session', '.slides-sync', '.gitignore', '.DS_Store']);
 const createdTreeFile = (root: string): string => join(root, '.session', 'created.json');
 
-function treeDigests(root: string, rel = ''): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const entry of readdirSync(join(root, rel), { withFileTypes: true })) {
-    if (OUTSIDE_TREE.has(entry.name)) continue;
+const treePaths = (root: string, rel = ''): string[] =>
+  readdirSync(join(root, rel), { withFileTypes: true }).flatMap((entry) => {
+    if (OUTSIDE_TREE.has(entry.name)) return [];
     const path = rel ? `${rel}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) Object.assign(out, treeDigests(root, path));
-    else out[path] = entry.isFile() ? createHash('sha256').update(readFileSync(join(root, path))).digest('hex') : 'not a file';
-  }
-  return out;
-}
+    return entry.isDirectory() ? treePaths(root, path) : [path];
+  });
+
+const digestOf = (root: string, path: string): string =>
+  lstatSync(join(root, path)).isFile() ? createHash('sha256').update(readFileSync(join(root, path))).digest('hex') : 'not a file';
 
 export function untouchedCreatedFiles(root: string): string[] | null {
   let created: Record<string, string>;
@@ -222,9 +221,8 @@ export function untouchedCreatedFiles(root: string): string[] | null {
   } catch {
     return null;
   }
-  const now = treeDigests(root);
-  const paths = Object.keys(created);
-  if (paths.length !== Object.keys(now).length || paths.some((p) => now[p] !== created[p])) return null;
+  const paths = treePaths(root);
+  if (paths.length !== Object.keys(created).length || paths.some((path) => !created[path] || created[path] !== digestOf(root, path))) return null;
   return paths;
 }
 

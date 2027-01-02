@@ -599,9 +599,13 @@ export function readChecked(file: string, check?: DeckCheck, flags = constants.O
   }
 }
 
-export function meterOf(check?: DeckCheck): (bytes: number) => void {
+export function meterOf(check?: DeckCheck): (bytes: number) => number {
   let total = 0;
-  return (bytes) => check?.((total += Math.max(bytes, READ_LEAST)) / FILES_PER_DECK);
+  return (bytes) => {
+    const counted = Math.max(bytes, READ_LEAST);
+    check?.((total += counted) / FILES_PER_DECK);
+    return counted;
+  };
 }
 
 export const readText = (file: string, check?: DeckCheck): { text: string; bom: boolean } => decode(readChecked(file, check));

@@ -5,7 +5,7 @@ import { sentences } from '../text/sentences.ts';
 import { injectStyle, make, wire } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { closeMenus, menuOpen, openMenu, type MenuItem, type OpenMenu } from '../ui/menu.ts';
-import { MENUS, hostBar, menuOf, type BarEntry } from './menu-data.ts';
+import { shownMenus, hostBar, menuOf, type BarEntry } from './menu-data.ts';
 import { inSession, PEOPLE_H, TITLE_H, TWO_ROWS } from './places.ts';
 
 const MIN_TITLE = 40;
@@ -95,7 +95,7 @@ export function install(app: App): void {
   if (!hostBar()) lead.append(bar);
   row.append(lead, doc, right);
 
-  const titles = MENUS.map((name, i) => {
+  const titles = shownMenus().map((name, i) => {
     const b = make('button', '', name);
     b.type = 'button';
     b.setAttribute('role', 'menuitem');
@@ -123,7 +123,7 @@ export function install(app: App): void {
     }
     const help = name === 'Help';
     const items = itemsOf(menuOf(app, name).submenu);
-    const menu = openMenu(app, help ? [{ search: { bars: MENUS } }, { rule: true }, ...items] : items, {
+    const menu = openMenu(app, help ? [{ search: { bars: shownMenus() } }, { rule: true }, ...items] : items, {
       anchor: title.getBoundingClientRect(),
       placement: 'below',
       owner: title,

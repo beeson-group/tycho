@@ -328,6 +328,42 @@ textarea.field {
   gap: 14px;
 }
 
+.paper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.paper .sides[hidden] {
+  display: none;
+}
+
+.paper .pick {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.paper .sides,
+.dialog .paper label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.paper .sides {
+  flex-basis: 100%;
+  justify-content: flex-end;
+  gap: 16px;
+}
+
+.paper .field {
+  width: 62px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .covers {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -367,8 +403,9 @@ textarea.field {
   object-fit: contain;
 }
 
-.slide svg {
-  height: 80%;
+.slide.poster {
+  grid-template-rows: 100%;
+  background: var(--hover);
 }
 
 :is([aria-checked="true"], [aria-pressed="true"]) > .slide {
@@ -890,16 +927,19 @@ textarea.field {
   font-size: 0;
 }
 
-.share-dialog .pick.boxed {
+.pick.boxed {
   justify-content: space-between;
-  width: 6.6em;
-  height: 36px;
-  padding: 0 9px 0 12px;
   border: 1px solid var(--control-line);
   background: var(--control);
 }
 
-.share-dialog .pick.boxed[aria-expanded="true"] {
+.share-dialog .pick.boxed {
+  width: 6.6em;
+  height: 36px;
+  padding: 0 9px 0 12px;
+}
+
+.pick.boxed[aria-expanded="true"] {
   border-color: var(--focus);
   box-shadow: 0 0 0 1px var(--focus);
 }

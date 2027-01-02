@@ -48,7 +48,7 @@ function rowOf(app: App): Box[] {
   return groups.map((g, i) => {
     const splitAs = (c: Command) => g.commands.filter((x) => x.toolbar!.split === c.toolbar!.split);
     const items = g.commands.filter((c) => !c.toolbar!.split || splitAs(c)[0] === c).map((c) => ({ c, variants: c.toolbar!.split ? splitAs(c) : [c] }));
-    return { group: g.group, items, right: present >= 0 && i === present + 1 };
+    return { group: g.group, items, right: present >= 0 ? i === present + 1 : items.some(({ c }) => c.id === 'shell.format') };
   });
 }
 

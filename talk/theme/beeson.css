@@ -390,6 +390,17 @@ body[data-mathjax] .reveal .backdrop .label:not(:has(*)) { visibility: hidden !i
 .reveal .slides section.figure,
 .reveal .slides section.section,
 .reveal .slides section.split { padding: 0; }
+body[data-paper] .reveal .slides section { padding: 0; }
+body[data-paper] .reveal .slides section::after { content: none; }
+body[data-paper] .reveal .slides section > :is(h1, h2, h3, p:not(.caption), ul, ol, dl, table, pre, blockquote, figure, img, video, tycho-viewer, .math, .qr, .tikz, .plot, .shape) { position: absolute; left: 0; top: 0; margin: 0; }
+body[data-paper] .reveal .slides section .backdrop { left: 0; width: var(--slide-width, 1920px); height: var(--slide-height, 1440px); }
+body[data-paper] .reveal .slides section .surface { left: calc(var(--slide-width, 1920px) - 800px); height: 800px; }
+body[data-paper] .reveal h1 { font-size: 136px; line-height: 1.02; }
+body[data-paper] .reveal h2 { font-size: 80px; }
+body[data-paper] .reveal h3 { font-size: 40px; line-height: 1.1; }
+body[data-paper] .reveal { font-size: 36px; }
+body[data-paper] .reveal .small { font-size: 28px; }
+body[data-paper] .reveal .math { font-size: 38px; }
 .reveal .slides section.title .backdrop,
 .reveal .slides section.closing .backdrop,
 .reveal .slides section.figure .backdrop,
@@ -597,7 +608,7 @@ html:not(.reveal-print) .reveal.fade:not(.overview) .slides { overflow: clip; }
 .reveal.fade:is(.overview, .overview-deactivating) .slides > section { transition: none !important; }
 .reveal.none .slides > section { transition: none; }
 
-.reveal .progress { height: 3px; background: transparent; left: calc(50% - 960px * var(--slide-scale, 1)); width: calc(1920px * var(--slide-scale, 1)); pointer-events: none; }
+.reveal .progress { height: 3px; background: transparent; left: calc(50% - var(--slide-width, 1920px) / 2 * var(--slide-scale, 1)); width: calc(var(--slide-width, 1920px) * var(--slide-scale, 1)); pointer-events: none; }
 .reveal .progress span { background: var(--accent); transition: width 400ms ease-out; }
 .reveal .slide-number {
   right: calc(50% - 840px * var(--slide-scale, 1));
@@ -617,8 +628,8 @@ html:not(.reveal-print) .reveal.fade:not(.overview) .slides { overflow: clip; }
   position: absolute;
   z-index: 35;
   bottom: 0;
-  left: calc(50% - 960px * var(--slide-scale, 1));
-  width: calc(1920px * var(--slide-scale, 1));
+  left: calc(50% - var(--slide-width, 1920px) / 2 * var(--slide-scale, 1));
+  width: calc(var(--slide-width, 1920px) * var(--slide-scale, 1));
   height: calc(var(--rows) + 1.4em);
   font-size: max(13px, calc(22px * var(--slide-scale, 1)));
   line-height: 1;
@@ -731,8 +742,8 @@ html:not(.reveal-print) .reveal.fade:not(.overview) .slides { overflow: clip; }
 .theme-switch {
   position: absolute;
   z-index: 40;
-  right: calc(50% - 920px * var(--slide-scale, 1));
-  top: calc(50% - 500px * var(--slide-scale, 1));
+  right: calc(50% - (var(--slide-width, 1920px) / 2 - 40px) * var(--slide-scale, 1));
+  top: calc(50% - (var(--slide-height, 1080px) / 2 - 40px) * var(--slide-scale, 1));
   width: calc(28px * var(--slide-scale, 1));
   height: calc(28px * var(--slide-scale, 1));
 }
@@ -788,13 +799,14 @@ html.to-dark::view-transition-group(flip-deck) {
 
 html.reveal-print .theme-switch, html.reveal-print .pointer-dot { display: none; }
 html.reveal-print .reveal .pdf-page { overflow: hidden; contain: size; }
-html.reveal-print .reveal .slides section { height: 1080px !important; padding: 120px 120px 0 120px !important; }
+html.reveal-print .reveal .slides section { height: var(--slide-height, 1080px) !important; padding: 120px 120px 0 120px !important; }
 html.reveal-print .reveal .slides section { isolation: isolate; }
 html.reveal-print .reveal .slides section.title,
 html.reveal-print .reveal .slides section.closing,
 html.reveal-print .reveal .slides section.figure,
 html.reveal-print .reveal .slides section.section,
-html.reveal-print .reveal .slides section.split { padding: 0 !important; }
+html.reveal-print .reveal .slides section.split,
+html.reveal-print body[data-paper] .reveal .slides section { padding: 0 !important; }
 html.reveal-print .reveal .slide-number-pdf { right: 120px; bottom: 50px; font-size: 22px; color: var(--muted); background: transparent; padding: 0; font-family: inherit; }
 html.reveal-print .reveal .slides section .fragment,
 html.reveal-print .reveal .refs .ref,

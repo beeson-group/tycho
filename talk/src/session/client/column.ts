@@ -17,6 +17,7 @@ export class Column {
   private readonly nav: Client['app']['nav'];
   private readonly buttons: [HTMLButtonElement, boolean][];
   private readonly changed: () => void;
+  private readonly poster = !!document.body.dataset.paper;
   files = false;
   sheet = false;
 
@@ -30,6 +31,7 @@ export class Column {
       [make('button', '', 'Slides'), false],
       [make('button', '', 'Files'), true],
     ];
+    if (this.poster) this.buttons.shift();
     for (const [button, on] of this.buttons) {
       button.type = 'button';
       button.addEventListener('click', () => this.show(on));
@@ -49,7 +51,7 @@ export class Column {
     this.files = on;
     this.nav.pane.classList.toggle('beeson-session-files', on);
     for (const [button, files] of this.buttons) button.setAttribute('aria-pressed', String(files === on));
-    if (on && !this.nav.shown && !this.sheet) this.nav.toggle();
+    if (on ? !this.nav.shown && !this.sheet : this.poster && this.nav.shown) this.nav.toggle();
     this.changed();
   }
 

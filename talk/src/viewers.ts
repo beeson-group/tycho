@@ -62,6 +62,7 @@ export function whenLoaded(v: Element): Promise<void> {
 }
 
 const plays = (v: Element, slide: Element) => {
+  if (v.closest('body[data-paper]')) return false;
   if (v.hasAttribute('data-autoplay')) return true;
   const step = v.closest('.fragment.play');
   return !!step && slide.contains(step);

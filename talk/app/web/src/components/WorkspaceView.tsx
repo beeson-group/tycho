@@ -27,7 +27,7 @@ type DrawerKind = null | 'exports';
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
-type FromDeck = { type?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; covers?: unknown; ok?: unknown; error?: unknown; inserts?: unknown };
+type FromDeck = { type?: unknown; poster?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; covers?: unknown; ok?: unknown; error?: unknown; inserts?: unknown };
 
 const PHONE = '(max-width: 599.98px)';
 
@@ -178,6 +178,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const [frameKey, setFrameKey] = useState(0);
   const [missing, setMissing] = useState(false);
   const [ready, setReady] = useState(false);
+  const [poster, setPoster] = useState(false);
   const [waited, setWaited] = useState(false);
   const fromDeck = useRef<(data: FromDeck) => void>(() => {});
   const insertsSlides = useRef(false);
@@ -310,7 +311,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     setShowTransfer(true);
     try {
       const dash = await api.dashboard();
-      const others = dash.projects.filter((p) => p.id !== projectId);
+      const others = dash.projects.filter((p) => p.id !== projectId && !p.paper);
       setOtherProjects(others);
       if (others.length && !sourceProjectId) await loadCopySourceSlides(others[0].id);
     } catch (err) {
@@ -463,6 +464,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   fromDeck.current = (data) => {
     if (data.type === 'slides:ready') {
       setReady(true);
+      setPoster(data.poster === true);
       tellDeck();
       inserts.current.waiting.forEach((w) => w.fail(new Error('That did not work')));
       inserts.current.waiting.clear();
@@ -657,7 +659,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
             {(
               [
                 ['pdf', 'PDF'],
-                ['pptx', 'PowerPoint'],
+                ...(poster ? [] : [['pptx', 'PowerPoint'] as const]),
                 ['single', 'Single web page'],
                 ['zip', 'Talk folder'],
               ] as const

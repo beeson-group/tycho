@@ -808,7 +808,10 @@ export class Thumbs extends Pictures {
       if (!thumb) {
         const same = hash === this.hashes.get(slide);
         if (this.filled(slide) && !same) this.soon(slide, 0);
-        if (blank && same) return again();
+        if (blank && same) {
+          state.blank = true;
+          return again();
+        }
         this.canvasWatch.delete(slide);
         return;
       }

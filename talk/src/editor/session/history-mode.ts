@@ -44,7 +44,7 @@ export function historyShell(app: App): HistoryShell {
     setMode(state, back) {
       on = state;
       esc = back ?? null;
-      for (const el of document.querySelectorAll<HTMLElement>('.beeson-edit-top, .beeson-edit-titlebar .primary, .beeson-edit-menubar, .beeson-edit-canvas, .reveal:not(.beeson-peek), .beeson-edit-pane, .beeson-edit-sorter, .beeson-edit-objects, .beeson-edit-bottom, .beeson-overlay, .beeson-line-layer, .beeson-table-bars')) el.inert = state;
+      for (const el of document.querySelectorAll<HTMLElement>('.beeson-edit-top, .beeson-edit-titlebar .primary, .beeson-edit-menubar, .beeson-edit-canvas, .reveal:not(.beeson-peek), .beeson-edit-pane, .beeson-edit-nav .foot, .beeson-edit-sorter, .beeson-edit-objects, .beeson-edit-bottom, .beeson-overlay, .beeson-line-layer, .beeson-table-bars')) el.inert = state;
       document.documentElement.classList.toggle('beeson-history', state);
       app.relayout();
     },

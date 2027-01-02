@@ -60,9 +60,11 @@ const CSS = `
 .beeson-edit-menu .rule { height: 1px; margin: 5px 8px; background: var(--ed-menu-line); }
 .beeson-edit-menu .empty { padding: 3px 12px; color: var(--ed-faint); }
 .beeson-edit-menu .note { max-width: 300px; padding: 3px 8px 2px 26px; color: var(--ed-faint); font-size: 12px; white-space: normal; }
+.beeson-edit-menu .results .note { width: 0; min-width: 100%; max-width: none; box-sizing: border-box; }
 .beeson-edit-menu .item .label .path { margin-left: 8px; color: var(--ed-muted); font-size: 12px; }
 .beeson-edit-menu .item.hi .label .path { color: inherit; opacity: 0.8; }
-.beeson-edit-menu .search { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; margin: -5px -5px 4px; padding: 6px 6px 2px; background: var(--ed-menu); }
+.beeson-edit-menu .search { position: sticky; top: -5px; z-index: 1; display: flex; align-items: center; gap: 8px; margin: -5px -5px 4px; padding: 6px 6px 2px; background: linear-gradient(var(--ed-menu), var(--ed-menu)), var(--ed-panel); }
+.beeson-edit-menu:has(> .search) { scroll-padding-top: 52px; }
 .beeson-edit-menu .search .field { position: relative; flex: 1; display: flex; align-items: center; }
 .beeson-edit-menu .search svg { position: absolute; left: 8px; color: var(--ed-muted); pointer-events: none; }
 .beeson-edit-menu .search input { flex: 1; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 8px 0 28px; border: 1px solid transparent; border-radius: 7px; background: var(--ed-hover); color: var(--ed-text); font: inherit; outline: none; }
@@ -537,6 +539,8 @@ class Menu {
     }
     this.hi = this.rows.indexOf(row);
     this.el.style.maxHeight = `${innerHeight - this.el.getBoundingClientRect().top - 8}px`;
+    row.inner?.scrollIntoView({ block: 'nearest' });
+    row.el.scrollIntoView({ block: 'nearest' });
   }
 
   closeChild(): void {

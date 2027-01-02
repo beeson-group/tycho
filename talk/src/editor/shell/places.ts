@@ -40,6 +40,7 @@ html.beeson-editor${PANES} ${SIZED} { --ed-insp-col: clamp(${RIGHT.min}px, var($
 html.beeson-editor.beeson-files ${SIZED} { --ed-files-col: clamp(${LEFT.min}px, var(${LEFT.name}, ${LEFT.start}px), calc(100vw - var(--ed-insp-col) - ${CANVAS_MIN}px)); }
 html.beeson-editor.beeson-notes ${SIZED} { --ed-notes-row: var(--beeson-pane, 200px); }
 @media ${SOLO} { html.beeson-editor.beeson-files${PANES} ${SIZED} { --ed-files-col: 0px; } }
+@media (pointer: coarse) { html.beeson-editor ${SIZED} { --ed-status-row: ${STATUS_H_PHONE}px; } }
 @media ${PHONE} {
   html.beeson-editor ${SIZED} { --ed-top-row: ${TOP_H_PHONE}px; --ed-status-row: ${STATUS_H_PHONE}px; }
   html.beeson-editor.beeson-nav ${SIZED} { --ed-nav-row: ${STRIP_H_LOW}px; }

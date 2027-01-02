@@ -219,8 +219,10 @@ export function install(app: App): void {
       if (to === undefined) return;
       ev.preventDefault();
       ev.stopPropagation();
-      if (to < 0 || (width === size.min && to < width && ev.key !== 'Home')) set(false);
-      else setWidth(to);
+      if (to < 0 || (width === size.min && to < width && ev.key !== 'Home')) {
+        set(false);
+        (side === 'left' ? treeButton : paneButton).el.focus({ preventScroll: true });
+      } else setWidth(to);
     });
     edge.addEventListener('pointerdown', (ev) => {
       if (ev.button !== 0) return;

@@ -366,7 +366,7 @@ export function install(app: App): void {
     if (!grab || !finger) return;
     Object.assign(finger, { x: ev.clientX, y: ev.clientY });
     const { at, span } = hand();
-    grab.on ||= finger.pans && zoom !== null && Math.hypot(at.x - grab.at.x, at.y - grab.at.y) >= TAP;
+    grab.on ||= finger.pans && zoom !== null && !app.slides().hasAttribute('data-prevent-swipe') && Math.hypot(at.x - grab.at.x, at.y - grab.at.y) >= TAP;
     if (grab.on) setZoom(grab.span ? Math.max(fitScale(), (grab.zoom * span) / grab.span) : zoom, at, true, grab.held);
   }, true);
   for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, (ev) => void (fingers.delete((ev as PointerEvent).pointerId) && regrab()), true);

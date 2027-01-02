@@ -1,5 +1,5 @@
 import type { App } from '../app.ts';
-import { injectStyle, make, stored, store } from '../ui/dom.ts';
+import { injectStyle, make, PHONE, stored, store } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { transitionOf } from '../review/transitions.ts';
 import type { MoveSection, RenameSection } from '../commands/slide.ts';
@@ -63,13 +63,21 @@ html.beeson-editor body > .beeson-edit-sorter[hidden], .beeson-edit-sorter[hidde
 .beeson-edit-sorter .drop[hidden] { display: none; }
 .beeson-edit-sorter .drop.across { width: auto; height: 4px; margin: -2px 0 0; }
 .beeson-edit-sorter .bar { flex: none; display: flex; align-items: center; gap: 14px; height: 36px; padding: 0 16px; border-top: 1px solid var(--ed-line); background: var(--ed-panel); color: var(--ed-text); }
-.beeson-edit-sorter .bar label { display: inline-flex; align-items: center; gap: 6px; }
+.beeson-edit-sorter .bar label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .beeson-edit-sorter .bar .count { color: var(--ed-muted); }
 .beeson-edit-sorter .bar .size { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--ed-muted); }
 .beeson-edit-sorter .bar input[type="range"] { width: 140px; accent-color: var(--ed-select); }
 .beeson-edit-sorter .bar input[type="checkbox"] { accent-color: var(--ed-select); }
 .beeson-edit-sorter .bar .done { height: 24px; padding: 0 12px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: inherit; }
 .beeson-edit-sorter .bar .done:focus-visible, .beeson-edit-sorter .bar input:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
+@media ${PHONE} {
+  .beeson-edit-sorter .bar { flex-wrap: wrap; gap: 0 12px; height: auto; padding: 4px 12px; }
+  .beeson-edit-sorter .bar label { height: 44px; }
+  .beeson-edit-sorter .bar .done { position: relative; height: 36px; margin-left: auto; }
+  .beeson-edit-sorter .bar .done::after { content: ''; position: absolute; inset: -5px; }
+  .beeson-edit-sorter .bar .size { order: 1; flex: 1 1 100%; margin: 0; }
+  .beeson-edit-sorter .bar input[type="range"] { flex: 1; min-width: 0; }
+}
 `;
 
 export function groupsOf(slides: Element[]): Group[] {

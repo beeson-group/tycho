@@ -17,9 +17,9 @@ const CSS = `
 .beeson-edit-bottom .count { display: inline-grid; white-space: nowrap; color: var(--ed-text); font-variant-numeric: tabular-nums; }
 .beeson-edit-bottom .count::after { content: attr(data-texts); height: 0; overflow: hidden; white-space: pre; visibility: hidden; }
 .beeson-edit-bottom .gap { flex: 1; }
+@media ${PHONE}, (pointer: coarse) { .beeson-edit-bottom button, .beeson-edit-bottom button.dock { min-width: 44px; height: 44px; border-radius: 10px; } }
 @media ${PHONE} {
   .beeson-edit-bottom { gap: 0; padding: 0 4px; font-size: 13px; }
-  .beeson-edit-bottom button, .beeson-edit-bottom button.dock { min-width: 44px; height: 44px; border-radius: 10px; }
   .beeson-edit-bottom > :is(.count, .go, .gap, .mode) { display: none; }
 }
 @media (max-width: 379.98px) {

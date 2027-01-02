@@ -299,19 +299,35 @@ export function deckFigures(html) {
   return figures;
 }
 
+const VERSION = typeof __VERSION__ === 'string' ? __VERSION__ : JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version;
+const VERSIONS = new Intl.Collator('en', { numeric: true });
 const FADINGS = /^ *\\def\\pgfsys@fadingfrombox[\s\S]*?(?=^\\else\r?$)/m;
 
-export function figureHash({ dir, source, box = {}, inputs, texts = {}, reader = read }) {
+export function figureHash({ dir, source, box = {}, inputs, texts = {}, reader = read, styled = true }) {
   const hash = createHash('sha256');
   const add = (label, text) => hash.update(`${label}\0${text === null ? '\u0001' : text.replace(/\r\n/g, '\n')}\0`);
   const given = (key, file, encoding) => (Object.hasOwn(texts, key) ? texts[key] : file === STYLE ? read(file, encoding) : reader(file, encoding));
   add('source', source);
-  add('style', given('style', STYLE).replace(FADINGS, ''));
-  add('wrapper', wrapperOf());
+  if (styled) {
+    add('style', given('style', STYLE).replace(FADINGS, ''));
+    add('wrapper', wrapperOf());
+  }
   add('preamble', given('preamble', join(dir, 'preamble.tex')));
   for (const file of [...(inputs ?? [])].sort()) add(`input ${file}`, given(file, join(dir, file), 'latin1'));
   add('box', `${box.width ?? ''} ${box.height ?? ''}`);
   return hash.digest('hex').slice(0, 16);
+}
+
+const figureHashes = (of) => ({ hash: figureHash(of), content: figureHash({ ...of, styled: false }) });
+
+export function rehashed(figure, of) {
+  const { hash, content } = figureHashes(of);
+  return { ...figure, hash, ...(figure.content && { content }) };
+}
+
+export function isCurrent(figure, of) {
+  const { hash, content } = figureHashes(of);
+  return figure.hash === hash || (figure.content === content && VERSIONS.compare(`${figure.version}~`, `${VERSION}~`) >= 0);
 }
 
 const ascii = (value) => JSON.stringify(value).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
@@ -409,11 +425,11 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
       } catch {}
       texts[file] = changed ? '\u0002changed during the compile' : text;
     }
-    return figureHash({ dir, source, box, inputs, texts, reader });
+    return figureHashes({ dir, source, box, inputs, texts, reader });
   };
   let passes = 0;
   const tooLarge = (what) => ({ errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: `${what} would be larger than ${STAGED_MAX / 1024 / 1024} MB` }] });
-  const compiled = (out) => (out.errors ? { ...out, hash: used(out.inputs) } : finish(out));
+  const compiled = (out) => (out.errors ? { ...out, hash: used(out.inputs).hash } : finish(out));
   const again = () => compileFigure({ dir, name, source, box, tools, signal, session, engine });
   const reads = `While tikz/locked.txt is in the talk, ${LOCK_READS}`;
   if (engine) {
@@ -489,7 +505,8 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
     if (isolated && longer(lightSvg) + longer(darkSvg) > STAGED_MAX) return { ...tooLarge(`${TIKZ}/${name}.js`), inputs };
     const light = finishSvg(lightSvg, `tikz-${name}-light-`, factor);
     const figure = {
-      hash: used(inputs),
+      ...used(inputs),
+      version: VERSION,
       width: light.width,
       height: light.height,
       scale: factor,
@@ -563,7 +580,7 @@ export function figureStates(dir, html, output = (name) => readFigure(dir, name)
     Object.assign(entry, { text: source, output: figure });
     if (source === null) entry.state = 'no source';
     else if (!figure) entry.state = reader(join(dir, entry.file)) === null ? 'missing' : 'stale';
-    else entry.state = figure.hash === figureHash({ dir, source, box, inputs: Array.isArray(figure.inputs) ? figure.inputs : [], reader }) ? 'current' : 'stale';
+    else entry.state = isCurrent(figure, { dir, source, box, inputs: Array.isArray(figure.inputs) ? figure.inputs : [], reader }) ? 'current' : 'stale';
     figures.push(entry);
   }
   return figures;

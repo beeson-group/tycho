@@ -1930,7 +1930,7 @@ test('a transfer refuses a figure it cannot parse before it copies anything, reh
   await put(base, `/api/projects/${src.id}/files/data/data.csv`, owner.cookie, 'x,y\n0,1\n');
   const box = { width: null, height: null };
   const hash = figureHash({ dir: srcDir, source: tex, box, inputs: ['data/data.csv'] });
-  await put(base, `/api/projects/${src.id}/files/tikz/phase.js`, owner.cookie, figureScript('phase', { hash, inputs: ['data/data.csv'], dark: '<svg/>', light: '<svg/>' }));
+  await put(base, `/api/projects/${src.id}/files/tikz/phase.js`, owner.cookie, figureScript('phase', { hash, content: figureHash({ dir: srcDir, source: tex, box, inputs: ['data/data.csv'], styled: false }), version: '0.0.1', inputs: ['data/data.csv'], dark: '<svg/>', light: '<svg/>' }));
   await put(base, `/api/projects/${dst.id}/files/data/data.csv`, owner.cookie, 'x,y\n9,9\n');
   const moved = await transfer('<section><div class="tikz" data-figure="phase"></div></section>');
   assert.equal(moved.status, 200);
@@ -1940,6 +1940,7 @@ test('a transfer refuses a figure it cannot parse before it copies anything, reh
   assert.deepEqual(copied.inputs, ['data/data-2.csv']);
   assert.notEqual(copied.hash, hash);
   assert.equal(copied.hash, figureHash({ dir: dstDir, source: copiedTex, box, inputs: ['data/data-2.csv'] }));
+  assert.deepEqual([copied.content, copied.version], [figureHash({ dir: dstDir, source: copiedTex, box, inputs: ['data/data-2.csv'], styled: false }), '0.0.1']);
 
   await put(base, `/api/projects/${src.id}/files/references.bib`, owner.cookie, '@article{koon2000,\n  title = {T}\n}\n');
   await put(base, `/api/projects/${src.id}/files/figures/new.png`, owner.cookie, 'new');

@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { figureHash, figureProblems, figureScript } from '../scripts/figures.mjs';
 import { FigureWatcher } from '../theme/edit.mjs';
+
+const { version: VERSION } = JSON.parse(readFileSync('package.json', 'utf8'));
 
 const tag = (name, width = 600, height = 400) => `<div class="tikz" data-figure="${name}" style="width: ${width}px; height: ${height}px"></div>`;
 const deck = (...tags) => `<!doctype html><html><body><div class="reveal"><div class="slides"><section>${tags.join('')}</section></div></div></body></html>`;
@@ -354,4 +357,72 @@ test('a preview of the host is compiled before the previews of guests that wait,
   await w.idle();
   assert.deepEqual(names, ['one', 'a', 'host', 'two', 'three']);
   await w.stop();
+});
+
+async function appOf(t, version, color) {
+  const root = mkdtempSync(join(tmpdir(), 'slides app-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const name of ['theme', 'styles']) mkdirSync(join(root, name));
+  writeFileSync(join(root, 'theme/edit.mjs'), readFileSync('theme/edit.mjs', 'utf8').replaceAll(JSON.stringify(VERSION), JSON.stringify(version)));
+  writeFileSync(join(root, 'styles/beeson-tikz.sty'), `${readFileSync('styles/beeson-tikz.sty', 'utf8')}% ${color}\n`);
+  const { FigureWatcher } = await import(pathToFileURL(join(root, 'theme/edit.mjs')).href);
+  const svg = `<svg version='1.1' xmlns='http://www.w3.org/2000/svg' width='10' height='10'><path fill='${color}'/></svg>`;
+  return (dir, html) => {
+    let compiles = 0;
+    const offers = { ready: true, current: null, run: async () => (compiles++, { light: svg, dark: svg, factor: 1, inputs: [] }) };
+    const w = new FigureWatcher(dir, html, { stable: 0, tools: { latex: null, dvisvgm: null }, offers });
+    return { w, compiles: () => compiles };
+  };
+}
+
+async function exchanged(t, versions, { start = null, rounds = 4 } = {}) {
+  const html = deck(tag('a'));
+  const files = { 'tikz/a.tex': DRAWING, ...(start && { 'tikz/a.js': start }) };
+  const folders = [folder(t, files), folder(t, files)];
+  const apps = [(await appOf(t, versions[0], 'red'))(folders[0].dir, html), (await appOf(t, versions[1], 'blue'))(folders[1].dir, html)];
+  t.after(() => Promise.all(apps.map(({ w }) => w.stop())));
+  await Promise.all(apps.map(({ w }) => w.idle()));
+  const exchange = async () => {
+    for (let i = 0; i < rounds; i++) {
+      for (const [from, to] of [[0, 1], [1, 0]]) {
+        for (const file of ['tikz/a.tex', 'tikz/a.js']) folders[to].write(file, folders[from].read(file));
+        await twoPolls(apps[to].w);
+      }
+    }
+    return apps.map(({ compiles }) => compiles());
+  };
+  return { html, folders, apps, exchange };
+}
+
+for (const versions of [['0.9.0-beta.9', '0.9.0-beta.10'], ['0.9.0-rc.1', '0.9.0'], ['0.9.0', '0.10.0-beta.1']]) {
+  test(`a figure that ${versions[0]} and ${versions[1]} of the app compile with different styles is the one of ${versions[1]}, until its source is changed`, async (t) => {
+    const { folders, apps, exchange } = await exchanged(t, versions);
+    assert.deepEqual(await exchange(), [1, 2]);
+    for (const f of folders) assert.match(f.read('tikz/a.js'), /blue/);
+    for (const { w } of apps) assert.deepEqual([w.state().uncompiled, w.state().compiling, w.state().errors], [0, null, {}]);
+    folders[0].write('tikz/a.tex', DRAWING.replace('1,1', '2,2'));
+    await twoPolls(apps[0].w);
+    assert.match(folders[0].read('tikz/a.js'), /red/);
+    assert.deepEqual(await exchange(), [2, 3]);
+    for (const f of folders) assert.match(f.read('tikz/a.js'), /blue/);
+  });
+}
+
+test('two builds of one version with different styles do not compile the figures of each other', async (t) => {
+  const { exchange } = await exchanged(t, ['0.9.0', '0.9.0']);
+  assert.deepEqual(await exchange(), [1, 1]);
+});
+
+test('an output without a version is older, also for the check, and one of a newer version is up to date', async (t) => {
+  const { html, folders: [f] } = await exchanged(t, ['99.0.0', '99.0.0']);
+  const made = f.read('tikz/a.js');
+  f.write('index.html', html);
+  assert.deepEqual(figureProblems(join(f.dir, 'index.html')), []);
+  const unversioned = made.replace(/^ {2}"(?:version|content)": .*\n/gm, '');
+  for (const text of [unversioned, made.replace('99.0.0', '0.0.1')]) {
+    f.write('tikz/a.js', text);
+    assert.deepEqual(figureProblems(join(f.dir, 'index.html')), ['tikz/a.js is stale, run npm run tex']);
+  }
+  const { exchange } = await exchanged(t, ['0.9.0', '0.9.0'], { start: unversioned });
+  assert.deepEqual(await exchange(), [0, 2], 'the output has the style of the first app');
 });

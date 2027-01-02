@@ -16,7 +16,6 @@ const FILE = 'tycho.talk.key.json';
 
 function deviceOf(t, server, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'tycho-talk-account-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const device = { file: join(dir, 'account'), opened: [], pages: [], log: [] };
   const visit = async (url) => {
     device.opened.push(url);
@@ -33,7 +32,10 @@ function deviceOf(t, server, options = {}) {
       ...options,
     }));
   device.start();
-  t.after(() => device.account.close());
+  t.after(async () => {
+    await device.account.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
   return device;
 }
 

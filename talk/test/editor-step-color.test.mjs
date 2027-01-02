@@ -95,7 +95,7 @@ for (const platform of ['other']) {
     assert.equal(await page.evaluate(`document.querySelector('${STEP}').textContent`), 'From the Start');
     await click(page, STEP);
     await choose(page, 'Step 2');
-    assert.deepEqual(await colors(page), ['Accent', 'Violet', 'Blue', 'Red']);
+    assert.deepEqual(await colors(page), ['Orange', 'Violet', 'Blue', 'Red']);
     await click(page, `${COLORS} [aria-label="Violet"]`);
     await page.waitFor(`!!Reveal.getCurrentSlide().querySelector('span.hl-equation-boxes')`);
     await byteExact(page, [

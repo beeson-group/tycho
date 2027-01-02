@@ -2,6 +2,7 @@ import { buildSync } from 'esbuild';
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { vendorEngine } from './vendor-engine.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const modules = join(root, 'node_modules');
@@ -125,9 +126,12 @@ globalThis.CodeMirror6 = { commands, language, state, view, highlight, stex };`,
 copy('@codemirror/view/LICENSE', 'codemirror/LICENSE');
 copy('@lezer/highlight/LICENSE', 'codemirror/LICENSE-lezer');
 
+const engine = process.env.TYCHO_TALK_ENGINE !== 'false';
+if (engine) await vendorEngine(root);
+
 function size(path) {
   const stat = statSync(path);
   if (!stat.isDirectory()) return stat.size;
   return readdirSync(path).reduce((total, name) => total + size(join(path, name)), 0);
 }
-console.log(`theme/vendor: ${(size(out) / 2 ** 20).toFixed(2)} MiB`);
+for (const dir of engine ? ['theme/vendor', 'vendor'] : ['theme/vendor']) console.log(`${dir}: ${(size(join(root, dir)) / 2 ** 20).toFixed(2)} MiB`);

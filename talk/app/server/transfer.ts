@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants, lstatSync } from 'node:fs';
 import { mkdir, open, readFile, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
-import { deckFigures, figureHash, figureScript, insideReader, parseFigure } from '../../scripts/figures.mjs';
+import { deckFigures, figureScript, insideReader, isCurrent, parseFigure, rehashed } from '../../scripts/figures.mjs';
 import { decodeAttr, tokenize } from '../../src/editor/tokens.ts';
 import { NO_FOLLOW } from '../../src/edit/disk.ts';
 import { segmentsOf } from '../../src/edit/http.ts';
@@ -420,12 +420,11 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
       const box = boxes.get(figName) ?? { width: null, height: null };
       const inputs = Array.isArray(figure.inputs) ? (figure.inputs as string[]) : [];
       const renamedInputs = inputs.map((input) => inputRenames.get(input) ?? input);
-      const current = figure.hash === figureHash({ dir: sourceRoot, source: source.tex, box, inputs, reader });
+      const current = isCurrent(figure, { dir: sourceRoot, source: source.tex, box, inputs, reader });
       const texts = Object.fromEntries(inputs.filter((input) => inputRenames.has(input)).map((input) => [inputRenames.get(input)!, reader(join(sourceRoot, input), 'latin1')]));
       figure = {
-        ...figure,
+        ...(current ? rehashed(figure, { dir: sourceRoot, source: tex, box, inputs: renamedInputs, texts, reader }) : figure),
         ...(Array.isArray(figure.inputs) ? { inputs: renamedInputs } : {}),
-        ...(current ? { hash: figureHash({ dir: sourceRoot, source: tex, box, inputs: renamedInputs, texts, reader }) } : {}),
       };
     }
     let targetName: string | null = null;

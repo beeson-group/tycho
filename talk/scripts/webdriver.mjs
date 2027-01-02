@@ -99,8 +99,9 @@ export function driverOf(browser, env, proxy = null) {
 const evaluator = `const done = arguments[arguments.length - 1];
 Promise.resolve().then(() => (0, eval)(arguments[0])).then(
   (value) => done({ value }),
-  (error) => done({ error: String(error?.stack ?? error) }),
+  (error) => done({ error: String(error?.stack ?? error), refused: error instanceof EvalError }),
 );`;
+const withoutEval = (expression) => evaluator.replace('(0, eval)(arguments[0])', () => `(${expression}\n)`);
 
 export async function launch(browser, { env = process.env, timeout = 120000, proxy = null } = {}) {
   const { command, capabilities } = driverOf(browser, env, proxy);
@@ -146,7 +147,9 @@ export async function launch(browser, { env = process.env, timeout = 120000, pro
   }
 
   async function evaluate(expression) {
-    const result = await request('POST', `/session/${id}/execute/async`, { script: evaluator, args: [expression] });
+    const run = (script, args) => request('POST', `/session/${id}/execute/async`, { script, args });
+    let result = await run(evaluator, [expression]);
+    if (result.refused) result = await run(withoutEval(expression), []);
     if (result.error) throw new Error(result.error);
     return result.value;
   }

@@ -38,12 +38,12 @@ const inHome = async (call) => {
 };
 const plistOf = (app) => join(app, 'Contents', 'Info.plist');
 const signForUpdate = (app) => read('/usr/bin/codesign', '--force', '--sign', '-', '--requirements', '=designated => identifier "talk.tycho.desktop"', app);
-const updateItself = async (program, offered, file) => {
+const updateItself = async (program, offered, file, given = {}) => {
   const name = updateFileOf(offered);
   const { releases, asked, close } = await serveRelease(offered, { [VERSION_FILE]: versionFile(offered, [], [file]), [name]: { path: file } });
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-update-')));
   try {
-    const env = { ...process.env, TYCHO_DESKTOP_TEST_DIR: dir, TYCHO_DESKTOP_TEST_RELEASES: releases };
+    const env = { ...process.env, TYCHO_DESKTOP_TEST_DIR: dir, TYCHO_DESKTOP_TEST_RELEASES: releases, ...given };
     const { stdout, stderr } = await promisify(execFile)(program, [], { env, timeout: 2 * START_MS }).catch((e) => {
       throw new Error(`${e.message}\n${e.stdout}\n${asked().join('\n')}`);
     });
@@ -193,15 +193,16 @@ describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
   });
 
   describe('the update of the app', { skip: !process.env.CI }, () => {
-    const started = () => join(dir, 'update', 'started');
+    const started = (folder = 'update') => join(dir, folder, 'started');
     const zipOf = (bundleVersion) => {
+      const zip = join(dir, bundleVersion, updateFileOf(NEWER));
+      if (existsSync(zip)) return zip;
       const app = join(dir, bundleVersion, `${NAME}.app`);
       const about = join(app, 'Contents', 'Resources', 'app', 'package.json');
       cpSync(join(dir, 'one', `${NAME}.app`), app, { recursive: true, verbatimSymlinks: true });
       writeFileSync(about, JSON.stringify({ ...JSON.parse(readFileSync(about, 'utf8')), version: NEWER }));
       for (const key of ['CFBundleShortVersionString', 'CFBundleVersion']) read('/usr/bin/plutil', '-replace', key, '-string', bundleVersion, plistOf(app));
       signForUpdate(app);
-      const zip = join(dir, bundleVersion, updateFileOf(NEWER));
       read('/usr/bin/ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', app, zip);
       return zip;
     };
@@ -231,6 +232,14 @@ describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
       assert.deepEqual(await updateItself(programOf(app), NEWER, zip), updatedFrom(updateFileOf(NEWER)));
       await until(() => existsSync(started()), 'the start of the installed update');
       assert.equal(readFileSync(started(), 'utf8'), NEWER);
+    });
+
+    test('a newer version is installed and started also when the page of the talk in front is blocked', async () => {
+      const blocked = join(dir, 'blocked', `${NAME}.app`);
+      cpSync(join(dir, 'one', `${NAME}.app`), blocked, { recursive: true, verbatimSymlinks: true });
+      signForUpdate(blocked);
+      assert.deepEqual(await updateItself(programOf(blocked), NEWER, zipOf(NEWER), { TYCHO_DESKTOP_TEST_BLOCKED: 'true' }), updatedFrom(updateFileOf(NEWER)));
+      await until(() => existsSync(started('blocked')), 'the start of the installed update');
     });
   });
 });

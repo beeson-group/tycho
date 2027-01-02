@@ -1,8 +1,12 @@
-type Viewer = HTMLElement & {
+import { paperOf } from './paper.ts';
+import { pixelRatio } from './pixel-ratio.ts';
+import { finishViewer, type Viewer as Scene } from './viewers.ts';
+
+type Viewer = Scene & {
   canvas: HTMLCanvasElement | null;
   renderer: object | null;
   pause(): void;
-  draw(): void;
+  draw(ratio?: number): void;
 };
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -32,7 +36,9 @@ async function still(viewer: Viewer): Promise<HTMLImageElement | null> {
   while (!viewer.renderer && !failed()) await sleep(50);
   if (!viewer.canvas || !viewer.renderer) return null;
   viewer.pause();
-  viewer.draw();
+  finishViewer(viewer);
+  const shown = viewer.canvas.getBoundingClientRect();
+  viewer.draw(paperOf(document.body) ? (pixelRatio(shown) * shown.width) / (viewer.canvas.clientWidth || 1) : undefined);
   const image = new Image();
   image.src = viewer.canvas.toDataURL('image/png');
   image.alt = 'A still of a tycho scene';

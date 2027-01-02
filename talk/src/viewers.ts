@@ -3,6 +3,7 @@ import { stepShown, transitionsEnd } from './video.ts';
 
 export type Viewer = HTMLElement & {
   readonly state?: object | null;
+  readonly scene?: { clock?: { end?: string } } | null;
   readonly playing: boolean;
   readonly time: number;
   play(): void;
@@ -13,6 +14,7 @@ const running = new WeakSet<Viewer>();
 const turns = new WeakMap<Viewer, number>();
 let turn = 0;
 const loads = new WeakMap<Element, Promise<void>>();
+const finished = new WeakSet<Viewer>();
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -60,10 +62,24 @@ export function whenLoaded(v: Element): Promise<void> {
 }
 
 const plays = (v: Element, slide: Element) => {
+  if (v.closest('body[data-paper]')) return false;
   if (v.hasAttribute('data-autoplay')) return true;
   const step = v.closest('.fragment.play');
   return !!step && slide.contains(step);
 };
+
+export function finishViewer(v: Viewer): void {
+  if (v.scene?.clock?.end === 'stop') v.seek(Number.MAX_VALUE);
+}
+
+export function finishViewers(scope: ParentNode): void {
+  const own = scope instanceof Element && scope.matches('tycho-viewer') ? [scope as Viewer] : scope.querySelectorAll<Viewer>('tycho-viewer');
+  for (const v of own) {
+    if (finished.has(v)) continue;
+    finished.add(v);
+    void whenLoaded(v).then(() => finishViewer(v));
+  }
+}
 
 function hold(v: Viewer): void {
   if (loaded(v)) v.seek(0);

@@ -25,7 +25,7 @@ const CSS = `
 .beeson-edit-link .buttons button { padding: 4px 12px; border: 1px solid var(--l-line); border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .beeson-edit-link .buttons button:disabled { opacity: 0.45; cursor: default; }
 .beeson-edit-link .buttons .done { margin-left: auto; border-color: var(--l-select); background: var(--l-select); color: #fff; }
-html.has-beeson-link ::highlight(beeson-link) { background-color: color-mix(in srgb, var(--ed-select) 30%, transparent); }
+html.has-beeson-link ::highlight(beeson-link) { background-color: color-mix(in srgb, var(--deck-text) 30%, transparent); }
 `;
 
 export type LinkKind = 'slide' | 'webpage' | 'email' | 'phone';

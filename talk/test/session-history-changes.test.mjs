@@ -36,7 +36,7 @@ for (const [where, size] of [['at desktop width', { width: 1280, height: 800 }],
     write('Down two', 'Down two now');
     write('<h2>One', '<h2>One now');
     await converge(server, [ann]);
-    await tapOn(ann, `document.querySelector('.beeson-session-clock')`);
+    await ann.evaluate(`window.BeesonEditor.exec('file.history').then(() => true)`);
     await shown([['M', 1, 'One now'], ['D', 3, 'Gone'], ['M', 5, 'Down two now']]);
     write('Three', 'Three now');
     await shown([['M', 1, 'One now'], ['D', 3, 'Gone'], ['M', 3, 'Three now'], ['M', 5, 'Down two now']]);

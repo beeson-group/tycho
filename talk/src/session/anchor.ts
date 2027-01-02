@@ -1,7 +1,7 @@
 import { tokenize } from '../editor/tokens.ts';
 import { checksum, shiftOffset } from './patch.ts';
 import type { Anchor, Patch } from './protocol.ts';
-import { pairInPlace, pairs, shared, slidesOf, VOID, type Slide } from './slides.ts';
+import { keyOf, pairInPlace, pairs, sameSlide, shared, slidesOf, VOID, type Slide } from './slides.ts';
 
 export type Anchored = { anchor: Anchor | null; slide: Anchor | null; removed?: { text: Kept | null; slide?: Kept } };
 export type Moved = { items: Anchored[]; changed: boolean[]; slides: Slide[] | null };
@@ -177,7 +177,7 @@ function matchSlides(before: string, s0: Slide[], after: string, s1: Slide[], pa
     to[restA[p.i]] = left[p.j];
     used[left[p.j]] = 1;
   }
-  pairInPlace(to, s1.length, textA, (j) => after.slice(s1[j].start, s1[j].end));
+  pairInPlace(to, s1.length, textA, (j) => after.slice(s1[j].start, s1[j].end), keyOf, sameSlide);
   return { to, kept };
 }
 

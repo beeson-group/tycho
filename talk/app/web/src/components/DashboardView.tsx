@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { inInches, LONGEST, PAPERS, paperText, parsePaper, SHORTEST } from '../../../../src/paper.ts';
 import { inkOf, toneOf } from '../../../../src/session/protocol.ts';
 import { api, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch, type User } from '../api.ts';
 import { CoverDialog, useCovers } from './CoverDialog.tsx';
@@ -17,6 +18,7 @@ type Props = {
 };
 
 type Start = 'blank' | 'demo' | 'poster';
+const POSTERS = [['better', 'Better Poster'], ['manifolds', 'Manifolds']] as const;
 type Shown = { kind: 'share' | 'cover' | 'rename'; project: Project };
 type Note = { id: number; text: string; error?: boolean; undo?: string };
 
@@ -264,11 +266,65 @@ function NameField({ name, onDone }: { name: string; onDone: (name: string) => v
   );
 }
 
+const sideOf = (text: string, before: number): number => {
+  const value = Number(text.replace(',', '.'));
+  return text.trim() && Number.isFinite(value) ? Math.round(Math.min(Math.max(value, SHORTEST), LONGEST) * 100) / 100 : before;
+};
+
+function PaperSize({ paper, onChange }: { paper: string; onChange: (paper: string) => void }) {
+  const [custom, setCustom] = useState(false);
+  const sides = inInches(parsePaper(paper)!);
+  const set = (side: Partial<typeof sides>) => onChange(paperText({ ...sides, ...side, unit: 'in' }));
+  return (
+    <>
+      <span>Size</span>
+      <Dropdown
+        label="Size"
+        className="boxed"
+        items={[
+          ...PAPERS.map((p) => ({ label: p.name, checked: !custom && p.paper === paper, onSelect: () => (setCustom(false), onChange(p.paper)) })),
+          { label: 'Custom…', checked: custom, onSelect: () => setCustom(true) },
+        ]}
+      >
+        <span className="value">{custom ? 'Custom…' : PAPERS.find((p) => p.paper === paper)?.name}</span>
+      </Dropdown>
+      <span className="sides" hidden={!custom}>
+        <SideField label="Width" value={sides.width} onChange={(width) => set({ width })} />
+        <SideField label="Height" value={sides.height} onChange={(height) => set({ height })} />
+      </span>
+    </>
+  );
+}
+
+function SideField({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <label>
+      {label}
+      <input
+        className="field"
+        inputMode="decimal"
+        autoComplete="off"
+        value={typed ?? value.toFixed(2)}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => {
+          setTyped(e.target.value);
+          onChange(sideOf(e.target.value, value));
+        }}
+        onBlur={() => setTyped(null)}
+      />
+      in
+    </label>
+  );
+}
+
 function NewTalkDialog({ onCreated, onClose }: { onCreated: (id: string) => void; onClose: () => void }) {
   const [title, setTitle] = useState('');
   const [start, setStart] = useState<Start>('blank');
+  const [[poster, posterName], setPoster] = useState<(typeof POSTERS)[number]>(POSTERS[0]);
+  const [paper, setPaper] = useState(PAPERS[0].paper);
   const create = async () => {
-    const { project } = await api.createProject({ title, kind: start === 'poster' ? 'poster' : 'talk', template: start === 'demo' ? 'demo' : 'blank' });
+    const { project } = await api.createProject(start === 'poster' ? { title, kind: start, template: poster, paper } : { title, template: start });
     onCreated(project.id);
     return null;
   };
@@ -282,10 +338,18 @@ function NewTalkDialog({ onCreated, onClose }: { onCreated: (id: string) => void
         options={[
           ['blank', <><span className="slide" />Blank</>],
           ['demo', <><span className="slide"><Picture src="/api/template/thumb" at="" /></span>Template</>],
-          ['poster', <><span className="slide"><PosterIcon /></span>Poster</>],
+          ['poster', <><span className="slide poster"><Picture src={`/api/template/${poster}/thumb`} at="" /></span>Poster</>],
         ]}
         onChange={setStart}
       />
+      {start === 'poster' && (
+        <div className="paper">
+          <Dropdown label="Poster" className="boxed" items={POSTERS.map((p) => ({ label: p[1], checked: p[0] === poster, onSelect: () => setPoster(p) }))}>
+            <span className="value">{posterName}</span>
+          </Dropdown>
+          <PaperSize paper={paper} onChange={setPaper} />
+        </div>
+      )}
       <div className="end">
         <button type="button" className="btn" onClick={onClose}>
           Cancel
@@ -295,14 +359,5 @@ function NewTalkDialog({ onCreated, onClose }: { onCreated: (id: string) => void
         </Action>
       </div>
     </Dialog>
-  );
-}
-
-function PosterIcon() {
-  return (
-    <svg viewBox="0 0 48 68" aria-hidden="true">
-      <rect x="1" y="1" width="46" height="66" rx="2" fill="none" stroke="currentColor" />
-      <path d="M6 7h36v15H6zM6 26h16v17H6zM26 26h16v17H26zM6 47h16v14H6zM26 47h16v14H26z" fill="currentColor" opacity="0.35" />
-    </svg>
   );
 }

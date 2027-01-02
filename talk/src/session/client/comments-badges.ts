@@ -1,31 +1,32 @@
 import type { Comments } from './comments.ts';
+import { type CommentMark, commentMark } from './comment-mark.ts';
 import { make, style } from './dom.ts';
 
 const TAP = 7;
+const SIZE = 20;
 
 const CSS = `
 .beeson-comment-badges { visibility: visible; }
 .beeson-comment-badges[hidden] { display: none; }
-.beeson-comment-badge { position: absolute; left: 0; top: 0; min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border: 1.5px solid var(--ed-select); border-radius: 10px 10px 10px 2px; background: var(--ed-panel, #fff); color: var(--ed-text, #1d1d1f); font: 600 11px/17px var(--ed-font, system-ui); text-align: center; pointer-events: auto; cursor: pointer; }
-.beeson-comment-badge.slide { border-radius: 10px 10px 2px 10px; }
-.beeson-comment-badge.unread { background: var(--ed-select); color: var(--ed-on-select); }
+.beeson-comment-badge { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: ${SIZE}px; height: ${SIZE}px; padding: 0; border: 0; background: none; pointer-events: auto; cursor: pointer; }
+.beeson-comment-badge .beeson-comment-mark { width: 26px; height: 26px; margin: -3px; }
+.beeson-comment-badge .count { font-size: 11px; }
 .beeson-comment-badge::after { content: ''; position: absolute; inset: -${TAP}px; }
-.beeson-comment-badge:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 2px; }
-.beeson-edit-nav .row .frame .beeson-comment-count { position: absolute; left: -6px; top: -6px; z-index: 1; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: var(--ed-panel); color: var(--ed-text); box-shadow: 0 0 0 1.5px var(--ed-select); font: 600 10px/16px var(--ed-font); text-align: center; pointer-events: none; }
-.beeson-edit-nav .row .frame .beeson-comment-count.unread { background: var(--ed-select); color: var(--ed-on-select); }
-html.beeson-history .beeson-comment-badges, html.beeson-history .beeson-edit-nav .beeson-comment-count { display: none; }
+.beeson-comment-badge:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 4px; border-radius: 6px; }
+.beeson-edit-nav .row .frame .beeson-comment-mark { position: absolute; left: -10px; top: -9px; z-index: 1; margin: 0; pointer-events: none; }
+html.beeson-history .beeson-comment-badges, html.beeson-history .beeson-edit-nav .beeson-comment-mark { display: none; }
 `;
 
 const KEY = 'beeson-comment-badges';
-const H = 20;
-
-type Box = { target: Element; slide: boolean; selected: boolean; x: number; y: number; w: number; out: [number, number] | null; badge: HTMLButtonElement };
+type Badge = { button: HTMLButtonElement; mark: CommentMark };
+type Box = { target: Element; slide: boolean; selected: boolean; x: number; y: number; out: [number, number] | null; badge: Badge };
 
 export class Badges {
   readonly layer = make('div', 'beeson-badges beeson-comment-badges');
   shown = true;
   private boxes: Box[] = [];
   private frame = 0;
+  private readonly rows = new Map<Element, CommentMark>();
   private readonly comments: Comments;
   private readonly open: (target: Element) => void;
 
@@ -109,22 +110,21 @@ export class Badges {
       }
       const badge = old.get(target) ?? this.badge(target);
       const label = `${g.n} ${g.n === 1 ? 'thread' : 'threads'}${g.unread ? ', unread' : ''}`;
-      if (badge.textContent !== String(g.n)) badge.textContent = String(g.n);
-      badge.setAttribute('aria-label', label);
-      badge.title = label;
-      badge.classList.toggle('unread', g.unread);
-      badge.classList.toggle('slide', g.slide);
+      badge.mark.set(g.n, g.unread);
+      badge.button.setAttribute('aria-label', label);
+      badge.button.title = label;
       const sel = app.selection;
       const selected = sel.kind === 'elements' ? sel.has(target) : sel.kind === 'text' && target.contains(sel.items[0]);
-      boxes.push({ target, slide: g.slide, selected, x: (x - origin.x) / scale, y: (y - origin.y) / scale, w: 20 + 7 * (String(g.n).length - 1), out, badge });
+      boxes.push({ target, slide: g.slide, selected, x: (x - origin.x) / scale, y: (y - origin.y) / scale, out, badge });
     }
     this.boxes = boxes;
-    this.layer.replaceChildren(...boxes.map((b) => b.badge));
+    this.layer.replaceChildren(...boxes.map((b) => b.badge.button));
     this.place();
   }
 
-  private badge(target: Element): HTMLButtonElement {
+  private badge(target: Element): Badge {
     const b = make('button', 'beeson-comment-badge');
+    const mark = commentMark(this.comments.client, true);
     b.type = 'button';
     b.tabIndex = -1;
     b.addEventListener('pointerdown', (ev) => ev.stopPropagation());
@@ -132,25 +132,26 @@ export class Badges {
       ev.stopPropagation();
       this.open(target);
     });
-    return b;
+    b.append(mark.el);
+    return { button: b, mark };
   }
 
   private place(): void {
     if (!this.boxes.length) return;
     const stage = this.comments.client.app.stage;
     const { origin: o, scale: s, viewport: v } = stage;
-    const bottom = v.bottom - H - 2;
+    const bottom = v.bottom - SIZE - 2;
     const at = this.boxes.map((b) => {
       const gap = b.selected ? 18 : 4;
-      let left = b.slide ? o.x + b.x * s - b.w - 6 : o.x + b.x * s + gap;
-      let top = b.slide ? o.y + b.y * s + 6 : o.y + b.y * s - 4 - H;
+      let left = b.slide ? o.x + b.x * s - SIZE - 6 : o.x + b.x * s + gap;
+      let top = b.slide ? o.y + b.y * s + 6 : o.y + b.y * s - 4 - SIZE;
       if (b.out) {
         const [dx, dy] = b.out;
-        const far = gap * Math.SQRT2 + (Math.abs(dx) * b.w + Math.abs(dy) * H) / 2;
-        left = o.x + b.x * s + dx * far - b.w / 2;
-        top = o.y + b.y * s + dy * far - H / 2;
+        const far = gap * Math.SQRT2 + ((Math.abs(dx) + Math.abs(dy)) * SIZE) / 2;
+        left = o.x + b.x * s + dx * far - SIZE / 2;
+        top = o.y + b.y * s + dy * far - SIZE / 2;
       }
-      return { b, left: Math.max(v.left + 2, Math.min(left, v.right - b.w - 2)), top: Math.max(v.top + 2, Math.min(top, bottom)) };
+      return { b, left: Math.max(v.left + 2, Math.min(left, v.right - SIZE - 2)), top: Math.max(v.top + 2, Math.min(top, bottom)) };
     });
     const gap = 2 * TAP;
     at.sort((p, q) => p.top - q.top);
@@ -159,15 +160,16 @@ export class Badges {
       let { top } = at[k];
       for (let j = 0; j < k; j++) {
         const p = at[j];
-        if (left < p.left + p.b.w + gap && p.left < left + b.w + gap && top < p.top + H + gap) top = p.top + H + gap;
+        if (left < p.left + SIZE + gap && p.left < left + SIZE + gap && top < p.top + SIZE + gap) top = p.top + SIZE + gap;
       }
       at[k].top = top = Math.min(top, bottom);
-      b.badge.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+      b.badge.button.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
     }
   }
 
   private counts(groups: Map<Element, { n: number; unread: boolean }>): void {
     const per = new Map<Element, { n: number; unread: boolean }>();
+    const kept = new Set<Element>();
     for (const [target, g] of groups) {
       const slide = target.closest('section') ?? target;
       const c = per.get(slide) ?? { n: 0, unread: false };
@@ -175,21 +177,22 @@ export class Badges {
       c.unread ||= g.unread;
       per.set(slide, c);
     }
-    for (const old of document.querySelectorAll('.beeson-edit-nav .beeson-comment-count')) {
-      const row = old.closest('.row');
-      if (![...per.keys()].some((s) => this.comments.client.shell.comments.row(s) === row)) old.remove();
-    }
     for (const [slide, c] of per) {
       const frame = this.comments.client.shell.comments.row(slide)?.querySelector('.frame');
       if (!frame) continue;
-      let span = frame.querySelector<HTMLElement>('.beeson-comment-count');
-      if (!span) {
-        span = make('span', 'beeson-comment-count');
-        span.setAttribute('aria-hidden', 'true');
-        frame.append(span);
+      let mark = this.rows.get(frame);
+      if (!mark) this.rows.set(frame, (mark = commentMark(this.comments.client, true)));
+      if (mark.el.parentElement !== frame) {
+        mark.el.setAttribute('aria-hidden', 'true');
+        frame.append(mark.el);
       }
-      if (span.textContent !== String(c.n)) span.textContent = String(c.n);
-      span.classList.toggle('unread', c.unread);
+      mark.set(c.n, c.unread);
+      kept.add(frame);
+    }
+    for (const [frame, mark] of this.rows) {
+      if (kept.has(frame)) continue;
+      mark.el.remove();
+      this.rows.delete(frame);
     }
   }
 }

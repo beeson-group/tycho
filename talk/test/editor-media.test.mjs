@@ -235,7 +235,7 @@ for (const platform of PLATFORMS) {
       await page.evaluate(`document.querySelector('input.beeson-media-input').dispatchEvent(new Event('cancel'))`);
     }
     const row = await page.evaluate(`(() => {
-      window.BeesonEditorShell.openMenu(window.BeesonEditorShell.menuItems('Insert'), { x: 200, y: 200 });
+      window.BeesonEditorShell.openMenu(window.BeesonEditorShell.menuItems('Insert', 'Media'), { x: 200, y: 200 });
       const row = [...document.querySelectorAll('[role^="menuitem"]')].find((r) => r.textContent.includes('Choose File…'));
       const text = row?.textContent ?? null;
       window.BeesonEditorShell.closeMenus();
@@ -375,7 +375,7 @@ for (const platform of PLATFORMS) {
     await dropFiles(page, await centerOf(page, '.reveal section.present > .figure-box'), [IMAGE]);
     await waitText(page, 'figures/figure-light-2.png');
     const edited = await render(page);
-    await page.waitFor(`!!Object.keys(localStorage).find((k) => k.startsWith('beeson-draft:'))`);
+    await page.waitFor('window.BeesonEditor.status().draft');
     await page.waitFor(`${ROWS}.then((rows) => rows.length === 1)`);
     assert.deepEqual(await page.evaluate(ROWS), [['figures/figure-light-2.png', IMAGE_BYTES]]);
 
@@ -410,11 +410,11 @@ for (const platform of PLATFORMS) {
       const deck = await dir.getFileHandle('deck.html');
       const media = await dir.getDirectoryHandle('figures');
       const f = await (await media.getFileHandle('figure-light-2.png')).getFile();
-      return { text: await (await deck.getFile()).text(), size: f.size, draft: Object.keys(localStorage).filter((k) => k.startsWith('beeson-draft:')).length };
+      return { text: await (await deck.getFile()).text(), size: f.size, draft: window.BeesonEditor.status().draft };
     })()`);
     assert.equal(result.text, edited);
     assert.equal(result.size, IMAGE_BYTES);
-    assert.equal(result.draft, 0);
+    assert.equal(result.draft, false);
     await page.waitFor(`${ROWS}.then((rows) => rows.length === 0)`);
     assert.deepEqual(page.errors, []);
   });

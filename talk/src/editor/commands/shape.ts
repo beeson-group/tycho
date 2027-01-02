@@ -292,7 +292,6 @@ export function install(app: App): void {
       id: `insert.shape.${kind}`,
       label,
       menu: { bar: 'Insert', group: 'element', order: 29 + i / 100, submenu: 'Shape' },
-      toolbar: { group: 'insert', order: 22.1 + i / 100, icon: 'shape', label: 'Shape', split: 'Shape' },
       enabled: ready,
       checked: () => (drawing === kind ? true : null),
       run: startDrawing(kind),

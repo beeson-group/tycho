@@ -74,7 +74,7 @@ export function install(app: App): void {
   installSave(app);
   installDrop(app);
   installBackdrop(app);
-  void media.load(app.drafts.hasDraft()).then((n) => n && media.resolve(document.body));
+  void media.load(app.drafts.found).then((n) => n && media.resolve(document.body));
   media.resolve(document.body);
   new MutationObserver((records) => {
     for (const r of records) {
@@ -95,24 +95,21 @@ export function install(app: App): void {
     {
       id: 'insert.image',
       label: 'Image…',
-      menu: { bar: 'Insert', group: 'element', order: 24 },
-      toolbar: { group: 'insert', order: 24, icon: 'media', label: 'Media', split: 'Media' },
+      menu: { bar: 'Insert', group: 'element', order: 24, submenu: 'Media' },
       enabled: ready,
       run: insert(ACCEPT.image, true),
     },
     {
       id: 'insert.video',
       label: 'Video…',
-      menu: { bar: 'Insert', group: 'element', order: 25 },
-      toolbar: { group: 'insert', order: 24.1, icon: 'video', split: 'Media' },
+      menu: { bar: 'Insert', group: 'element', order: 25, submenu: 'Media' },
       enabled: ready,
       run: insert(ACCEPT.video, false),
     },
     {
       id: 'insert.backdrop',
       label: 'Backdrop…',
-      menu: { bar: 'Insert', group: 'element', order: 26.5 },
-      toolbar: { group: 'insert', order: 24.25, icon: 'orbit', split: 'Media' },
+      menu: { bar: 'Insert', group: 'element', order: 26.5, submenu: 'Media' },
       enabled: ready,
       run: (a, arg) => openGallery(a, arg instanceof Element ? arg : null),
     },
@@ -120,8 +117,7 @@ export function install(app: App): void {
       id: 'insert.file',
       label: 'Choose File…',
       keys: { mac: ['Mod+Shift+V'] },
-      menu: { bar: 'Insert', group: 'file', order: 29 },
-      toolbar: { group: 'insert', order: 24.3, icon: 'open', split: 'Media' },
+      menu: { bar: 'Insert', group: 'file', order: 29, submenu: 'Media' },
       enabled: ready,
       run: insert(ACCEPT.any, true),
     },

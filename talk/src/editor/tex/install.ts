@@ -196,7 +196,6 @@ export function install(app: App): void {
       id: `insert.tikz${from[0].toUpperCase()}${from.slice(1)}`,
       label,
       menu: { bar: 'Insert', group: 'element', order: 25.1 + i / 10, submenu: 'TikZ Figure' },
-      toolbar: { group: 'insert', order: 24.12 + i / 100, icon: 'line-curve', split: 'Media' },
       enabled: (a) => !!a.current() && a.region() !== 'dialog',
       run: async (a, arg) => {
         const no = why(a);

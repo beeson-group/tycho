@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, clickText, frames, press, render, saveAndReopen, state, type, undo } from './helpers/editor.mjs';
+import { byteExact, clickText, frames, openBarMenu, press, render, saveAndReopen, state, type, undo } from './helpers/editor.mjs';
 
 describe('keys typed right after an insert', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
@@ -193,12 +193,9 @@ describe('a new formula as one history entry', () => {
   }
 
   async function editLabels(page) {
-    await clickText(page, await page.evaluate(`(() => {
-    const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === 'Edit').getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
+    await openBarMenu(page, 'Edit');
     await frames(page);
-    const labels = await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')].at(-1).querySelectorAll('.item .label')].slice(0, 2).map((l) => l.textContent)`);
+    const labels = await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu:not(.main)')].at(-1).querySelectorAll('.item .label')].slice(0, 2).map((l) => l.textContent)`);
     await press(page, 'Escape');
     await frames(page);
     return labels;

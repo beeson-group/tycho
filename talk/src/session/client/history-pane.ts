@@ -15,7 +15,8 @@ const RETRIES = 4;
 const USES: Record<Choice, 'github' | 'current'> = { other: 'github', mine: 'current' };
 
 const STYLE = `
-html.beeson-history :is(.beeson-edit-top, .beeson-edit-menubar, .beeson-edit-pane, .beeson-edit-sorter, .beeson-edit-objects, .beeson-edit-bottom) { opacity: 0.45; }
+html.beeson-history :is(.beeson-edit-titlebar .beeson-edit-top, .beeson-edit-titlebar .primary, .beeson-edit-menubar, .beeson-edit-pane, .beeson-edit-nav .foot, .beeson-edit-objects, .beeson-edit-bottom) { opacity: 0.45; }
+html.beeson-history .beeson-edit-sorter { visibility: hidden; }
 :is(.beeson-session-history, .beeson-session-compare, .beeson-edit-nav .row[data-history]) { --ed-changed: #b97a08; --ed-added: #2b8a3e; }
 @media (prefers-color-scheme: dark) { :is(.beeson-session-history, .beeson-session-compare, .beeson-edit-nav .row[data-history]) { --ed-changed: #e5a53a; --ed-added: #57c26a; } }
 .beeson-session-history { flex: 1; min-height: 0; display: flex; flex-direction: column; color: var(--ed-text); font: 12px/18px var(--ed-font); }
@@ -25,7 +26,10 @@ html.beeson-history :is(.beeson-edit-top, .beeson-edit-menubar, .beeson-edit-pan
 .beeson-session-history button.go:focus-visible { outline-offset: 1px; }
 ${CHANGES_CSS}
 ${TIMELINE_CSS}
-@media (max-width: 599.98px) { html.beeson-editor.beeson-history-panel body > .beeson-edit-inspector { grid-area: 2 / 1 / 5 / -1; } }
+@media (max-width: 599.98px) {
+  .beeson-session-history { display: block; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
+  .beeson-session-history .scroll { overflow: visible; }
+}
 `;
 
 type Selected = { kind: 'point'; key: string } | { kind: 'conflicts' };
@@ -88,7 +92,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
     const git = host.git();
     if (!git || github) return;
     github = true;
-    installGithub({ client, git, title: shell.tab.title, view: () => view, reload: () => load(false), fail });
+    installGithub({ client, git, tools: shell.tab.tools, view: () => view, reload: () => load(false), fail });
     if (on) void load(true);
   }
 

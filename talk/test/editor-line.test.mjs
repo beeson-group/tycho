@@ -348,10 +348,7 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       assert.deepEqual(l.t, [300, 700]);
       assert.equal(await undoLabel(page), 'Undo Insert Elbow Arrow');
       await roundTrip(page);
-      const shape = await page.evaluate(`(() => { const r = document.querySelector('.beeson-edit-split:has([data-command="insert.shape.rounded"]) .more').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-      await click(page, shape);
-      await frames(page);
-      const listed = await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')].filter((m) => m.getClientRects().length).at(-1).querySelectorAll('.item')].map((i) => i.dataset.command)`);
+      const listed = await page.evaluate(`window.BeesonEditorShell.menuItems('Insert', 'Shape').filter((i) => i.command).map((i) => i.command)`);
       assert.deepEqual(listed.slice(listed.indexOf('insert.arrow'), listed.indexOf('insert.arrow') + 3), ['insert.arrow', 'insert.curve', 'insert.elbow']);
       await press(page, 'Escape');
     });

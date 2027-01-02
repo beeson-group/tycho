@@ -277,7 +277,7 @@ function paint() {
   style.opacity = String(level);
 }
 
-const chores: (() => Promise<unknown>)[] = [files, async () => frame.src || openDeck()];
+const chores: (() => Promise<unknown>)[] = [files, async () => frame.src || openDeck(), preloadMedia, () => typeset('x')];
 let working = false,
   resting: ReturnType<typeof setTimeout> | undefined;
 async function chore() {

@@ -175,11 +175,11 @@ for (const platform of ['mac', 'other']) {
     t.after(() => page.close?.());
     const to = await row(page, 5);
     const from = await row(page, 6, false);
-    const dy = to.y - from.y - 20;
-    await drag(page, from, { dy, hold: true });
+    const dx = to.x - from.x - 20;
+    await drag(page, from, { dx, hold: true });
     assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.beeson-edit-nav .drop')).display !== 'none'`), true);
     assert.equal(await page.evaluate(`!!document.querySelector('.beeson-edit-ghost')`), true);
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: from.x, y: from.y + dy, button: 'left', clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: from.x + dx, y: from.y, button: 'left', clickCount: 1 });
     await settle(page);
     assert.deepEqual((await titles(page)).slice(4, 7), ['Figures are first class citizens, too', 'Chapter two', 'Code boxes, you guessed it...']);
     assert.equal(await page.evaluate(`window.Reveal.getSlides()[6].querySelector('.run').textContent`), 'Chapter two');

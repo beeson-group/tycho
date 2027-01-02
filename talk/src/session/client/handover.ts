@@ -6,7 +6,7 @@ import type { TreeHooks } from '../../editor/media/tree.ts';
 import type { Port } from '../../editor/session/port.ts';
 import type { PresenceHooks, Shape } from '../../editor/session/presence.ts';
 import type { SlideHooks } from '../../editor/session/slides.ts';
-import type { SidePanel } from '../../editor/shell/shell.ts';
+import type { Dock, SidePanel } from '../../editor/shell/shell.ts';
 import type { Dialog, DialogOptions, ExportMode, ModePicker } from '../../editor/ui/dialog.ts';
 import type { MenuItem, MenuOptions, OpenMenu } from '../../editor/ui/menu.ts';
 
@@ -17,7 +17,7 @@ export type Handover = {
   modePicker(initial?: ExportMode, onChange?: (mode: ExportMode) => void): ModePicker;
   icon(name: string, size?: number): SVGSVGElement;
   bar: HTMLElement;
-  lead: HTMLElement;
+  files: Dock;
   download(text: string): void;
   define(command: Command): void;
   menu(items: MenuItem[], options: MenuOptions): OpenMenu;

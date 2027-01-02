@@ -1,3 +1,5 @@
+import { paperOf } from './paper.ts';
+import { pixelRatio } from './pixel-ratio.ts';
 import { Orbits } from './orbits.ts';
 import { builtInFile, colormapAt, colormapEnds, type Placed } from './trajectories.ts';
 import type { Colors, Extent, Kind } from './dotkind.ts';
@@ -211,7 +213,10 @@ export class Dots {
     this.w = width * design;
     this.h = height * design;
     const printed = /print-pdf/.test(location.search) || !!window.Reveal?.isPrintView?.();
-    this.sharpness = Math.min(SHARPEST, Math.max(printed ? PRINT_SHARPNESS : 0, (shown / this.w) * Math.min(devicePixelRatio || 1, 2)));
+    const scale = shown / this.w;
+    this.sharpness = paperOf(document.body)
+      ? scale * pixelRatio({ width: shown, height: this.h * scale })
+      : Math.min(SHARPEST, Math.max(printed ? PRINT_SHARPNESS : 0, scale * Math.min(devicePixelRatio || 1, 2)));
     const W = Math.max(1, Math.round(this.w * this.sharpness)), H = Math.max(1, Math.round(this.h * this.sharpness));
     if (this.canvas.width !== W || this.canvas.height !== H) {
       this.canvas.width = W;

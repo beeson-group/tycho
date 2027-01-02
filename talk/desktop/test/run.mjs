@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import electron from 'electron';
 import { computer } from '../../app/test/helpers/computer.mjs';
 import { desktopOf, until } from '../../app/test/helpers/devices.mjs';
@@ -15,6 +15,7 @@ const LIMIT_MS = 360_000;
 const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-desktop-')));
 const args = process.argv.slice(2);
 const only = args.filter((arg) => arg.startsWith('--only='));
+const talk = args.find((arg) => arg.startsWith('--measure='))?.slice('--measure='.length);
 const pictures = args.find((arg) => !arg.startsWith('--')) ?? '';
 if (pictures) mkdirSync(pictures, { recursive: true });
 const packaged = args.includes('--packaged');
@@ -42,16 +43,18 @@ async function signedInElsewhere() {
   };
 }
 const program = packaged ? programOf(packageApp(dir, { main: 'desktop/test/app/start.ts', more: ['desktop/test', 'desktop/publish.mjs'] })) : electron;
-const env = { TYCHO_DESKTOP_TEST_DIR: dir, TYCHO_DESKTOP_TEST_PACKAGED: String(packaged), TYCHO_TALK_TEXBIN: dir, TYCHO_DESKTOP_TEST_PICTURES: pictures };
-Object.assign(env, await signedInElsewhere());
-const test = { after: (end) => ends.unshift(end) };
-const machine = computer(test, { git: !packaged });
-const { url } = await github(test, machine, { certificate: makeCertificate() });
-Object.assign(env, { TYCHO_DESKTOP_TEST_GIT: machine.GIT, TYCHO_DESKTOP_TEST_PATH: process.env.PATH, TYCHO_DESKTOP_TEST_REMOTE: machine.remote('ann/orbits') });
-const config = `[user]\n\tname = Ann Lee\n\temail = ann@example.com\n[url "${url}/"]\n\tinsteadOf = https://github.com/\n[http "${url}/"]\n\tsslVerify = false\n`;
-writeFileSync(join(machine.home, '.gitconfig'), config);
-if (packaged && process.platform === 'win32') env.PATH = process.env.PATH.split(delimiter).filter((at) => !existsSync(join(at, 'git.exe'))).join(delimiter);
-const child = spawn(program, [...(packaged ? [] : [join(import.meta.dirname, 'app')]), ...only], { stdio: 'inherit', env: { ...process.env, ...env } });
+const env = { TYCHO_DESKTOP_TEST_DIR: dir, TYCHO_DESKTOP_TEST_PACKAGED: String(packaged), TYCHO_TALK_TEXBIN: dir, TYCHO_DESKTOP_TEST_PICTURES: pictures, TYCHO_DESKTOP_TEST_TALK: talk && resolve(talk) };
+if (!talk) {
+  Object.assign(env, await signedInElsewhere());
+  const test = { after: (end) => ends.unshift(end) };
+  const machine = computer(test, { git: !packaged });
+  const { url } = await github(test, machine, { certificate: makeCertificate() });
+  Object.assign(env, { TYCHO_DESKTOP_TEST_GIT: machine.GIT, TYCHO_DESKTOP_TEST_PATH: process.env.PATH, TYCHO_DESKTOP_TEST_REMOTE: machine.remote('ann/orbits') });
+  const config = `[user]\n\tname = Ann Lee\n\temail = ann@example.com\n[url "${url}/"]\n\tinsteadOf = https://github.com/\n[http "${url}/"]\n\tsslVerify = false\n`;
+  writeFileSync(join(machine.home, '.gitconfig'), config);
+  if (packaged && process.platform === 'win32') env.PATH = process.env.PATH.split(delimiter).filter((at) => !existsSync(join(at, 'git.exe'))).join(delimiter);
+}
+const child = spawn(program, [...(packaged ? [] : [join(import.meta.dirname, talk ? 'measure' : 'app')]), ...only], { stdio: 'inherit', env: { ...process.env, ...env } });
 const late = setTimeout(() => child.kill('SIGKILL'), LIMIT_MS);
 child.on('exit', async (code, signal) => {
   clearTimeout(late);

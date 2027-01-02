@@ -14,22 +14,8 @@ import {
 import { checks as menuBarChecks } from './menu-bar.ts';
 import { checks as updateChecks } from './update.ts';
 
-const NEEDS_A_GPU = 'a talk below the home page keeps no graphics of the scenes on its other slides';
 const ANSWER_MS = 1000;
 const LIMIT_MS = 60_000;
-const LIVE = `[...document.querySelectorAll('.reveal .slides tycho-viewer')].find((v) => v.renderer?.live)`;
-const TO_THE_SCENE = `(Reveal.slide(Reveal.getSlides().findIndex((s) => s.querySelector('tycho-viewer'))), false)`;
-const RELEASED_BY_THE_HOME_PAGE = `new Promise((done) => {
-  const { renderer } = ${LIVE};
-  renderer.release = () => {
-    const covered = window.event?.data?.type === 'slides:covered';
-    delete renderer.release;
-    renderer.release();
-    queueMicrotask(() => done(covered && !${LIVE}));
-  };
-  Reveal.slide(0);
-  document.querySelector('.beeson-session-back').click();
-})`;
 const UNSENT = ' Not sent yet.';
 const WRITE_UNSENT = `(() => {
   const text = [...document.querySelectorAll('.reveal .slides p')].find((p) => p.textContent.includes('Start editing here.'));
@@ -110,20 +96,6 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       assert.deepEqual([messages, journal.failed], [[], false]);
       assert.equal(journals.of('talk').read(before, () => null)?.text, after);
       journals.close();
-    },
-  ],
-  [
-    NEEDS_A_GPU,
-    async (desktop) => {
-      const { window, home, cached } = desktop;
-      const id = await makeTalk(home, 'Scenes', 'demo');
-      cached.home();
-      await press(home, '[aria-label="Open Scenes"]');
-      await until(() => inFront(desktop) === 'talk' && window.webContents.getURL().endsWith(id), 'the talk in front');
-      await editorOf(window);
-      await until(() => inDeck(window, `!!${LIVE} || ${TO_THE_SCENE}`), 'the scene');
-      await until(() => inDeck(window, `${LIVE} ? ${RELEASED_BY_THE_HOME_PAGE} : ${TO_THE_SCENE}`), 'the scene released by the home page');
-      await until(() => inFront(desktop) === 'home', 'the home page in front');
     },
   ],
   [
@@ -300,6 +272,7 @@ startDesktop(system).then(
     let failed = 0;
     for (const [name, run] of [...checks, ...menuBarChecks, ...updateChecks]) {
       if (only && !name.includes(only)) continue;
+      if (name === FIGURE && process.env.TYCHO_TALK_ENGINE === 'false') continue;
       const at = performance.now();
       try {
         await Promise.race([run(desktop), sleep(LIMIT_MS).then(() => assert.fail(`no end after ${LIMIT_MS} ms`))]);

@@ -324,7 +324,7 @@ textarea.field {
 
 .starts {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -335,13 +335,13 @@ textarea.field {
   gap: 8px 10px;
 }
 
-.paper.off,
 .paper .sides[hidden] {
-  visibility: hidden;
+  display: none;
 }
 
 .paper .pick {
-  width: 148px;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .paper .sides,
@@ -353,6 +353,8 @@ textarea.field {
 }
 
 .paper .sides {
+  flex-basis: 100%;
+  justify-content: flex-end;
   gap: 16px;
 }
 
@@ -402,6 +404,7 @@ textarea.field {
 }
 
 .slide.poster {
+  grid-template-rows: 100%;
   background: var(--hover);
 }
 
@@ -468,10 +471,6 @@ textarea.field {
 
 .dialog:focus {
   outline: none;
-}
-
-.dialog.new-dialog {
-  width: 560px;
 }
 
 .dialog.covers-dialog {
@@ -1889,7 +1888,7 @@ button:focus-visible > .home-logo .home {
     gap: 14px;
   }
 
-  :is(.starts, .covers) {
+  .covers {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

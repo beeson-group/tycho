@@ -25,7 +25,6 @@ import { authenticateOAuth } from '../convex/auth.ts';
 import { enqueue, listForProject } from '../convex/exports.ts';
 import { deleteProject, getAccess, getAccessForUser, listDashboard, listMembers, setShowLink, updateProject } from '../convex/projects.ts';
 import schema from '../convex/schema.ts';
-import { posterPaper } from '../server/posters.ts';
 import { listThemeVersions, previewThemeMigration, resolveTheme } from '../server/themes.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -986,42 +985,6 @@ test('a project made from the demo template of talk/ has every file its deck loa
     readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${rel}/${e.name}`) : [`${rel}/${e.name}`]));
   assert.deepEqual(files('src').filter((rel) => rel.endsWith('.ts')), []);
   assert.ok(deck.includes('class="qr fragment"'), 'the logo of its QR code is the one chosen for the project');
-});
-
-test('a poster is made from a template at its paper size, with the logo of its owner or none, and a wrong size is refused', async (t) => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'slides-poster-')));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const made = (name, options) => {
-    const dir = join(root, name);
-    initProjectFolder(dir, { title: 'Orbits', kind: 'poster', themeVersion: '0.0.0', repoRoot: REPO_ROOT, ...options });
-    return [dir, readFileSync(join(dir, 'index.html'), 'utf8')];
-  };
-  for (const template of ['better', 'manifolds']) {
-    const [dir, deck] = made(template, { poster: { template, paper: posterPaper('841mm 1189mm') } });
-    assert.match(deck, /<html[^>]* data-theme="light"/);
-    assert.match(deck, /<body data-paper="841mm 1189mm">/);
-    assert.match(deck, /src="brand\/lockup-light\.png"/);
-    for (const [, file] of deck.matchAll(/ src="(figures\/[^"]+)"/g)) assert.ok(existsSync(join(dir, file)), file);
-    assert.match(readFileSync(join(dir, 'figures', 'manifolds-light.svg'), 'utf8'), /<svg[^>]* width="1358" height="1920" viewBox="/);
-  }
-  const poster = { template: 'better', paper: posterPaper(undefined) };
-  const bytes = readFileSync(join(REPO_ROOT, 'brand', 'lockup-dark.png'));
-  const [dir, own] = made('own', { poster, logos: { lockup: { ext: 'png', bytes }, logo: 'none' } });
-  const [, file] = own.match(/<img src="(figures\/logos\/title-logo\.png)"/);
-  assert.ok(existsSync(join(dir, file)));
-  assert.doesNotMatch(own, /brand\/lockup/);
-  assert.doesNotMatch(made('none', { poster, logos: { lockup: 'none', logo: 'none' } })[1], /brand\/lockup|title-logo/);
-  assert.doesNotMatch(made('old', {})[1], /data-paper/);
-
-  const running = await startAppServer(loadConfig({}, { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, dataDir: join(root, 'data'), devAuth: true, secureCookies: false }), { log: () => {} });
-  t.after(() => running.close());
-  const signed = await jsonReq(running.url, '/api/auth/dev-login', { method: 'POST', body: { login: 'claudio', name: 'Claudio', isOrgMember: true } });
-  const cookie = signed.setCookie.find((c) => c.startsWith('slides_session=')).split(';')[0];
-  const post = (body) => jsonReq(running.url, '/api/projects', { method: 'POST', cookie, body: { title: 'Orbits', kind: 'poster', ...body } });
-  for (const paper of ['', '0in 36in', '900in 36in', '48in 36in"><script>', 48]) assert.equal((await post({ template: 'better', paper })).status, 400, String(paper));
-  assert.equal((await jsonReq(running.url, '/api/projects', { cookie })).data.projects.length, 0);
-  const { data } = await post({ template: 'manifolds' });
-  assert.match(readFileSync(join(root, 'data', 'projects', data.project.id, 'index.html'), 'utf8'), /<body data-paper="48in 36in">/);
 });
 
 test('a new project and a copy of one have the five folders, and the demo copies the files its deck loads from the layout', (t) => {

@@ -28,7 +28,7 @@ const ASPECT = { potential: 3383 / 871, computation: 1352 / 1230, 'manifolds-3d'
 const picture = (file: string, x: number, y: number, width: number, height: number, attrs = ''): string => `<img src="${ROLE_FOLDERS.image}/${file}" alt=""${attrs} ${at(x, y, width, height)}>`;
 
 const inBothModes = (name: string, x: number, y: number, width: number, height: number, attrs = ''): string =>
-  ['light', 'dark'].map((mode) => picture(name.replace('*', mode), x, y, width, height, ` class="for-${mode}"${attrs}`)).join('\n  ');
+  ['light', 'dark'].map((mode) => picture(name.replaceAll('*', mode), x, y, width, height, ` class="for-${mode}"${attrs}`)).join('\n  ');
 
 const rule = (x: number, y: number, width: number): string => `<svg class="line" width="${Math.round(width)}" height="1" ${at(x, y)}><line x1="0" y1="0" x2="${Math.round(width)}" y2="0"></line></svg>`;
 

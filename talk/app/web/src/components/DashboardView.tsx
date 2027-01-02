@@ -17,7 +17,8 @@ type Props = {
   onLogout: () => void;
 };
 
-type Start = 'blank' | 'demo' | 'better' | 'manifolds';
+type Start = 'blank' | 'demo' | 'poster';
+const POSTERS = [['better', 'Better Poster'], ['manifolds', 'Manifolds']] as const;
 type Shown = { kind: 'share' | 'cover' | 'rename'; project: Project };
 type Note = { id: number; text: string; error?: boolean; undo?: string };
 
@@ -320,20 +321,15 @@ function SideField({ label, value, onChange }: { label: string; value: number; o
 function NewTalkDialog({ onCreated, onClose }: { onCreated: (id: string) => void; onClose: () => void }) {
   const [title, setTitle] = useState('');
   const [start, setStart] = useState<Start>('blank');
+  const [[poster, posterName], setPoster] = useState<(typeof POSTERS)[number]>(POSTERS[0]);
   const [paper, setPaper] = useState(PAPERS[0].paper);
-  const poster = start === 'better' || start === 'manifolds';
   const create = async () => {
-    const { project } = await api.createProject({ title, template: start, ...(poster ? { kind: 'poster', paper } : {}) });
+    const { project } = await api.createProject(start === 'poster' ? { title, kind: start, template: poster, paper } : { title, template: start });
     onCreated(project.id);
     return null;
   };
-  const picture = (name?: string) => (
-    <span className={`slide${name ? ' poster' : ''}`}>
-      <Picture src={`/api/template/${name ? `${name}/` : ''}thumb`} at="" />
-    </span>
-  );
   return (
-    <Dialog title="New Talk" size="new-dialog" onClose={onClose} onSubmit={(e) => e.preventDefault()}>
+    <Dialog title="New Talk" onClose={onClose} onSubmit={(e) => e.preventDefault()}>
       <input className="field" name="title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Name" aria-label="Name" />
       <Segmented
         label="Start from"
@@ -341,15 +337,19 @@ function NewTalkDialog({ onCreated, onClose }: { onCreated: (id: string) => void
         value={start}
         options={[
           ['blank', <><span className="slide" />Blank</>],
-          ['demo', <>{picture()}Template</>],
-          ['better', <>{picture('better')}Better Poster</>],
-          ['manifolds', <>{picture('manifolds')}Manifolds</>],
+          ['demo', <><span className="slide"><Picture src="/api/template/thumb" at="" /></span>Template</>],
+          ['poster', <><span className="slide poster"><Picture src={`/api/template/${poster}/thumb`} at="" /></span>Poster</>],
         ]}
         onChange={setStart}
       />
-      <div className={`paper${poster ? '' : ' off'}`}>
-        <PaperSize paper={paper} onChange={setPaper} />
-      </div>
+      {start === 'poster' && (
+        <div className="paper">
+          <Dropdown label="Poster" className="boxed" items={POSTERS.map((p) => ({ label: p[1], checked: p[0] === poster, onSelect: () => setPoster(p) }))}>
+            <span className="value">{posterName}</span>
+          </Dropdown>
+          <PaperSize paper={paper} onChange={setPaper} />
+        </div>
+      )}
       <div className="end">
         <button type="button" className="btn" onClick={onClose}>
           Cancel

@@ -115,7 +115,7 @@ export function attachCompletion(field: HTMLTextAreaElement): void {
       });
       li.append(shown, make('span', 'name', `\\${it.name}`));
       if (it.args) li.append(make('span', 'args', '{…}'.repeat(it.args)));
-      li.append(make('span', 'what', it.deck ? `deck macro${it.body ? `, ${it.body}` : ''}` : 'TeX'));
+      li.append(make('span', 'what', it.deck ? `talk macro${it.body ? `, ${it.body}` : ''}` : 'TeX'));
       li.addEventListener('pointerdown', (ev) => {
         ev.preventDefault();
         at = i;

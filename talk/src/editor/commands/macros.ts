@@ -56,8 +56,8 @@ function show(app: App, offs: Off[]): void {
   sheet.offs = [...all.values()].sort((a, b) => a.name.localeCompare(b.name));
   const names = (lacking: boolean) => sheet!.offs.filter((o) => o.lacking === lacking).map((o) => o.name);
   const red = names(true).length ? `the formulas that use ${listed(names(true))} are displayed in red` : '';
-  const own = names(false).length ? `the formulas that use ${listed(names(false))} are displayed with the definition of this deck` : '';
-  dialog.text.textContent = `Choose “File > Preamble…” and paste the lines below at the end of the preamble of this deck. Until then, ${[red, own].filter(Boolean).join(', and ')}.`;
+  const own = names(false).length ? `the formulas that use ${listed(names(false))} are displayed with the definition of this talk` : '';
+  dialog.text.textContent = `Choose “File > Preamble…” and paste the lines below at the end of the preamble of this talk. Until then, ${[red, own].filter(Boolean).join(', and ')}.`;
   pre.textContent = sheet.offs.map((o) => o.line).join('\n');
   hint.hidden = true;
   dialog.buttons.get('copy')!.textContent = 'Copy';
@@ -72,7 +72,7 @@ export function nameMacros(app: App, arrival: Arrival): void {
     .sort((a, b) => a.name.localeCompare(b.name));
   if (!offs.length) return;
   if (offs.every((o) => shown.has(o.line))) {
-    arrival.notes.push(`${listed(offs.map((o) => o.name))} ${offs.length > 1 ? 'are' : 'is'} still not defined in this deck as in the deck they were copied from.`);
+    arrival.notes.push(`${listed(offs.map((o) => o.name))} ${offs.length > 1 ? 'are' : 'is'} still not defined in this talk as in the talk they were copied from.`);
     return;
   }
   for (const o of offs) shown.add(o.line);

@@ -68,7 +68,7 @@ export async function firstFrame(url: string, time = 0): Promise<Blob> {
     try {
       blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'));
     } catch {
-      throw new Error('the frames of this video cannot be read by the page. Serve the deck from a web server to capture its poster');
+      throw new Error('the frames of this video cannot be read by the page. Serve the talk from a web server to capture its poster');
     }
     if (!blob) throw new Error('the poster could not be made');
     return blob;

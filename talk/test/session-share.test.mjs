@@ -51,7 +51,7 @@ test('Change Name is seen on the other page, also for one word and an emoji, and
 
   await t.test('a name taken by another person asks, and Use another name keeps the dialog', async () => {
     await rename('ben carter');
-    await ann.waitFor(`[...document.querySelectorAll('dialog[open] h3')].some((h) => h.textContent === 'Ben Carter has joined this deck before. Is this you?')`);
+    await ann.waitFor(`[...document.querySelectorAll('dialog[open] h3')].some((h) => h.textContent === 'Ben Carter has joined this talk before. Is this you?')`);
     await press(ann, dialogButton('beeson-edit-dialog', 'Use another name'));
     await ann.waitFor(`document.querySelector('dialog.beeson-session-rename')?.open && document.activeElement === document.querySelector('dialog.beeson-session-rename input')`);
     assert.equal(await ann.evaluate(`${C}.name`), 'Ann Smith');
@@ -113,7 +113,7 @@ test('the Share dialog connects a host to the relay, and a guest joins through t
   await host.waitFor(`!!document.querySelector('${SHARE} input[readonly]')`);
   const link = `${relay.url}/${await guestKey(server.edit)}/index.html?edit&session`;
   assert.equal(await host.evaluate(`document.querySelector('${SHARE} input[readonly]').value`), link);
-  assert.equal(await host.evaluate(`document.querySelector('${SHARE} p').textContent`), 'Anyone with this link can edit the deck while the session runs.');
+  assert.equal(await host.evaluate(`document.querySelector('${SHARE} p').textContent`), 'Anyone with this link can edit the talk while the session runs.');
   assert.deepEqual(await host.evaluate(`[...document.querySelectorAll('${SHARE} .row button')].map((b) => b.textContent)`), ['End session', 'Done']);
 
   await t.test('the QR code carries the link, black on white with a quiet zone of four modules', async () => {
@@ -181,7 +181,7 @@ test('the Share dialog connects a host to the relay, and a guest joins through t
     await host.waitFor(`document.querySelectorAll('dialog.beeson-session-share-dialog ul.people li').length === 2`);
     await front(host);
     await press(host, dialogButton('beeson-session-share-dialog', 'End session'));
-    await host.waitFor(`[...document.querySelectorAll('dialog[open] p')].some((p) => p.textContent === 'Guests can no longer edit. The deck stays open for you.')`);
+    await host.waitFor(`[...document.querySelectorAll('dialog[open] p')].some((p) => p.textContent === 'Guests can no longer edit. The talk stays open for you.')`);
     await press(host, `([...document.querySelectorAll('dialog[open]')].pop().querySelector('button.danger'))`);
     await host.waitFor(`!!document.getElementById('beeson-session-relay')`);
     assert.equal(await host.evaluate('document.activeElement?.id'), 'beeson-session-relay', 'the focus after End session');

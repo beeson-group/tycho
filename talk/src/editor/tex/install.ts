@@ -142,7 +142,7 @@ export function install(app: App): void {
       const now = await folder.getFileHandle('tex.js').then((h) => h.getFile()).then((f) => f.text(), () => null);
       if (now !== null && now !== texScript(start!)) {
         const s = await load();
-        return (await s.prepare()) ? s.write(text, deck) : 'tex.js was not written, since it was changed next to the deck and its sources are not read';
+        return (await s.prepare()) ? s.write(text, deck) : 'tex.js was not written, since it was changed next to the talk and its sources are not read';
       }
       const writable = await (await folder.getFileHandle('tex.js', { create: true })).createWritable();
       await writable.write(c.script);
@@ -189,7 +189,7 @@ export function install(app: App): void {
   });
 
   why = (a: App): string | null =>
-    !a.session ? 'TikZ figures are compiled only while the edit command runs. Start it with run-macos.command, run-windows.cmd, or run-linux.sh next to the deck, or with node theme/edit.mjs' : figureLink()?.state()?.compiler === 'missing' ? 'TeX with latex and dvisvgm is not found on the host machine' : figureLink()?.state()?.compiler === 'unsupported' ? 'TikZ figures of a project are compiled only on a host where TeX is confined' : null;
+    !a.session ? 'TikZ figures are compiled only while the edit command runs. Start it with run-macos.command, run-windows.cmd, or run-linux.sh next to the talk, or with node theme/edit.mjs' : figureLink()?.state()?.compiler === 'missing' ? 'TeX with latex and dvisvgm is not found on the host machine' : figureLink()?.state()?.compiler === 'unsupported' ? 'TikZ figures of a project are compiled only on a host where TeX is confined' : null;
   const starters: [Starter, string, string][] = [['data', 'From Data…', '.csv,text/csv'], ['file', 'From File…', '.tex'], ['blank', 'Blank', '']];
   for (const [i, [from, label, accept]] of starters.entries())
     app.commands.define({

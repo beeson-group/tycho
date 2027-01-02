@@ -280,7 +280,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
     box.render(changes, stateOf(changes));
     let note: string | null = null;
     if (!answer) note = failed ? 'The versions cannot be read while the page is offline.' : 'Loading versions…';
-    else if (!points.length) note = 'The deck does not have earlier versions yet.';
+    else if (!points.length) note = 'The talk does not have earlier versions yet.';
     timeline.render(points, selected?.kind === 'point' ? selected.key : null, note);
     showSelected();
     if (merged !== null) toast(`The version of ${whenOf(merged)} was merged into a later one.`);
@@ -369,7 +369,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
       const now = client.snapshot();
       if (!now || now.mine !== now.base) {
         if (n < RETRIES) continue;
-        throw new Error('The deck is not saved yet.');
+        throw new Error('The talk is not saved yet.');
       }
       const text = change(now.mine);
       if (text === null) throw new Error('The slide could not be restored');

@@ -297,7 +297,7 @@ test('a name taken by another person asks whether it is this person, says what c
   const a = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
   const b = await open(browser, sessionUrl(server.edit), { name: 'ann', wait: false });
   const asked = `document.querySelector('dialog.beeson-edit-dialog[open] h3')?.textContent`;
-  await b.waitFor(`${asked} === 'Ann has joined this deck before. Is this you?'`);
+  await b.waitFor(`${asked} === 'Ann has joined this talk before. Is this you?'`);
   assert.equal(await b.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] h3 bdi')?.textContent`), 'Ann');
   assert.deepEqual(await b.evaluate(`[...document.querySelectorAll('dialog.beeson-edit-dialog[open] .row button')].map((x) => x.textContent)`), ['Use another name', 'Yes, continue']);
   assert.equal(
@@ -308,7 +308,7 @@ test('a name taken by another person asks whether it is this person, says what c
   await b.waitFor(`document.querySelector('dialog.beeson-session-join')?.open`);
   await b.evaluate(`document.querySelector('dialog.beeson-session-join input').value = 'Ann'`);
   await b.evaluate(`document.querySelector('dialog.beeson-session-join .row button').click()`);
-  await b.waitFor(`${asked} === 'Ann has joined this deck before. Is this you?'`);
+  await b.waitFor(`${asked} === 'Ann has joined this talk before. Is this you?'`);
   await b.evaluate(`[...document.querySelectorAll('dialog.beeson-edit-dialog[open] .row button')].find((x) => x.textContent === 'Yes, continue').click()`);
   await b.waitFor(ONLINE);
   assert.equal(await b.evaluate(`${C}.person`), await a.evaluate(`${C}.person`));

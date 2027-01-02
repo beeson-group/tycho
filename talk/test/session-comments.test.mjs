@@ -270,7 +270,7 @@ test('a thread on a removed element falls back to its slide, then to the deck, a
   await until(() => server.read().match(/<section/g).length === 1, 'the removal of the slide to reach index.html');
   assert.equal((await converge(server, [a, b])).match(/<section/g).length, 1);
   await sees(a, THREADS, thread('On a removed slide'));
-  await sees(a, GROUPS, ['On the deck']);
+  await sees(a, GROUPS, ['On the talk']);
   await sees(a, `document.querySelectorAll('.beeson-comment-badge').length`, 0, 'the badges after the removal of the slide');
 
   await front(b);

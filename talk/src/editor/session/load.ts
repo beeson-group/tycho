@@ -20,7 +20,7 @@ async function downloadFull(app: App, text: string): Promise<void> {
   try {
     download(fileName(), await fetchedText(text));
   } catch (e) {
-    app.fail(new Error(`The scenes of the deck could not be read, so it was not downloaded: ${(e as Error).message}`));
+    app.fail(new Error(`The scenes of the talk could not be read, so it was not downloaded: ${(e as Error).message}`));
   }
 }
 

@@ -512,7 +512,7 @@ export class WarmVerifier {
     let requested: number[];
     if (options.slides && options.slides.length) {
       requested = [...new Set(options.slides.filter((n) => Number.isInteger(n) && n >= 1 && n <= totalSlides))].sort((a, b) => a - b);
-      if (!requested.length) return empty(`the deck has ${totalSlides} slides`);
+      if (!requested.length) return empty(`the talk has ${totalSlides} slides`);
     } else if (options.changedOnly) {
       requested = diffChangedSlides(known?.checked, slides);
       if (!requested.length) return empty('no changed slides');
@@ -541,7 +541,7 @@ export class WarmVerifier {
         Array.isArray(listed) && listed.every((c) => Array.isArray(c) && c.length === 2 && c.every(Number.isSafeInteger)) ? (listed as [number, number][]) : [];
       if (coords.length > source.sections || !Array.isArray(listed)) {
         const shown = Array.isArray(listed) ? listed.length : 'no list of';
-        const text = `reveal.js shows ${shown} slides, and the source of the deck has ${source.sections} sections, hence the deck was not checked`;
+        const text = `reveal.js shows ${shown} slides, and the source of the talk has ${source.sections} sections, hence the talk was not checked`;
         return {
           version,
           slidesChecked: [],

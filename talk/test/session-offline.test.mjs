@@ -52,7 +52,7 @@ test('the save state names the slides of the edits that wait, and the dialog of 
   assert.equal((await raw(port, 'DELETE', `${base}.session/share`)).status, 200);
   await front(guest);
   await guest.waitFor(`document.querySelector('dialog.beeson-edit-dialog[open] h3')?.textContent === 'Ann ended the session'`);
-  assert.equal(await guest.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), "Your edits up to now are in Ann's deck. Your edits on slides 1 and 2 did not reach Ann.");
+  assert.equal(await guest.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), "Your edits up to now are in Ann's talk. Your edits on slides 1 and 2 did not reach Ann.");
   assert.equal(server.read(), TALK);
   clean(host);
   clean(guest, REFUSED);
@@ -482,7 +482,7 @@ test('a copy of an earlier session is added to a deck that changed since only wh
     const day = await page.evaluate(`new Date(${beat}).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })`);
     assert.deepEqual(await page.evaluate(EARLIER), {
       title: 'Edits from an earlier session',
-      text: `Your browser kept your edits on slide 2 from ${day}, which were not sent. The deck was modified since then.`,
+      text: `Your browser kept your edits on slide 2 from ${day}, which were not sent. The talk was modified since then.`,
       buttons: ['Download my version', 'Discard them', 'Add my edits'],
     });
     await pressEarlier(page, 'Download my version');
@@ -591,7 +591,7 @@ test('a guest offline while the host ends the session is shown the end once onli
   await goOnline(guest);
   await front(guest);
   await guest.waitFor(`document.querySelector('dialog.beeson-edit-dialog[open] h3')?.textContent === 'Ann ended the session'`);
-  assert.equal(await guest.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), "Your edits up to now are in Ann's deck. Your edits on slide 1 did not reach Ann.");
+  assert.equal(await guest.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), "Your edits up to now are in Ann's talk. Your edits on slide 1 did not reach Ann.");
   assert.equal(await guest.evaluate(`${C}.connection`), 'ended');
   assert.equal(await host.evaluate(`${C}.connection`), 'online');
   assert.equal(server.read(), TALK);

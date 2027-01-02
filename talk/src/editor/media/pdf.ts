@@ -76,7 +76,7 @@ export async function pdfBytes(path: string): Promise<Uint8Array | null> {
     const response = await fetch(url).catch(() => null);
     if (response?.status === 413 && response.headers.has('x-edit-command')) throw new Error(`${path} is over the 16 MB limit of the relay`);
     if (!response || response.status >= 500) throw new Error(`${path} cannot be read now (${response ? `status ${response.status}` : 'the request failed'}). Try again later`);
-    if (!response.ok) throw new Error(`${path} is not found next to the deck`);
+    if (!response.ok) throw new Error(`${path} is not found next to the talk`);
     return new Uint8Array(await response.arrayBuffer());
   }
   const chosen = await askForFile(url, 'PDF', 'application/pdf,.pdf');

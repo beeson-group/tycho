@@ -161,7 +161,7 @@ export function install(app: App): void {
       undoable: true,
       undo: 'Paragraph Style',
       enabled: (a) => textElements.canStyle(a, style) || carry.canStyle(a),
-      why: (a) => textElements.styleWhy(a) ?? 'A list item can only be “Body” or “Small”.',
+      why: (a) => textElements.styleWhy(a) ?? 'List items can only be “Body” or “Small”.',
       checked: (a) => (carry.canStyle(a) ? carry.styleOf(a) : textElements.paragraphStyle(a)) === style,
       run: (a) => (carry.canStyle(a) ? carry.chooseStyle(a, style) : textElements.setStyle(a, style)),
     }));

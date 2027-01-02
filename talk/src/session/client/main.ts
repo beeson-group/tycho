@@ -107,10 +107,10 @@ async function start(given: Handover): Promise<boolean> {
     port.served(served);
     if (!v) {
       const dialog = handover.dialog({
-        title: served ? 'This page is not the deck of the session' : 'This page is not served by an edit command',
+        title: served ? 'This page is not the talk of the session' : 'This page is not served by an edit command',
         text: served
-          ? 'In a session, index.html of the talk folder is edited. This deck is edited without a session.'
-          : 'The deck is edited without a session. Double-click run-macos.command (macOS), run-windows.cmd (Windows), or run-linux.sh (Linux) in the talk folder, or run node theme/edit.mjs there, and open the address that it prints.',
+          ? 'In a session, index.html of the talk folder is edited. This talk is edited without a session.'
+          : 'The talk is edited without a session. Double-click run-macos.command (macOS), run-windows.cmd (Windows), or run-linux.sh (Linux) in the talk folder, or run node theme/edit.mjs there, and open the address that it prints.',
         buttons: [{ label: 'OK', value: 'ok', primary: true }],
       });
       void dialog.open().then(() => dialog.el.remove());

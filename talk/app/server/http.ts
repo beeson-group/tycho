@@ -1240,7 +1240,7 @@ export async function startAppServer(
           const html = session!.authority.text;
           const number = pictured(html).slides.findIndex(({ own }) => own === slide) + 1;
           const { answer } = session!.authority.enter(diff(html, withCover(html, number)), personIdOf(auth.user.id));
-          if (!answer.ok) return writeJson(res, 409, { error: `the deck changed during the request: ${answer.reason}` });
+          if (!answer.ok) return writeJson(res, 409, { error: `the talk changed during the request: ${answer.reason}` });
           await flushSession(session);
           writeJson(res, 200, { ok: true });
         });
@@ -2152,7 +2152,7 @@ export async function startAppServer(
       const claims = verifyProjectTicket(ticketSecret, rawTicket, projectId, 'ticket');
       const now = Date.now();
       for (const [nonce, exp] of usedTickets) if (exp <= now) usedTickets.delete(nonce);
-      if (!claims || usedTickets.has(claims.n)) return { status: 401, message: 'this link has expired, open the deck again from the dashboard' };
+      if (!claims || usedTickets.has(claims.n)) return { status: 401, message: 'this link has expired, open the talk again from the dashboard' };
       usedTickets.set(claims.n, claims.exp);
       const found = await store.getAccess(claims.sid, projectId).catch(() => null);
       const access = found && found.user.id === claims.uid ? found : null;
@@ -2262,7 +2262,7 @@ export async function startAppServer(
       if ('denied' in outcome) return deny(outcome.denied);
       pin = outcome.pin;
     }
-    await sendResponse(req, res, error(409, 'the theme of this project changed meanwhile, reload the deck'));
+    await sendResponse(req, res, error(409, 'the theme of this project changed meanwhile, reload the talk'));
   }
 
   function protect(headers: Record<string, string>): Record<string, string> {
@@ -2308,7 +2308,7 @@ export async function startAppServer(
     await pool.lease(project.id, project.slug, project.themeVersion, async (session) => {
       const again = await store.getByShowToken(showToken);
       if (again?.id !== project.id) return gone();
-      if (again.themeVersion !== project.themeVersion) return sendResponse(req, res, error(409, 'the theme of this project changed meanwhile, reload the deck'));
+      if (again.themeVersion !== project.themeVersion) return sendResponse(req, res, error(409, 'the theme of this project changed meanwhile, reload the talk'));
       const caller: Caller = { userId: `show:${showToken}`, name: 'Show', role: 'show', direct: true };
       const query = url.search.startsWith('?') ? url.search.slice(1) : '';
       if (address !== null) await pass(address);

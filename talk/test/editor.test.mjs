@@ -546,7 +546,7 @@ test('Open with unsaved changes asks first: Cancel keeps them, Open without savi
   await open();
   await sleep(100);
   const card = await page.evaluate(`(() => { const c = document.querySelector('.beeson-edit-dialog.ask'); return { hidden: c.hidden, title: c.querySelector('h3').textContent, buttons: [...c.querySelectorAll('button')].map((b) => b.textContent), focused: document.activeElement.textContent }; })()`);
-  assert.deepEqual(card, { hidden: false, title: 'The deck has unsaved edits', buttons: ['Save and open…', 'Open without saving', 'Cancel'], focused: 'Cancel' });
+  assert.deepEqual(card, { hidden: false, title: 'The talk has unsaved edits', buttons: ['Save and open…', 'Open without saving', 'Cancel'], focused: 'Cancel' });
   await choose('Cancel');
   await sleep(100);
   assert.equal((await page.evaluate('window.BeesonEditor.status()')).dirty, true);

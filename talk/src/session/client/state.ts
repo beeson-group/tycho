@@ -28,7 +28,7 @@ function figuresLine(state: FigureState | null, done: Compile): string | null {
 function view(client: Client, done: Compile): View {
   const retry: Action = client.retryAt === null ? null : 'retry';
   if (client.blocked) return { text: BLOCKED, warn: true, action: 'reload' };
-  if (client.reloadPending) return { text: 'Script updated in deck', warn: true, action: 'reload' };
+  if (client.reloadPending) return { text: 'Script updated in talk', warn: true, action: 'reload' };
   if (isLeaving()) return { text: 'Leaving…', warn: false, action: null };
   if (client.storageFull && !client.acked()) return { text: 'Storage Full', warn: true, action: retry };
   switch (client.connection) {

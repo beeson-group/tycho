@@ -34,7 +34,7 @@ export function install(app: App): void {
   let folder: Folder | null = null;
 
   const ask = new Dialog({
-    title: 'Choose the folder of the deck',
+    title: 'Choose the folder of the talk',
     text: '',
     buttons: [
       { label: 'Choose Folder…', value: 'choose', primary: true },
@@ -43,7 +43,7 @@ export function install(app: App): void {
     className: 'media-folder',
   });
 
-  const stopped = (what = '') => new Error(`${what || 'the new media files'} ${/ and /.test(what) || !what ? 'were' : 'was'} not saved, so ${app.handle?.name ?? 'the deck'} was not saved either`);
+  const stopped = (what = '') => new Error(`${what || 'the new media files'} ${/ and /.test(what) || !what ? 'were' : 'was'} not saved, so ${app.handle?.name ?? 'the talk'} was not saved either`);
 
   async function pick(deck: FileSystemFileHandle, what: string): Promise<Folder> {
     const show = picker();
@@ -68,7 +68,7 @@ export function install(app: App): void {
     const holds = async (f: Folder) => (await f.resolve(deck))?.length === 1;
     if (!folder || !(await holds(folder))) {
       const chosen = await pick(deck, what);
-      if (!(await holds(chosen))) throw new Error(`${deck.name} is not in the folder ${chosen.name}. Save again and choose the folder of the deck`);
+      if (!(await holds(chosen))) throw new Error(`${deck.name} is not in the folder ${chosen.name}. Save again and choose the folder of the talk`);
       folder = chosen;
     }
     if (folder.queryPermission && (await folder.queryPermission({ mode: 'readwrite' })) !== 'granted') {

@@ -110,17 +110,17 @@ const ASK = {
   export: {
     text: 'Only saved edits are exported.',
     save: ['Save and export', 'Save the edits into the file, then open its print view in a new tab'],
-    discard: ['Export the saved file', 'Open the print view of the deck as saved in a new tab, and keep the edits here'],
+    discard: ['Export the saved file', 'Open the print view of the talk as saved in a new tab, and keep the edits here'],
   },
   pptx: {
     text: 'Only saved edits are exported.',
     save: ['Save and export', 'Save the edits into the file, then export it to a PowerPoint file'],
-    discard: ['Export the saved file', 'Export the deck as saved to a PowerPoint file, and keep the edits here'],
+    discard: ['Export the saved file', 'Export the talk as saved to a PowerPoint file, and keep the edits here'],
   },
   print: {
     text: 'Only saved edits are printed.',
     save: ['Save and print', 'Save the edits into the file, then open its print view in a new tab'],
-    discard: ['Print the saved file', 'Open the print view of the deck as saved in a new tab, and keep the edits here'],
+    discard: ['Print the saved file', 'Open the print view of the talk as saved in a new tab, and keep the edits here'],
   },
 };
 
@@ -133,7 +133,7 @@ export type FileActions = {
 };
 let actions: FileActions | null = null;
 export function fileActions(): FileActions {
-  if (!actions) throw new Error('the file of the deck is not installed');
+  if (!actions) throw new Error('the file of the talk is not installed');
   return actions;
 }
 
@@ -144,7 +144,7 @@ export function install(app: App): void {
   const later = (action: () => unknown) => Promise.resolve().then(action).catch(fail);
 
   const fileDialog = new Dialog({
-    title: 'Choose the file of this deck',
+    title: 'Choose the file of this talk',
     text: '',
     buttons: [{ label: `Choose ${fileName()}…`, value: 'choose', primary: true }],
     dismissable: false,
@@ -160,13 +160,13 @@ export function install(app: App): void {
     title: 'Do you want to revert to the most recently saved version?',
     text: 'Your current edits will be lost.',
     buttons: [
-      { label: 'Revert', title: 'Forget the edits since the last save, and show the deck as it is saved in its file', value: 'revert', danger: true },
+      { label: 'Revert', title: 'Forget the edits since the last save, and show the talk as it is saved in its file', value: 'revert', danger: true },
       { label: 'Cancel', title: 'Go on editing', value: 'cancel' },
     ],
     className: 'revert',
   });
 
-  const ask = new Dialog({ title: 'The deck has unsaved edits', text: '', buttons: [], className: 'ask' });
+  const ask = new Dialog({ title: 'The talk has unsaved edits', text: '', buttons: [], className: 'ask' });
 
   let pptxName = 'index.html';
   const pptxCommand = make('code');
@@ -203,7 +203,7 @@ export function install(app: App): void {
       }
       if (!answer.ok) {
         const why = ((await answer.json().catch(() => null)) as { error?: string } | null)?.error;
-        showPptx(answer.status === 403 ? 'Only the host can export to PowerPoint. Run the command in a copy of the talk folder' : answer.status === 404 ? 'This editor cannot export to PowerPoint. Run the command in the folder of the deck' : `The export failed: ${why ?? answer.statusText}`);
+        showPptx(answer.status === 403 ? 'Only the host can export to PowerPoint. Run the command in a copy of the talk folder' : answer.status === 404 ? 'This editor cannot export to PowerPoint. Run the command in the folder of the talk' : `The export failed: ${why ?? answer.statusText}`);
         return;
       }
       const link = make('a') as HTMLAnchorElement;
@@ -213,7 +213,7 @@ export function install(app: App): void {
       setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
       showPptx(`slides.pptx is written in the ${mode} mode and downloaded`);
     } catch {
-      showPptx('The edit command could not be reached. Run the command in the folder of the deck');
+      showPptx('The edit command could not be reached. Run the command in the folder of the talk');
     } finally {
       button && (button.disabled = false);
       pptxMode.setDisabled(false);
@@ -275,7 +275,7 @@ export function install(app: App): void {
     text: '',
     body: htmlMode.el,
     buttons: [
-      { label: 'Export', title: 'Save a copy of the deck', value: 'export', primary: true },
+      { label: 'Export', title: 'Save a copy of the talk', value: 'export', primary: true },
       { label: 'Cancel', value: 'cancel' },
     ],
     className: 'export-html',
@@ -291,7 +291,7 @@ export function install(app: App): void {
         htmlPick = pickers.showSaveFilePicker({ suggestedName: fileName(), types: SAVE_TYPES }).then((to) => ({ to }), (error) => ({ error }));
       } else {
         const also = download(fileName(), htmlText);
-        app.note = { text: `A copy of the deck is in your downloads${also ? `. ${also}` : ''}`, warn: false };
+        app.note = { text: `A copy of the talk is in your downloads${also ? `. ${also}` : ''}`, warn: false };
         app.report();
       }
     },
@@ -340,10 +340,10 @@ export function install(app: App): void {
   let opened = {};
   function line(): Line {
     const plain = (text: string, key?: object): Line => ({ text, state: text, title: '', lasting: key ? [{ key, text }] : [] });
-    if (app.state === 'waiting') return plain('Choose the file of this deck to start editing');
+    if (app.state === 'waiting') return plain('Choose the file of this talk to start editing');
     const pairing = app.pairing;
     if (!pairing) return plain(app.note?.text ?? 'Loading', app.note?.warn ? app.note : undefined);
-    if (!pairing.texts.length) return plain('This file is not the deck on the page', opened);
+    if (!pairing.texts.length) return plain('This file is not the talk on the page', opened);
     const problems = pairing.problems;
     const { note, session } = app;
     const told = note && (session || !app.dirty || note.warn) ? note : null;
@@ -546,18 +546,18 @@ export function install(app: App): void {
     showPptx('');
     pptxDialog.text.textContent = edit
       ? `Export writes slides.pptx in the talk folder from the saved ${pptxName}, with one click per step, and downloads it. The command does the same.`
-      : `Run this command in the folder of the deck${where}. slides.pptx is then written from the saved ${pptxName}, with one click per step.`;
+      : `Run this command in the folder of the talk${where}. slides.pptx is then written from the saved ${pptxName}, with one click per step.`;
     await pptxDialog.open(edit ? 'export' : 'copy');
   }
 
   async function exportHtml(): Promise<void> {
     if (!app.source || !app.pairing) {
-      app.note = { text: 'Choose the file of this deck first', warn: true };
+      app.note = { text: 'Choose the file of this talk first', warn: true };
       app.report();
       return;
     }
     htmlMode.set(currentMode());
-    htmlDialog.text.textContent = `Save a copy of ${fileName()} with your edits. The copy starts in the chosen mode, and the open deck keeps its file.`;
+    htmlDialog.text.textContent = `Save a copy of ${fileName()} with your edits. The copy opens in the mode you choose.`;
     htmlPick = null;
     htmlText = '';
     if ((await htmlDialog.open('export')) !== 'export') return;
@@ -569,7 +569,7 @@ export function install(app: App): void {
       throw picked.error;
     }
     const also = await write(picked.to, htmlText);
-    app.note = { text: `Exported a copy of the deck to ${picked.to.name} at ${clock()}${also ? `. ${also}` : ''}`, warn: false };
+    app.note = { text: `Exported a copy of the talk to ${picked.to.name} at ${clock()}${also ? `. ${also}` : ''}`, warn: false };
     app.report();
   }
 
@@ -595,7 +595,7 @@ export function install(app: App): void {
 
   async function doSave(quiet: boolean): Promise<void> {
     if (!app.source || !app.pairing) {
-      app.note = { text: 'Choose the file of this deck first', warn: true };
+      app.note = { text: 'Choose the file of this talk first', warn: true };
       app.report();
       return;
     }
@@ -635,7 +635,7 @@ export function install(app: App): void {
   async function saveAs(): Promise<void> {
     if (app.session) return app.session.save();
     if (!app.source || !app.pairing) {
-      app.note = { text: 'Choose the file of this deck first', warn: true };
+      app.note = { text: 'Choose the file of this talk first', warn: true };
       app.report();
       return;
     }
@@ -730,7 +730,7 @@ export function install(app: App): void {
     const where = `${fileName()} in ${folder()}, i.e. the file that is open here`;
     const last = canPick() ? recentsOfPage()[0] ?? null : null;
     const when = last ? new Date(last.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
-    const again = last ? ` Open ${last.name}, the file of this deck that you chose on ${when}, or choose it again.` : '';
+    const again = last ? ` Open ${last.name}, the file of this talk that you chose on ${when}, or choose it again.` : '';
     fileDialog.text.textContent = canWrite()
       ? `Your browser writes only to a file that you have chosen. Choose ${where}, and your edits are saved into it.${again}`
       : `Your browser does not write to a file by itself. Choose ${where}. A save is then a download of a copy with your edits. Set your browser to ask where to save each download, and you choose ${fileName()} in its folder and replace it.`;
@@ -738,7 +738,7 @@ export function install(app: App): void {
       fileDialogRecent = last;
       fileDialog.setButtons(last
         ? [
-          { label: `Open ${last.name}`, title: `Open the file of this deck that you chose on ${when}`, value: 'recent', primary: true },
+          { label: `Open ${last.name}`, title: `Open the file of this talk that you chose on ${when}`, value: 'recent', primary: true },
           { label: `Choose ${fileName()}…`, value: 'choose' },
         ]
         : [{ label: `Choose ${fileName()}…`, value: 'choose', primary: true }]);

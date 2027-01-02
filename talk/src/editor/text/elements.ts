@@ -873,10 +873,10 @@ export function canSetList(app: App, kind: ListKind): boolean {
 export function listWhy(app: App): string | null {
   const el = textTarget(app)?.host ?? app.selection.elements()[0];
   if (!el) return null;
-  if (el.matches('h1, h2, h3, h4')) return 'A heading cannot be a list.';
-  if (el.matches('td, th')) return 'A table cell cannot contain a list.';
+  if (el.matches('h1, h2, h3, h4')) return 'Headings cannot be lists.';
+  if (el.matches('td, th')) return 'Table cells cannot contain lists.';
   if (el.querySelector('li :is(ul, ol)') || itemAt(app)?.item.querySelector(LIST)) return 'The nested items of the list would be lost.';
-  return 'Only a paragraph can be a list.';
+  return 'Only paragraphs can be lists.';
 }
 
 export async function setList(app: App, kind: ListKind): Promise<void> {
@@ -1102,10 +1102,10 @@ export function styleWhy(app: App): string | null {
   const t = textTarget(app);
   const el = t?.host ?? selectedTextElements(app)[0] ?? app.selection.elements()[0];
   if (!el) return null;
-  if (el.matches('h1, h2, h4')) return 'The size of a heading cannot be changed.';
-  if (el.matches('td, th')) return 'The size of a table cell cannot be changed.';
+  if (el.matches('h1, h2, h4')) return 'The size of headings cannot be changed.';
+  if (el.matches('td, th')) return 'The size of table cells cannot be changed.';
   if (el.matches('aside.notes')) return 'Notes can only be bold or italic.';
-  return styleOf(app, el) ? null : 'Only the size of a paragraph or a list item can be changed.';
+  return styleOf(app, el) ? null : 'Only the size of paragraphs and list items can be changed.';
 }
 
 function ownNodes(el: Element): { own: Node[]; list: Element | null } {

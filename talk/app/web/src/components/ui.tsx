@@ -21,22 +21,38 @@ type DialogProps = {
   children: ReactNode;
 };
 
+const keepFramesBehind = () => document.querySelectorAll('iframe').forEach((frame) => (frame.inert = !!document.querySelector('.dialog')));
+
 export function Dialog({ title, icon, onClose, size, onSubmit, children }: DialogProps) {
   const ref = useRef<HTMLDivElement & HTMLFormElement>(null);
   const close = useLatest(onClose);
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const box = ref.current;
-    const first = box?.querySelector<HTMLElement>('input:not([type=hidden]):not([readonly]), textarea, select, button:not([aria-pressed])');
-    (first ?? box)?.focus();
+    const first = box?.querySelector<HTMLElement>(':is(input:not([type=hidden], [readonly]), textarea, select, button:not([aria-pressed])):enabled');
+    let focused: HTMLElement | null = first ?? box;
+    const onFocus = (ev: FocusEvent) => (focused = ev.target as HTMLElement);
+    const onBlur = () =>
+      setTimeout(() => {
+        if (!box?.isConnected || !(document.activeElement instanceof HTMLIFrameElement)) return;
+        const control = focused;
+        box.focus();
+        control?.focus();
+      });
+    keepFramesBehind();
+    focused?.focus();
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== 'Escape') return;
       ev.preventDefault();
       close.current();
     };
     window.addEventListener('keydown', onKey);
+    window.addEventListener('blur', onBlur);
+    box?.addEventListener('focusin', onFocus);
     return () => {
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('blur', onBlur);
+      keepFramesBehind();
       if (before?.isConnected) before.focus();
     };
   }, []);

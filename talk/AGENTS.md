@@ -21,7 +21,7 @@ Verify: `npm run check`
 ```sh
 npm run tex                                 # tex.js and the TikZ and PDF figures, with Node.js 22.18 or later
 npm run edit                                # the editor in a session, in which several people edit the deck at once
-npm run check -- --browser firefox          # the check in Firefox, or in Safari with --browser safari
+npm run check -- --browser firefox          # the check in Firefox, or in Safari with --browser safari and SAFARI=1
 npm run pdf                                 # slides.pdf, one page per step
 npm run pptx -- --still                     # slides.pptx without recordings, for a browser without an H.264 encoder
 ```

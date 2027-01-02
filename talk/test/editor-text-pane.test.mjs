@@ -44,7 +44,7 @@ async function mark(page, selector, from, to = from) {
   await showPane(page, 'text');
 }
 
-const controls = (page, rows = `${TEXT} .ed-sec > :not(.ed-step)`) => page.evaluate(`[...document.querySelectorAll('${rows}')].flatMap((el) => [...el.querySelectorAll('button, input')]).filter((el) => el.checkVisibility({ visibilityProperty: true })).map((el) => {
+const controls = (page, rows = `${TEXT} .ed-rows > :not(.ed-step)`) => page.evaluate(`[...document.querySelectorAll('${rows}')].flatMap((el) => [...el.querySelectorAll('button, input')]).filter((el) => el.checkVisibility({ visibilityProperty: true })).map((el) => {
   const r = el.getBoundingClientRect();
   return { name: el.getAttribute('aria-label') || el.title || el.name, at: [r.left, r.top, r.height, el.hasAttribute('aria-haspopup') ? 0 : r.width].join(' ') };
 })`);

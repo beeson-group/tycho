@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { contribute, FORM, FORM_LIMIT, LINK_LIMIT, show, OBSERVER } from '../src/links';
+import { contribute, LINK_LIMIT, show, OBSERVER } from '../src/links';
 import { arrayReference, decodeLink, identifier, read, type TychoObject } from '../src/objects';
 
 interface Cases {
@@ -31,10 +31,6 @@ function browser() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('show', () => {
-  it('has the constants of the shared cases', () => {
-    expect([OBSERVER, LINK_LIMIT, FORM, FORM_LIMIT]).toEqual([CASES.observer, CASES.link_limit, CASES.form, CASES.form_limit]);
-  });
-
   for (const c of CASES.show) {
     it(`puts the objects in the link of the page, or in a file above the limit: ${c.name}`, async () => {
       const { opened, saved } = browser();

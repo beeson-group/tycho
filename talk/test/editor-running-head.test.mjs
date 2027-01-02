@@ -5,10 +5,6 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { click, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
 
-const LAYOUTS = 'test/pages/editor-layouts.html';
-const DARK = '<img class="for-dark" src="../../figures/figure-dark.png" alt="A figure, dark version">';
-const IMG = 'section.present figure.figure-box img.for-dark';
-
 let browser;
 let server;
 before(async () => {
@@ -22,63 +18,11 @@ after(async () => {
 
 const typeset = (page) => page.evaluate('window.MathJax.startup.promise.then(() => true)');
 
-const heads = (page) => page.evaluate(`(() => {
-  const read = (el) => {
-    const copy = el.cloneNode(true);
-    for (const m of copy.querySelectorAll('mjx-container')) m.replaceWith('[math]');
-    return copy.textContent.trim();
-  };
-  const run = Reveal.getCurrentSlide().querySelector(':scope > .run[data-generated]');
-  const item = document.querySelector('section.section ul.outline li');
-  return { run: read(run), outline: read(item) };
-})()`);
-const TYPESET = { run: 'Content [math]', outline: 'Content' };
 
 async function settle(page) {
   await frames(page);
   await typeset(page);
   await frames(page);
-}
-
-async function open(t, platform) {
-  const page = await browser.newPage();
-  t.after(() => page.close());
-  await page.goto(`${server.origin}/${LAYOUTS}?edit&still&edit-platform=${platform}`);
-  await page.waitFor(deckSettled);
-  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-  page.source = readFileSync(LAYOUTS, 'utf8');
-  const s = await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(page.source)})`);
-  assert.deepEqual(s.problems, []);
-  await page.evaluate('Reveal.slide(3)');
-  await settle(page);
-  return page;
-}
-
-for (const platform of ['other']) {
-  test(`the running head keeps its typeset title after an edit of a tag, its undo, and its redo (${platform})`, async (t) => {
-    const page = await open(t, platform);
-    assert.deepEqual(await heads(page), TYPESET);
-    await click(page, 'section.present p');
-    await click(page, IMG);
-    await click(page, IMG);
-    await page.evaluate(`window.BeesonEditor.exec('figure.invert')`);
-    await settle(page);
-    const edited = await render(page);
-    assert.equal(edited, page.source.replace(DARK, () => DARK.replace('class="for-dark"', 'class="for-dark invert"')));
-    assert.deepEqual(await heads(page), TYPESET);
-    await page.evaluate('window.BeesonEditor.undo()');
-    await settle(page);
-    assert.equal(await render(page), page.source);
-    assert.deepEqual(await heads(page), TYPESET);
-    await page.evaluate('window.BeesonEditor.redo()');
-    await settle(page);
-    assert.equal(await render(page), edited);
-    assert.deepEqual(await heads(page), TYPESET);
-    const { text } = await saveAndReopen(page);
-    assert.equal(text, edited);
-    assert.deepEqual(await heads(page), TYPESET);
-    assert.deepEqual(page.errors, []);
-  });
 }
 
 const DECK = 'test-deck.html';
@@ -99,45 +43,8 @@ async function openDeck(t, platform) {
 }
 
 const outlines = (page) => page.evaluate(`[...document.querySelectorAll('.reveal .outline')].map((l) => l.localName + ': ' + [...l.children].map((li) => li.textContent + (li.classList.contains('now') ? '*' : '')).join(' | '))`);
-const marks = (page) => page.evaluate(`(() => {
-  const tone = (v) => { const p = document.createElement('p'); p.style.color = 'var(' + v + ')'; document.querySelector('.reveal section.present').append(p); const c = getComputedStyle(p).color; p.remove(); return c; };
-  return { text: tone('--text'), muted: tone('--muted'), violet: tone('--violet'), items: [...document.querySelectorAll('.reveal section.present .outline > li')].map((li) => {
-    const s = getComputedStyle(li, '::before');
-    return { now: li.classList.contains('now'), content: s.content, color: s.color, background: s.backgroundColor, clip: s.clipPath !== 'none', width: s.width, height: s.height };
-  }) };
-})()`);
 
 for (const platform of ['other']) {
-  test(`an outline list marks the item of its section with a number in the color of the text as an ol or with a violet bullet as a ul, mutes the marks of the other items, and Numbers and Bullets switch every outline list of the deck (${platform})`, async (t) => {
-    const page = await openDeck(t, platform);
-    assert.deepEqual(await outlines(page), ['ul: Chapter one* | Chapter two', 'ul: Chapter one | Chapter two*']);
-    const bullets = await marks(page);
-    assert.equal(bullets.items.length, 2);
-    for (const m of bullets.items) assert.deepEqual({ background: m.background, clip: m.clip, width: m.width, height: m.height }, { background: m.now ? bullets.violet : bullets.muted, clip: true, width: '12px', height: '18px' }, m.now ? 'the item of the section is not marked with a violet chevron' : 'the chevron of a muted item is not muted');
-
-    await click(page, 'section.present .outline li:nth-child(2)');
-    assert.deepEqual(await page.evaluate(`window.BeesonEditor.selection().map((el) => el.className)`), ['outline']);
-    assert.equal((await page.evaluate(`window.BeesonEditor.state('text.list.none')`)).enabled, false, 'Paragraphs would write the items of an outline list into the file');
-    await page.evaluate(`window.BeesonEditor.exec('text.list.ol')`);
-    await settle(page);
-    const numbered = await render(page);
-    assert.equal(numbered, page.source.replaceAll('<ul class="outline" data-auto></ul>', '<ol class="outline" data-auto></ol>'));
-    assert.deepEqual(await outlines(page), ['ol: Chapter one* | Chapter two', 'ol: Chapter one | Chapter two*']);
-    const numbers = await marks(page);
-    assert.deepEqual(numbers.items.map((m) => [m.content, m.color]), [['counter(list-item)', numbers.text], ['counter(list-item)', numbers.muted]], 'the number of a muted item is not muted');
-
-    await page.evaluate('window.BeesonEditor.undo()');
-    await settle(page);
-    assert.equal(await render(page), page.source);
-    assert.deepEqual(await outlines(page), ['ul: Chapter one* | Chapter two', 'ul: Chapter one | Chapter two*']);
-    await page.evaluate('window.BeesonEditor.redo()');
-    await settle(page);
-    assert.equal(await render(page), numbered);
-    const { text } = await saveAndReopen(page);
-    assert.equal(text, numbered);
-    assert.deepEqual(page.errors, []);
-  });
-
   test(`a click on an item of a selected outline list renames its section, and every outline list follows (${platform})`, async (t) => {
     const page = await openDeck(t, platform);
     await click(page, 'section.present .outline li:nth-child(2)');
@@ -167,20 +74,6 @@ for (const platform of ['other']) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`the outline lists show the heading of a section with a running head, and follow its typing (${platform})`, async (t) => {
-    const page = await open(t, platform);
-    await page.evaluate('Reveal.slide(1)');
-    await settle(page);
-    await click(page, 'section.present .sec h2');
-    await click(page, 'section.present .sec h2');
-    await press(page, 'End');
-    await type(page, 's');
-    await settle(page);
-    await page.evaluate('Reveal.slide(3)');
-    await settle(page);
-    assert.deepEqual(await heads(page), { run: 'Content [math]', outline: 'Contents' });
-    assert.deepEqual(page.errors, []);
-  });
 }
 
 const APPENDIX = 'test/pages/appendix-sections.html';

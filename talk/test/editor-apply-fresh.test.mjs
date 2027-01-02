@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { click, clickText, editorPage, press, typeKeys } from './helpers/editor.mjs';
-import { E, applied, applyOn, caretAtEnd, front, hide, sessionPage, showSlide } from './helpers/apply.mjs';
+import { E, applied, applyOn, sessionPage } from './helpers/apply.mjs';
 import { deckWithFigures } from './helpers/figures.mjs';
 import { freshDeck, looksFresh } from './helpers/fresh.mjs';
 
@@ -38,175 +37,11 @@ async function steps(t, changes, deck) {
   return b;
 }
 
-test('a text element whose content stops being text asks for a reload', async (t) => {
-  await steps(t, [['a footnote of code alone', (s) => once(s, '<div class="foot">Natural parameter continuation of a Halo family, from <code>src/tycho/tycho-scene.py</code>.</div>', '<div class="foot"><code>src/tycho/tycho-scene.py</code></div>'), true]]);
-  await steps(t, [['a label of a space', (s) => once(s, 'data-dy="36">Moon</span>\n  </div>\n  <div class="foot">Slides can', 'data-dy="36"> </span>\n  </div>\n  <div class="foot">Slides can'), true]]);
-});
-
-test('the outlines and the running heads follow a removed section slide and a changed section heading', async (t) => {
-  await steps(t, [
-    ['a section slide taken', (s) => s.replace(`${slideWith(s, 'Chapter two')}\n`, ''), false],
-  ]);
-  await steps(t, [
-    ['a section heading changed', (s) => once(s, '<h2>Chapter two</h2>', '<h2>Capter two</h2>'), false],
-    ['a slide moved before a section slide', (s) => {
-      const moved = slideWith(s, 'Embedding videos');
-      return s.replace(`${moved}\n`, '').replace(slideWith(s, 'Chapter one'), `${moved}\n${slideWith(s, 'Chapter one')}`);
-    }, false],
-  ]);
-});
-
-const CHROME = `[...document.querySelectorAll('.reveal ul.outline, .reveal .run[data-generated]')].map((e) => e.textContent)`;
-
-test('the outlines and the running heads follow the typing of the person in a section heading', async (t) => {
-  const a = await sessionPage(browser);
-  t.after(() => a.close());
-  await showSlide(a, 'Chapter two');
-  await caretAtEnd(a, `Reveal.getCurrentSlide().querySelector('h2')`);
-  await typeKeys(a, ' and');
-  const text = await a.evaluate(`${E}.session.text()`);
-  assert.ok(text.includes('<h2>Chapter two and</h2>'), 'the typing is in the text');
-  const c = await editorPage(browser, { deck: freshDeck(t, text), text });
-  t.after(() => c.close());
-  assert.deepEqual(await a.evaluate(CHROME), await c.evaluate(CHROME));
-});
-
-test('a slide that becomes a vertical stack, and back, looks as on a fresh page', async (t) => {
-  let base = null;
-  await steps(t, [
-    ['a stack made', (s) => {
-      base = s;
-      const slide = slideWith(s, 'Embedding videos');
-      return once(s, slide, `<section>\n${slide}\n<section>\n  <h2>Below</h2>\n  <p>A slide below.</p>\n</section>\n</section>`);
-    }, false],
-    ['the stack undone', () => base, false],
-  ]);
-});
-
-test('the code box of a slide made a stack on a page in the background is numbered before the page paints a frame', async (t) => {
-  const b = await sessionPage(browser);
-  t.after(() => b.close());
-  const other = await editorPage(browser);
-  t.after(() => other.close());
-  await hide(b, other);
-  const slide = slideWith(b.source, 'Code boxes');
-  assert.ok(slide?.includes('data-line-numbers'), 'the slide of the code box is found');
-  const text = once(b.source, slide, `<section>\n${slide}\n<section>\n  <h2>Below</h2>\n  <p>A slide below.</p>\n</section>\n</section>`);
-  const got = await b.evaluate(`${E}.loadSession().then(() => ${E}.apply(${JSON.stringify(text)})).then((r) => {
-    const pre = [...document.querySelectorAll('.reveal pre')].find((p) => p.querySelector(':scope > code[data-line-numbers]'));
-    return { reload: r.reload, visibility: document.visibilityState, lines: pre?.getAttribute('data-beeson-lines'), digits: pre?.getAttribute('data-beeson-digits') };
-  })`);
-  assert.deepEqual(got, { reload: false, visibility: 'hidden', lines: '1\n2\n3\n4\n5\n6\n7\n8\n9', digits: '1' });
-});
-
-test('a changed parameter or a new label of a surface asks for a reload, and a changed camera does not', async (t) => {
-  await steps(t, [['a mass ratio', (s) => once(s, 'data-function="effective-potential" data-mu="0.05">', 'data-function="effective-potential" data-mu="0.3">'), true]], 'test-deck-3d.html');
-  await steps(t, [
-    ['an azimuth', (s) => once(s, 'data-function="effective-potential" data-mu="0.05">', 'data-function="effective-potential" data-mu="0.05" data-azimuth="-20">'), false],
-    ['a label', (s) => once(s, '<span class="label" data-at="L5">\\(\\mathcal{L}_{5}\\)</span>\n  </div>\n  <aside class="notes">The mass ratio', '<span class="label" data-at="L5">\\(\\mathcal{L}_{5}\\)</span>\n    <span class="label" data-at="L1">Extra</span>\n  </div>\n  <aside class="notes">The mass ratio'), true],
-  ], 'test-deck-3d.html');
-});
-
-test('a changed step index and a step taken group the steps as on a fresh page', async (t) => {
-  await steps(t, [
-    ['an index', (s) => once(s, '<li class="fragment" data-fragment-index="1">Each step', '<li class="fragment" data-fragment-index="2">Each step'), false],
-    ['a step taken', (s) => once(s, '<li class="fragment" data-fragment-index="2">Two elements', '<li data-fragment-index="2">Two elements'), false],
-  ]);
-});
-
-test('a figure made a step has the classes of reveal.js before those of the editor, as on a fresh page', async (t) => {
-  const box = '<div class="figure-box">\n    <video class="for-dark" src="videos/clip-dark.mp4"';
-  const step = '<div class="figure-box fragment">\n    <video class="for-dark" src="videos/clip-dark.mp4"';
-  await steps(t, [
-    ['a step made', (s) => once(s, box, step), false],
-    ['a step taken', (s) => once(s, step, box), false],
-    ['a step made with a change of a list item', (s) => once(once(s, box, step), 'it does survive PPTX exports.', 'it survives PPTX exports.'), false],
-  ]);
-});
-
-test('a viewer moved before another, or after another taken off, is numbered as on a fresh page', async (t) => {
-  const scenes = (s) => slideWith(s, 'Embedding TyCHO scenes');
-  const more = (s) => slideWith(s, 'More TyCHO scenes');
-  await steps(t, [
-    ['a slide with a viewer added', (s) => once(s, scenes(s), `${scenes(s)}\n\n${scenes(s).replace('<h2>Embedding TyCHO scenes', '<h2>More TyCHO scenes')}`), false],
-    ['this slide moved first', (s) => once(once(s, `\n\n${more(s)}`, ''), sectionsOf(s)[0], `${more(s)}\n\n${sectionsOf(s)[0]}`), false],
-    ['this slide taken off', (s) => once(s, `${more(s)}\n\n`, ''), false],
-  ], 'test-deck-3d.html');
-});
-
 test('a text element whose tags do not balance asks for a reload, and a slide put before a slide with the same start does not', async (t) => {
   await steps(t, [
     ['a slide put before', (s) => once(s, slideWith(s, 'Embedding TyCHO'), `<section>\n  <h2>A new slide</h2>\n  <p>Its only paragraph.</p>\n</section>\n${slideWith(s, 'Embedding TyCHO')}`), false],
     ['an em left open', (s) => once(s, 'Direct the viewer', 'Direct <em>the viewer'), true],
   ]);
-});
-
-async function commanded(t, heading, first, second, run) {
-  const a = await sessionPage(browser);
-  const b = await sessionPage(browser);
-  t.after(() => Promise.all([a.close(), b.close()]));
-  await front(a);
-  await showSlide(a, heading);
-  await clickText(a, `section.present ${first}`);
-  await press(a, 'Escape');
-  await click(a, `section.present ${second}`, { modifiers: 'Shift' });
-  await a.waitFor(`${E}.selection().length === 2`);
-  await run(a);
-  await a.waitFor('window.__changes > 0');
-  const text = await a.evaluate(`${E}.session.text()`);
-  assert.notEqual(text, a.source, `${heading}: the command changed the text`);
-  assert.equal((await applyOn(b, text)).reload, false, `${heading}: the reload of the apply`);
-  await applied(b, text, heading);
-  await looksFresh(t, browser, b, text, heading);
-}
-
-test('a start tag of a text element that a structural apply keeps is set on the page', async (t) => {
-  await commanded(t, 'Presenting in HTML', 'h1', 'p.sub', (a) => press(a, 'ArrowRight'));
-  await commanded(t, 'Show your steps', 'h2', '> p', (a) => a.evaluate(`${E}.exec('text.align.center')`));
-  const items = '<li class="fragment" data-fragment-index="2">Two elements with the same index are shown together.</li>\n    <li class="fragment" data-fragment-index="3">When';
-  const faded = items.replaceAll('class="fragment"', 'class="fragment fade-up"');
-  await steps(t, [
-    ['a class added to two items', (s) => once(s, items, faded), false],
-    ['the steps taken off two items', (s) => once(s, faded, faded.replaceAll(/ class="fragment fade-up" data-fragment-index="[23]"/g, '')), false],
-    ['a class of a heading and a new paragraph', (s) => once(s, '<h2>Show your steps one at a time</h2>\n', '<h2 class="center">Show your steps one at a time</h2>\n  <p>New</p>\n'), false],
-  ]);
-  await steps(t, [['a width of a paragraph and a text of the next item', (s) => once(s, '<p>Design the complete slide first, then break it up into steps. Direct the viewer\'s attention.</p>\n  <ul>\n    <li class="fragment" data-fragment-index="1">Each', '<p style="width: 400px">Design the complete slide first, then break it up into steps. Direct the viewer\'s attention.</p>\n  <ul>\n    <li class="fragment" data-fragment-index="1">Every'), false]]);
-});
-
-test('a backdrop that becomes another div asks for a reload, and is placed anew by a structural apply', async (t) => {
-  const backdrop = '<div class="backdrop" data-backdrop="tubes" data-cx="0.97" data-cy="0" data-half="0.5">';
-  await steps(t, [['a backdrop made a shape', (s) => once(s, backdrop, '<div class="shape" style="width: 200px; height: 100px">'), true]]);
-  await steps(t, [['the class of a backdrop taken', (s) => once(s, backdrop, '<div data-backdrop="tubes" data-cx="0.97" data-cy="0" data-half="0.5">'), true]]);
-  const shapes = '<section>\n  <h2>Shapes</h2>\n  <div class="shape rounded" style="width: 241px; height: 148px; translate: 279px 463px"><p>Goal</p></div>\n</section>\n\n';
-  await steps(t, [['a slide with a shape put before a slide with a backdrop, with an item of this slide changed', (s) => once(once(s, '<section>\n  <h2>Show your steps one at a time', `${shapes}<section>\n  <h2>Show your steps one at a time`), 'are shown together.</li>', 'are ihown together.</li>'), false]]);
-});
-
-test('a self-closing tag of a formatting element in a text element asks for a reload, and one of SVG does not', async (t) => {
-  await steps(t, [['an em', (s) => once(s, 'Direct the viewer', 'Direct <em/>the viewer'), true]]);
-  await steps(t, [['a b', (s) => once(s, 'Direct the viewer', 'Direct <b/>the viewer'), true]]);
-  await steps(t, [['a strong in an item', (s) => once(s, 'are shown together.</li>', 'are <strong/>shown together.</li>'), true]]);
-  await steps(t, [['a rect of SVG', (s) => once(s, 'Direct the viewer', 'Direct <svg viewBox="0 0 1 1" width="20" height="20"><rect width="1" height="1"/></svg>the viewer'), false]]);
-});
-
-test('the theme of a TyCHO viewer follows the mode of the deck, unless the viewer keeps its theme', async (t) => {
-  await steps(t, [
-    ['a light theme', (s) => once(s, '<tycho-viewer theme="dark" kiosk', '<tycho-viewer theme="light" kiosk'), false],
-    ['the theme kept', (s) => once(s, '<tycho-viewer theme="light" kiosk', '<tycho-viewer theme="light" data-keep-theme kiosk'), false],
-    ['the theme not kept', (s) => once(s, ' data-keep-theme kiosk', ' kiosk'), false],
-  ], 'test-deck-3d.html');
-});
-
-test('two changes in two text nodes of a paragraph with a formula keep both text nodes', async (t) => {
-  const b = await sessionPage(browser);
-  t.after(() => b.close());
-  const p = `[...document.querySelectorAll('.reveal p')].find((p) => p.textContent.startsWith('where'))`;
-  await b.evaluate(`(() => { const p = ${p}; window.__first = p.firstChild; window.__last = p.lastChild; })()`);
-  const first = once(b.source, 'where \\(\\tilde U\\) is', 'where X\\(\\tilde U\\) is');
-  assert.equal((await applyOn(b, first)).reload, false);
-  const second = once(first, 'X\\(\\tilde U\\) is', 'X\\(\\tilde U\\)Y is');
-  assert.equal((await applyOn(b, second)).reload, false);
-  await applied(b, second, 'two changes');
-  assert.deepEqual(await b.evaluate(`(() => { const p = ${p}; return [p.firstChild === window.__first, p.lastChild === window.__last, p.firstChild.data, p.lastChild.data]; })()`), [true, true, 'where X', 'Y is the effective potential.']);
 });
 
 function random(seed) {

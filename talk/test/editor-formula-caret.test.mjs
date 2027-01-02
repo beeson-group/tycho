@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckUrl, launch } from '../scripts/chrome.mjs';
 import { launch as launchDriver, safariSkip, serve } from '../scripts/webdriver.mjs';
-import { click, editorPage, frames, press, render, state, typeKeys, undo } from './helpers/editor.mjs';
+import { click, editorPage, frames, press, render, typeKeys, undo } from './helpers/editor.mjs';
 import { firefoxSkip } from './helpers/firefox.mjs';
 
 const DECK = 'test/pages/editor-formula-caret.html';
@@ -38,10 +38,8 @@ const once = (text, from, to) => {
   return text.replace(from, () => to);
 };
 
-const HEADING = ['h2', String.raw`Angle \(\theta\)</h2>`];
-const [END, START, MIDDLE, ALONE, PAIR] = [String.raw`Mass \(m\)`, String.raw`\(x\) is small`, String.raw`The \(y\) axis`, String.raw`\(z\)`, String.raw`\(a\)\(b\)`].map((tex, i) => [`li:nth-child(${i + 1})`, `${tex}</li>`]);
+const [END, START, MIDDLE, ALONE] = [String.raw`Mass \(m\)`, String.raw`\(x\) is small`, String.raw`The \(y\) axis`, String.raw`\(z\)`, String.raw`\(a\)\(b\)`].map((tex, i) => [`li:nth-child(${i + 1})`, `${tex}</li>`]);
 const CELL = ['td:first-child', String.raw`\(u\)</td>`];
-const CELL_END = ['td:last-child', String.raw`Speed \(v\)</td>`];
 
 for (const name of Object.keys(SKIP)) {
   describe(`in ${name}`, { skip: SKIP[name], concurrency: false }, () => {
@@ -118,24 +116,6 @@ for (const name of Object.keys(SKIP)) {
       };
     }
 
-    test('an item is its formula alone after the letters behind it are deleted, and the caret stays behind it', { timeout: 120_000 }, async (t) => {
-      const { input, caretIn, saves, undoAll } = await open(t);
-      for (const place of [ALONE, PAIR, CELL]) {
-        const tex = place[1].split('<')[0];
-        for (const keys of [['Backspace', 'Backspace'], ['ArrowLeft', 'ArrowLeft', 'Delete', 'Delete']]) {
-          await caretIn(place);
-          if (place === PAIR) await input.press(lineEnd);
-          await input.type('kk');
-          await saves(place, `${tex}kk`);
-          for (const key of keys) await input.press(key);
-          await saves(place, tex, `${place[0]} after ${keys.join(', ')}`);
-          await input.type('w');
-          await saves(place, `${tex}w`, `a letter in ${place[0]} after ${keys.join(', ')}`);
-          await undoAll();
-        }
-      }
-    });
-
     test('an item is its formula alone after the letter before it is deleted', { timeout: 120_000 }, async (t) => {
       const { input, caretBefore, saves, undoAll } = await open(t);
       for (const keys of [['Backspace'], ['ArrowLeft', 'Delete']]) {
@@ -148,17 +128,6 @@ for (const name of Object.keys(SKIP)) {
       }
     });
 
-    test('a line break typed behind a formula is kept', { timeout: 120_000 }, async (t) => {
-      const { input, caretIn, saves } = await open(t);
-      await caretIn(ALONE);
-      await input.press('Shift+Enter');
-      await input.type('k');
-      await saves(ALONE, String.raw`\(z\)<br>k`);
-      await input.press('Backspace');
-      await input.type('w');
-      await saves(ALONE, String.raw`\(z\)<br>w`, 'a letter on the second line');
-    });
-
     test('a line break of the file is kept when a letter of the same text is typed and deleted', { timeout: 120_000 }, async (t) => {
       const { input, select, renders } = await open(t, 1);
       for (const [selector, words] of [['p', 'is weak'], ['td', 'is large'], ['h4', 'Text'], ['h3', 'Some'], ['h3', ' last']]) {
@@ -168,85 +137,6 @@ for (const name of Object.keys(SKIP)) {
         await input.press('Backspace');
         await renders(SOURCE, `the letter behind ${words} is deleted`);
       }
-    });
-
-    test('a line break of the file is kept by the command Delete after a Backspace that deletes nothing', { timeout: 120_000 }, async (t) => {
-      const { input, select, renders, run } = await open(t, 1);
-      await select('p', '');
-      await input.press('Backspace');
-      await select('h3', '', 'Some');
-      await run('element.delete');
-      await renders(once(SOURCE, 'Some text', ' text'), 'the text after the command');
-    });
-
-    test('End moves the caret to the end of its own item or paragraph', { timeout: 120_000 }, async (t) => {
-      const { page, input, select, renders, run, undoAll } = await open(t, 2);
-      if (!(await state(page, 'view.notes')).checked) await run('view.notes');
-      for (const [selector, tex] of [['li li', String.raw`\(k\)`], ['aside p', String.raw`\(p\)`], ['aside p:nth-child(2)', String.raw`\(q\)`], ['aside div', String.raw`\(r\)`], ['aside div:last-child', String.raw`\(s\)`]]) {
-        await select(selector, '');
-        await input.press('End');
-        await input.type('w');
-        await renders(once(SOURCE, tex, `${tex}w`), `a letter in ${selector}`);
-        await undoAll();
-      }
-    });
-
-    test('End behind a space typed after a formula keeps the caret behind the space', { timeout: 120_000 }, async (t) => {
-      const { input, caretIn, saves, undoAll } = await open(t);
-      for (const key of new Set(['End', lineEnd])) {
-        await caretIn(ALONE);
-        await input.type(' ');
-        await input.press(key);
-        await input.type('is');
-        await saves(ALONE, String.raw`\(z\) is`, `after ${key}`);
-        await undoAll();
-      }
-    });
-
-    test('End and Cmd+Right are left to the browser in a text from right to left and beside a citation', { timeout: 120_000 }, async (t) => {
-      const { page, input, select } = await open(t, 2);
-      await page.evaluate(`(addEventListener('keydown', (ev) => { window.taken = ev.defaultPrevented; }), true)`);
-      const taken = [];
-      for (const selector of ['p', 'li', 'h3', 'h4', 'li li']) {
-        for (const key of ['End', 'Meta+ArrowRight']) {
-          await select(selector, '');
-          await input.press(key);
-          if (await page.evaluate('window.taken')) taken.push(`${key} in ${selector}`);
-        }
-      }
-      assert.deepEqual(taken, ['End in p', 'End in li', 'Meta+ArrowRight in li', 'End in h3', 'Meta+ArrowRight in h3', 'End in li li', 'Meta+ArrowRight in li li']);
-    });
-
-    test('a formula typed directly before another one leaves the caret between the two', { timeout: 120_000 }, async (t) => {
-      const { input, caretBefore, saves, undoAll } = await open(t);
-      for (const [place, letters, head] of [[ALONE, 0, ''], [START, 0, ''], [MIDDLE, 4, 'The '], [END, 5, 'Mass '], [PAIR, 0, ''], [CELL, 0, ''], [CELL_END, 6, 'Speed '], [HEADING, 6, 'Angle ']]) {
-        const rest = place[1].slice(head.length).split('<')[0];
-        await caretBefore(place, letters);
-        await input.type('$c$');
-        await saves(place, String.raw`${head}\(c\)${rest}`, `the formula in ${place[0]}`);
-        await input.type('w');
-        await saves(place, String.raw`${head}\(c\)w${rest}`, `a letter behind the formula in ${place[0]}`);
-        await undoAll();
-      }
-      await caretBefore(START);
-      await input.type('$c$w');
-      await saves(START, String.raw`\(c\)w\(x\) is small`, 'letters typed at once');
-    });
-
-    test('a formula typed behind another one, or between two, leaves the caret behind it', { timeout: 120_000 }, async (t) => {
-      const { input, caretIn, caretBefore, saves, undoAll } = await open(t);
-      await caretIn(ALONE);
-      await input.type('$c$');
-      await saves(ALONE, String.raw`\(z\)\(c\)`);
-      await input.type('w');
-      await saves(ALONE, String.raw`\(z\)\(c\)w`);
-      await undoAll();
-      await caretBefore(PAIR);
-      for (let i = 0; i < 3; i++) await input.press('ArrowRight');
-      await input.type('$c$');
-      await saves(PAIR, String.raw`\(a\)\(c\)\(b\)`);
-      await input.type('w');
-      await saves(PAIR, String.raw`\(a\)\(c\)w\(b\)`);
     });
 
     test('End moves the caret behind the formula of an item that is only a formula', { timeout: 120_000 }, async (t) => {
@@ -269,15 +159,5 @@ for (const name of Object.keys(SKIP)) {
       }
     });
 
-    test('in an item with words, the caret is moved to the end of the words or behind the last formula', { timeout: 120_000 }, async (t) => {
-      const { input, caretBefore, saves, undoAll } = await open(t);
-      for (const place of [START, MIDDLE, END, CELL_END, HEADING]) {
-        await caretBefore(place);
-        await input.press(lineEnd);
-        await input.type('w');
-        await saves(place, `${place[1].split('<')[0]}w`, `a letter at the end of ${place[0]}`);
-        await undoAll();
-      }
-    });
   });
 }

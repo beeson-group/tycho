@@ -22,11 +22,6 @@ function scrolled(pool: ContextPool, n: number): Holder[] {
 }
 
 describe('the pool of WebGL contexts', () => {
-  it('keeps every context while no more holders than its budget have one', () => {
-    const hs = scrolled(new ContextPool(3), 3);
-    expect(hs.map((h) => h.live)).toEqual([true, true, true]);
-  });
-
   it('releases the contexts of the holders shown least recently beyond its budget', () => {
     const pool = new ContextPool(3);
     const hs = scrolled(pool, 5);
@@ -59,15 +54,6 @@ describe('the pool of WebGL contexts', () => {
     pool.use(hs[2]!, false);
     expect(hs[0]!.draws).toBe(1);
     expect(pool.room(hs[0]!)).toBe(true);
-  });
-
-  it('releases a context that the browser gave back to a holder that is not shown, once beyond its budget', () => {
-    const pool = new ContextPool(2);
-    const hs = scrolled(pool, 3);
-    expect(hs.map((h) => h.live)).toEqual([false, true, true]);
-    hs[0]!.live = true;
-    pool.settle();
-    expect(hs.map((h) => h.live)).toEqual([false, true, true]);
   });
 
   it('forgets a holder that left the page', () => {

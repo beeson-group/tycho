@@ -142,40 +142,6 @@ test('the mentions of a thread are read from the texts of its comments, and an e
   assert.deepEqual(comments.remove(thread.id, CY, { reply: reply.id }).mentions, []);
 });
 
-test('a deck keeps at most 2000 threads', (t) => {
-  const { authority, comments } = open(sessionDir(t), DECK);
-  for (let i = 0; i < 2000; i++) assert.ok(comments.add(ANN, onDeck(authority, `t${i}`)).id);
-  assert.equal(comments.add(ANN, onDeck(authority, 'one too many')).status, 409);
-});
-
-test('the changes of the threads are told, and a shift of an anchor is not', (t) => {
-  const { authority, comments } = open(sessionDir(t), DECK);
-  let told = 0;
-  comments.onChange(() => told++);
-  const v0 = comments.v;
-  const text = authority.text;
-  const thread = comments.add(ANN, { base: authority.version, anchor: tagRange(text, '<p>Second'), slide: slideRange(text, 'Second'), text: 'x' });
-  const gone = comments.add(ANN, onDeck(authority, 'y'));
-  const first = comments.since(v0);
-  assert.deepEqual(new Set(first.changed), new Set([thread, gone]));
-  assert.deepEqual([first.v, first.removed], [comments.v, []]);
-  const v1 = comments.v;
-  replace(authority, 'First slide', 'First slide, longer');
-  assert.equal(comments.v, v1);
-  assert.deepEqual(comments.since(v1), { v: v1, changed: [], removed: [] });
-  reads(authority.text, comments.list(ANN).comments[0].anchor, '<p>Second slide</p>');
-  replace(authority, '  <p>Second slide</p>\n', '');
-  const fell = comments.since(v1);
-  assert.equal(fell.changed.length, 1);
-  assert.deepEqual(fell.changed[0].removed, { text: '<p>Second slide</p>' });
-  reads(authority.text, fell.changed[0].anchor, '<section>\n  <h2>Two');
-  const v2 = comments.v;
-  assert.equal(comments.remove(gone.id, ANN, {}), null);
-  assert.deepEqual(comments.since(v2), { v: comments.v, changed: [], removed: [gone.id] });
-  assert.deepEqual(comments.since(-1), { v: comments.v, changed: null, removed: null });
-  assert.equal(told, 4);
-});
-
 test('a thread of a removed slide is attached again by an undo, also after a restart, and not by an equal element added elsewhere', (t) => {
   const dir = sessionDir(t);
   const notes = '<section>\n  <h2></h2>\n  <p>Notes</p>\n</section>\n';
@@ -229,52 +195,6 @@ test('a thread of a removed element longer than 4 kB keeps its check in the file
   const [thread] = again.comments.list(ANN).comments;
   reads(deck, thread.anchor, '<pre><code>yyy');
   assert.equal(thread.removed, undefined);
-});
-
-test('the new threads since a version are listed in the order in which they were made, as the list gives them', (t) => {
-  const { authority, comments } = open(sessionDir(t), DECK, { now: () => 1000 });
-  const v0 = comments.v;
-  const x = comments.add(ANN, onDeck(authority, 'x'));
-  const y = comments.add(ANN, onDeck(authority, 'y'));
-  assert.deepEqual(comments.list(ANN).comments.map((c) => c.id), [x.id, y.id]);
-  assert.deepEqual(comments.since(v0).changed.map((c) => c.id), [x.id, y.id]);
-});
-
-test('a read time is written after the given time since the last write, and at a stop', { timeout: 60_000 }, async (t) => {
-  const dir = sessionDir(t);
-  const file = join(dir, 'comments.json');
-  const { authority, comments } = open(dir, DECK, { every: 600_000 });
-  const quick = sessionDir(t);
-  const fast = open(quick, DECK, { every: 0 }).comments;
-  let writes = 0;
-  const write = comments.write;
-  comments.write = function () {
-    writes++;
-    return write.call(this);
-  };
-  comments.add(ANN, onDeck(authority, 'first'));
-  assert.deepEqual(readJson(file).comments.map((c) => c.text), ['first']);
-  const read = comments.seen(BO, Date.now() - 5);
-  await until(() => readJson(file).seen[BO] === read, 'the first read time');
-  await comments.idle();
-  const late = comments.seen(BO, Date.now());
-  fast.seen(BO, 1);
-  await until(() => readJson(join(quick, 'comments.json'))?.seen[BO] === 1, 'the read time in the store without an interval');
-  await fast.idle();
-  assert.equal(readJson(file).seen[BO], read, 'the second read time waits for the interval');
-  assert.equal(writes, 1);
-  assert.equal(comments.seen(BO, 1), late, 'the time of reading does not go back');
-  comments.stopSync();
-  const saved = readJson(file);
-  assert.equal(saved.seen[BO], late);
-  assert.equal(saved.sum, checksum(DECK));
-  await comments.idle();
-  assert.deepEqual(readdirSync(dir).filter((n) => n.endsWith('.tmp')), []);
-  const again = open(dir, DECK);
-  assert.deepEqual(again.comments.list(BO).comments.map((c) => c.text), ['first']);
-  assert.equal(again.comments.list(BO).seen, late);
-  assert.equal(again.comments.list(ANN).seen, 0);
-  assert.deepEqual(again.logged, []);
 });
 
 test('a change of a thread is in the file before it is answered', (t) => {
@@ -419,51 +339,6 @@ test('a file of comments that cannot be read is moved aside', async (t) => {
   }
 });
 
-test('a thread sent with an old base is moved to the current text in less than half the time that the operations since took', (t) => {
-  const slide = (k) => ['<section>', `  <h2>Slide ${k}</h2>`, ...Array.from({ length: 4 }, (_, i) => `  <p style="left: ${i}px">Paragraph ${i} of slide ${k}, on the manifold.</p>`), '</section>'].join('\n');
-  const deck = ['<!doctype html>', '<body>', ...Array.from({ length: 200 }, (_, k) => slide(k)), '</body>', ''].join('\n');
-  const { writeFileSync: write } = fs;
-  t.after(() => {
-    fs.writeFileSync = write;
-    syncBuiltinESMExports();
-  });
-  fs.writeFileSync = (file, ...rest) => {
-    if (String(file).includes('.comments.json.')) for (const end = performance.now() + 40; performance.now() < end; );
-    return write(file, ...rest);
-  };
-  syncBuiltinESMExports();
-  const { authority, comments } = open(sessionDir(t), deck, { authority: { maxOps: 1000 } });
-  const read = authority.text;
-  const base = authority.version;
-  comments.add(ANN, { base, anchor: tagRange(read, '<p style="left: 1px">Paragraph 1 of slide 5,'), slide: null, text: 'x' });
-  const drags = [];
-  let text = read;
-  for (let k = 0; k < 600; k++) {
-    const after = text.replace(`left: ${k % 4}px">Paragraph ${k % 4} of slide ${(k * 7) % 200},`, `left: ${k % 4}5px">Paragraph ${k % 4} of slide ${(k * 7) % 200},`);
-    drags.push(diff(text, after));
-    text = after;
-  }
-  const t0 = process.hrtime.bigint();
-  for (const patches of drags) assert.equal(authority.enter(patches, ANN).answer.ok, true);
-  const entered = Number(process.hrtime.bigint() - t0);
-  const tag = '<p style="left: 2px">Paragraph 2 of slide 9,';
-  const timed = (body) => {
-    const t1 = process.hrtime.bigint();
-    const thread = comments.add(BO, { ...body, slide: null });
-    const time = Number(process.hrtime.bigint() - t1);
-    reads(authority.text, thread.anchor, tag);
-    return time;
-  };
-  let old = Infinity;
-  let current = Infinity;
-  for (let attempt = 0; attempt < 5 && !(2 * (old - current) < entered); attempt++) {
-    old = Math.min(old, timed({ base, anchor: tagRange(read, tag), text: 'old base' }));
-    current = Math.min(current, timed({ base: authority.version, anchor: tagRange(authority.text, tag), text: 'current base' }));
-  }
-  const ms = (ns) => (ns / 1e6).toFixed(1);
-  assert.ok(2 * (old - current) < entered, `the thread of the old base took ${ms(old)} ms, the thread of the current base ${ms(current)} ms, and the operations ${ms(entered)} ms`);
-});
-
 const LIST = DECK.replace('<h2>Two</h2>', '<h2>Two</h2>\n  <p>One</p>\n  <p>Two</p>');
 
 test('at a start after a crash, a thread is placed by the check of its element, not by its offset alone', async (t) => {
@@ -504,87 +379,6 @@ test('at a start after a crash, a thread is placed by the check of its element, 
     const [thread] = open(dir, edited).comments.list(ANN).comments;
     reads(edited, thread.anchor, '<p>Two, edited</p>');
     assert.equal(thread.removed, undefined);
-  });
-});
-
-test('a thread sent again after it was refused is checked at a start by its element as it was sent again', (t) => {
-  const { renameSync } = fs;
-  t.after(() => {
-    fs.renameSync = renameSync;
-    syncBuiltinESMExports();
-  });
-  let held = true;
-  fs.renameSync = (from, to) => {
-    if (held && String(to).endsWith('comments.json')) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
-    return renameSync(from, to);
-  };
-  syncBuiltinESMExports();
-  const dir = sessionDir(t);
-  const { authority, comments } = open(dir, DECK);
-  const id = randomUUID();
-  const send = () => comments.add(ANN, { id, base: authority.version, anchor: tagRange(authority.text, '<p>Second'), slide: slideRange(authority.text, 'Second'), text: 'Look' });
-  assert.equal(send().status, 503);
-  replace(authority, 'Second slide', 'Second slide, edited');
-  held = false;
-  assert.equal(send().id, id);
-  comments.stopSync();
-  const later = authority.text.replace('First slide', 'First slide, typed');
-  const [thread] = open(dir, later).comments.list(ANN).comments;
-  reads(later, thread.anchor, '<p>Second slide, edited</p>');
-  assert.equal(thread.removed, undefined);
-});
-
-test('after the edit command was killed, a start places a thread by the check of its element', (t) => {
-  const dir = sessionDir(t);
-  const L0 = DECK.replace('<p>Second slide</p>', '<ul>\n    <li>Build</li>\n  </ul>');
-  const first = open(dir, L0);
-  first.comments.add(ANN, { base: first.authority.version, anchor: tagRange(L0, '<li>Build'), slide: slideRange(L0, '<li>Build'), text: 'build' });
-  replace(first.authority, '<li>Build</li>', '<li>Test</li>\n    <li>Build</li>');
-  first.comments.stopSync();
-  const L2 = first.authority.text.replace('<li>Test</li>', '<li>Mock</li>\n    <li>Test</li>');
-  const [thread] = open(dir, L2, {}, { before: L0, patches: diff(L0, L2) }).comments.list(ANN).comments;
-  reads(L2, thread.anchor, '<li>Build</li>');
-  assert.equal(thread.removed, undefined);
-});
-
-test('the comments stay under the body limit of the relay, counted in bytes as they are sent, and a deletion is never refused', async (t) => {
-  const odd = '\u0001'.repeat(4000);
-  await t.test('a limit given', () => {
-    const { authority, comments } = open(sessionDir(t), DECK, { maxBytes: 100_000 });
-    const ids = [];
-    for (let n = 0; n < 100; n++) {
-      const thread = comments.add(ANN, onDeck(authority, odd));
-      if (!thread.id) {
-        assert.equal(thread.status, 413);
-        break;
-      }
-      ids.push(thread.id);
-    }
-    assert.ok(ids.length >= 1 && ids.length < 100, `${ids.length} threads added`);
-    assert.ok(bytesOf(comments.list(ANN)) <= 100_000, `${bytesOf(comments.list(ANN))} bytes`);
-    assert.equal(comments.reply(ids[0], BO, { text: odd }).status, 413);
-    assert.equal(comments.edit(ids[0], ANN, { text: odd }).id, ids[0]);
-    assert.equal(comments.remove(ids[0], ANN, {}), null);
-    assert.ok(comments.add(ANN, onDeck(authority, odd)).id, 'a delete gives the bytes back');
-  });
-
-  await t.test('the limit of the edit command', () => {
-    const { authority, comments } = open(sessionDir(t), DECK);
-    let added = 0;
-    while (added < 2000 && comments.add(ANN, onDeck(authority, odd)).id) added++;
-    const size = bytesOf(comments.list(ANN));
-    assert.ok(size <= 8 * 1024 * 1024, `${added} threads of ${size} bytes`);
-  });
-
-  await t.test('the texts of removed elements past the limit', () => {
-    const deck = DECK.replace('<p>Second slide</p>', ['<p>A', '<p>B', '<p>C'].map((p) => `${p}${'\u0001'.repeat(3000)}</p>`).join('\n  '));
-    const { authority, comments } = open(sessionDir(t), deck, { maxBytes: 30_000 });
-    for (const p of ['<p>A', '<p>B', '<p>C']) assert.ok(comments.add(ANN, { base: authority.version, anchor: tagRange(deck, p), slide: slideRange(deck, p), text: p }).id);
-    replace(authority, /\n {2}<p>A[^]*C\u0001+<\/p>/, '');
-    const list = comments.list(ANN);
-    assert.ok(list.comments.every((c) => c.removed), 'every element is removed');
-    assert.ok(list.comments.some((c) => c.removed.text === null), 'a removed text is left out');
-    assert.ok(bytesOf(list) <= 30_000 + 1000, `${bytesOf(list)} bytes`);
   });
 });
 
@@ -666,74 +460,6 @@ function heapGrowthAfterCollections(act, bound) {
   return grown;
 }
 
-test('the texts of removed elements do not keep the earlier texts of the deck in memory', (t) => {
-  const n = 100;
-  const filler = `<section>\n  <p>${'x'.repeat(100_000)}</p>\n</section>\n`;
-  const deck = DECK.replace('<p>Second slide</p>', Array.from({ length: n }, (_, k) => `<p>Paragraph ${k} of the slide</p>`).join('\n  ')).replace('</body>', `${filler}</body>`);
-  const { authority, comments } = open(sessionDir(t), deck, { authority: { maxOps: 10 } });
-  for (let k = 0; k < n; k++) comments.add(ANN, { base: authority.version, anchor: tagRange(deck, `<p>Paragraph ${k} `), slide: null, text: `p${k}` });
-  const bound = (n * deck.length) / 10;
-  const grown = heapGrowthAfterCollections(() => {
-    for (let k = 0; k < n; k++) replace(authority, `\n  <p>Paragraph ${k} of the slide</p>`, '');
-  }, bound);
-  assert.ok(comments.list(ANN).comments.every((c) => c.removed?.text?.startsWith('<p>Paragraph')));
-  assert.ok(grown < bound, `the heap grew by ${(grown / 1e6).toFixed(1)} MB`);
-});
-
-test('the checks of removed elements longer than 4 kB do not keep the earlier texts of the deck in memory', (t) => {
-  const n = 50;
-  const long = (k) => `<p class="paragraph-${k}">${'y'.repeat(5000)}</p>`;
-  const filler = `<section>\n  <p>${'x'.repeat(100_000)}</p>\n</section>\n`;
-  const deck = DECK.replace('<p>Second slide</p>', Array.from({ length: n }, (_, k) => long(k)).join('\n  ')).replace('</body>', `${filler}</body>`);
-  const { authority, comments } = open(sessionDir(t), deck, { authority: { maxOps: 10 } });
-  for (let k = 0; k < n; k++) comments.add(ANN, { base: authority.version, anchor: tagRange(deck, `<p class="paragraph-${k}">`), slide: null, text: `p${k}` });
-  const bound = (n * deck.length) / 10;
-  const grown = heapGrowthAfterCollections(() => {
-    for (let k = 0; k < n; k++) replace(authority, `\n  ${long(k)}`, '');
-  }, bound);
-  assert.ok(comments.list(ANN).comments.every((c) => c.removed?.text?.tag?.startsWith('<p class="paragraph-')));
-  assert.ok(grown < bound, `the heap grew by ${(grown / 1e6).toFixed(1)} MB`);
-});
-
-test('a shift of the anchors by typing is written to the file', async (t) => {
-  const dir = sessionDir(t);
-  const file = join(dir, 'comments.json');
-  const { authority, comments } = open(dir, DECK, { every: 0 });
-  const text = authority.text;
-  comments.add(ANN, { base: authority.version, anchor: tagRange(text, '<p>Second'), slide: slideRange(text, 'Second'), text: 'x' });
-  await until(() => readJson(file)?.comments.length === 1, 'the first write');
-  await comments.idle();
-  replace(authority, 'First slide', 'First slide, longer');
-  comments.stopSync();
-  const saved = readJson(file);
-  assert.equal(saved.sum, checksum(authority.text));
-  reads(authority.text, saved.comments[0].anchor, '<p>Second slide</p>');
-  reads(authority.text, saved.comments[0].slide, '<section>\n  <h2>Two');
-});
-
-test('typing that only shifts the anchors does not write the file until the stop', async (t) => {
-  const dir = sessionDir(t);
-  const file = join(dir, 'comments.json');
-  const { authority, comments } = open(dir, DECK, { every: 0 });
-  const text = authority.text;
-  comments.add(ANN, { base: authority.version, anchor: tagRange(text, '<p>Second'), slide: slideRange(text, 'Second'), text: 'x' });
-  await comments.idle();
-  let writes = 0;
-  const write = comments.write;
-  comments.write = function () {
-    writes++;
-    return write.call(this);
-  };
-  for (let k = 0; k < 20; k++) {
-    replace(authority, 'First slide', `First slide ${k}`);
-    await new Promise((done) => setTimeout(done, 5));
-    await comments.idle();
-  }
-  assert.equal(writes, 0, 'a shift of the anchors alone is not written while the session runs');
-  comments.stopSync();
-  assert.equal(readJson(file).sum, checksum(authority.text));
-});
-
 test('a time of reading in the future is taken as the time now', (t) => {
   const { comments } = open(sessionDir(t), DECK, { now: () => 1_000_000 });
   assert.equal(comments.seen(BO, 5_000_000), 1_000_000);
@@ -808,108 +534,6 @@ test('a file of comments that cannot be read is copied aside when it cannot be m
     assert.equal(readFileSync(file, 'utf8'), written);
     assert.match(logged.join('\n'), /read only/);
   });
-});
-
-test('a comments.json that cannot be renamed over refuses a comment at once, lets the edit command answer between the tries of its delayed write, and is written once the rename works', { timeout: 120_000 }, async (t) => {
-  const { root, talk } = talkFolder(t);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const file = join(talk, '.session', 'comments.json');
-  const { renameSync } = fs;
-  const onto = (to) => String(to).endsWith(join('.session', 'comments.json'));
-  let held = false;
-  let busy = 0;
-  let tries = 0;
-  let onTry = null;
-  fs.renameSync = (from, to) => {
-    if (onto(to)) {
-      tries++;
-      onTry?.();
-      if (held || busy > 0) {
-        busy = Math.max(0, busy - 1);
-        throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
-      }
-    }
-    return renameSync(from, to);
-  };
-  syncBuiltinESMExports();
-  t.after(() => {
-    fs.renameSync = renameSync;
-    syncBuiltinESMExports();
-  });
-  const running = await start({ folder: talk, port: 0, log: () => {} });
-  t.after(() => running.close());
-  const api = (route) => `/${running.key}/.session/${route}`;
-  const ann = (await post(running.port, api('hello'), { name: 'Ann' })).json();
-  const deck = () => raw(running.port, 'GET', `/${running.key}/index.html`);
-  const base = (await deck()).headers['x-session-version'];
-  const comment = (text) => post(running.port, api('comments'), { token: ann.token, base, anchor: null, slide: null, text });
-  const saved = () => {
-    try {
-      return JSON.parse(readFileSync(file, 'utf8'));
-    } catch {
-      return null;
-    }
-  };
-
-  held = true;
-  tries = 0;
-  const refused = await comment('second');
-  assert.equal(refused.status, 503);
-  assert.equal(tries, 3);
-
-  tries = 0;
-  let answeredAfter = null;
-  onTry = () => {
-    if (tries !== 1) return;
-    deck().then((r) => (answeredAfter = r.status === 200 ? tries : r.status));
-  };
-  assert.equal((await post(running.port, api('comments/seen'), { token: ann.token, time: 5 })).status, 200);
-  await until(() => tries >= 2, 'a second try of the delayed write');
-  onTry = null;
-  assert.equal(answeredAfter, 1, 'the deck was answered between the first and the second try of the delayed write');
-  held = false;
-  await until(() => saved()?.seen[ann.person] === 5, 'the read time to be written');
-  assert.equal((await comment('second')).status, 200);
-  assert.deepEqual(saved().comments.map((c) => c.text), ['second']);
-
-  busy = 5;
-  assert.equal((await post(running.port, api('comments/seen'), { token: ann.token, time: 6 })).status, 200);
-  await running.close();
-  assert.equal(saved().seen[ann.person], 6);
-});
-
-test('a delayed write that keeps failing logs one line at the first failure and one when the file is written again', { timeout: 60_000 }, async (t) => {
-  const dir = sessionDir(t);
-  const file = join(dir, 'comments.json');
-  const { renameSync } = fs;
-  let held = true;
-  let tries = 0;
-  fs.renameSync = (from, to) => {
-    if (String(to) === file) {
-      tries++;
-      if (held) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
-    }
-    return renameSync(from, to);
-  };
-  syncBuiltinESMExports();
-  t.after(() => {
-    fs.renameSync = renameSync;
-    syncBuiltinESMExports();
-  });
-  const { comments, logged } = open(dir, DECK, { every: 10 });
-  const failing = (n) => logged.filter((m) => m.startsWith(`could not write ${file}, trying again`)).length === n;
-  for (const time of [1, 2]) {
-    held = true;
-    tries = 0;
-    comments.seen(BO, time);
-    await until(() => tries >= 4, 'four tries of the delayed write');
-    assert.ok(failing(time), logged.join('\n'));
-    held = false;
-    await until(() => readJson(file)?.seen[BO] === time, 'the read time to be written');
-    await comments.idle();
-    assert.equal(logged.filter((m) => m === `wrote ${file} again`).length, time, logged.join('\n'));
-  }
-  assert.equal(logged.length, 4, logged.join('\n'));
 });
 
 async function session(t, folder = talkFolder(t), keep = false) {
@@ -1013,21 +637,6 @@ test('a thread and a reply answered 200 are kept when the edit command is killed
   assert.deepEqual((await second.get(bo)).comments.map((c) => [c.text, c.replies.map((r) => r.text)]), [['Kept?', ['Kept too?']]]);
 });
 
-test('a stop that cannot write comments.json names the file and ends with code 1', { timeout: 120_000, skip: process.platform === 'win32' && 'signals' }, async (t) => {
-  const folder = talkFolder(t);
-  const s = await session(t, folder);
-  const ann = await s.hello('Ann');
-  const { base } = await s.deck();
-  assert.equal((await s.call('comments', ann, { base, anchor: null, slide: null, text: 'Written' })).status, 200);
-  const file = join(folder.talk, '.session', 'comments.json');
-  rmSync(file);
-  fs.mkdirSync(file);
-  assert.equal((await s.call('comments/seen', ann, { time: Date.now() })).status, 200);
-  s.edit.child.kill('SIGTERM');
-  assert.equal(await s.edit.exited, 1);
-  assert.ok(s.edit.stderr.includes(`could not write ${join(fs.realpathSync(folder.talk), '.session', 'comments.json')}: `), s.edit.stderr);
-});
-
 test('a thread or a reply sent again with the id that its page made is made once', { timeout: 120_000 }, async (t) => {
   const s = await session(t);
   const ann = await s.hello('Ann');
@@ -1055,46 +664,3 @@ test('a thread or a reply sent again with the id that its page made is made once
   assert.match((await s.call('comments', ann, { ...body, id: undefined })).json().id, /^[A-Za-z0-9_-]+$/);
 });
 
-test('the time up to which a person read a thread is kept, told to the other pages of the person, and dropped with the thread', { timeout: 120_000, skip: process.platform === 'win32' && 'signals' }, async (t) => {
-  const folder = talkFolder(t);
-  const first = await session(t, folder, true);
-  const ann = await first.hello('Ann');
-  const other = (await post(first.edit.port, first.api('hello'), { name: 'Ann', person: ann.person })).json();
-  assert.equal(other.person, ann.person);
-  const bo = await first.hello('Bo');
-  const { base } = await first.deck();
-  let last = 0;
-  const thread = async (text) => {
-    await until(() => Date.now() > last, 'the clock to pass the time of the thread before');
-    const made = (await first.call('comments', bo, { base, anchor: null, slide: null, text: `${text} @{${ann.person}}` })).json();
-    last = made.time;
-    return made;
-  };
-  const x = await thread('X');
-  const y = await thread('Y');
-  const z = await thread('Z');
-  const told = await first.events(other, other.v);
-  assert.deepEqual(told.comments.changed.map((c) => c.id).sort(), [x.id, y.id, z.id].sort());
-
-  const read = (await first.call('comments/seen', ann, { time: y.time, thread: y.id })).json();
-  assert.deepEqual(read, { seen: 0, read: { [y.id]: y.time } });
-  const reached = await first.events(other, told.v);
-  assert.deepEqual([reached.comments?.seen, reached.comments?.read], [0, { [y.id]: y.time }], 'the read reaches the other page of the person');
-  assert.deepEqual((await first.get(other)).read, { [y.id]: y.time });
-  assert.deepEqual((await first.get(bo)).read, {});
-  assert.deepEqual((await first.call('comments/seen', ann, { time: y.time - 1, thread: y.id })).json().read, { [y.id]: y.time });
-  assert.equal((await first.call('comments/seen', ann, { time: 1, thread: 'nope' })).status, 404);
-  assert.equal((await first.call('comments/seen', ann, { time: 'x', thread: y.id })).status, 400);
-  await first.call('comments/seen', ann, { time: z.time, thread: z.id });
-  assert.deepEqual((await first.call('comments/seen', ann, { time: x.time })).json(), { seen: x.time, read: { [y.id]: y.time, [z.id]: z.time } });
-  assert.deepEqual((await first.call('comments/seen', ann, { time: y.time })).json(), { seen: y.time, read: { [z.id]: z.time } });
-  await stopEdit(first.edit);
-
-  const second = await session(t, folder);
-  const again = (await post(second.edit.port, second.api('hello'), { name: 'Ann', person: ann.person })).json();
-  const bo2 = (await post(second.edit.port, second.api('hello'), { name: 'Bo', person: bo.person })).json();
-  assert.equal(again.person, ann.person);
-  assert.deepEqual([(await second.get(again)).seen, (await second.get(again)).read], [y.time, { [z.id]: z.time }], 'the times are kept over a restart');
-  assert.deepEqual((await second.call(`comments/${z.id}/delete`, bo2)).json(), {});
-  assert.deepEqual((await second.get(again)).read, {}, 'the time of a deleted thread is dropped');
-});

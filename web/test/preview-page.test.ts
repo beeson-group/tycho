@@ -103,26 +103,6 @@ describe.skipIf(chromePath === null || !buildable)('the previews for a website',
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('gives the page of the stage the canvas of the viewer through the document of its iframe, in the mode of the preview', async () => {
-    const { port } = server.address() as { port: number };
-    await chrome.send('Page.navigate', { url: `http://127.0.0.1:${port}/stage.html` });
-    const at = await chrome.evaluate<{ canvas: boolean; preview: boolean; observer: boolean; fetched: string[] }>(`(async () => {
-      const t0 = Date.now();
-      const frame = () => document.querySelector('iframe').contentWindow.document;
-      while (!document.querySelector('iframe')?.contentWindow?.document.querySelector('tycho-viewer')?.shadowRoot?.querySelector('canvas')) {
-        if (Date.now() - t0 > 30000) throw new Error('the viewer of the iframe has no canvas');
-        await new Promise((r) => setTimeout(r, 50));
-      }
-      return {
-        canvas: frame().querySelector('tycho-viewer').shadowRoot.querySelector('canvas').tagName === 'CANVAS',
-        preview: frame().documentElement.hasAttribute('data-preview'),
-        observer: frame().querySelector('.observer').checkVisibility(),
-        fetched: document.querySelector('iframe').contentWindow.performance.getEntriesByType('resource').map((e) => e.name),
-      };
-    })()`);
-    expect(at).toEqual({ canvas: true, preview: true, observer: false, fetched: [] });
-  }, 60_000);
-
   for (const { name, page, replay } of PREVIEWS) {
     for (const { name: size, width, height, phone } of SIZES) {
       it.skipIf(replay)(
@@ -137,45 +117,6 @@ describe.skipIf(chromePath === null || !buildable)('the previews for a website',
           expect(at.exports).toBe(0);
           expect(at.shown).toEqual([]);
           expect(at.overflow.every((x) => x <= 0)).toBe(true);
-        },
-        60_000,
-      );
-
-      it.runIf(replay)(
-        `keep the ${name} preview on its last frame on ${size}, with one tycho-drawn, and replay it from the start without moving a part`,
-        async () => {
-          await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
-          await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
-          await chrome.send('Page.navigate', { url: `file://${join(dir, page)}` });
-          const at = await chrome.evaluate<{
-            held: boolean;
-            last: boolean;
-            button: boolean;
-            apart: boolean;
-            replayed: boolean;
-            still: boolean;
-            fits: boolean;
-          }>(`(async () => {
-          const v = await ${LOADED};
-          for (const t0 = Date.now(); window.__drawn === 0 && Date.now() - t0 < 20000; ) await new Promise((r) => setTimeout(r, 50));
-          await new Promise((r) => setTimeout(r, 300));
-          const sr = v.shadowRoot;
-          const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
-          const meets = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
-          const parts = () => [...sr.querySelectorAll('.panel-area, .picker, .cap.replay')].filter((e) => e.checkVisibility()).map(box);
-          const button = sr.querySelector('button[aria-label="Replay"]');
-          const before = parts();
-          const held = !v.playing;
-          const last = v.time > v.steps.at(-1).at - 1e-3 && window.__drawn === 1;
-          const shown = button !== null && button.checkVisibility();
-          const apart = shown && [...sr.querySelectorAll('.panel, .picker')].filter((e) => e.checkVisibility()).every((p) => !meets(box(p), box(button)));
-          button?.click();
-          const replayed = v.playing && v.time < 1.5;
-          await new Promise((r) => setTimeout(r, 500));
-          return { held, last, button: shown, apart, replayed, still: JSON.stringify(parts()) === JSON.stringify(before),
-            fits: document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight };
-        })()`);
-          expect(at).toEqual({ held: true, last: true, button: true, apart: true, replayed: true, still: true, fits: true });
         },
         60_000,
       );

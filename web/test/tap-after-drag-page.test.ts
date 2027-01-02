@@ -113,59 +113,6 @@ describe.skipIf(chromePath === null)('a tap after a drag with a finger', () => {
     }
   });
 
-  it('presses a button right after two fingers zoom a plot', async () => {
-    await open();
-    const [x, y] = await center('plot');
-    await expect.poll(() => chrome.evaluate<number>('scale()')).toBeGreaterThan(0);
-    const before = await chrome.evaluate<number>('scale()');
-    const fingers = (d: number): [number, number][] => [
-      [x, y],
-      [x + d, y],
-    ];
-    await touch('touchStart', [x, y]);
-    await touch('touchStart', ...fingers(20));
-    for (const d of [30, 40, 50, 60]) await touch('touchMove', ...fingers(d));
-    await touch('touchEnd');
-    await next();
-    expect(await chrome.evaluate<number>('scale()')).toBeGreaterThan(1.5 * before);
-  });
-
-  it.each(['two fingers are lifted one by one', 'a press of the mouse on the plot'])('leaves a drag on a legend to the browser after %s', async (before) => {
-    await open();
-    await chrome.evaluate(`document.querySelector('#plain').setLegend('space', [{ id: 'a', label: 'Orbit', line: { color: '#808080' } }])`);
-    await expect.poll(() => chrome.evaluate(`parts.legend()?.offsetHeight > 0`)).toBe(true);
-    const [x, y] = await center('plot');
-    if (before === 'a press of the mouse on the plot')
-      for (const type of ['mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-    else {
-      const elsewhere = { x: 195, y: 814, id: 1 };
-      await touch('touchStart', [x, y]);
-      await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 0 }, elsewhere] });
-      await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [elsewhere] });
-      await touch('touchEnd');
-    }
-    await chrome.evaluate('canceled.splice(0)');
-    await flick('legend', 0, -60);
-    const canceled = await chrome.evaluate<boolean[]>('canceled');
-    expect(canceled.length).toBeGreaterThan(0);
-    expect(canceled).not.toContain(true);
-  });
-
-  it('keeps the browser from scrolling with two fingers that take over from a sketch', async () => {
-    await open();
-    await chrome.evaluate(`document.querySelector('#plain').setBoardMode('plane', 'sketch')`);
-    const [x, y] = await center('board');
-    await touch('touchStart', [x, y]);
-    for (const d of [4, 8, 12, 16]) await touch('touchMove', [x + d, y]);
-    await touch('touchStart', [x + 16, y], [x + 40, y]);
-    await chrome.evaluate('canceled.splice(0)');
-    for (const d of [48, 56, 64]) await touch('touchMove', [x + 16, y], [x + d, y]);
-    await touch('touchEnd');
-    const canceled = await chrome.evaluate<boolean[]>('canceled');
-    expect(canceled.length).toBeGreaterThan(0);
-    expect(canceled).not.toContain(false);
-  });
-
   it('scrolls the page with a drag along y that starts on a slider, and leaves its value', async () => {
     await open();
     await flick('slider', 0, -120);

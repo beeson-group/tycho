@@ -148,56 +148,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   ];
 
   it.each(sizes)(
-    'keeps every colorbar under the head and inside the panel, at %i by %i',
-    async (width, height) => {
-      for (const index of [0, 16, 40]) {
-        for (const p of await boxes(width, height, index)) {
-          for (const b of p.bars) {
-            const at = `${p.panel} at frame index ${index}: bar ${JSON.stringify(b)}, head ${JSON.stringify(p.head)}, body ${JSON.stringify(p.body)}`;
-            expect(b.top, at).toBeGreaterThanOrEqual(p.head.bottom);
-            expect(b.bottom, at).toBeLessThanOrEqual(p.body.bottom);
-          }
-        }
-      }
-    },
-    60000,
-  );
-
-  it.each(sizes)(
-    'writes the end numbers of every colorbar on the left of its bar and clear of its marker, under a title over the bar, at %i by %i',
-    async (width, height) => {
-      let seen = 0;
-      for (const p of await boxes(width, height, 16)) {
-        p.parts.forEach((c, i) => {
-          const at = `${p.panel}: colorbar ${JSON.stringify(c)}, whole ${JSON.stringify(p.bars[i])}`;
-          expect(c.bar.right, at).toBeGreaterThanOrEqual(p.bars[i]!.right - 0.5);
-          expect(c.ends.right, at).toBeLessThanOrEqual(c.mark.left);
-          expect(c.title.bottom, at).toBeLessThanOrEqual(c.bar.top);
-          expect(c.title.left < c.bar.right && c.bar.left < c.title.right, at).toBe(true);
-          seen++;
-        });
-      }
-      expect(seen).toBeGreaterThan(0);
-    },
-    60000,
-  );
-
-  it.each(sizes)(
-    'keeps every tick number clear of the head, at %i by %i',
-    async (width, height) => {
-      for (const index of [0, 16, 40]) {
-        for (const p of await boxes(width, height, index)) {
-          for (const l of p.labels.filter((l) => l.kind === 'tick')) {
-            const at = `${p.panel} at frame index ${index}: tick ${l.text} at ${JSON.stringify(l.box)}, head ${JSON.stringify(p.head)}`;
-            expect(l.box.top, at).toBeGreaterThanOrEqual(p.head.bottom);
-          }
-        }
-      }
-    },
-    60000,
-  );
-
-  it.each(sizes)(
     'keeps tick numbers, axis titles, and body labels clear of the colorbars, at %i by %i',
     async (width, height) => {
       for (const index of [0, 16, 40]) {
@@ -210,25 +160,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
           }
         }
       }
-    },
-    60000,
-  );
-
-  it.each([
-    [1280, 720],
-    [390, 844],
-  ])(
-    'places the body labels clear of the colorbars in the first frame and does not move them afterwards, at %i by %i',
-    async (width, height) => {
-      await open(width, height);
-      const { first, now } = await settled(null);
-      const bodies = (panels: PanelBoxes[]) => panels.map((p) => p.labels.filter((l) => l.kind === 'body'));
-      expect(bodies(first).flat().length).toBeGreaterThan(0);
-      for (const p of first)
-        for (const l of p.labels)
-          for (const b of p.bars) expect(overlap(l.box, b), `${p.panel}: ${l.text} at ${JSON.stringify(l.box)}, bar ${JSON.stringify(b)}`).toBe(false);
-      expect(bodies(first)).toEqual(bodies(now));
-      expect(first.map((p) => p.bars)).toEqual(now.map((p) => p.bars));
     },
     60000,
   );

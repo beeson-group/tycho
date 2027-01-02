@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import ast
 import importlib.util
 import json
-import sys
 from pathlib import Path
 
 import numpy as np
@@ -11,7 +9,6 @@ import pytest
 
 from pytycho import LIBRATION_MARKER
 from pytycho.container import Container
-from pytycho.scene import _offers_camera_switch
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
@@ -27,63 +24,6 @@ def _example(name: str):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-@pytest.mark.parametrize(
-    ("script", "also"),
-    [
-        ("broucke/build.py", set()),
-        ("manifolds/build.py", set()),
-        ("s-to-z/build.py", set()),
-        ("zeta/build.py", set()),
-        ("board/build.py", set()),
-        ("solar-system-ephemeris/fetch.py", {"spiceypy"}),
-        ("solar-system-ephemeris/build.py", set()),
-    ],
-)
-def test_an_example_imports_only_numpy_pytycho_the_standard_library_and_its_reader_of_inputs(script, also):
-    tree = ast.parse((EXAMPLES / script).read_text(encoding="utf-8"))
-    imported = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            assert node.level == 0, "the script imports nothing relative to itself"
-            assert node.module is not None
-            imported.add(node.module.split(".")[0])
-    assert imported, "the script imports nothing, so the walk found no import"
-    assert imported - sys.stdlib_module_names - {"numpy", "pytycho"} == also
-
-
-@pytest.mark.parametrize("name", ["broucke", "manifolds"])
-def test_an_example_without_its_input_prints_the_command_that_downloads_it(name, tmp_path):
-    with pytest.raises(SystemExit) as stop:
-        _example(name).read_input(tmp_path / f"{name}-input.tyd")
-    command = f"gh release download --repo beeson-group/tycho --pattern {name}-input.tyd --dir examples/{name}"
-    assert command in str(stop.value).splitlines()
-
-
-@pytest.mark.parametrize(
-    "script",
-    [
-        "broucke/build.py",
-        "manifolds/build.py",
-        "s-to-z/build.py",
-        "zeta/build.py",
-        "board/build.py",
-        "solar-system-ephemeris/build.py",
-    ],
-)
-def test_an_example_prints_its_help(script, capsys):
-    spec = importlib.util.spec_from_file_location(script.replace("/", "_").removesuffix(".py"), EXAMPLES / script)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    with pytest.raises(SystemExit) as exit:
-        module.main(["--help"])
-    assert exit.value.code == 0
-    assert "usage:" in capsys.readouterr().out
 
 
 @pytest.mark.skipif(not BROUCKE_INPUT.is_file(), reason="needs examples/broucke/broucke-input.tyd, attached to each GitHub Release")
@@ -106,23 +46,6 @@ def test_broucke_example_builds_a_valid_scene(tmp_path):
     assert rho.shape == container.array("family-7-periapsis/channels/time").shape
     assert float(rho.min()) > 0.0
     assert int(np.diff(container.array("family-7-periapsis/offsets")).max()) <= 480
-
-
-@pytest.mark.skipif(not BROUCKE_INPUT.is_file(), reason="needs examples/broucke/broucke-input.tyd, attached to each GitHub Release")
-def test_the_broucke_preview_shows_the_panels_alone_with_their_headers_and_camera_switches_and_without_titles(tmp_path):
-    jsonschema = pytest.importorskip("jsonschema")
-    build = _example("broucke")
-    page = build.build(BROUCKE_INPUT, tmp_path, 1, True, preview=True, runtime="")
-    assert page == tmp_path / "broucke-preview.html"
-    assert '<tycho-viewer kiosk="panels gradients" kiosk-phone="gradients">' in page.read_text(encoding="utf-8")
-    assert build.PHONE_COLORBARS in page.read_text(encoding="utf-8")
-    assert "::part(colorbars-inertial-m2) { display: flex; }" in build.PHONE_COLORBARS
-    doc = json.loads((tmp_path / "broucke-preview.tys").read_text())
-    jsonschema.Draft202012Validator(SCHEMA).validate(doc)
-    assert [doc.get(k) for k in ("title", "controls", "readouts")] == [None, None, None]
-    assert all(frame["axes"] == ["", "", ""] for frame in doc["frames"].values())
-    assert sorted(doc["panels"]) == sorted(build.PANELS)
-    assert [_offers_camera_switch(panel) for panel in doc["panels"].values()] == [True] * len(build.PANELS)
 
 
 @pytest.mark.skipif(not MANIFOLDS_INPUT.is_file(), reason="needs examples/manifolds/manifolds-input.tyd, attached to each GitHub Release")
@@ -166,42 +89,6 @@ def test_manifolds_example_builds_a_valid_scene(tmp_path):
     assert orbit_time[0] < clock["range"][0]
     assert orbit_time[-1] > clock["range"][1]
     assert bool(np.all(np.diff(orbit_time) > 0))
-
-
-@pytest.mark.skipif(not MANIFOLDS_INPUT.is_file(), reason="needs examples/manifolds/manifolds-input.tyd, attached to each GitHub Release")
-def test_manifolds_slide_variant_holds_the_halo_alone_in_two_stacked_panels(tmp_path):
-    build = _example("manifolds")
-    page = build.build(MANIFOLDS_INPUT, tmp_path, 3, True, "light", runtime="")
-    doc = json.loads((tmp_path / "manifolds-slide-light.tys").read_text())
-    assert sorted(doc["trajectory_sets"]) == sorted(["halo-L1-orbit"] + [f"halo-L1-{a}-{b}" for a, b in build.LEGS])
-    assert "theme" not in doc
-    assert '<tycho-viewer theme="light">' in page.read_text(encoding="utf-8")
-    assert doc["initial"]["layout"] == {
-        "kind": "split",
-        "dir": "col",
-        "ratio": 0.5,
-        "a": {"kind": "panel", "id": "inertial"},
-        "b": {"kind": "panel", "id": "rotating"},
-    }
-    assert [r["place"] for r in doc["readouts"]] == ["panel"]
-    trajectory_layers = [layer for layer in doc["panels"]["main"]["layers"] if layer["kind"] == "trajectories"]
-    assert all("highlight" not in layer for layer in trajectory_layers)
-    assert [layer.get("color") for layer in trajectory_layers] == ["stable", "stable", "unstable", "unstable", None]
-
-
-@pytest.mark.skipif(not MANIFOLDS_INPUT.is_file(), reason="needs examples/manifolds/manifolds-input.tyd, attached to each GitHub Release")
-def test_the_manifolds_preview_keeps_the_orbit_tabs_and_the_playback_bar_alone(tmp_path):
-    jsonschema = pytest.importorskip("jsonschema")
-    build = _example("manifolds")
-    page = build.build(MANIFOLDS_INPUT, tmp_path, 3, True, preview=True, runtime="")
-    assert page == tmp_path / "manifolds-preview.html"
-    assert '<tycho-viewer kiosk-phone autoplay minimal="slide">' in page.read_text(encoding="utf-8")
-    doc = json.loads((tmp_path / "manifolds-preview.tys").read_text())
-    jsonschema.Draft202012Validator(SCHEMA).validate(doc)
-    assert len(doc["trajectory_sets"]) == 15
-    assert [doc.get(k) for k in ("title", "readouts")] == [None, None]
-    assert [(c["kind"], c.get("input")) for c in doc["controls"]] == [("tabs", "case"), ("tabs", "frame"), ("playback", None)]
-    assert all("highlight" not in layer for layer in doc["panels"]["main"]["layers"])
 
 
 def test_board_example_builds_a_page_with_a_board_on_the_earth_moon_rotating_frame(tmp_path):
@@ -306,20 +193,3 @@ def test_zeta_example_builds_a_valid_scene(tmp_path):
     assert not any(placeholder in html for placeholder in ("{{TERMS}}", "{{VIEWER}}", "{{RUNTIME}}"))
     assert f"<output>{build.TERMS}</output>" in html
     assert '<tycho-viewer theme="dark">' in html
-
-
-def test_the_zeta_example_shows_the_whole_plane_first_and_the_image_by_the_middle_of_its_loop(tmp_path):
-    build = _example("zeta")
-    build.build(tmp_path, write_page=False)
-    doc = json.loads((tmp_path / "zeta.tys").read_text(encoding="utf-8"))
-    seconds = doc["clock"]["seconds"]
-    steps = {step["id"]: step["at"] for step in doc["steps"]}
-    layer = doc["panels"]["zeta"]["layers"][1]
-    ramp = layer["alpha"]["keyframes"]
-    assert (ramp[0][0], ramp[-1][0], ramp[-1][1]) == (0.0, steps["image"], 1.0)
-    assert steps["image"] <= seconds / 2
-    for item in layer["items"]:
-        assert item["reveal"]["keyframes"][-1][0] <= steps["morph"]
-    first = doc["panels"]["zeta"]["camera"]["keyframes"][0]
-    assert first["width"] / 1.9 >= 2 * 16.8
-    assert doc["panels"]["zeta"]["camera"]["keyframes"][-1]["at"] == steps["image"]

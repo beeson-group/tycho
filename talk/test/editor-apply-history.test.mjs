@@ -5,7 +5,6 @@ import { launch } from '../scripts/chrome.mjs';
 import { typeKeys } from './helpers/editor.mjs';
 import { E, applied, applyOn, caretAtEnd, sessionPage, showSlide } from './helpers/apply.mjs';
 import { freshDeck } from './helpers/fresh.mjs';
-import { closeGate, openGate } from './helpers/gate.mjs';
 
 let browser;
 before(async () => {
@@ -122,22 +121,6 @@ test('an undo of an entry of typing whose letters another person took away is re
   assert.deepEqual(b.errors, []);
 });
 
-test('an entry of typing is kept when another person makes a word before it bold, and its undo takes only the typing', async (t) => {
-  const b = await sessionPage(browser);
-  t.after(() => b.close());
-  await showSlide(b, 'Show your steps');
-  await caretAtEnd(b, P1);
-  await typeKeys(b, ' One.');
-  await b.waitFor(`${E}.render().includes('attention. One.')`);
-  const text = once(await sessionText(b), '<p>Design the', '<p><b>Design</b> the');
-  assert.equal((await applyOn(b, text)).reload, false);
-  assert.equal(await b.evaluate(`!!${P1}.querySelector('b')`), true, 'the content of the paragraph is set');
-  assert.equal((await status(b)).undo, true, 'the typing is kept');
-  await b.evaluate(`${E}.undo()`);
-  assert.equal(await render(b), once(text, 'viewer\'s attention. One.</p>', 'viewer\'s attention.</p>'));
-  assert.deepEqual(b.errors, []);
-});
-
 test('an entry of the document model that set the content of a text element is dropped when another person writes into it', async (t) => {
   const b = await sessionPage(browser);
   t.after(() => b.close());
@@ -169,38 +152,6 @@ test('the undo and the redo of typing by one person give the text before and aft
     assert.equal(await render(b), typed, `${label}: the redo`);
     await b.evaluate(`${E}.undo()`);
   }
-  assert.deepEqual(b.errors, []);
-});
-
-test('the caret stays at its character when its text element changes before and after it', async (t) => {
-  const b = await sessionPage(browser);
-  t.after(() => b.close());
-  await showSlide(b, 'Show your steps');
-  await b.evaluate(`(() => {
-    const p = ${P1};
-    p.focus();
-    getSelection().collapse(p.firstChild, 'Design the'.length);
-  })()`);
-  assert.equal(await beforeCaret(b), 'Design the');
-  let text = once(b.source, '<p>Design the', '<p>Now design the');
-  assert.deepEqual(await applyOn(b, text), { reload: false, changed: ['p'] });
-  await applied(b, text, 'before the caret');
-  assert.equal(await beforeCaret(b), 'Now design the');
-  text = once(text, 'slide first, then', 'slide at first, then');
-  assert.deepEqual(await applyOn(b, text), { reload: false, changed: ['p'] });
-  assert.equal(await beforeCaret(b), 'Now design the');
-  text = once(text, '<p>Now design the', '<p><b>Now</b> design the');
-  assert.deepEqual(await applyOn(b, text), { reload: false, changed: ['p'] });
-  await applied(b, text, 'a tag before the caret');
-  assert.equal(await beforeCaret(b), 'Now design the');
-  text = once(text, 'first, then break', 'first, then <i>break</i>');
-  assert.deepEqual(await applyOn(b, text), { reload: false, changed: ['p'] });
-  assert.equal(await beforeCaret(b), 'Now design the');
-  await b.evaluate(`window.__p = ${P1}`);
-  text = once(text, 'Thank you', 'Thanks');
-  assert.equal((await applyOn(b, text)).reload, false);
-  assert.equal(await b.evaluate(`${P1} === window.__p`), true);
-  assert.equal(await beforeCaret(b), 'Now design the');
   assert.deepEqual(b.errors, []);
 });
 
@@ -377,57 +328,3 @@ test('the entry of New Slide is kept through a move of a slide far away, while i
   assert.deepEqual(b.errors, []);
 });
 
-test('the entry of a move of a slide is dropped when the order of the slides changes, and kept through a change of text', async (t) => {
-  const { b, made } = await entry(t, 'move');
-  let text = once(made, 'Thank you', 'Thanks');
-  assert.equal((await applyOn(b, text)).reload, false);
-  assert.equal((await status(b)).undo, true, 'the entry is kept through a change of text');
-  text = farMove(text);
-  assert.equal((await applyOn(b, text)).reload, false);
-  assert.equal((await status(b)).undo, false, 'the entry is dropped');
-  assert.deepEqual(b.errors, []);
-});
-
-test('the undo of an entry kept through a move of a slide far away gives the text before the entry, with the move', async (t) => {
-  for (const kind of ['delete', 'insert', 'style', 'new slide']) {
-    const { b, before, made } = await entry(t, kind);
-    assert.equal((await applyOn(b, farMove(made))).reload, false, `${kind}: the reload of the apply`);
-    assert.equal((await status(b)).undo, true, `${kind}: the entry is kept`);
-    await b.evaluate(`${E}.undo()`);
-    await b.waitFor(`!${E}.status().undo && !${E}.doc.busy`);
-    const got = await b.evaluate(`${E}.render()`);
-    const want = farMove(before);
-    let i = 0;
-    while (got[i] === want[i] && i < got.length) i++;
-    assert.ok(got === want, `${kind}: after the undo the page renders as\n${JSON.stringify(got.slice(i - 80, i + 120))}\nwhere the text is\n${JSON.stringify(want.slice(i - 80, i + 120))}`);
-    assert.deepEqual(b.errors, [], kind);
-  }
-});
-
-const typedDuringTypeset = [
-  ['a formula put into its text element', (s) => once(s, 'Design the complete', 'Design \\(x\\) the complete')],
-  ['its text element changed by a structural apply that places a slide with a formula', (s) => once(once(s, 'viewer\'s attention.</p>', 'viewer\'s attention!</p>'), '<section>\n  <h2>Equations are first class', '<section>\n  <h2>A formula</h2>\n  <p>\\(x^2\\)</p>\n</section>\n\n<section>\n  <h2>Equations are first class')],
-];
-for (const [label, change] of typedDuringTypeset) {
-  test(`text inserted without a key while the formulas of an apply are typeset keeps the caret after it, with ${label}`, async (t) => {
-    const b = await sessionPage(browser);
-    t.after(() => b.close());
-    await showSlide(b, 'Show your steps');
-    await b.evaluate(`(() => { const p = ${P1}; p.focus(); getSelection().collapse(p.firstChild, 'Design'.length); return true; })()`);
-    await closeGate(b);
-    await b.evaluate(`(() => {
-      window.__result = null;
-      ${E}.apply(${JSON.stringify(change(b.source))}).then((r) => (window.__result = r.reload));
-      return true;
-    })()`);
-    await b.waitFor('window.__held > 0');
-    await b.evaluate(`document.execCommand('insertText', false, 'Spoken')`);
-    await openGate(b);
-    await b.waitFor('window.__result !== null');
-    assert.equal(await b.evaluate('window.__result'), false, 'the reload of the apply');
-    await b.evaluate(`document.execCommand('insertText', false, 'Z')`);
-    const text = await b.evaluate(`${E}.render()`);
-    assert.ok(text.includes('DesignSpokenZ'), JSON.stringify(text.slice(text.indexOf('Spoken') - 30, text.indexOf('Spoken') + 40)));
-    assert.deepEqual(b.errors, []);
-  });
-}

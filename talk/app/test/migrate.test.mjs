@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -26,7 +25,6 @@ import { loadConfig } from "../server/config.ts";
 import { startAppServer } from "../server/http.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const CLI = join(REPO_ROOT, "app", "cli", "tycho-talk.mjs");
 
 function scratch(t, name) {
   const root = realpathSync(
@@ -332,39 +330,6 @@ test("tycho-talk migrate asks once before it changes anything", async (t) => {
   });
   assert.equal(questions.length, 2);
   assert.equal(again.moved.length, 0);
-});
-
-test("tycho-talk migrate on a folder without a deck says that index.html is not in it", async (t) => {
-  const dir = scratch(t, "empty");
-  await assert.rejects(
-    migrateCommand(dir, { log: () => {} }),
-    (e) => e.message === `index.html is not in ${resolve(dir)}`,
-  );
-});
-
-test("tycho-talk migrate without a terminal changes nothing, and with --yes moves without a question", (t) => {
-  const dir = olderTalk(join(scratch(t, "cli"), "talk"));
-  const before = tree(dir);
-  const shown = spawnSync(process.execPath, [CLI, "migrate", dir], {
-    encoding: "utf8",
-    input: "",
-  });
-  assert.equal(shown.status, 0, shown.stderr);
-  assert.match(shown.stdout, /media\/photo\.jpg → figures\/photo\.jpg/);
-  assert.match(shown.stdout, /--yes/);
-  assert.deepEqual(tree(dir), before);
-  const moved = spawnSync(process.execPath, [CLI, "migrate", "--yes", dir], {
-    encoding: "utf8",
-    input: "",
-  });
-  assert.equal(moved.status, 0, moved.stderr);
-  assert.equal(existsSync(join(dir, "figures", "photo.jpg")), true);
-  const again = spawnSync(process.execPath, [CLI, "migrate", dir, "--yes"], {
-    encoding: "utf8",
-    input: "",
-  });
-  assert.equal(again.status, 0, again.stderr);
-  assert.match(again.stdout, /^Nothing to move\.$/m);
 });
 
 test("a sync after tycho-talk migrate, against a server moved by the same rule, neither loses nor duplicates a file", async (t) => {

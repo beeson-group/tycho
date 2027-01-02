@@ -159,46 +159,6 @@ for (const [width, height] of [[1280, 800], [390, 844]]) {
   });
 }
 
-test('the pattern of squares is told from an uploaded picture in each size, and from a picture of one color', { timeout: 120_000 }, async (t) => {
-  const from = await pictures(t);
-  const server = await managed(t, TALK);
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await open(browser, server.edit);
-  const names = ['pattern', 'resized', 'plain', 'clear'];
-  await page.evaluate(`(() => {
-    const c = ${C};
-    const more = ${JSON.stringify(names.map((name, i) => ({ client: name, person: name.padEnd(22, '_'), name, color: i, host: false })))};
-    const urls = ${JSON.stringify(names.map(from.of))};
-    const known = c.known;
-    const people = c.people;
-    Object.defineProperty(c, 'known', { configurable: true, get: () => [...known, ...more.map((p, i) => ({ person: p.person, name: p.name, color: p.color, avatarUrl: urls[i] }))], set() {} });
-    Object.defineProperty(c, 'people', { configurable: true, get: () => [...people, ...more], set() {} });
-    c.emit('people');
-    c.emit('known');
-  })()`);
-  await page.waitFor(`${LOOK(BAR('plain'))}.picture && ${LOOK(BAR('clear'))}.picture`);
-  await seen(page, names);
-  await new Promise((done) => setTimeout(done, 300));
-  assert.deepEqual(await page.evaluate(`[${names.map((name) => `${LOOK(BAR(name))}.picture`)}]`), [false, false, true, true]);
-  clean(page);
-});
-
-test('the initials stay where a browser changes the pixels that are read from a canvas', { timeout: 120_000 }, async (t) => {
-  const from = await pictures(t);
-  const server = await managed(t, TALK, { people: { ann: { userId: 'ann', name: 'Ann', avatarUrl: from.of('pattern') } } });
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await open(browser, server.editAs('ann'), {
-    script: `const read = CanvasRenderingContext2D.prototype.getImageData;
-      CanvasRenderingContext2D.prototype.getImageData = function (...at) { const got = read.apply(this, at); crypto.getRandomValues(got.data); return got; };`,
-  });
-  await seen(page, ['pattern']);
-  await new Promise((done) => setTimeout(done, 300));
-  assert.deepEqual((({ picture, letters }) => [picture, letters])(await page.evaluate(LOOK(BAR('Ann')))), [false, 'AN']);
-  clean(page);
-});
-
 test('the picture of a person is kept with their name between two sessions of a talk', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-pictures-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

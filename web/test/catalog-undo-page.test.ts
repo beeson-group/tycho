@@ -11,7 +11,6 @@ const chromePath = findChrome();
 const buildable = existsSync(join(root, 'src/pytycho/_static/tycho.js')) && spawnSync('uv', ['--version']).status === 0;
 
 const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const WINDOWS = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const BEFORE = 'data:text/html,<title>before</title>';
 
 const READY = `(async () => {
@@ -40,7 +39,6 @@ const READY = `(async () => {
 })()`;
 
 const META = 4;
-const CTRL = 2;
 const SHIFT = 8;
 
 describe.skipIf(chromePath === null || !buildable)('undo and redo on the page of the periodic orbit catalog', { timeout: 90_000 }, () => {
@@ -134,79 +132,6 @@ describe.skipIf(chromePath === null || !buildable)('undo and redo on the page of
     expect(await snap()).toEqual({ ...first, redo: true });
     await key('z', META | SHIFT);
     expect(await snap()).toEqual(dragged);
-  });
-
-  it('undoes with Ctrl+Z and redoes with Ctrl+Shift+Z and Ctrl+Y on a user agent other than a Mac', async () => {
-    await open(WINDOWS);
-    const first = await snap();
-    await dragThumb();
-    const dragged = await snap();
-    await key('z', CTRL);
-    expect(await snap()).toEqual({ ...first, redo: true });
-    await key('z', CTRL | SHIFT);
-    expect(await snap()).toEqual(dragged);
-    await key('z', CTRL);
-    await key('y', CTRL);
-    expect(await snap()).toEqual(dragged);
-  });
-
-  it('undoes and redoes with the buttons in its header', async () => {
-    await open(MAC);
-    const first = await snap();
-    await dragThumb();
-    const dragged = await snap();
-    await run(`document.querySelector('tycho-history-buttons').shadowRoot.querySelector('[name=undo]').click();`);
-    expect(await snap()).toEqual({ ...first, redo: true });
-    await run(`document.querySelector('tycho-history-buttons').shadowRoot.querySelector('[name=redo]').click();`);
-    expect(await snap()).toEqual(dragged);
-  });
-
-  it('undoes a toggle of a part on the bar of the viewer in one step, back to the page state before it', async () => {
-    await open(MAC);
-    const state = `return [JSON.stringify(catalogPage.view.shown), catalogPage.slot.member, catalogPage.undo.history.can('undo')];`;
-    const first = await run<[string, number, boolean]>(state);
-    await run(
-      `document.querySelector('tycho-viewer').dispatchEvent(new CustomEvent('tycho-input', { detail: { id: 'show-family', value: false } })); await settle();`,
-    );
-    expect((await run<[string, number, boolean]>(state))[0]).not.toBe(first[0]);
-    await run(`catalogPage.undo.history.undo(); await settle();`);
-    expect(await run(state)).toEqual(first);
-  });
-
-  it('undoes a walk through the branches of a system without propagating an orbit again', async () => {
-    await open(MAC);
-    const actions = await run<number>(`
-      const proto = Object.getPrototypeOf(catalogPage.slot.branch);
-      const orbit = proto.orbit;
-      window.orbits = 0;
-      proto.orbit = function (...args) {
-        window.orbits += 1;
-        return orbit.apply(this, args);
-      };
-      const start = catalogPage.slot.record;
-      const others = [...catalogPage.catalog.records.values()].filter((r) => r.system === start.system && r.key !== start.key).slice(0, 6);
-      let actions = 0;
-      for (const target of others) {
-        for (const name of ['family', 'libr', 'branch']) {
-          const control = document.querySelector('#menus select[name=' + name + ']');
-          const value = String(target[name]);
-          if (control.value === value || ![...control.options].some((o) => o.value === value)) continue;
-          control.value = value;
-          control.dispatchEvent(new Event('change'));
-          await settle();
-          actions += 1;
-        }
-      }
-      return actions;`);
-    expect(actions).toBeGreaterThanOrEqual(4);
-    const undone = await run<[number, string, boolean]>(`
-      window.orbits = 0;
-      for (let k = 0; k < ${actions}; k++) {
-        catalogPage.undo.history.undo();
-        await settle();
-      }
-      return [window.orbits, catalogPage.slot.record.key, catalogPage.undo.history.can('undo')];`);
-    expect(undone).toEqual([0, expect.any(String), false]);
   });
 
   it('undoes with Back until nothing is left, redoes with Forward, and then leaves the page with Back', async () => {

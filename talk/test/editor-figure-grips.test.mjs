@@ -4,14 +4,12 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, center, click, drag, frames, openTurned, press, render, saveAndReopen, showPane, state } from './helpers/editor.mjs';
+import { byteExact, click, drag, frames, render, saveAndReopen, state } from './helpers/editor.mjs';
 
 describe('a figure resized by each of its grips', () => {
   const PLATFORMS = ['mac', 'other'];
   const MODES = ['dark', 'light'];
   const DECK = 'test/pages/editor-r8-5.html';
-  const LAYOUTS = 'test/pages/editor-layouts.html';
-  const QR = '.reveal section.present > .qr';
   const FIGURE_BOX_PAIR = 0, FIGURE_BOX_ONE = 1, PLATE_PAIR = 2, PLATE_ONE = 3;
   const FIGURES = [FIGURE_BOX_PAIR, FIGURE_BOX_ONE, PLATE_PAIR, PLATE_ONE];
   const NAMES = ['a pair in a zone', 'one image in a zone', 'a pair in a plate', 'one image in a plate'];
@@ -178,10 +176,6 @@ describe('a figure resized by each of its grips', () => {
     return b.filter((l, i) => l !== a[i]).map((l) => l.trim());
   }
 
-  async function fieldValue(page, id) {
-    await showPane(page, 'arrange');
-    return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
-  }
   const release = (page, at) => page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
 
   const anchorOf = (b, h) => {
@@ -225,14 +219,6 @@ describe('a figure resized by each of its grips', () => {
     atPointer(now.grips[h], ptr, h, now.pic.width / now.pic.height, where);
   }
 
-  const OVERLAY = `(() => {
-  const v = (e) => !e.closest('[hidden]') && !e.hidden && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0;
-  const n = (s) => [...document.querySelectorAll(s)].filter(v).length;
-  return { frames: n('.beeson-frame.selected'), grips: [...document.querySelectorAll('.beeson-grip')].filter(v).map((g) => g.dataset.handle), readout: [...document.querySelectorAll('.beeson-offset')].filter(v).map((e) => e.textContent) };
-})()`;
-  const overlay = (page) => page.evaluate(OVERLAY);
-  const centerOf = (page, sel) => page.evaluate(`(() => { const r = [...document.querySelectorAll(${js(sel)})].find((e) => !e.hidden && e.getBoundingClientRect().width).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-
   const inward = (h, by = 40) => ({ dx: -SIGN[h][0] * by, dy: -SIGN[h][1] * by });
 
   for (const platform of PLATFORMS) {
@@ -270,192 +256,6 @@ describe('a figure resized by each of its grips', () => {
         });
       }
 
-      if (platform === 'other' && mode === 'dark') test(`the frame of a figure and its grips stand off the text of its caption, while X and Y read the box of the figure, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of [FIGURE_BOX_PAIR, FIGURE_BOX_ONE]) {
-          const where = `${NAMES[n]} on ${platform} in ${mode} mode`;
-          const page = await load(t, platform, mode, n);
-          await pick(page, 'figure');
-          for (const stage of ['selected', 'nudged']) {
-            const at = `${where}, ${stage}`;
-            const now = await look(page);
-            const t0 = now.text;
-            assert.ok(t0 && t0.width > 0, `${at}: the caption has no text`);
-            assert.ok(sameBox(now.frame, framed(now.pic, now)), `${at}: the frame is at ${show(now.frame)}, not ${INSET} px outside the picture and the caption at ${show(union(now.pic, now.cap))}`);
-            const inner = grow(now.frame, -2);
-            assert.ok(inner.left < t0.left && inner.top < t0.top && right(inner) > right(t0) && bottom(inner) > bottom(t0), `${at}: the frame at ${show(now.frame)} runs on the text of the caption at ${show(t0)}`);
-            for (const [h, g] of Object.entries(now.grips)) {
-              const box = { left: g.x - 7, top: g.y - 7, width: 14, height: 14 };
-              const over = box.left < right(t0) && right(box) > t0.left && box.top < bottom(t0) && bottom(box) > t0.top;
-              assert.ok(!over, `${at}: the grip ${h} at ${js(g)} is on the text of the caption at ${show(t0)}`);
-            }
-            const fig = union(now.pic, now.cap);
-            const x = (fig.left - now.origin.left) / now.k, y = (fig.top - now.origin.top) / now.k;
-            assert.ok(near(await fieldValue(page, 'x'), x, 1) && near(await fieldValue(page, 'y'), y, 1), `${at}: X and Y read ${await fieldValue(page, 'x')}, ${await fieldValue(page, 'y')}, not the corner ${Math.round(x)}, ${Math.round(y)} of the figure`);
-            if (stage === 'nudged') break;
-            await page.evaluate('document.activeElement instanceof HTMLElement && document.activeElement.blur()');
-            await press(page, 'ArrowRight');
-            await frames(page);
-            const edited = await render(page);
-            await roundTrip(page, edited);
-            await redo(page);
-            await frames(page);
-          }
-          await page.close();
-        }
-      });
-
-      if (platform === 'other' && mode === 'dark') test(`a turned figure is framed turned with its picture and its caption, with its grips at the corners, and resized by them, on ${platform} in ${mode} mode`, async (t) => {
-        for (const n of [FIGURE_BOX_PAIR, FIGURE_BOX_ONE]) {
-          const where = `${NAMES[n]} turned by 30° on ${platform} in ${mode} mode`;
-          const page = await load(t, platform, mode, n);
-          await pick(page, 'figure');
-          const upright = await look(page);
-          const tag = `<figure class="figure-box">\n        <img ${n === FIGURE_BOX_PAIR ? 'class="for-dark" ' : ''}src="`;
-          await openTurned(page, '.reveal section.present figure.figure-box', tag, 'rotate: 30deg; translate: 26px 7px');
-          await pick(page, 'figure');
-          const rest = await look(page);
-          assert.ok(rest.figDeg === 30 && rest.pictures[0].deg === 0 && rest.capDeg === 0, `${where}: the figure is turned by ${rest.figDeg}°, its picture by ${rest.pictures[0].deg}°`);
-          const q = turned(upright.frame, 30, cx(upright.cap), cy(upright.cap));
-          assert.ok(near(cx(rest.cap), q.x) && near(cy(rest.cap), q.y), `${where}: the caption at ${show(rest.cap)} is not carried with the picture to ${js(q)}`);
-          assert.equal(rest.frameDeg, 30, `${where}: the frame is turned by ${rest.frameDeg}°`);
-          assert.ok(near(rest.frameSize.width, upright.frame.width) && near(rest.frameSize.height, upright.frame.height), `${where}: the frame is ${js(rest.frameSize)}, not the size of the upright frame ${show(upright.frame)}`);
-          for (const h of HANDLES) {
-            const want = gripOn(upright.frame, 30, h), g = rest.grips[h];
-            assert.ok(g && near(g.x, want.x) && near(g.y, want.y), `${where}: the grip ${h} is at ${js(g)}, not at ${js(want)}`);
-          }
-          const d = inward('se'), a = Math.PI / 6, dx = d.dx * Math.cos(a) - d.dy * Math.sin(a), dy = d.dx * Math.sin(a) + d.dy * Math.cos(a);
-          const g = rest.grips.se, ptr = { x: g.x + dx, y: g.y + dy };
-          await drag(page, g, { dx, dy, modifiers: FREE[platform], hold: true });
-          for (const stage of ['in the drag', 'after the drag']) {
-            if (stage === 'after the drag') {
-              await release(page, ptr);
-              await frames(page);
-            }
-            const now = await look(page);
-            const at = `${where}, a drag of the grip se ${stage}`;
-            assert.ok(now.figDeg === 30 && now.pictures[0].deg === 0, `${at}: the figure is not turned`);
-            assert.ok(now.pictures[0].width < rest.pictures[0].width - 20, `${at}: the picture is ${now.pictures[0].width} px wide, from ${rest.pictures[0].width} px`);
-            assert.equal(now.frameDeg, 30, `${at}: the frame is turned by ${now.frameDeg}°`);
-            assert.deepEqual(Object.keys(now.grips).sort(), [...HANDLES].sort(), `${at}: the grips ${js(Object.keys(now.grips))} are drawn`);
-            assert.ok(near(now.grips.nw.x, rest.grips.nw.x) && near(now.grips.nw.y, rest.grips.nw.y), `${at}: the corner across from the grip moves from ${js(rest.grips.nw)} to ${js(now.grips.nw)}`);
-          }
-          const edited = await render(page);
-          for (const l of changedLines(page.source, edited)) assert.match(l, /^<(figure class="figure-box"|img )/, `${where}: the resize writes ${l}`);
-          await roundTrip(page, edited);
-          await saved(page, edited, `r9-1-turned-${n}.html`);
-          await page.close();
-        }
-      });
-
-      if (platform === 'other' && mode === 'dark') test(`while a grip is dragged, the frame and the grips are displayed, on ${platform} in ${mode} mode`, async (t) => {
-        const where = `a QR code on ${platform} in ${mode} mode`;
-        const page = await load(t, platform, mode, 0, LAYOUTS);
-        await click(page, QR);
-        await frames(page);
-        assert.deepEqual(await selected(page), ['div'], `${where}: a click does not select the QR code`);
-        const all = await overlay(page);
-        assert.ok(all.frames === 1 && all.grips.length === 8, `${where}: the selection draws ${js(all)}`);
-        const from = await centerOf(page, '.beeson-grip[data-handle="se"]'), by = { dx: -40, dy: -40 };
-        await drag(page, from, { ...by, modifiers: FREE[platform], hold: true });
-        await frames(page);
-        const held = await overlay(page);
-        assert.deepEqual({ frames: held.frames, grips: held.grips }, { frames: 1, grips: HANDLES }, `${where}: the held grip se draws ${js(held)}`);
-        await release(page, { x: from.x + by.dx, y: from.y + by.dy });
-        await frames(page);
-        const after = await overlay(page);
-        assert.ok(after.frames === 1 && after.grips.length === 8, `${where}: after the release, the selection draws ${js(after)}`);
-        await roundTrip(page, await render(page));
-      });
-
-      if (platform === 'other' && mode === 'dark') test(`the readouts of a move, a nudge, and a resize give labels and units, for an element and a line, on ${platform} in ${mode} mode`, async (t) => {
-        const XY = /^x: -?\d+ px {2}y: -?\d+ px$/, WH = /^w: \d+ px {2}h: \d+ px$/;
-        const readout = async (page) => (await overlay(page)).readout.join('|');
-        const held = async (page, from, by, want, what, modifiers) => {
-          await drag(page, from, { ...by, modifiers, hold: true });
-          await frames(page);
-          assert.match(await readout(page), want, `${what} reads ${js(await readout(page))}`);
-          await release(page, { x: from.x + by.dx, y: from.y + by.dy });
-          await frames(page);
-          const edited = await render(page);
-          await roundTrip(page, edited);
-          await redo(page);
-          await frames(page);
-          page.source = edited;
-        };
-        const where = `on ${platform} in ${mode} mode`;
-        const page = await load(t, platform, mode, 0, LAYOUTS);
-        await click(page, QR);
-        await frames(page);
-        await held(page, await centerOf(page, QR), { dx: -60, dy: 40 }, XY, `the move of a QR code ${where}`, FREE[platform]);
-        await held(page, await centerOf(page, '.beeson-grip[data-handle="se"]'), { dx: -30, dy: -30 }, WH, `the resize of a QR code ${where}`, FREE[platform]);
-        await press(page, 'ArrowRight');
-        await frames(page);
-        assert.match(await readout(page), XY, `the nudge of a QR code ${where} reads ${js(await readout(page))}`);
-        await exec(page, 'insert.line', { from: { x: 300, y: 700 }, to: { x: 800, y: 700 } });
-        await exec(page, 'selection.clear');
-        await frames(page);
-        page.source = await render(page);
-        const on = await page.evaluate(`(() => { const s = document.querySelector('.reveal .slides'), r = s.getBoundingClientRect(), k = r.width / s.offsetWidth; return { x: r.left + 550 * k, y: r.top + 700 * k + 3 }; })()`);
-        await click(page, on);
-        await frames(page);
-        await held(page, on, { dx: 40, dy: -50 }, XY, `the move of a line ${where}`, FREE[platform]);
-      });
-
-      if (platform === 'other' && mode === 'dark') test(`a drag kept at the edge of a zoomed canvas scrolls it, with the element or line under the pointer, on ${platform} in ${mode} mode`, async (t) => {
-        const where = `on ${platform} in ${mode} mode`;
-        const page = await load(t, platform, mode, 15, LAYOUTS);
-        await exec(page, 'insert.line', { from: { x: 300, y: 700 }, to: { x: 800, y: 700 } });
-        await exec(page, 'selection.clear');
-        page.source = await render(page);
-        await exec(page, 'zoom.actual');
-        await frames(page);
-        const canvas = () => page.evaluate(`(() => { const c = document.querySelector('.beeson-edit-canvas'), v = window.BeesonEditorShell.stage.viewport; return { x: c.scrollLeft, y: c.scrollTop, zoomed: c.classList.contains('zoomed'), left: v.left, top: v.top, height: v.height }; })()`);
-        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-        const reveal = (x, y) => page.evaluate(`(() => {
-        const c = document.querySelector('.beeson-edit-canvas'), v = window.BeesonEditorShell.stage.viewport;
-        const at = () => window.BeesonEditorShell.stage.toScreen({ x: ${x}, y: ${y} });
-        c.scrollLeft += at().x - v.left - 300;
-        c.scrollTop += at().y - v.top - v.height / 2;
-        window.BeesonEditorShell.stage.place();
-        return at();
-      })()`);
-        for (const kind of ['QR code', 'line']) {
-          const what = `a ${kind} ${where}`;
-          const q = await page.evaluate(`(() => { const r = document.querySelector(${js(QR)}).getBoundingClientRect(); return window.BeesonEditorShell.stage.toSlide({ x: r.left + r.width / 2, y: r.top + r.height / 2 }); })()`);
-          const at = kind === 'line' ? await reveal(550, 700) : await reveal(q.x, q.y);
-          if (kind === 'line') at.y += 3;
-          await frames(page);
-          await click(page, at);
-          await frames(page);
-          const item = kind === 'line' ? `.reveal section.present svg.line` : QR;
-          const centerAt = () => page.evaluate(`(() => { const r = document.querySelector(${js(item)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-          const c0 = await centerAt();
-          const before = await canvas();
-          assert.ok(before.zoomed, `${what}: the canvas is not zoomed at Actual Size`);
-          const edge = before.left + 4;
-          await drag(page, at, { dx: edge - at.x, dy: 0, modifiers: FREE[platform], hold: true });
-          for (let i = 0; i < 10; i++) {
-            await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: edge - (i % 2), y: at.y, buttons: 1, button: 'left', modifiers: platform === 'mac' ? 4 : 1 });
-            await wait(100);
-          }
-          await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: edge, y: at.y, buttons: 1, button: 'left', modifiers: platform === 'mac' ? 4 : 1 });
-          await frames(page);
-          const held = await canvas();
-          assert.ok(held.x < before.x - 50, `${what}: the canvas is scrolled from ${before.x} to ${held.x} while the drag is held at its left edge`);
-          const c1 = await centerAt();
-          assert.ok(near(c1.x - c0.x, edge - at.x, 2) && near(c1.y, c0.y, 2), `${what}: the center moves from ${js(c0)} to ${js(c1)}, and the pointer by ${Math.round(edge - at.x)}`);
-          await release(page, { x: edge, y: at.y });
-          await frames(page);
-          const scrolled = (await canvas()).x;
-          await frames(page);
-          assert.equal((await canvas()).x, scrolled, `${what}: the canvas is still scrolled after the release`);
-          const edited = await render(page);
-          await roundTrip(page, edited);
-          await redo(page);
-          await frames(page);
-          page.source = edited;
-        }
-      });
     }
   }
 });

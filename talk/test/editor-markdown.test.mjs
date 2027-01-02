@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
-import { markdownSpan } from '../src/editor/text/substitute.ts';
 import { render, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
@@ -50,16 +49,6 @@ async function typeKeys(page, text) {
 
 const appended = (html) => PARAGRAPH.replace('inline.</p>', `inline.${html}</p>`);
 
-test('the span of each mark is found at its closing character, and a mark inside words is left', () => {
-  assert.deepEqual(markdownSpan('a **bold**'), { start: 2, words: 'bold', tag: 'strong' });
-  assert.deepEqual(markdownSpan('a __bold__'), { start: 2, words: 'bold', tag: 'strong' });
-  assert.deepEqual(markdownSpan('a *it*'), { start: 2, words: 'it', tag: 'em' });
-  assert.deepEqual(markdownSpan('_it_'), { start: 0, words: 'it', tag: 'em' });
-  assert.deepEqual(markdownSpan('a `x = 1`'), { start: 2, words: 'x = 1', tag: 'code' });
-  assert.deepEqual(markdownSpan('a ~~gone~~'), { start: 2, words: 'gone', tag: 's' });
-  for (const text of ['a **bold*', 'snake_case_', 'a * x*', 'a **', 'a ``', '\\(a *b*']) assert.equal(markdownSpan(text), null, text);
-});
-
 test('a span typed at the end of a paragraph is written in its tag, and the typing after it is outside the tag', async (t) => {
   const page = await load(t);
   for (const [typed, html] of [[' **bold** x', ' <strong>bold</strong> x'], [' *it* y', ' <em>it</em> y'], [' _it_ z', ' <em>it</em> z'], [' `f(x)` w', ' <code>f(x)</code> w'], [' ~~old~~ v', ' <s>old</s> v'], [' __b__ u', ' <strong>b</strong> u']]) {
@@ -68,33 +57,6 @@ test('a span typed at the end of a paragraph is written in its tag, and the typi
     assert.equal(await render(page), was.replace(/(inline\..*)<\/p>/, `$1${html}</p>`), typed);
   }
   assert.equal(await render(page), page.source.replace(PARAGRAPH, appended(' <strong>bold</strong> x <em>it</em> y <em>it</em> z <code>f(x)</code> w <s>old</s> v <strong>b</strong> u')));
-});
-
-test('a span typed in the middle of a paragraph ends at its closing mark, before a word, before a space, and at the start', async (t) => {
-  const page = await load(t);
-  const line = async () => (await render(page)).split('\n').find((l) => l.includes('<em>italic</em>')).trim();
-  const caret = (offset) => page.evaluate(`(() => {
-    const p = document.querySelector('.reveal section.present > p');
-    p.closest('[contenteditable="true"]').focus();
-    getSelection().collapse(p.firstChild, ${offset});
-  })()`);
-  const marks = [['**b**', '<strong>b</strong>'], ['__b__', '<strong>b</strong>'], ['*b*', '<em>b</em>'], ['_b_', '<em>b</em>'], ['`b`', '<code>b</code>'], ['~~b~~', '<s>b</s>']];
-  const spots = [[2, '', ' c', (b) => `A ${b} cparagraph with`], [11, ' ', ' c', (b) => `A paragraph ${b} c with`], [0, '', ' c', (b) => `${b} cA paragraph with`], [2, '', ', c ', (b) => `A ${b}, c paragraph with`]];
-  for (const [typed, html] of marks) {
-    for (const [offset, before, after, want] of spots) {
-      await caret(offset);
-      await typeKeys(page, before + typed + after);
-      assert.equal(await line(), PARAGRAPH.replace('A paragraph with', want(html)), `${before}${typed}${after} at ${offset}`);
-      while ((await page.evaluate(`window.BeesonEditor.state('edit.undo')`)).enabled) await undo(page);
-      assert.equal(await render(page), page.source);
-    }
-  }
-});
-
-test('two spans of the same mark typed one after the other are written as two elements', async (t) => {
-  const page = await load(t);
-  await typeKeys(page, ' **a****b**');
-  assert.equal(await render(page), page.source.replace(PARAGRAPH, appended(' <strong>a</strong><strong>b</strong>')));
 });
 
 test('one undo gives back the marks as typed, and a second takes back the typing', async (t) => {

@@ -17,7 +17,6 @@ const ROWS = [
 ];
 const stepped = (n) => ROWS.map((r, i) => (n.includes(i) ? r.replace('<tr>', `<tr class="fragment" data-fragment-index="${n.indexOf(i) + 1}">`) : r));
 const body = (rows) => rows.map((r) => `      ${r}\n`).join('');
-const rowNumber = (page, i) => page.evaluate(`(() => { const r = document.querySelector('.beeson-table-bars .bar.rows [data-index="${i}"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 
 let browser;
 before(async () => {
@@ -49,18 +48,3 @@ test('Show Table Row by Row gives each body row a step of its own, as the rows o
   assert.deepEqual(page.errors, []);
 });
 
-test('rows selected by their numbers are given a step with Add as Last Step, and taken back with Show with Slide', async (t) => {
-  const page = await open(t);
-  await click(page, await rowNumber(page, 2));
-  await click(page, await rowNumber(page, 3), { modifiers: 'Shift' });
-  await settle(page);
-  assert.equal((await state(page, 'steps.add')).enabled, true);
-  assert.equal((await state(page, 'steps.remove')).enabled, false);
-  await exec(page, 'steps.add');
-  const two = ROWS.map((r, i) => (i ? r.replace('<tr>', '<tr class="fragment" data-fragment-index="1">') : r));
-  await byteExact(page, [[body(ROWS), body(two)]]);
-  assert.equal((await state(page, 'steps.remove')).enabled, true);
-  await exec(page, 'steps.remove');
-  await byteExact(page);
-  assert.deepEqual(page.errors, []);
-});

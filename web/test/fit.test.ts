@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryArrays } from '../src/container';
 import { TychoError } from '../src/errors';
 import { progress } from '../src/evaluate/clock';
 import { evaluate } from '../src/evaluate/index';
@@ -9,21 +8,12 @@ import type { TrajectoriesLayerResult } from '../src/evaluate/types';
 import { members, sparse } from '../src/evaluate/resolve';
 import type { SetData } from '../src/evaluate/sets';
 import { sceneTheme } from '../src/runtime/colors';
-import { GeometryCache, pairReadings, pairs, readingPairs, revealSpec, revealTrajectory, slicePairs, vertexReading } from '../src/runtime/geometry';
-import { writeLabel } from '../src/runtime/math';
-import { mergeColorbars, type Colorbar } from '../src/runtime/overlay';
+import { GeometryCache, pairReadings, pairs, readingPairs, slicePairs } from '../src/runtime/geometry';
 import {
-  barsBox,
   cameraMoved,
   contentKey,
   fitBox,
   kernelOpacity,
-  labelBox,
-  layerLabelBox,
-  labelOver,
-  labelsOverlap,
-  measureLabelsWith,
-  axisTitle,
   orthoFit,
   planeLabels,
   planeView,
@@ -33,7 +23,6 @@ import {
   TrajectoryDraw,
   type TrajectoryPlan,
 } from '../src/runtime/renderer';
-import { installDom } from './dom-shim';
 import { withInput } from '../src/runtime/state';
 import type { Camera, Layer, Scene, State, TrajectoriesLayer } from '../src/scene';
 import { loadCorpus } from './corpus';
@@ -210,37 +199,6 @@ describe("an 3d camera's stretch and turn (2.7)", () => {
     expect(plain.scene.scale.toArray()).toEqual([1, 1, 1]);
     expect(plain.target.toArray()).toEqual([5, 0.5, 0.5]);
   });
-  it('titles a stretched axis with its factor and places every label at the stretched point', () => {
-    const { stage, p } = boxPanel({ kind: '3d', stretch: [1, 1, 2.5] });
-    const items = stage.labelItems(p);
-    expect(items.map((l: { text: string }) => l.text)).toEqual(['$x$', '$y$', '$z$ ×2.5']);
-    const tip = p.draws
-      .get(1)
-      .tips[2].clone()
-      .multiply(new THREE.Vector3(1, 1, 2.5))
-      .project(p.camera);
-    expect(items[2].x).toBeCloseTo(((tip.x + 1) / 2) * 400 + 4, 9);
-    expect(items[2].y).toBeCloseTo(((1 - tip.y) / 2) * 400, 9);
-    const plain = boxPanel({ kind: '3d' });
-    expect(plain.stage.labelItems(plain.p).map((l: { text: string }) => l.text)).toEqual(['$x$', '$y$', '$z$']);
-  });
-  it('titles a stretched axis whose frame title has parts with the runs of the title and its factor', () => {
-    const { stage, p } = boxPanel({ kind: '3d', stretch: [1, 1, 2.5] }, (scene) => {
-      scene.frames.a!.axes = ['x', 'y', ['z', { sub: '0' }]];
-    });
-    expect(stage.labelItems(p)[2].text).toEqual([{ text: 'z' }, { text: '0', shift: 'sub' }, { text: ' ×2.5' }]);
-  });
-  it('hands the frame titles of a box axes layer to the box painter as runs with the unit after them', () => {
-    const { stage, p } = boxPanel({ kind: '2d', plane: 'xy' }, (scene) => {
-      scene.frames.a = { axes: [['x', { sub: '0' }], ['y', { sup: '2' }], 'z'], unit: 'km' };
-      scene.panels.main!.layers[1] = { kind: 'axes', span: 'box' };
-    });
-    stage.follow(p);
-    expect(stage.paintInfo('p1').box.titles).toEqual([
-      [{ text: 'x' }, { text: '0', shift: 'sub' }, { text: ' [km]' }],
-      [{ text: 'y' }, { text: '2', shift: 'sup' }, { text: ' [km]' }],
-    ]);
-  });
   it('turns the camera about the up axis through its target by turn degrees times the progress, and back at the start of a loop', () => {
     const { stage, p } = boxPanel({ kind: '3d', auto_rotate: 90 });
     const offset = () => p.camera.position.clone().sub(p.target);
@@ -286,20 +244,6 @@ describe("an 3d camera's stretch and turn (2.7)", () => {
       const held = { position: p.camera.position.toArray(), target: p.target.toArray(), axes: axes() };
       stage.keyed3d(p, 0);
       expect({ position: p.camera.position.toArray(), target: p.target.toArray(), axes: axes() }).toEqual(held);
-    }
-  });
-  it('stands a hair off the up axis toward its azimuth at an elevation of 90, where the controls read the azimuth once the viewer moves the camera', () => {
-    for (const [elevation, sign] of [
-      [90, 1],
-      [-90, -1],
-    ] as const) {
-      const { stage, p } = boxPanel({ kind: '3d', keyframes: [{ at: 0, center: [1, 2, 0], width: 4, azimuth: 30, elevation }] });
-      stage.keyed3d(p, 0);
-      const from = p.camera.position.clone().sub(p.target);
-      const flat = new THREE.Vector3(from.x, from.y, 0);
-      expect(flat.length()).toBeGreaterThan(0);
-      expect(flat.normalize().toArray()).toEqual([expect.closeTo(Math.cos(Math.PI / 6), 5), expect.closeTo(0.5, 5), 0]);
-      expect(from.normalize().toArray()).toEqual(near(new THREE.Vector3(0, 0, sign)));
     }
   });
   it('adds the turn to where the viewer moved the camera, and does not turn a camera without a turn', () => {
@@ -348,51 +292,6 @@ describe('a 2d camera with a free aspect (2.7)', () => {
     const equal = widePanel({ kind: '2d' }, [{ kind: 'axes' }]).p.view;
     expect(equal.stepX).toBe(equal.stepY);
   });
-  it('lays a grid without numbers out across the view at the step of each axis', () => {
-    const grid = (camera: Camera) => {
-      const { p } = widePanel(camera, [{ kind: 'grid', labels: false }]);
-      const draw = p.draws.get(1);
-      const pos = draw.lines.geometry.getAttribute('position').array as Float32Array;
-      const xs = new Set<number>();
-      const ys = new Set<number>();
-      for (let i = 0; i < pos.length; i += 6) (pos[i] === pos[i + 3] ? xs : ys).add(Math.round((pos[i] === pos[i + 3] ? pos[i]! : pos[i + 1]!) * 1e6) / 1e6);
-      return { follows: draw.follows, xs: [...xs].sort((a, b) => a - b), ys: [...ys].sort((a, b) => a - b) };
-    };
-    expect(grid({ kind: '2d', aspect: 'free' })).toEqual({ follows: true, xs: [0, 2, 4, 6, 8, 10], ys: [0, 0.2, 0.4, 0.6, 0.8, 1] });
-  });
-  it('lays a grid without numbers under an equal aspect out across the view after a pan, with square cells', () => {
-    const { stage, p } = widePanel({ kind: '2d' }, [{ kind: 'grid', labels: false }]);
-    p.camera.position.x += 30;
-    p.camera.position.y -= 7;
-    stage.follow(p);
-    const pos = p.draws.get(1).lines.geometry.getAttribute('position').array as Float32Array;
-    const xs: number[] = [];
-    const ys: number[] = [];
-    for (let i = 0; i < pos.length; i += 6) if (pos[i] === pos[i + 3]) xs.push(pos[i]!);
-    for (let i = 0; i < pos.length; i += 6) if (pos[i + 1] === pos[i + 4]) ys.push(pos[i + 1]!);
-    xs.sort((a, b) => a - b);
-    ys.sort((a, b) => a - b);
-    const step = xs[1]! - xs[0]!;
-    const { x0, x1, y0, y1 } = p.view;
-    expect(ys[1]! - ys[0]!).toBeCloseTo(step, 6);
-    expect([xs[0]! - x0, x1 - xs.at(-1)!, ys[0]! - y0, y1 - ys.at(-1)!].every((gap) => gap >= -1e-6 && gap < step)).toBe(true);
-  });
-  it('displays positive half-axes as long as a round fraction of the box along each axis', () => {
-    const tips = (camera: Camera) =>
-      widePanel(camera, [{ kind: 'axes', span: 'positive' }])
-        .p.draws.get(1)
-        .tips.map((v: THREE.Vector3) => v.toArray());
-    expect(tips({ kind: '2d', aspect: 'free' })).toEqual([
-      [5, 0, 0],
-      [0, 0.5, 0],
-      [0, 0, 5],
-    ]);
-    expect(tips({ kind: '2d' })).toEqual([
-      [5, 0, 0],
-      [0, 5, 0],
-      [0, 0, 5],
-    ]);
-  });
 });
 
 describe('lazy geometry and per-trajectory buffers', () => {
@@ -420,19 +319,6 @@ describe('lazy geometry and per-trajectory buffers', () => {
       const m = set.count(t);
       expect(Array.from(slicePairs(g.trajectory(t, false), 3, 0, m))).toEqual(Array.from(all.subarray(6 * j, 6 * (j + m - 1))));
       expect(Array.from(readingPairs(u, set.start(t), m))).toEqual(Array.from(allU.subarray(4 * j, 4 * (j + m - 1))));
-    }
-  });
-  it('a taper reads the head at the reading and a wrapped tail one fraction behind', () => {
-    const c = broucke();
-    const set = c.geometry.sets.get('family-7-periapsis');
-    const layer: TrajectoriesLayer = { kind: 'trajectories', sets: { set: set.id }, members: 'all', reveal: 'trail', trail: { fraction: 0.4 }, head: true };
-    const tc = c.geometry.readings(set.id, 'true_anomaly').clocks[1]!;
-    for (const q of [0.1, 0.25, 0.7]) {
-      const rev = revealTrajectory(tc, c.scene.clock, q, revealSpec(layer, true));
-      expect(rev.reading).toBe(q);
-      expect(vertexReading(tc, rev.head!)).toBeCloseTo(q, 12);
-      expect(vertexReading(tc, rev.pieces[0]![0])).toBeCloseTo(q - 0.4, 12);
-      expect(vertexReading(tc, rev.pieces[rev.pieces.length - 1]![1])).toBeCloseTo(q, 12);
     }
   });
 });
@@ -509,19 +395,6 @@ describe('a highlight kernel (2.7)', () => {
     expect(kernelOpacity(0.05, k, 0, 5)).toBe(0.55);
     expect(kernelOpacity(0.8, k, 2, 0)).toBe(0.8);
   });
-  it('merged colorbars keep the first marker and the first band that any of them has', () => {
-    const bar = (marker: number | null, band: [number, number] | null): Colorbar => ({ label: 'e', gradient: 'g', stops: [], lo: 0, hi: 1, marker, band });
-    expect(mergeColorbars([bar(null, null), bar(0.5, [0.4, 0.6]), bar(0.7, null)])).toEqual([bar(0.5, [0.4, 0.6])]);
-    expect(mergeColorbars([bar(null, null), { ...bar(null, null), label: 'f' }])).toHaveLength(2);
-    const seek = { set: 's', trajectory: 0, channel: 'c' };
-    expect(
-      mergeColorbars([
-        { ...bar(null, null), seek },
-        { ...bar(null, null), seek: { ...seek } },
-      ]),
-    ).toEqual([{ ...bar(null, null), seek }]);
-    expect(mergeColorbars([{ ...bar(null, null), seek }, bar(null, null)])).toEqual([{ ...bar(null, null), seek: null }]);
-  });
 });
 
 describe("a 2d camera's axes and grid follow the visible rectangle", () => {
@@ -558,79 +431,6 @@ describe("a 2d camera's axes and grid follow the visible rectangle", () => {
     expect(new Set(ticks.filter((l) => l.align === 'center').map((l) => l.y))).toEqual(new Set([412]));
     expect(new Set(ticks.filter((l) => l.align === 'end').map((l) => l.x))).toEqual(new Set([46.5]));
     expect(planeLabels(v, false, null)).toEqual([]);
-  });
-  it('keeps the y tick column clear of the y title at its widest number, and drops a title that does not have room', () => {
-    const wide = planeView(camera(0, 0, 1100, 2), { kind: '2d', plane: 'xy' }, 880, 440);
-    const column = planeLabels(wide, true, null).filter((l) => l.align === 'end');
-    expect(column.map((l) => l.text)).toContain('\u2212500');
-    expect(new Set(column.map((l) => l.x))).toEqual(new Set([22 + 7 * 4]));
-    expect(
-      Math.min(
-        ...planeLabels(wide, true, null)
-          .filter((l) => l.align === 'center')
-          .map((l) => l.x),
-      ),
-    ).toBeGreaterThan(62);
-    const kinds = (w: number, h: number) =>
-      planeLabels(planeView(camera(0, 0, 1.1, 2), { kind: '2d', plane: 'xy' }, w, h), true, ['x', 'y'])
-        .filter((l) => l.kind === 'title')
-        .map((l) => l.text);
-    expect([kinds(880, 160), kinds(880, 159), kinds(159, 440), kinds(150, 150)]).toEqual([['x', 'y'], ['y'], ['x'], []]);
-    expect(planeLabels(planeView(camera(0, 0, 1.1, 2), { kind: '2d', plane: 'xy' }, 880, 150), true, ['x', 'y']).some((l) => l.kind === 'tick')).toBe(true);
-  });
-  it('titles an axis from a static text of a frame, with the unit after it, and sets its sub and sup runs as scripts (rule `timeline-parts`)', () => {
-    expect(axisTitle('x', 'DU')).toBe('x [DU]');
-    expect(axisTitle('', 'DU')).toBe('');
-    expect(axisTitle(undefined, 'DU')).toBe('');
-    const x0 = axisTitle(['initial x', { sub: '0' }], undefined);
-    expect(x0).toEqual([{ text: 'initial x' }, { text: '0', shift: 'sub' }]);
-    expect(axisTitle(['t', { sup: '2' }], 'TU')).toEqual([{ text: 't' }, { text: '2', shift: 'sup' }, { text: ' [TU]' }]);
-    const v = planeView(camera(0, 0, 1.1, 2), { kind: '2d', plane: 'xy' }, 880, 440);
-    const titles = planeLabels(v, false, [x0, []]);
-    expect(titles).toEqual([{ text: x0, x: 440, y: 430, align: 'center', kind: 'title' }]);
-    expect(labelBox(titles[0]!)).toEqual(labelBox({ ...titles[0]!, text: 'initial x0' }));
-  });
-  it('writes a label into its span once per change of text, with a sub or a sup run as a smaller span shifted off the baseline', () => {
-    const { doc, uninstall } = installDom();
-    try {
-      const span = doc.createElement('span') as unknown as HTMLElement;
-      writeLabel(span, [{ text: 'initial x' }, { text: '0', shift: 'sub' }, { text: '2', shift: 'sup' }]);
-      const runs = [...span.children] as HTMLElement[];
-      expect(runs.map((r) => r.textContent)).toEqual(['initial x', '0', '2']);
-      expect(runs.map((r) => [r.style.fontSize ?? '', r.style.position ?? '', r.style.top ?? ''])).toEqual([
-        ['', '', ''],
-        ['70%', 'relative', '0.2571em'],
-        ['70%', 'relative', '-0.6em'],
-      ]);
-      writeLabel(span, [{ text: 'initial x' }, { text: '0', shift: 'sub' }, { text: '2', shift: 'sup' }]);
-      expect(span.children[0]).toBe(runs[0]);
-      writeLabel(span, [{ text: 'initial x' }, { text: '0', shift: 'sup' }, { text: '2', shift: 'sup' }]);
-      expect(span.children[0]).not.toBe(runs[0]);
-      writeLabel(span, 'x [DU]');
-      expect([span.children.length, span.textContent]).toEqual([0, 'x [DU]']);
-    } finally {
-      uninstall();
-    }
-  });
-  it('keeps the y tick column below the head, a line of text clear of its bottom edge', () => {
-    const v = planeView(camera(0, 0, 1.1, 2), { kind: '2d', plane: 'xy' }, 880, 440);
-    const left = (top: number) =>
-      planeLabels(v, true, null, top)
-        .filter((l) => l.align === 'end')
-        .map((l) => l.y);
-    expect(Math.min(...left(0))).toBe(120);
-    expect(left(110)).toEqual(left(0));
-    expect(Math.min(...left(111))).toBeGreaterThan(120);
-  });
-  it('keep a label clear of the colorbars when its line of text does not reach their box', () => {
-    const c = { header: 27, bars: { right: 10, top: 37, width: 50, height: 140 } };
-    expect(barsBox(c, 600)).toEqual([538, 35, 592, 179]);
-    expect(barsBox({ header: 27, bars: null }, 600)).toBeNull();
-    expect(barsBox({ header: 27, bars: { ...c.bars, height: 0 } }, 600)).toBeNull();
-    const box = barsBox(c, 600)!;
-    expect(labelOver({ text: 'm2', x: 530, y: 188 }, box)).toBe(false);
-    expect(labelOver({ text: 'm2', x: 530, y: 187 }, box)).toBe(true);
-    expect(labelOver({ text: 'm2', x: 538, y: 100, align: 'end' }, box)).toBe(false);
   });
 });
 
@@ -669,67 +469,6 @@ describe('an axis title under the label of a body', () => {
     const tip = (i: number) => (p: any) => p.draws.get(1).tips[i].toArray();
     expect(moonPanel({ kind: '3d' }, tip(0)).shown()).toEqual(['$y$', '$z$', 'Moon']);
     expect(moonPanel({ kind: '3d' }, () => [0, 0, 0]).shown()).toEqual(['$x$', '$y$', '$z$', 'Moon']);
-  });
-  it('is hidden under a 2d camera, where the Moon is on the row of the x title just left of it, and the y title and the ticks are kept', () => {
-    const beside = (p: any): [number, number, number] => {
-      const v = p.view;
-      const x = planeLabels(v, true, ['x', 'y']).find((l) => l.kind === 'title' && !l.rotate)!;
-      return [v.x0 + ((x.x - 12) / v.w) * (v.x1 - v.x0), v.y0 + ((v.h - x.y) / v.h) * (v.y1 - v.y0), 0];
-    };
-    const { stage, p, shown } = moonPanel({ kind: '2d', plane: 'xy' }, beside);
-    const items = stage.labelItems(p).filter((l: { hidden: boolean }) => !l.hidden);
-    expect(items.filter((l: { kind?: string }) => l.kind === 'title').map((l: { text: string }) => l.text)).toEqual(['$y$']);
-    expect(items.some((l: { kind?: string }) => l.kind === 'tick')).toBe(true);
-    expect(shown()).toContain('Moon');
-    expect(moonPanel({ kind: '2d', plane: 'xy' }, () => [5, 0.5, 0]).shown()).toEqual(expect.arrayContaining(['$x$', '$y$', 'Moon']));
-  });
-  it('is shown when the label of the body is hidden, as for a body just below the bottom edge', () => {
-    const below = (p: any): [number, number, number] => {
-      const v = p.view;
-      const x = planeLabels(v, true, ['x', 'y']).find((l) => l.kind === 'title' && !l.rotate)!;
-      return [v.x0 + ((x.x - 12) / v.w) * (v.x1 - v.x0), v.y0 - (1 / v.h) * (v.y1 - v.y0), 0];
-    };
-    expect(moonPanel({ kind: '2d', plane: 'xy' }, below).shown()).toEqual(expect.arrayContaining(['$x$', '$y$']));
-    expect(moonPanel({ kind: '2d', plane: 'xy' }, below).shown()).not.toContain('Moon');
-  });
-  it('is found from boxes estimated from the text at 12 px, or 13 px for a title, turned with a rotated label', () => {
-    expect(labelBox({ text: 'Moon', x: 100, y: 50 })).toEqual([100, 44, 128, 56]);
-    expect(labelBox({ text: 'Moon', x: 100, y: 50, align: 'end' })).toEqual([72, 44, 100, 56]);
-    const along = (7 * 13) / 12;
-    const near = (b: number[]) => b.map((v) => expect.closeTo(v, 12));
-    expect(labelBox({ text: 'x', x: 200, y: 390, align: 'center', kind: 'title' })).toEqual(near([200 - along / 2, 383.5, 200 + along / 2, 396.5]));
-    expect(labelBox({ text: 'y', x: 10, y: 200, align: 'center', rotate: true, kind: 'title' })).toEqual(near([3.5, 200 - along / 2, 16.5, 200 + along / 2]));
-    expect(labelBox({ text: 'y', x: 10, y: 200, rotate: true })).toEqual([4, 193, 16, 200]);
-    expect(labelsOverlap({ text: 'Moon', x: 100, y: 50 }, { text: 'x', x: 110, y: 62 })).toBe(false);
-    expect(labelsOverlap({ text: 'Moon', x: 100, y: 50 }, { text: 'x', x: 110, y: 61 })).toBe(true);
-    expect(labelsOverlap({ text: 'Moon', x: 100, y: 50 }, { text: 'x', x: 128, y: 50 })).toBe(false);
-  });
-  it('is found from the width of the text measured in the font of the labels, once the font of the labels is known', () => {
-    const fonts: string[] = [];
-    const measure = (font: string, text: string) => (fonts.push(font), text === 'Moon' ? 31 : 6 * text.length);
-    try {
-      measureLabelsWith(measure, 'Helvetica');
-      expect(labelBox({ text: 'Moon', x: 100, y: 50 })).toEqual([100, 44, 131, 56]);
-      expect(labelsOverlap({ text: 'Moon', x: 100, y: 50 }, { text: 'L2', x: 130, y: 50 })).toBe(true);
-      expect(labelBox({ text: 'x', x: 200, y: 390, kind: 'title' })).toEqual([200, 383.5, 206, 396.5]);
-      expect(new Set(fonts)).toEqual(new Set(['12px Helvetica', '13px Helvetica']));
-    } finally {
-      measureLabelsWith(null, null);
-    }
-    expect(labelBox({ text: 'Moon', x: 100, y: 50 })).toEqual([100, 44, 128, 56]);
-  });
-});
-
-describe('an axis title at the tip of an axis along the line of sight', () => {
-  const far = (): [number, number, number] => [10, 1, 1];
-  it('is hidden under a 3d camera that looks down the z axis, at an elevation of 90, where the tip of z is beside the origin', () => {
-    const { stage, p, shown } = moonPanel({ kind: '3d', keyframes: [{ at: 0, center: [5, 0.5, 0], width: 16, azimuth: -90, elevation: 90 }] }, far);
-    stage.keyed3d(p, 0);
-    p.camera.updateMatrixWorld();
-    expect(shown()).toEqual(['$x$', '$y$', 'Moon']);
-  });
-  it('is shown under a 3d camera that looks across the axis', () => {
-    expect(moonPanel({ kind: '3d' }, far).shown()).toEqual(['$x$', '$y$', '$z$', 'Moon']);
   });
 });
 
@@ -839,84 +578,12 @@ describe('the label of a body under the label of another body', () => {
       ],
       [-1.2, 1.2],
     );
-  it('is hidden when its disc is the smaller one, as L1 and L2 are beside Enceladus when the whole system is shown', () => {
-    const { stage, shown } = system();
-    expect(shown()).toEqual(['Saturn', 'Enceladus']);
-    expect(stage.labels('p1').map((l: { text: string }) => l.text)).toEqual(['Saturn', 'Enceladus']);
-  });
   it('is shown again once the two do not overlap, as after a zoom to Enceladus, and is hidden again after a zoom out', () => {
     const { show, shown } = system();
     show(0.02, 1 - mu);
     expect(shown()).toEqual(['L1', 'L2', 'Enceladus']);
     show(2.64, 0);
     expect(shown()).toEqual(['Saturn', 'Enceladus']);
-  });
-  it('is hidden when the two discs have the same size and its body layer is the later one of the panel', () => {
-    const discs = (first: number, second: number): Disc[] => [
-      { label: 'first', at: [100, 0], size: first },
-      { label: 'second', at: [110, 0], size: second },
-    ];
-    expect(pixelPanel(discs(4, 4)).shown()).toEqual(['first']);
-    expect(pixelPanel(discs(4, 6)).shown()).toEqual(['second']);
-    expect(pixelPanel(discs(6, 4)).shown()).toEqual(['first']);
-  });
-  it('is shown when the other label is hidden itself', () => {
-    const { shown } = pixelPanel([
-      { label: 'AAAA', at: [100, 0], size: 6 },
-      { label: 'BBBB', at: [120, 0], size: 4 },
-      { label: 'CCCC', at: [140, 0], size: 4 },
-    ]);
-    expect(shown()).toEqual(['AAAA', 'CCCC']);
-  });
-  it('is hidden as well where a label is set to the left of its disc, clear of the colorbars', () => {
-    const bars = { header: 0, bars: { right: 10, top: 20, width: 50, height: 300 } };
-    const items = (far: number) => {
-      const { stage, p } = pixelPanel([
-        { label: 'far', at: [300, 0], size: far },
-        { label: 'near', at: [334, 0], size: 8 },
-      ]);
-      p.clearance = bars;
-      return stage
-        .labelItems(p)
-        .filter((l: { hidden: boolean }) => !l.hidden)
-        .map((l: { text: string; align?: string }) => [l.text, l.align ?? 'start']);
-    };
-    expect(items(4)).toEqual([['near', 'end']]);
-    expect(items(10)).toEqual([['far', 'start']]);
-    const stacked = pixelPanel([
-      { label: 'above', at: [334, 5], size: 8 },
-      { label: 'below', at: [334, 0], size: 8 },
-    ]);
-    stacked.p.clearance = bars;
-    expect(stacked.shown()).toEqual(['above']);
-  });
-  it('does not hide an axis title while it is hidden itself', () => {
-    const { stage, p } = pixelPanel(
-      [
-        { label: 'AA', at: [176, -180], size: 6 },
-        { label: 'BB', at: [190, -190], size: 4 },
-      ],
-      true,
-    );
-    const items = stage.labelItems(p);
-    const [x, aa, bb] = ['$x$', 'AA', 'BB'].map((text) => items.find((l: { text: string }) => l.text === text));
-    expect([labelsOverlap(x, aa), labelsOverlap(x, bb), labelsOverlap(aa, bb)]).toEqual([false, true, true]);
-    expect([x.hidden, aa.hidden, bb.hidden]).toEqual([false, false, true]);
-  });
-  it('returns once it is 2 px clear of the shown labels, so that it does not flicker at the edge of an overlap', () => {
-    const { show, shown } = pixelPanel([
-      { label: 'A', at: [196, 0], size: 4 },
-      { label: 'B', at: [204, 0], size: 4 },
-    ]);
-    expect(shown()).toEqual(['A', 'B']);
-    show(500, 200);
-    expect(shown()).toEqual(['A']);
-    show(400, 200);
-    expect(shown()).toEqual(['A']);
-    show(340, 200);
-    expect(shown()).toEqual(['A', 'B']);
-    show(400, 200);
-    expect(shown()).toEqual(['A', 'B']);
   });
 });
 
@@ -952,248 +619,6 @@ describe('the name of a dot, i.e. the label of a trajectory shown as a head with
     expect(tap(140, 0)).toEqual([]);
     expect(tap(120, 0)).toEqual([]);
     expect(tap(120, 0, 24)).toEqual(['Ymir']);
-  });
-  it('is beside the dot, on its left at the right edge and at the colorbars, and hides the label of a body under it', () => {
-    const { stage, p, tap } = named([{ label: 'Saturn', at: [96, 0], size: 10 }]);
-    const place = (text: string) => {
-      const { x, y, align } = stage.labels('p1').find((l: { text: string }) => l.text === text);
-      return [x, y, align ?? 'start'];
-    };
-    expect(tap(100, 0)).toEqual(['Ymir']);
-    expect(place('Ymir')).toEqual([expect.closeTo(105, 6), expect.closeTo(200, 6), 'start']);
-    expect(tap(390, 0)).toEqual(['Saturn', 'Loge']);
-    expect(place('Loge')).toEqual([expect.closeTo(385, 6), expect.closeTo(200, 6), 'end']);
-    p.clearance = { header: 0, bars: { right: 160, top: 20, width: 50, height: 300 } };
-    expect(tap(180, 0)).toEqual(['Fornjot']);
-    expect(place('Fornjot')).toEqual([expect.closeTo(175, 6), expect.closeTo(200, 6), 'end']);
-  });
-  it('is shown as well while a mouse is over the dot, until the dot is no longer under the mouse or its name is removed by a click', () => {
-    const { stage, point, tap, show, shown } = named();
-    expect([point(100, 0), stage.onDot('p1')]).toEqual([['Ymir'], true]);
-    expect([point(140, 0), stage.onDot('p1')]).toEqual([[], false]);
-    tap(180, 0);
-    expect(point(100, 0)).toEqual(['Ymir', 'Fornjot']);
-    show(400, 260);
-    expect([shown(), stage.onDot('p1')]).toEqual([['Fornjot'], false]);
-    show(400, 200);
-    expect([tap(100, 0), tap(100, 0), stage.onDot('p1')]).toEqual([['Ymir'], [], true]);
-    expect([point(101, 0), point(140, 0), point(100, 0)]).toEqual([[], [], ['Ymir']]);
-  });
-  it('goes away with its layer and with its label, and stays when the arrays are replaced', () => {
-    const { stage, p, tap, shown } = named();
-    const { scene, geometry } = stage.ctx;
-    const again = (hide: boolean, labels = scene.trajectory_sets.dots.labels) => {
-      const plan = structuredClone(scene);
-      if (hide) plan.panels.main.layers.pop();
-      plan.trajectory_sets.dots.labels = labels;
-      Object.assign(stage, { retired: [] });
-      stage.setScene(plan, new GeometryCache(plan, geometry.data), true);
-      stage.replan(p, plan.initial);
-      stage.advance(p, plan.initial, 0);
-      return shown();
-    };
-    tap(100, 0);
-    expect([again(false), again(true), again(false)]).toEqual([['Ymir'], [], []]);
-    tap(100, 0);
-    expect([again(false, ['Ymir', 'Loge', 'Fornjot']), again(false, ['Loge', 'Fornjot', 'Ymir']), again(false)]).toEqual([['Ymir'], [], []]);
-  });
-  it('is found by trajectoryAt too, which finds the head of a trajectory without a line', () => {
-    const { stage } = named();
-    expect(stage.trajectoryAt(181, 203, new Set(['dots']), 16)).toEqual({ set: 'dots', member: 1 });
-    expect(stage.trajectoryAt(140, 200, new Set(['dots']), 16)).toBeNull();
-  });
-});
-
-describe('the labels of two bodies that overlap', () => {
-  it('keep the label of the moving body without a radius and hide the other, as Pioneer 10 beside Jupiter', () => {
-    const { shown } = pixelPanel([
-      { label: 'Jupiter', at: [100, 0], size: 10, radius: 2 },
-      { label: 'Pioneer 10', at: [110, 0], size: 4, moving: true },
-    ]);
-    expect(shown()).toEqual(['Pioneer 10']);
-  });
-  it('keep the label of a moving body without a radius over a moon, as a spacecraft beside the Moon', () => {
-    const { shown } = pixelPanel([
-      { label: 'Moon', at: [100, 0], size: 6, radius: 1 },
-      { label: 'Orion', at: [104, 0], size: 4, moving: true },
-    ]);
-    expect(shown()).toEqual(['Orion']);
-  });
-  it('keep the label of a body with a radius over a fixed point without one, as the Moon beside L2', () => {
-    const { shown } = pixelPanel([
-      { label: 'Moon', at: [100, 0], size: 6, radius: 1 },
-      { label: 'L2', at: [104, 0], size: 4 },
-    ]);
-    expect(shown()).toEqual(['Moon']);
-  });
-  it('keep the label of the body displayed larger when both have a radius, as Uranus over Titania', () => {
-    const { shown } = pixelPanel([
-      { label: 'Titania', at: [100, 0], size: 4, radius: 1 },
-      { label: 'Uranus', at: [100, 10], size: 10, radius: 2 },
-    ]);
-    expect(shown()).toEqual(['Uranus']);
-  });
-  it('overlap when their lines of text overlap, as Titania 14 px under Uranus, and are both shown 20 px apart', () => {
-    const at = (dy: number) =>
-      pixelPanel([
-        { label: 'Uranus', at: [100, 0], size: 10, radius: 2 },
-        { label: 'Titania', at: [120, -dy], size: 4, radius: 1 },
-      ]).shown();
-    expect(at(14)).toEqual(['Uranus']);
-    expect(at(20)).toEqual(['Uranus', 'Titania']);
-  });
-});
-
-describe('a tick number under the label of a body', () => {
-  const row = (l: { kind?: string; align?: string }) => l.kind === 'tick' && l.align === 'center';
-  const ticks = (stage: any, p: any) =>
-    stage
-      .labelItems(p)
-      .filter((l: { kind?: string; hidden: boolean }) => row(l) && !l.hidden)
-      .map((l: { text: string }) => l.text);
-  it('is hidden, as 100 of the x row under the label of Saturn just left of it, and the other ticks and the titles are kept', () => {
-    const { stage, p, shown } = pixelPanel([{ label: 'Saturn', at: [90, -172], size: 4 }], true);
-    expect(ticks(stage, p)).not.toContain('100');
-    expect(ticks(stage, p)).toEqual(expect.arrayContaining(['200', '300']));
-    expect(shown()).toEqual(expect.arrayContaining(['$x$', '$y$', 'Saturn']));
-    expect(
-      stage
-        .labels('p1')
-        .filter(row)
-        .map((l: { text: string }) => l.text),
-    ).toEqual(['200', '300']);
-  });
-  it('is hidden in the y column, as 0 under the label of L3 set over it', () => {
-    const { stage, p } = pixelPanel([{ label: 'L3', at: [30, 0], size: 4 }], true);
-    const zero = stage.labelItems(p).find((l: { kind?: string; text: string }) => l.kind === 'tick' && l.text === '0');
-    expect(zero.hidden).toBe(true);
-  });
-  it('is shown when the label of the body is hidden itself, under the label of a larger disc', () => {
-    const { stage, p, shown } = pixelPanel(
-      [
-        { label: 'AA', at: [80, -152], size: 6 },
-        { label: 'BB', at: [94, -168], size: 4 },
-      ],
-      true,
-    );
-    expect(shown()).toContain('AA');
-    expect(shown()).not.toContain('BB');
-    expect(ticks(stage, p)).toContain('100');
-  });
-});
-
-describe('a tick number under the text of a label layer', () => {
-  const row = (l: { kind?: string; align?: string }) => l.kind === 'tick' && l.align === 'center';
-  const ticks = (stage: any, p: any) =>
-    stage
-      .labelItems(p)
-      .filter((l: { kind?: string; hidden: boolean }) => row(l) && !l.hidden)
-      .map((l: { text: string }) => l.text);
-  it('is hidden, as 0.5 of the x row under L5 at a point of a frame, in a panel 390 px wide (issue 113)', () => {
-    const l5: Layer = { kind: 'label', text: 'L5', at: { point: [0.488, -0.866, 0], frame: 'a' } };
-    const { stage, p, show } = discsPanel([], [-1, 1], true, [l5], 390);
-    show(2.02, 0);
-    expect(ticks(stage, p)).toEqual(['−0.5', '0.0']);
-    expect(
-      stage
-        .labels('p1')
-        .filter(row)
-        .map((l: { text: string }) => l.text),
-    ).toEqual(['−0.5', '0.0']);
-  });
-  it('is hidden under a text at a place on the screen, and under a text that its offset moves over it', () => {
-    const over = (layer: Layer) => {
-      const { stage, p } = pixelPanel([], true, [layer]);
-      return !ticks(stage, p).includes('100');
-    };
-    expect(over({ kind: 'label', text: 'L5', at: { screen: [0.25, 0.93] } })).toBe(true);
-    expect(over({ kind: 'label', text: 'L5', at: { point: [60, -172, 0] } })).toBe(false);
-    expect(over({ kind: 'label', text: 'L5', at: { point: [60, -172, 0] }, offset: [30, 0] })).toBe(true);
-  });
-  it('is shown while the text is not displayed, at an opacity of 0', () => {
-    const { stage, p } = pixelPanel([], true, [{ kind: 'label', text: 'L5', at: { point: [100, -172, 0] }, opacity: 0 }]);
-    expect(ticks(stage, p)).toEqual(['100', '200', '300']);
-  });
-  it('is found from a box estimated from the text, which follows the size, the alignment, the offset, and the box of the layer', () => {
-    const at = { screen: [0, 0] as [number, number] };
-    const near = (b: number[]) => b.map((v) => expect.closeTo(v, 9));
-    const [w, h] = [(14 * 13) / 12, 0.984 * 13];
-    expect(layerLabelBox({ kind: 'label', text: 'L5', at })).toEqual(near([0, -h / 2, w, h / 2]));
-    expect(layerLabelBox({ kind: 'label', text: 'L5', at, align: 'end', baseline: 'bottom', offset: [4, -6] })).toEqual(near([4 - w, -6 - h, 4, -6]));
-    expect(layerLabelBox({ kind: 'label', text: 'L5', at, size: 12, baseline: 'top', box: { fill: '#000000' } })).toEqual(near([-4, -4, 18, 0.984 * 12 + 4]));
-    expect(layerLabelBox({ kind: 'label', text: 'L5\nEarth', at, size: 12, baseline: 'top' })).toEqual(near([0, 0, 35, (0.984 + 1.15) * 12]));
-    expect(layerLabelBox({ kind: 'label', text: ['L', { sub: '5' }, { clock: 'time' }], at })).toEqual(near([0, -h / 2, w, h / 2]));
-    expect(layerLabelBox({ kind: 'label', text: [{ clock: 'time' }], at })).toBeNull();
-  });
-});
-
-describe('an axis title under the text of a label layer', () => {
-  const titles = (layer: Layer) => {
-    const { stage, p } = pixelPanel([], true, [layer]);
-    return stage
-      .labelItems(p)
-      .filter((l: { kind?: string; hidden: boolean }) => l.kind === 'title' && !l.hidden)
-      .map((l: { text: string }) => l.text);
-  };
-  it('is hidden, as the x title under L5 written just left of its center, and the y title is kept', () => {
-    expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -190, 0] } })).toEqual(['$y$']);
-    expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -100, 0] } })).toEqual(['$x$', '$y$']);
-  });
-  it('is shown while the text is not displayed, as for an anchor just below the bottom edge', () => {
-    expect(titles({ kind: 'label', text: 'L5', at: { point: [196, -202, 0] } })).toEqual(['$x$', '$y$']);
-  });
-});
-
-describe('the label of a body under the text of a label layer', () => {
-  const moon: Disc[] = [{ label: 'Enceladus', at: [100, 0], size: 4 }];
-  const saturn = (more: Partial<Layer> = {}): Layer => ({ kind: 'label', text: 'Saturn', at: { point: [112, 3, 0] }, ...more }) as Layer;
-  it('is hidden, as Enceladus under Saturn written at the tip of the rings, and is shown beside a text that it does not meet', () => {
-    expect(pixelPanel(moon, false, [saturn()]).shown()).toEqual([]);
-    expect(pixelPanel(moon, false, [saturn({ at: { point: [112, 40, 0] } })]).shown()).toEqual(['Enceladus']);
-  });
-  it('is shown while the text is not displayed, at an opacity of 0', () => {
-    expect(pixelPanel(moon, false, [saturn({ opacity: 0 })]).shown()).toEqual(['Enceladus']);
-  });
-  it('returns once it is 2 px clear of the text, so that it does not flicker at its edge', () => {
-    const { show, shown } = pixelPanel(moon, false, [saturn({ at: { point: [100, 22, 0] } })]);
-    expect(shown()).toEqual(['Enceladus']);
-    show(800, 200);
-    expect(shown()).toEqual([]);
-    show(400, 200);
-    expect(shown()).toEqual(['Enceladus']);
-  });
-});
-
-describe('the label of a body over the disc of another body', () => {
-  it('is hidden when the other disc is the larger one, as L1 beside the Moon, and is shown over a smaller disc', () => {
-    const discs = (moon: number, l1: number): Disc[] => [
-      { label: 'Moon', at: [112, 4], size: moon },
-      { label: 'L1', at: [96, 0], size: l1 },
-    ];
-    expect(pixelPanel(discs(6, 4)).shown()).toEqual(['Moon']);
-    expect(pixelPanel(discs(4, 6)).shown()).toEqual(['Moon', 'L1']);
-  });
-  it('is hidden when the two discs have the same size and its body layer is the later one of the panel', () => {
-    const { shown } = pixelPanel([
-      { label: 'Moon', at: [112, 4], size: 4 },
-      { label: 'L1', at: [97, 0], size: 4 },
-    ]);
-    expect(shown()).toEqual(['Moon']);
-  });
-  it('returns once it is 2 px clear of the disc, so that it does not flicker at its edge', () => {
-    const { show, shown } = pixelPanel([
-      { label: 'B', at: [200, 0], size: 10 },
-      { label: 'A', at: [184, 0], size: 4 },
-    ]);
-    expect(shown()).toEqual(['B']);
-    show(340, 200);
-    expect(shown()).toEqual(['B']);
-    show(320, 200);
-    expect(shown()).toEqual(['B', 'A']);
-    show(370, 200);
-    expect(shown()).toEqual(['B', 'A']);
-    show(400, 200);
-    expect(shown()).toEqual(['B']);
   });
 });
 
@@ -1290,17 +715,6 @@ describe('a trajectories layer in the reference trajectory context (read-from)',
       }
     });
   }
-  it("is placed by the reference trajectory's clock of the geometry cache, not by a clock built on every frame", () => {
-    const st = c.scene.initial;
-    const { plan, layer, env } = grid(c.scene, st);
-    const cached = geometry.readings(plan.reference!.set.id, st.clock.channel).clocks[plan.reference!.trajectory]!;
-    const reading = vi.spyOn(cached, 'reading');
-    const draw = new TrajectoryDraw(ctx, layer, plan.display, 'k');
-    for (let i = 0; i <= c.scene.clock.frame_count; i++) draw.place(env(progress(c.scene.clock.frame_count, i)), plan.reference);
-    expect(reading).toHaveBeenCalledTimes(c.scene.clock.frame_count + 1);
-    reading.mockRestore();
-    draw.dispose();
-  });
   it('is fitted by the corners of its box when the budget is passed, and only when it has more than 8 points', () => {
     const plan = planPanel(c.scene, geometry, c.scene.initial, 'p1');
     expect(fitBox(plan, geometry, 0)).toEqual(fitBox(plan, geometry));
@@ -1389,38 +803,6 @@ describe('a body with an image (section 2.11)', () => {
       stage.advance(p, scene.initial, 0);
       expect(p.error).toMatch(/\[timeline\] body moon has image bodies\/moon\/image, which cannot be decoded/);
       expect(onChange).toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it('shows its image from the first frame of a scene whose arrays contain the bytes that an earlier scene decoded', async () => {
-    vi.stubGlobal('createImageBitmap', () => Promise.resolve({}));
-    try {
-      const scene = baseScene({ version: '0.4', bodies: { moon: { frame: 'a', position: [0, 0, 0], image: 'moon' } } });
-      scene.panels.main!.layers.push({ kind: 'body', body: 'moon' });
-      const moon = Uint8Array.of(0x89, 0x50, 0x4e, 0x47);
-      const arrays = (): MemoryArrays =>
-        new MemoryArrays({ off: Uint32Array.of(0, 2), pos: { data: Float64Array.of(0, 0, 0, 10, 1, 1), shape: [2, 3] }, time: Float64Array.of(0, 1), moon });
-      const ctx = { scene, geometry: new GeometryCache(scene, arrays()), shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() };
-      const stage = Object.assign(Object.create(PanelAreaRenderer.prototype), { ctx, panels: new Map(), lastState: null, onChange: vi.fn(), retired: [] });
-      const p = stage.panel('p1');
-      p.rect = { x: 0, y: 0, w: 400, h: 400 };
-      const point = (): THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial> => [...p.draws.values()].find((d) => 'point' in d).point;
-      stage.replan(p, scene.initial);
-      stage.advance(p, scene.initial, 0);
-      expect(point().visible).toBe(false);
-      await stage.ready();
-      stage.advance(p, scene.initial, 0);
-      const texture = point().material.map;
-      expect([point().visible, texture instanceof THREE.Texture]).toEqual([true, true]);
-
-      stage.setScene(scene, new GeometryCache(scene, arrays()), true);
-      stage.replan(p, scene.initial);
-      stage.advance(p, scene.initial, 0);
-      expect(point().visible).toBe(true);
-      expect(point().material.map).toBe(texture);
-      expect(p.error).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }

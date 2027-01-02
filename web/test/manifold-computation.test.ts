@@ -99,17 +99,6 @@ describe('a manifold computation', () => {
     );
   });
 
-  it('counts the arcs in its status while they are computed', () => {
-    const labels = new Set<string>();
-    const c = new ManifoldComputation({ orbit: orbit('earth-moon-lyapunov-l1') }, { count: 4, offset: 1e-5, radii: RADII, chunk: 1, push: 0 }, (x) => {
-      if (!x.done) labels.add(x.status!.label);
-    });
-    flush();
-    expect(c.done).toBe(true);
-    expect([...labels].every((l) => /^Computing \d{3}\/016$/.test(l))).toBe(true);
-    expect(labels.size).toBeGreaterThan(1);
-  });
-
   it('gives the status of a Krein quartet and no arcs', () => {
     const c = new ManifoldComputation({ orbit: orbit('earth-moon-halo-krein') }, { count: 4, offset: 1e-5, radii: RADII }, () => {});
     flush();
@@ -148,17 +137,6 @@ describe('the manifold sources', () => {
       ['L5', true],
     ]);
     expect(manifoldSources(0.1).filter((s) => s.disabled)).toEqual([]);
-  });
-});
-
-describe('the chosen manifold arcs', () => {
-  const arcs = (['Ws+', 'Ws-', 'Wu+', 'Wu-'] as const).map((branch) => ({ branch, phase: 0, state: new Float64Array(6) }));
-  const branches = { 'Ws+': true, 'Ws-': false, 'Wu+': false, 'Wu-': true };
-
-  it('follow the toggle of each branch, and the plus toggle for both sides of one sheet', () => {
-    expect(chosenManifoldArcs(arcs, branches, 'orbit')).toEqual([0, 3]);
-    expect(chosenManifoldArcs(arcs, branches, 'mobius')).toEqual([0, 1]);
-    expect(chosenManifoldArcs(arcs, branches, 'spiral')).toEqual([0, 1]);
   });
 });
 

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -11,6 +10,7 @@ import { every, MINUTES } from '../../src/session/client/history-types.ts';
 import { startDeviceServer } from '../server/device-server.ts';
 import { LABELS, SHOW_PLACE, SYSTEM_LABELS, TRUST_LABELS, UPDATE_LABELS } from '../web/src/desktop-labels.ts';
 import { computer, program } from './helpers/computer.mjs';
+import { atEnd, folder as folderOf } from './helpers/device.mjs';
 import { deckFrame } from './helpers/deck-frame.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
@@ -64,21 +64,14 @@ let browser;
 before(async () => (browser = await launch({ offline: false })));
 after(() => browser.close());
 
-const folder = (t) => {
-  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-desktop-page-')));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  return dir;
-};
+const folder = (t) => folderOf(t, 'tycho-desktop-page-');
 
 async function boot(t, { launchExport, ...options } = {}) {
   const machine = computer(t, options);
-  const dataDir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-desktop-page-')));
-  const { running, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', github: options.github, log: () => {}, ...(launchExport && { launchExport }) });
-  t.after(async () => {
-    await running.close();
-    rmSync(dataDir, { recursive: true, force: true });
-  });
+  const dataDir = folder(t);
   const place = folder(t);
+  const { running, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', github: options.github, log: () => {}, ...(launchExport && { launchExport }) });
+  atEnd(t, () => running.close());
   const open = async ({ desktop = true, width = 1440, height = 844, scheme = 'dark' } = {}) => {
     const page = await browser.newPage({ width, height, mobile: width < 600 });
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });

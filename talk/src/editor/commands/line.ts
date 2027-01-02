@@ -6,20 +6,13 @@ import { frameOf, frameRect, lineAt, linePoints, movablesOf, onCanvas, snapBoxOf
 import { bendTo, gripOf, parseStroke, rebend, strokeText, withKind, type Ends, type Kind, type Point, type Stroke } from '../canvas/stroke.ts';
 import { LAYOUT_GUIDES, snapMove, snapPoint, type Box, type Targets } from '../canvas/snap.ts';
 import { angleOf, locked, placeOf, record, scrollOf, standIns, writePlace, type Place } from '../canvas/drag.ts';
+import { TONES } from '../text/inline.ts';
 import { toFront } from './order.ts';
 
 export { distance } from '../canvas/stroke.ts';
 export type { Ends, Point };
 export type Heads = 'none' | 'start' | 'end' | 'both';
 
-export const LINE_TONES: [string, string, string][] = [
-  ['text', 'Text', '--text'],
-  ['muted', 'Muted', '--muted'],
-  ['accent', 'Accent', '--accent'],
-  ['violet', 'Violet', '--violet'],
-  ['blue', 'Blue', '--blue'],
-  ['red', 'Red', '--red'],
-];
 export const HEADS: [Heads, string][] = [['none', 'No Arrowheads'], ['start', 'Arrowhead at Start'], ['end', 'Arrowhead at End'], ['both', 'Arrowheads at Both Ends']];
 export const KINDS: [Kind, string][] = [['straight', 'Straight'], ['curve', 'Curved'], ['elbow', 'Elbow']];
 export const WEIGHTS = [2, 3, 6, 8];
@@ -106,7 +99,7 @@ export function headsOf(svg: Element): Heads {
 }
 
 export function toneOf(svg: Element): string {
-  return LINE_TONES.find(([t]) => svg.classList.contains(`tone-${t}`))?.[0] ?? 'text';
+  return Object.keys(TONES).find((t) => svg.classList.contains(`tone-${t}`)) ?? 'text';
 }
 
 export function selectedLines(app: App): Element[] {
@@ -470,7 +463,7 @@ export function install(app: App): void {
   for (const [id, face] of [['insert.line', 'straight'], ['insert.arrow', 'arrow'], ['insert.curve', 'curve'], ['insert.elbow', 'elbow']]) setItemIcon(id, `line-${face}`);
 
   const some = (a: App) => ready(a) && selectedLines(a).length > 0;
-  LINE_TONES.forEach(([tone, label]) => {
+  Object.entries(TONES).forEach(([tone, label]) => {
     c.define({
       id: `line.tone.${tone}`,
       label,
@@ -480,7 +473,7 @@ export function install(app: App): void {
       undo: 'Line Color',
       run: (a) => {
         const classes: Record<string, boolean> = {};
-        for (const [t] of LINE_TONES) if (t !== 'text') classes[`tone-${t}`] = t === tone;
+        for (const t of Object.keys(TONES)) if (t !== 'text') classes[`tone-${t}`] = t === tone;
         for (const svg of selectedLines(a)) a.doc.setTag(svg, { classes }, 'line tone');
         a.invalidate('content');
       },

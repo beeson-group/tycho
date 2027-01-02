@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -8,8 +8,8 @@ import { launch } from '../../scripts/chrome.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 import { entries } from '../../test/helpers/zip.mjs';
-import { outsideLayout } from '../../src/layout.mjs';
-import { dropped, iconOf, kindOf, made, moved, renamed, treeOf } from '../../src/files/tree.ts';
+import { outsideLayout, writtenRefusal } from '../../src/layout.mjs';
+import { dropped, droppedFolder, iconOf, kindOf, made, moved, renamed, treeOf } from '../../src/files/tree.ts';
 import { uncovered } from '../web/src/tree.ts';
 import { GLYPHS } from '../../src/files/glyphs.ts';
 import { dropper, stays } from './helpers/drop.mjs';
@@ -202,6 +202,12 @@ test('a drop, a move, and a rename in the tree name the path they make or why th
   assert.deepEqual(dropped('preamble.tex', null), { path: 'preamble.tex' });
   assert.deepEqual(dropped('notes.zip', null), { error: 'Choose a folder for notes.zip' });
   assert.deepEqual(dropped('a.js', 'media'), { error: outsideLayout('media/a.js') });
+  assert.deepEqual(dropped('orbit.js', 'tikz'), { error: writtenRefusal('tikz/orbit.js') });
+  assert.deepEqual(droppedFolder('runs', 'data'), { path: 'data/runs' });
+  assert.deepEqual(droppedFolder('figures', 'src'), { path: 'src/figures' });
+  assert.deepEqual(droppedFolder('runs', null), { error: 'Choose a folder for runs' });
+  assert.deepEqual(droppedFolder('runs', 'src/demos'), { error: 'A demo is one file in src/demos/' });
+  assert.deepEqual(droppedFolder('runs', 'media'), { error: outsideLayout('media/runs') });
   assert.deepEqual(moved('figures/a.png', 'figures/logos', false), { path: 'figures/logos/a.png' });
   assert.deepEqual(moved('figures/logos', 'src', true), { path: 'src/logos' });
   assert.deepEqual(moved('figures/logos', 'figures/logos/dark', true), { error: 'figures/logos cannot be moved into itself' });
@@ -615,6 +621,15 @@ test(
       `[...${ROW('src/run.py')}.querySelectorAll('svg[data-icon="python"] path:not([stroke="none"])')].map((p) => getComputedStyle(p).stroke)`,
     );
     assert.equal(new Set(strokes).size, 2, 'the two tints of the icon of a Python file');
+    for (const name of ['deep', 'empty']) mkdirSync(join(desk, 'runs', name), { recursive: true });
+    writeFileSync(join(desk, 'runs', 'deep', 'a.csv'), 't,x\n0,1\n');
+    await dropFiles(['runs'], await centerOf(page, ROW('data')));
+    await page.waitFor(`document.querySelector('.beeson-file-tree .note')?.textContent === 'Uploaded data/runs/deep/a.csv'`, 10_000);
+    const runs = join(running.pool.projectDir(id), 'data', 'runs');
+    assert.equal(readFileSync(join(runs, 'deep', 'a.csv'), 'utf8'), 't,x\n0,1\n');
+    assert.ok(existsSync(join(runs, 'empty')), 'the empty folder of a dropped folder is left out');
+    assert.equal(await page.evaluate(`${ROW('data/runs')}.getAttribute('aria-expanded')`), 'false');
+    assert.equal(await inDeck(SLIDE), before);
 
     await page.evaluate(`${ROW('figures/logos')}.getAttribute('aria-expanded') === 'true' || ${ROW('figures/logos')}.click()`);
     await page.waitFor(`!!${ROW('figures/logos/a.png')}`, 5000);

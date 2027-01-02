@@ -1,6 +1,6 @@
 import { statfsSync } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { STORAGE_FULL } from '../convex/lib.ts';
 import type { ServerConfig } from './config.ts';
 import type { DeckCheck } from '../../src/session/authority.ts';
@@ -60,6 +60,8 @@ const checkGuestDeck: DeckCheck = (next, before = '') => {
 
 const mayBringEdits = (hello: Buffer): boolean => hello.includes('"newer"') || hello.includes('\\u');
 
+export const templatesOf = (userId: string): string => `templates/${basename(userId)}`;
+
 export const sizeOnDisk = (bytes: number): number => Math.max(FILE_LEAST, bytes);
 
 const unlessGone = (e: NodeJS.ErrnoException): null => {
@@ -103,7 +105,7 @@ export class Storage {
 
   async accountOf(projectId: string): Promise<AccountStorage | null> {
     try {
-      const account = await this.store.storageOf(projectId);
+      const account = await this.store.storageOf(basename(projectId));
       this.applied = true;
       if (account && !account.ofLab && (account.limitBytes ?? 0) <= this.config.accountBytes) this.guests.add(projectId);
       else this.guests.delete(projectId);
@@ -193,11 +195,11 @@ export class Storage {
   }
 
   private folderOf(projectId: string): string {
-    return join(this.config.dataDir, 'projects', projectId);
+    return join(this.config.dataDir, projectId.startsWith('templates/') ? projectId : join('projects', projectId));
   }
 
-  private foldersOf({ projectIds }: AccountStorage): string[] {
-    return projectIds.map((id) => this.folderOf(id));
+  private foldersOf({ ownerId, projectIds }: AccountStorage): string[] {
+    return [...projectIds, templatesOf(ownerId)].map((id) => this.folderOf(id));
   }
 
   private async sizeOf(folders: string[]): Promise<number> {

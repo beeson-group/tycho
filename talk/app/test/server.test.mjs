@@ -618,6 +618,9 @@ test('the limit of an account is stored only after its talks are measured', asyn
   assert.ok(account.limitBytes >= 6 * MB);
   await storage.take('talk', MB);
   await assert.rejects(storage.take('talk', 4 * MB), { status: 413 });
+  mkdirSync(join(dataDir, 'templates', 'owner'), { recursive: true });
+  writeFileSync(join(dataDir, 'templates', 'owner', 'video.mp4'), Buffer.alloc(5 * MB));
+  await assert.rejects(started().take('talk', 1), { status: 413 });
 });
 
 test('a stranger with a talk of their own reaches no talk of somebody else, and no answer names a path of the server', async (t) => {
@@ -697,15 +700,17 @@ test('a stranger with a talk of their own reaches no talk of somebody else, and 
 
   const deck = (size, media = '') => `<section>${media}${'a'.repeat(size)}</section>`;
   const image = `<img src="data:image/png;base64,${'A'.repeat(2_500_000)}">`;
-  for (const [html, guest] of [[deck(1_900_000, image), 200], [deck(2_100_000), 507], [deck(10, image.repeat(4)), 507], ['<section></section>\n'.repeat(1100), 507]]) {
+  for (const [html, guest] of [[deck(1_900_000, image), 200], [deck(2_100_000), 507], [deck(10, image.repeat(4)), 507], [`<body data-paper="36in 48in">${'<section></section>\n'.repeat(1100)}`, 507]]) {
     for (const [id, { cookie }, status] of [[own.id, stranger, guest], [theirs.id, owner, 200]]) {
       const answer = await put(base, `/api/projects/${id}/files/index.html`, cookie, html);
       assert.deepEqual([answer.status, (await answer.json()).error], [status, status === 507 ? 'Storage Full' : undefined]);
     }
   }
   await shareAccepted(base, owner.cookie, theirs.id, 'mallory', stranger.cookie, 'viewer');
-  const copy = await jsonReq(base, `/api/projects/${theirs.id}/duplicate`, { method: 'POST', cookie: stranger.cookie, body: {} });
-  assert.deepEqual([copy.status, copy.data.error], [507, 'Storage Full']);
+  for (const route of ['duplicate', 'template']) {
+    const copy = await jsonReq(base, `/api/projects/${theirs.id}/${route}`, { method: 'POST', cookie: stranger.cookie, body: {} });
+    assert.deepEqual([copy.status, copy.data.error], [507, 'Storage Full'], route);
+  }
 
   running.store.listMembers = async () => readFileSync(join(dataDir, 'missing', 'members.json'), 'utf8');
   const failed = await jsonReq(base, `/api/projects/${own.id}/shares`, { cookie: stranger.cookie });
@@ -1068,7 +1073,7 @@ test('a new file outside the layout is refused, while a file of a project not mo
   });
 });
 
-test('a new project and a copy of one have the five folders, and the demo copies the files its deck loads from the layout', (t) => {
+test('a new project and a copy of one have the five folders, and the demo copies the files its deck loads from the layout', async (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'slides-layout-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const repoRoot = join(root, 'talk');
@@ -1144,7 +1149,7 @@ test('a new project and a copy of one have the five folders, and the demo copies
   }
 
   rmSync(join(root, 'demo', 'videos'), { recursive: true });
-  duplicateProjectFolder(join(root, 'demo'), join(root, 'copy'), { title: 'Copy', kind: 'talk', themeVersion: '0.0.0' });
+  await duplicateProjectFolder(join(root, 'demo'), join(root, 'copy'), { title: 'Copy', kind: 'talk', themeVersion: '0.0.0' });
   assert.deepEqual(folders(join(root, 'copy')), five);
 });
 

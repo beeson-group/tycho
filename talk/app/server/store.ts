@@ -160,7 +160,7 @@ export interface AppStore {
   touchCliToken(tokenHash: string): Promise<void>;
   signOut(tokenHash: string): Promise<void>;
   setLogo(tokenHash: string, name: 'lockup' | 'logo', choice: string): Promise<void>;
-  storageOf(projectId: string): Promise<AccountStorage | null>;
+  storageOf(projectOrUserId: string): Promise<AccountStorage | null>;
   setStorageLimit(userId: string, limitBytes: number): Promise<void>;
   createCliToken(sessionTokenHash: string, cliTokenHash: string, name: string): Promise<{ id: string }>;
   listCliTokens(tokenHash: string): Promise<CliTokenSummary[]>;
@@ -399,8 +399,8 @@ export class FileStore implements AppStore {
     this.save();
   }
 
-  async storageOf(projectId: string): Promise<AccountStorage | null> {
-    const ownerId = this.state.projects.find((p) => p.id === projectId)?.ownerId;
+  async storageOf(projectOrUserId: string): Promise<AccountStorage | null> {
+    const ownerId = this.state.projects.find((p) => p.id === projectOrUserId)?.ownerId ?? this.state.users.find((u) => u.id === projectOrUserId)?.id;
     if (!ownerId) return null;
     const owner = this.state.users.find((u) => u.id === ownerId);
     return { ownerId, ofLab: !owner || isOfLab(owner), limitBytes: owner?.storageLimitBytes, projectIds: this.ownedOnDisk(ownerId).map((p) => p.id) };
@@ -933,8 +933,8 @@ export class ConvexStore implements AppStore {
     await this.m('auth:setLogo', { tokenHash, name, choice });
   }
 
-  storageOf(projectId: string): Promise<AccountStorage | null> {
-    return this.q('projects:storageOf', { secret: this.secret, projectId });
+  storageOf(projectOrUserId: string): Promise<AccountStorage | null> {
+    return this.q('projects:storageOf', { secret: this.secret, projectOrUserId });
   }
 
   async setStorageLimit(userId: string, limitBytes: number): Promise<void> {

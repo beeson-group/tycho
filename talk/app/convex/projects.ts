@@ -234,10 +234,11 @@ export const setGitBinding = mutation({
 });
 
 export const storageOf = query({
-  args: { secret: v.string(), projectId: v.id('projects') },
+  args: { secret: v.string(), projectOrUserId: v.string() },
   handler: async (ctx, args) => {
     assertInternal(args.secret);
-    const ownerId = (await ctx.db.get(args.projectId))?.ownerId;
+    const projectId = ctx.db.normalizeId('projects', args.projectOrUserId);
+    const ownerId = projectId ? (await ctx.db.get(projectId))?.ownerId : ctx.db.normalizeId('users', args.projectOrUserId);
     if (!ownerId) return null;
     const owner = await ctx.db.get(ownerId);
     const ofLab = owner?.role === 'admin' || owner?.isOrgMember !== false;

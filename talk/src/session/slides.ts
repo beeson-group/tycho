@@ -185,7 +185,7 @@ function bestPairs(a: string[], b: string[], half: boolean, mid: boolean): [numb
 
 const spaced = (x: string) => x.replace(/\s{2,}|[^\S ]/g, ' ').trim();
 const inner = (x: string) => spaced(x.slice(x.indexOf('>') + 1, x.lastIndexOf('<')));
-const words = (x: string) => spaced(x.replace(/<[^>]*>/g, ''));
+const words = (x: string) => x.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
 function core(x: string, y: string, start: number, least: number) {
   if (x.length > y.length) [x, y] = [y, x];

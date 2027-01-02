@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { closeSync, constants, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { lstat, open, readdir } from 'node:fs/promises';
+import { cp, lstat, open, readdir, rm } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { deckFigures, parseFigure } from '../../scripts/figures.mjs';
 import { NO_FOLLOW } from '../../src/edit/disk.ts';
@@ -137,7 +137,7 @@ function placeLogos(targetDir: string, logos: NewLogos): void {
 }
 
 const titleTag = (title: string): string => `<title>${escapeHtml(title.trim() || 'Your Title')}</title>`;
-export const withTitle = (html: string, title: string): string => html.replace(/<title>[\s\S]*?<\/title>/i, () => titleTag(title));
+export const withTitle = (html: string, title: string): string => html.replace(/<title>(?:(?!<title>)[\s\S])*?<\/title>/i, () => titleTag(title));
 
 export function initProjectFolder(
   targetDir: string,
@@ -234,11 +234,11 @@ export function forgetCreatedTree(root: string): void {
 
 const SKIPPED_IN_COPY = new Set(['project.json', 'check', 'slides.pdf', 'slides.pptx']);
 
-export function duplicateProjectFolder(
+export async function duplicateProjectFolder(
   sourceDir: string,
   targetDir: string,
   options: { title: string; kind: ProjectKind; themeVersion: string; deck?: Buffer; checkDeck?: DeckCheck },
-): void {
+): Promise<void> {
   const deck = options.deck ?? readSourceDeck(sourceDir);
   options.checkDeck?.(deck.toString('utf8'));
   mkdirSync(targetDir);
@@ -246,7 +246,7 @@ export function duplicateProjectFolder(
     if (!servedSegment(name) || SKIPPED_IN_COPY.has(name)) continue;
     const from = join(sourceDir, name);
     if (lstatSync(from).isSymbolicLink()) continue;
-    cpSync(from, join(targetDir, name), { recursive: true, filter: (path) => !lstatSync(path).isSymbolicLink() });
+    await cp(from, join(targetDir, name), { recursive: true, filter: (path) => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === false });
   }
   writeFileSync(join(targetDir, 'index.html'), deck);
   makeFolders(targetDir);
@@ -315,7 +315,7 @@ export async function readProjectFile(root: string, relPath: string, maxBytes = 
 
 export const readOnlyNoFollow = constants.O_RDONLY | NO_FOLLOW;
 
-export function deleteProjectFolder(dir: string): void {
+export async function deleteProjectFolder(dir: string): Promise<void> {
   let info;
   try {
     info = lstatSync(dir);
@@ -323,5 +323,5 @@ export function deleteProjectFolder(dir: string): void {
     return;
   }
   if (info.isSymbolicLink() || !info.isDirectory()) throw new ProjectPathError(403, 'the project folder is not a folder of the projects root');
-  rmSync(dir, { recursive: true, force: true });
+  await rm(dir, { recursive: true, force: true });
 }

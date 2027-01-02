@@ -521,8 +521,7 @@ test('pulls refuse links, submodules, and reserved folders, and fetch failures a
   assert.equal((await post(srv, alice.cookie, `/api/admin/projects/${project.id}/reassign`, { newOwnerId: guest.user.id })).status, 200);
   git(peer, 'rm', '-q', '-r', '.session');
   git(peer, 'commit', '-q', '-m', 'Take it back');
-  const deepPath = [...Array.from({ length: 4 }, () => 'd'.repeat(240)), 'file.txt'].join('/');
-  for (const [path, text] of [['index.html', deck.replace('</section>', `${'a'.repeat(2_100_000)}</section>`)], [deepPath, 'deep']]) {
+  for (const [path, text] of [['index.html', deck.replace('</section>', `${'a'.repeat(2_100_000)}</section>`)], ['d'.repeat(300), 'long']]) {
     git(peer, 'update-index', '--add', '--cacheinfo', `100644,${execFileSync('git', ['-C', peer, 'hash-object', '-w', '--stdin'], { encoding: 'utf8', input: text }).trim()},${path}`);
     git(peer, 'commit', '-q', '-m', 'Use up the server');
     git(peer, 'push', '-q', '-f', 'origin', 'main');

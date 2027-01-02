@@ -224,7 +224,7 @@ export class ProjectPool {
       await this.evict(projectId);
       await this.serial(projectId, async () => {
         await this.drained(projectId);
-        deleteProjectFolder(this.projectDir(projectId));
+        await deleteProjectFolder(this.projectDir(projectId));
       });
       this.dropped(projectId);
     } finally {

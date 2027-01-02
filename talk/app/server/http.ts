@@ -66,7 +66,7 @@ import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logo
 import { pictured } from './picture.ts';
 import { ProjectPool } from './pool.ts';
 import { isPosterTemplate, posterPaper, type PosterTemplate } from './posters.ts';
-import { Storage, StorageFull, sizeOnDisk } from './storage.ts';
+import { Storage, StorageFull, sizeOnDisk, templatesOf } from './storage.ts';
 import { OwnTemplates } from './templates.ts';
 import { createStore, isOfLab, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeFingerprint, themeVersionOf, upgradeProjectTheme } from './themes.ts';
@@ -628,7 +628,7 @@ export async function startAppServer(
   async function rollbackCreation(projectId: string, dir: string | null): Promise<void> {
     storage.forget(projectId);
     try {
-      if (dir) deleteProjectFolder(dir);
+      if (dir) await deleteProjectFolder(dir);
     } catch (e) {
       log(`could not remove the folder of ${projectId}: ${(e as Error).message}`);
     }
@@ -926,14 +926,17 @@ export async function startAppServer(
     }
 
     if (path === '/api/templates' && method === 'GET') {
-      writeJson(res, 200, { templates: ownTemplates.list(auth.user.id) });
+      writeJson(res, 200, { templates: await ownTemplates.list(auth.user.id) });
       return;
     }
 
     const ownTemplate = /^\/api\/templates\/(\w+)$/.exec(path);
     if (ownTemplate && method === 'DELETE') {
-      const removed = ownTemplates.remove(auth.user.id, ownTemplate[1]);
-      if (removed) thumbs.remove(`poster-${ownTemplate[1]}`);
+      const removed = await ownTemplates.remove(auth.user.id, ownTemplate[1]);
+      if (removed) {
+        thumbs.remove(`poster-${ownTemplate[1]}`);
+        storage.changed(templatesOf(auth.user.id));
+      }
       writeJson(res, removed ? 200 : 404, removed ? { ok: true } : { error: 'not found' });
       return;
     }
@@ -989,11 +992,11 @@ export async function startAppServer(
         let dir: string | null = null;
         try {
           const logos = await withFileLock(`logos of ${auth.user.id}`, async () => logoFiles.forNewTalk((await store.whoami(auth.tokenHash)) ?? auth.user));
-          await storage.take(project.id, NEW_TALK_BYTES);
+          await storage.take(project.id, own ? await projectSizeBytes(own) : NEW_TALK_BYTES);
           dir = pool.projectDir(project.id);
           if (own) {
             const deck = Buffer.from(withPaper(withTitle(readFileSync(join(own, 'index.html'), 'utf8'), title), paper!), 'utf8');
-            duplicateProjectFolder(own, dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, deck });
+            await duplicateProjectFolder(own, dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, deck });
           } else initProjectFolder(dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, template, poster, repoRoot: config.repoRoot, logos });
         } catch (e) {
           log(`could not create the folder of ${project.id}: ${(e as Error).message}`);
@@ -1094,7 +1097,7 @@ export async function startAppServer(
               await storage.take(copy.id, await projectSizeBytes(dir));
               copyDir = pool.projectDir(copy.id);
               const deck = source ? Buffer.from(`${source.disk.bom ? '\ufeff' : ''}${source.authority.text}`, 'utf8') : undefined;
-              duplicateProjectFolder(dir, copyDir, { title: copy.title, kind: copy.kind, themeVersion: copy.themeVersion, deck, checkDeck: await storage.deckCheck(copy.id) });
+              await duplicateProjectFolder(dir, copyDir, { title: copy.title, kind: copy.kind, themeVersion: copy.themeVersion, deck, checkDeck: await storage.deckCheck(copy.id) });
             } catch (e) {
               log(`could not duplicate ${project.id}: ${(e as Error).message}`);
               await rollbackCreation(copy.id, copyDir && (e as NodeJS.ErrnoException).code !== 'EEXIST' ? copyDir : null);
@@ -1120,9 +1123,14 @@ export async function startAppServer(
           async ({ project: { title, themeVersion } }, source) => {
             const deck = source ? Buffer.from(`${source.disk.bom ? '\ufeff' : ''}${source.authority.text}`, 'utf8') : undefined;
             if (!paperIn(deck?.toString('utf8') ?? readFileSync(join(dir, 'index.html'), 'utf8'))) return writeJson(res, 400, { error: 'only a poster with a paper size can be a template' });
+            const mine = templatesOf(auth.user.id);
             try {
-              writeJson(res, 201, { id: ownTemplates.save(auth.user.id, dir, { name: title, themeVersion, deck }) });
+              await storage.take(mine, await projectSizeBytes(dir));
+              const id = await ownTemplates.save(auth.user.id, dir, { name: title, themeVersion, deck, checkDeck: await storage.deckCheck(mine) });
+              storage.changed(mine);
+              writeJson(res, 201, { id });
             } catch (e) {
+              if (e instanceof StorageFull) throw e;
               log(`could not save ${project.id} as a template: ${(e as Error).message}`);
               writeJson(res, 500, { error: 'That did not work' });
             }

@@ -325,17 +325,17 @@ export class DeviceSync {
     const rows = this.synced.rows();
     const there = new Map(infos.map((info) => [info.id, info]));
     const known = new Set([...rows.values()].map(({ id }) => id));
-    const jobs: { key: string; time: number; work: () => Promise<void> }[] = [];
+    const jobs: { key: string; time: number; here: boolean; work: () => Promise<void> }[] = [];
     for (const { id, updatedAt } of records.values()) {
       const row = rows.get(id);
-      if (!row || row.account === account.id) jobs.push({ key: id, time: updatedAt, work: () => this.keep(id, row && there.get(row.id)) });
+      if (!row || row.account === account.id) jobs.push({ key: id, time: updatedAt, here: true, work: () => this.keep(id, row && there.get(row.id)) });
     }
     const fresh = infos.filter(({ id, time }) => !known.has(id) && this.notReady.get(id) !== time);
     const before = this.arriving;
     this.fresh = new Set(fresh.map(({ id }) => id).filter((id) => !this.later.has(id)));
     if (before !== this.arriving) this.options.onNews();
-    for (const info of fresh) jobs.push({ key: info.id, time: info.time, work: () => this.arrive(info) });
-    for (const { key, work } of jobs.sort((a, b) => b.time - a.time)) await this.attempt(key, work);
+    for (const info of fresh) jobs.push({ key: info.id, time: info.time, here: false, work: () => this.arrive(info) });
+    for (const { key, work } of jobs.sort((a, b) => Number(a.here) - Number(b.here) || b.time - a.time)) await this.attempt(key, work);
     for (const id of [...this.large]) await this.attempt(id, () => this.pull(id, undefined, true));
   }
 

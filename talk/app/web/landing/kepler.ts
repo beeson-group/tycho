@@ -224,6 +224,10 @@ export class Orbit {
     this.redraw();
   }
 
+  async prepare(unit: number) {
+    for (const body of new Set([this.body, this.swapped < 1 ? this.was : this.body])) await this.globes[body].prepare(this.across(unit), this.heading, this.tilt);
+  }
+
   redraw() {
     this.dirty = true;
     this.wake();
@@ -403,7 +407,11 @@ export class Orbit {
   }
 
   private get size() {
-    return Math.round(2 * RADIUS * this.center.unit * this.dpr);
+    return this.across(this.center.unit);
+  }
+
+  private across(unit: number) {
+    return Math.round(2 * RADIUS * unit * this.dpr);
   }
 
   private get pose(): Pose {

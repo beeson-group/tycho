@@ -3,6 +3,7 @@ import type { Turn } from './turn.ts';
 import { spacecraft, type Vector } from './spacecraft.ts';
 
 export type Point = [number, number];
+type Pose = readonly [number, number, number, number];
 type Area = { center: number; color: string; label: HTMLElement; home: Point };
 export type Place = { x: number; y: number; unit: number };
 export type View = { heading: number; tilt: number; near: number };
@@ -141,6 +142,11 @@ export class Orbit {
     return this.e;
   }
 
+  set eccentricity(e: number) {
+    this.e = clamp(e || 0, 0, 0.75);
+    this.redraw();
+  }
+
   get solid() {
     return this.host.dataset.view === '3d';
   }
@@ -195,7 +201,7 @@ export class Orbit {
       this.body = body;
       this.swapped = 0;
     }
-    this.e = clamp(Number(eccentricity) || 0, 0, 0.75);
+    this.eccentricity = Number(eccentricity);
     this.areas = [...this.host.querySelectorAll<HTMLElement>('i')].map((label, i) => ({
       center: CENTERS[i % CENTERS.length],
       color: label.className,
@@ -284,9 +290,8 @@ export class Orbit {
   }
 
   frame(dt: number, dark: boolean): boolean {
-    if (dark !== this.dark) this.dirty = true;
+    if (dark !== this.dark || !this.tones.ink) this.ink();
     this.dark = dark;
-    if (this.dirty) this.ink();
     if (!this.seen) return false;
     const goal = this.solid ? 1 : 0,
       tipping = this.tipped !== goal,
@@ -339,7 +344,7 @@ export class Orbit {
         this.phase = M;
       }
     }
-    if (from !== this.phase) this.redraw();
+    if (from !== this.phase) this.fly();
   }
 
   distance(x: number, y: number) {
@@ -376,6 +381,7 @@ export class Orbit {
   private ink() {
     const style = getComputedStyle(this.host);
     for (const name of ['violet', 'orange', 'ink']) this.tones[name] = style.getPropertyValue(`--${name}`).trim();
+    this.dirty = true;
   }
 
   private color(name: string) {
@@ -394,22 +400,23 @@ export class Orbit {
     return Math.round(2 * RADIUS * this.center.unit * this.dpr);
   }
 
-  private project(u: number, v: number): [number, number, number] {
-    const { heading, tilt } = this,
-      along = u + AXIS * this.e,
-      x = along * cos(heading) - v * sin(heading),
-      y = along * sin(heading) + v * cos(heading),
-      near = FAR / (FAR - y * sin(tilt));
-    return [x * near, y * cos(tilt) * near, near];
+  private get pose(): Pose {
+    const { heading, tilt } = this;
+    return [cos(heading), sin(heading), cos(tilt), sin(tilt)];
   }
 
-  private line(points: Point[], close = false) {
+  private project(u: number, v: number, [ch, sh, ct, st] = this.pose): [number, number, number] {
+    const along = u + AXIS * this.e,
+      x = along * ch - v * sh,
+      y = along * sh + v * ch,
+      near = FAR / (FAR - y * st);
+    return [x * near, y * ct * near, near];
+  }
+
+  private line(points: Vector[], close = false) {
     const { c } = this;
     c.beginPath();
-    for (const point of points) {
-      const [x, y] = this.project(...point);
-      c.lineTo(x, y);
-    }
+    for (const [x, y] of points) c.lineTo(x, y);
     if (close) c.closePath();
   }
 
@@ -423,49 +430,55 @@ export class Orbit {
     c.globalAlpha = before;
   }
 
-  private plane() {
-    const { c, e } = this,
-      ink = this.tones.ink,
-      sweep = ease(this.fan) * (1 - ease(this.shut));
-    c.setLineDash([3, 7]);
-    this.line([
-      [-AXIS * (1 + e), 0],
-      [AXIS * (1 - e), 0],
-    ]);
-    this.stroke(ink, 1, 0.65);
-    c.setLineDash([]);
-    this.line(
-      Array.from({ length: 240 }, (_, i) => {
+  private shape() {
+    const { e, pose } = this,
+      sweep = ease(this.fan) * (1 - ease(this.shut)),
+      at = ([u, v]: Point) => this.project(u, v, pose),
+      series = (length: number, point: (i: number) => Point) => Array.from({ length }, (_, i) => at(point(i)));
+    return {
+      axis: [at([-AXIS * (1 + e), 0]), at([AXIS * (1 - e), 0])],
+      rim: series(240, (i) => {
         const E = (i * tau) / 240;
         return [AXIS * (cos(E) - e), AXIS * Math.sqrt(1 - e * e) * sin(E)];
       }),
-      true,
-    );
+      ticks: series(48, (i) => kepler((i * tau) / 48, e)),
+      focus: at([0, 0]),
+      fans: (sweep ? this.areas : []).map(({ center, color }) => ({
+        tone: this.color(color),
+        edge: series(81, (i) => kepler(center - RANGE + (2 * RANGE * sweep * i) / 80, e)),
+        rays: series(Math.ceil(74 * sweep) - 1, (i) => kepler(center - RANGE + ((i + 1) * RANGE) / 37, e)),
+      })),
+    };
+  }
+
+  private plane({ axis, rim, ticks, focus, fans }: ReturnType<Orbit['shape']>) {
+    const { c } = this,
+      { ink } = this.tones;
+    c.setLineDash([3, 7]);
+    this.line(axis);
+    this.stroke(ink, 1, 0.65);
+    c.setLineDash([]);
+    this.line(rim, true);
     this.stroke(ink, 1.6);
-    if (sweep)
-      for (const { center, color } of this.areas) {
-        const tone = this.color(color),
-          from = center - RANGE,
-          reach = 2 * RANGE * sweep;
-        this.line([[0, 0], ...Array.from({ length: 81 }, (_, i) => kepler(from + (reach * i) / 80, e))], true);
-        c.save();
-        c.globalAlpha *= 0.2;
-        c.fillStyle = tone;
-        c.fill();
-        c.restore();
-        this.stroke(tone, 1.6);
-        for (let i = 1; i < 74 * sweep; i++) {
-          this.line([[0, 0], kepler(from + (i * RANGE) / 37, e)]);
-          this.stroke(tone, 0.65, 0.6);
-        }
+    for (const { tone, edge, rays } of fans) {
+      this.line([focus, ...edge], true);
+      c.save();
+      c.globalAlpha *= 0.2;
+      c.fillStyle = tone;
+      c.fill();
+      c.restore();
+      this.stroke(tone, 1.6);
+      for (const ray of rays) {
+        this.line([focus, ray]);
+        this.stroke(tone, 0.65, 0.6);
       }
+    }
     c.fillStyle = ink;
-    for (let i = 0; i < 48; i++) {
-      const [x, y, near] = this.project(...kepler((i * tau) / 48, e));
+    ticks.forEach(([x, y, near], i) => {
       c.beginPath();
       c.arc(x, y, (i % 6 ? 1.8 : 3.5) * near, 0, tau);
       c.fill();
-    }
+    });
   }
 
   private draw() {
@@ -473,11 +486,12 @@ export class Orbit {
     const { c, dpr, center } = this,
       scale = center.unit * dpr,
       [fx, fy, near] = this.project(0, 0),
-      radius = this.girth * near;
+      radius = this.girth * near,
+      shape = this.shape();
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, this.diagram.width, this.diagram.height);
     c.setTransform(scale, 0, 0, scale, center.x * dpr, center.y * dpr);
-    this.plane();
+    this.plane(shape);
     c.imageSmoothingQuality = 'high';
     if (this.bare) {
       c.globalCompositeOperation = 'destination-out';
@@ -507,7 +521,7 @@ export class Orbit {
         c.lineTo(x, y);
       }
       c.clip();
-      this.plane();
+      this.plane(shape);
       c.restore();
     }
     for (const area of this.areas) {
@@ -541,9 +555,9 @@ export class Orbit {
   private fly() {
     this.craft.style.opacity = String(this.shown);
     if (this.gone) return;
-    const { m, dpr, center: at } = this,
+    const { m, dpr, center: at, pose } = this,
       size = Math.ceil(2 * REACH * at.unit * dpr),
-      [u, v, near] = this.project(...this.path(0)),
+      [u, v, near] = this.project(...this.path(0), pose),
       left = Math.round((at.x + u * at.unit) * dpr - size / 2),
       top = Math.round((at.y + v * at.unit) * dpr - size / 2),
       scale = at.unit * dpr,
@@ -558,7 +572,7 @@ export class Orbit {
     m.setTransform(scale, 0, 0, scale, at.x * dpr - left, at.y * dpr - top);
     m.lineCap = 'round';
     m.strokeStyle = orange;
-    const trail = Array.from({ length: 31 }, (_, i) => this.project(...this.path(0.0045 * i)));
+    const trail = Array.from({ length: 31 }, (_, i) => this.project(...this.path(0.0045 * i), pose));
     for (let i = 30; i > 0; i--) {
       m.globalAlpha = (1 - i / 31) ** 1.5;
       m.lineWidth = 3.4 * (1 - i / 40);

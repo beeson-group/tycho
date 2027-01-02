@@ -12,6 +12,12 @@ const SKINS: Record<Body, Skin> = {
 const SUN = [-0.745, 0.35, 0.568];
 const EAST = [Math.cos(0.22), Math.sin(0.22)];
 
+function blend(from: Uint8ClampedArray, a: number, b: number, low: number, fx: number, fy: number) {
+  const top = from[a] + (from[b] - from[a]) * fx,
+    bottom = from[a + low] + (from[b + low] - from[a + low]) * fx;
+  return (top + (bottom - top) * fy) | 0;
+}
+
 export class Globe {
   readonly canvas = document.createElement('canvas');
   version = 0;
@@ -99,30 +105,31 @@ export class Globe {
       turn = this.facing(heading, tilt),
       { data: from, width: w, height: h } = this.map!,
       { data: to } = this.frame!,
-      [red, green, blue] = skin.limb;
+      [red, green, blue] = skin.limb,
+      [ex, ey, ez, nx, ny, nz, px, py, pz] = turn,
+      low = 4 * w,
+      last = h - 1.001,
+      wide = w / (2 * Math.PI),
+      tall = h / Math.PI;
     for (let k = 0; k < dots.length; k += 7) {
-      const at = dots[k],
+      const at = dots[k] | 0,
         x = dots[k + 1],
         y = dots[k + 2],
         z = dots[k + 3],
         light = dots[k + 4] * skin.gain,
         haze = dots[k + 5],
-        north = turn[3] * x + turn[4] * y + turn[5] * z,
-        lon = Math.atan2(turn[0] * x + turn[1] * y + turn[2] * z, turn[6] * x + turn[7] * y + turn[8] * z),
-        px = ((lon / (2 * Math.PI) + 1.5) % 1) * w - 0.5,
-        py = Math.min(h - 1.001, Math.max(0, (0.5 - Math.asin(Math.max(-1, Math.min(1, north))) / Math.PI) * h - 0.5)),
-        x0 = Math.floor(px),
-        y0 = Math.floor(py),
-        fx = px - x0,
-        fy = py - y0,
-        a = 4 * (y0 * w + ((x0 + w) % w)),
-        b = 4 * (y0 * w + ((x0 + 1) % w)),
-        low = 4 * w;
-      for (let j = 0; j < 3; j++) {
-        const top = from[a + j] + (from[b + j] - from[a + j]) * fx,
-          bottom = from[a + low + j] + (from[b + low + j] - from[a + low + j]) * fx;
-        to[at + j] = tone[(top + (bottom - top) * fy) | 0] * light + haze * (j ? (j === 1 ? green : blue) : red);
-      }
+        north = Math.max(-1, Math.min(1, nx * x + ny * y + nz * z)),
+        across = Math.atan2(ex * x + ey * y + ez * z, px * x + py * y + pz * z) * wide + 0.5 * w + 0.5,
+        down = Math.min(last, Math.max(0, 0.5 * h - 0.5 - Math.asin(north) * tall)),
+        right = across | 0,
+        row = (down | 0) * w,
+        a = 4 * (row + (right || w) - 1),
+        b = 4 * (row + (right === w ? 0 : right)),
+        fx = across - right,
+        fy = down - (down | 0);
+      to[at] = tone[blend(from, a, b, low, fx, fy)] * light + haze * red;
+      to[at + 1] = tone[blend(from, a + 1, b + 1, low, fx, fy)] * light + haze * green;
+      to[at + 2] = tone[blend(from, a + 2, b + 2, low, fx, fy)] * light + haze * blue;
       to[at + 3] = dots[k + 6];
     }
     this.pen.putImageData(this.frame!, 0, 0);

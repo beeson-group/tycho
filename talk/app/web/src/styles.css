@@ -1136,6 +1136,12 @@ textarea.field {
   position: relative;
 }
 
+.menu [role="menuitemcheckbox"]:not(.choice) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .menu [role="menuitemcheckbox"][aria-checked="true"]::before {
   content: "✓";
   position: absolute;

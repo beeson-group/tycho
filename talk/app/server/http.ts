@@ -43,6 +43,7 @@ import {
   deleteProjectFile,
   deleteProjectSubfolder,
   duplicateProjectFolder,
+  withTitle,
   editablePath,
   initProjectFolder,
   listProjectFiles,
@@ -864,7 +865,7 @@ export async function startAppServer(
       }
       const root = own ?? templateDir(name as PosterTemplate | 'demo');
       const themeVersion = (own && readProjectMeta(own)?.themeVersion) || config.currentThemeVersion;
-      const talk = { id: own ? `template-${name}` : basename(root), root, themeVersion, theme: await themeOf(themeVersion), poster: name !== 'demo' };
+      const talk = { id: own ? `poster-${name}` : basename(root), root, themeVersion, theme: await themeOf(themeVersion), poster: name !== 'demo' };
       writeThumb(req, res, url, thumbs.coverPicture(talk, modeOf(url), ''));
       return;
     }
@@ -877,7 +878,7 @@ export async function startAppServer(
     const ownTemplate = /^\/api\/templates\/(\w+)$/.exec(path);
     if (ownTemplate && method === 'DELETE') {
       const removed = ownTemplates.remove(auth.user.id, ownTemplate[1]);
-      if (removed) thumbs.remove(`template-${ownTemplate[1]}`);
+      if (removed) thumbs.remove(`poster-${ownTemplate[1]}`);
       writeJson(res, removed ? 200 : 404, removed ? { ok: true } : { error: 'not found' });
       return;
     }
@@ -935,7 +936,7 @@ export async function startAppServer(
           const logos = await withFileLock(`logos of ${auth.user.id}`, async () => logoFiles.forNewTalk((await store.whoami(auth.tokenHash)) ?? auth.user));
           dir = pool.projectDir(project.id);
           if (own) {
-            const deck = Buffer.from(withPaper(readFileSync(join(own, 'index.html'), 'utf8'), paper!), 'utf8');
+            const deck = Buffer.from(withPaper(withTitle(readFileSync(join(own, 'index.html'), 'utf8'), title), paper!), 'utf8');
             duplicateProjectFolder(own, dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, deck });
           } else initProjectFolder(dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, template, poster, repoRoot: config.repoRoot, logos });
         } catch (e) {
@@ -1060,7 +1061,12 @@ export async function startAppServer(
           async ({ project: { title, themeVersion } }, source) => {
             const deck = source ? Buffer.from(`${source.disk.bom ? '\ufeff' : ''}${source.authority.text}`, 'utf8') : undefined;
             if (!paperIn(deck?.toString('utf8') ?? readFileSync(join(dir, 'index.html'), 'utf8'))) return writeJson(res, 400, { error: 'only a poster with a paper size can be a template' });
-            writeJson(res, 201, { id: ownTemplates.save(auth.user.id, dir, { name: title, themeVersion, deck }) });
+            try {
+              writeJson(res, 201, { id: ownTemplates.save(auth.user.id, dir, { name: title, themeVersion, deck }) });
+            } catch (e) {
+              log(`could not save ${project.id} as a template: ${(e as Error).message}`);
+              writeJson(res, 500, { error: 'That did not work' });
+            }
           },
           [404, 'project not found'],
         );

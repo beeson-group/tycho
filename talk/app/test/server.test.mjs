@@ -1882,9 +1882,9 @@ test('the template of a person is listed, shown, used, and deleted only by this 
   assert.deepEqual((await ask(bob, 'templates')).data.templates, []);
   assert.equal((await ask(bob, `template/${id}/thumb`)).status, 404);
   assert.equal((await ask(bob, `templates/${id}`, 'DELETE')).status, 404);
-  const made = { ...poster, template: id, paper: '48in 36in' };
+  const made = { ...poster, title: 'New', template: id, paper: '48in 36in' };
   assert.doesNotMatch(deckOf(await ask(bob, 'projects', 'POST', made)), /Effective potential/);
-  assert.equal(deckOf(await ask(alice, 'projects', 'POST', made)), deckOf(source).replace('36in 48in', '48in 36in'));
+  assert.equal(deckOf(await ask(alice, 'projects', 'POST', made)), deckOf(source).replace('36in 48in', '48in 36in').replace('<title>Own</title>', '<title>New</title>'));
   assert.equal((await ask(alice, `templates/${id}`, 'DELETE')).status, 200);
   assert.deepEqual((await ask(alice, 'templates')).data.templates, []);
 });

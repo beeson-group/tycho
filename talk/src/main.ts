@@ -72,6 +72,24 @@ const nearFirst = (slide: HTMLElement): HTMLElement[] => {
   return [...slides.slice(at), ...slides.slice(0, at).reverse()];
 };
 
+type AnimatePair = { from: HTMLElement; to: HTMLElement; options?: { scale?: boolean; styles?: (string | { property: string })[] } };
+type AnimateHost = { getAutoAnimatePairs(from: HTMLElement, to: HTMLElement): AnimatePair[]; Reveal: Deck };
+
+const TEXT_BLOCKS = 'h1, h2, h3, h4, h5, h6, p, li, ul, ol, dl, blockquote, .foot';
+
+function matchAutoAnimate(this: AnimateHost, from: HTMLElement, to: HTMLElement): AnimatePair[] {
+  const seen = new Set<HTMLElement>();
+  const unique = this.getAutoAnimatePairs(from, to).filter((pair) => (seen.has(pair.to) ? false : (seen.add(pair.to), true)));
+  const pairs = unique.filter(
+    (pair) => pair.to.hasAttribute('data-id') || !unique.some((outer) => outer.to !== pair.to && outer.to.tagName !== 'PRE' && outer.to.contains(pair.to)),
+  );
+  const styles = this.Reveal.getConfig().autoAnimateStyles ?? DEFAULTS.autoAnimateStyles ?? [];
+  for (const pair of pairs) {
+    if (pair.from.matches(TEXT_BLOCKS)) pair.options = { ...pair.options, scale: false, styles: [...(pair.options?.styles ?? styles), 'width'] };
+  }
+  return pairs;
+}
+
 const DEFAULTS: RevealOptions = {
   width: 1920,
   height: 1080,
@@ -84,6 +102,7 @@ const DEFAULTS: RevealOptions = {
   autoAnimateDuration: 0.5,
   autoAnimateEasing: 'ease-out',
   autoAnimateUnmatched: true,
+  autoAnimateMatcher: matchAutoAnimate,
   autoAnimateStyles: ['opacity', 'color', 'background-color', 'padding', 'font-size', 'line-height', 'letter-spacing', 'border-width', 'border-color', 'border-radius', 'outline', 'outline-offset', 'translate', 'rotate'],
   progress: true,
   slideNumber: (slide: HTMLElement) => numberOf(slide, window.Reveal.getSlides()),

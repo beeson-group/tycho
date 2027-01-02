@@ -225,7 +225,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`Magic Move writes data-auto-animate on both slides and the same data-id on the heading and the figure on ${platform}`, async () => {
+  if (platform === 'other') test(`Magic Move writes data-auto-animate and shared data-id on heading, text, list, and figure on ${platform}`, async () => {
     const page = await reviewPage(platform, 3);
     const count = await page.evaluate(`document.querySelectorAll('.reveal .slides > section').length`);
     await exec(page, 'slide.magicMove');
@@ -236,8 +236,12 @@ for (const platform of PLATFORMS) {
     const occurrences = (s) => text.split(s).length - 1;
     const heading = '<h2 data-id="magic-1">Math, an ordered list, and a zone</h2>';
     assert.equal(occurrences(`<section data-auto-animate>\n  ${heading}`), 2);
-    assert.equal(occurrences('<figure class="figure-box fragment" data-fragment-index="2" data-id="magic-3">'), 2);
-    assert.equal(occurrences('data-id="magic-2"'), 2);
+    assert.equal(occurrences('<p data-id="magic-2">The lead-in of a display</p>'), 2);
+    assert.equal(occurrences('data-id="magic-3"'), 2);
+    assert.equal(occurrences('data-id="magic-4"'), 2);
+    assert.equal(occurrences('<ol data-id="magic-5">'), 2);
+    assert.equal(occurrences('<figure class="figure-box fragment" data-fragment-index="2" data-id="magic-6">'), 2);
+    assert.doesNotMatch(text, /<li[^>]*data-id=/);
     assert.equal(await page.evaluate(`window.BeesonEditor.state('slide.transition.magic').checked`), false, 'the check is not on the copy');
     await page.evaluate('Reveal.slide(3)');
     await frames(page);

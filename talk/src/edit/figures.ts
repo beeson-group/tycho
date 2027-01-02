@@ -7,6 +7,7 @@ import { ROLE_FOLDERS } from '../layout.mjs';
 import type { FigureAnswer, FigureError, FigureJob, FigureState } from '../session/protocol.ts';
 import { renameRetried, signature } from './disk.ts';
 import type { FigureOffers } from './figure-offers.ts';
+import { reasonOf } from './http.ts';
 
 const STABLE = 300;
 const COARSEST_MTIME_TICK = 2000;
@@ -17,7 +18,7 @@ const READ = [TIKZ, ROLE_FOLDERS.table];
 export type Box = { width: number | null; height: number | null };
 type Output = { hash: string; inputs?: string[] };
 type Compiled = { figure: Output; text: string } | { errors: FigureError[]; inputs?: string[]; hash?: string; untried?: true };
-type Compile = (args: { dir: string; name: string; source: string; box: Box; tools: Tools; signal: AbortSignal; isolated: boolean; locked: boolean; session: boolean; engine?: (job: FigureJob) => Promise<FigureAnswer | null> }) => Promise<Compiled>;
+type Compile = (args: { dir: string; name: string; source: string; box: Box; tools: Tools; signal: AbortSignal; isolated: boolean; locked: boolean; session: boolean; turn?: FigureOptions['turn']; engine?: (job: FigureJob) => Promise<FigureAnswer | null> }) => Promise<Compiled>;
 type Tools = { latex: string | null; dvisvgm: string | null };
 export type PreviewAnswer = { figure: Output } | { errors: FigureError[] } | { superseded: true };
 type Preview = { name: string; source: string; box: Box; locked: boolean; done: (answer: PreviewAnswer) => void };
@@ -31,6 +32,8 @@ export type FigureOptions = {
   tools?: Tools;
   isolated?: boolean;
   offers?: FigureOffers;
+  room?: (bytes: number) => Promise<void>;
+  turn?: <T>(work: () => Promise<T>) => Promise<T>;
 };
 
 export class FigureWatcher {
@@ -45,6 +48,8 @@ export class FigureWatcher {
   private tools: Tools;
   private isolated: boolean;
   private offers: FigureOffers | null;
+  private room: FigureOptions['room'];
+  private turn: FigureOptions['turn'];
   private readonly native: FigureState['compiler'];
   private known: FigureState['compiler'];
   private watched = new Map<string, string>();
@@ -76,6 +81,8 @@ export class FigureWatcher {
     this.tools = options.tools ?? findTools();
     this.isolated = options.isolated === true;
     this.offers = options.offers ?? null;
+    this.room = options.room;
+    this.turn = options.turn;
     this.native = !(this.tools.latex && this.tools.dvisvgm) ? 'missing' : this.isolated && !options.compile && !canConfine() ? 'unsupported' : 'found';
     this.known = this.compiler;
     this.evaluate();
@@ -250,7 +257,7 @@ export class FigureWatcher {
         const [client, preview] = waiting.find(([, { locked }]) => !locked) ?? waiting[0] ?? [];
         if (preview) {
           this.previews.delete(client!);
-          const out = await this.compileOne(client!, preview).catch((e) => ({ errors: [{ file: null, line: null, message: (e as Error).message }] }));
+          const out = await this.compileOne(client!, preview).catch((e) => ({ errors: [{ file: null, line: null, message: reasonOf(e) }] }));
           preview.done(out === null ? { superseded: true } : 'errors' in out ? { errors: out.errors } : { figure: out.figure });
           if (!preview.locked) continue;
         }
@@ -274,7 +281,7 @@ export class FigureWatcher {
     const controller = new AbortController();
     this.running = { controller, client };
     try {
-      const out = await this.compile({ dir: this.dir, name, source, box, tools: this.tools, signal: controller.signal, isolated: this.isolated, locked, session: true, ...(this.offers && { engine: (job: FigureJob) => this.offers!.run(job, client, controller.signal) }) });
+      const out = await this.compile({ dir: this.dir, name, source, box, tools: this.tools, signal: controller.signal, isolated: this.isolated, locked, session: true, turn: this.turn, ...(this.offers && { engine: (job: FigureJob) => this.offers!.run(job, client, controller.signal) }) });
       return controller.signal.aborted ? null : out;
     } finally {
       this.running = null;
@@ -307,13 +314,14 @@ export class FigureWatcher {
     const tmp = join(folder ?? this.dir, `.${name}.js.${randomBytes(6).toString('hex')}.tmp`);
     try {
       if (folder === null) throw new Error(`${TIKZ} is a link out of the talk folder`);
+      await this.room?.(Buffer.byteLength(out.text) - (statOf(file)?.size ?? 0));
       await writeFile(tmp, out.text);
       await renameRetried(tmp, file);
       delete this.errors[name];
       this.log(`${figure.file}: compiled`);
     } catch (e) {
       await unlink(tmp).catch(() => {});
-      this.errors[name] = [{ file: figure.file!, line: null, message: `could not write ${figure.file}: ${(e as Error).message}` }];
+      this.errors[name] = [{ file: figure.file!, line: null, message: `could not write ${figure.file}: ${reasonOf(e)}` }];
       this.log(`could not write ${file}: ${(e as Error).message}`);
     }
   }

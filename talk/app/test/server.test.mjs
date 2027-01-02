@@ -603,6 +603,86 @@ test('a viewer comments, a disabled user loses polls and CLI tokens, a CLI token
   assert.equal((await jsonReq(base, '/api/auth/me', { cookie: renamed.cookie })).data.user.login, 'alice-renamed');
 });
 
+test('a stranger with a talk of their own reaches no talk of somebody else, and no answer names a path of the server', async (t) => {
+  const { running, dataDir } = await bootServer(t, { deckPort: 0 });
+  const base = running.url;
+  const admin = await signIn(base, 'ryne');
+  const owner = await signIn(base, 'claudio');
+  const invite = (await jsonReq(base, '/api/admin/invites', { method: 'POST', cookie: admin.cookie, body: { maxUses: 1 } })).data.token;
+  const stranger = await signIn(base, 'mallory', { isOrgMember: false, inviteToken: invite });
+  const make = async ({ cookie }, title) => (await jsonReq(base, '/api/projects', { method: 'POST', cookie, body: { title } })).data.project;
+  const [theirs, own] = [await make(owner, 'Theirs'), await make(stranger, 'Own')];
+  assert.equal((await put(base, `/api/projects/${theirs.id}/files/data/secret.txt`, owner.cookie, 'top secret')).status, 200);
+  const dir = running.pool.projectDir(theirs.id);
+  const files = () => readdirSync(dir, { recursive: true }).filter((name) => !/^\.(session|git)/.test(name)).sort();
+  const before = [files(), readFileSync(join(dir, 'index.html'), 'utf8')];
+  writeFileSync(join(dataDir, 'outside.txt'), 'top secret');
+
+  const refused = async (origin, method, path, cookie, body) => {
+    const answer = await jsonReq(origin, path, { method, cookie, body });
+    assert.ok(answer.status >= 400 && answer.status < 500, `${method} ${path} is answered with ${answer.status}`);
+    assert.doesNotMatch(JSON.stringify(answer.data), /top secret/);
+    assert.ok(!JSON.stringify(answer.data).includes(dataDir), `${method} ${path} names a folder of the server`);
+  };
+  const secret = 'data/secret.txt';
+  for (const [method, path, body] of [
+    ['GET', ''],
+    ['PATCH', '', { title: 'Taken' }],
+    ['DELETE', ''],
+    ['POST', '/ticket'],
+    ['POST', '/duplicate', {}],
+    ['GET', '/shares'],
+    ['POST', '/shares', { login: 'mallory', role: 'editor' }],
+    ['DELETE', `/shares/${owner.id}`],
+    ['POST', '/show-link', { enabled: true }],
+    ['GET', '/files'],
+    ['GET', '/slides'],
+    ['GET', '/thumb'],
+    ['GET', `/files/${secret}`],
+    ['GET', `/files/${secret}?raw=1`],
+    ['PUT', `/files/${secret}`, {}],
+    ['DELETE', `/files/${secret}`],
+    ['GET', '/zip/data'],
+    ['POST', '/files-rename', { from: secret, to: 'data/mine.txt' }],
+    ['DELETE', '/folders/data'],
+    ['GET', '/exports'],
+    ['POST', '/exports', { format: 'zip' }],
+    ['POST', '/check', {}],
+    ['GET', '/git/status'],
+    ['GET', '/git/log'],
+    ['POST', '/git/link', { repo: 'mallory/talk' }],
+    ['POST', '/git/commit', { message: 'Taken' }],
+  ]) {
+    await refused(base, method, `/api/projects/${theirs.id}${path}`, stranger.cookie, body);
+  }
+  await refused(base, 'POST', `/api/projects/${own.id}/transfer-slide`, stranger.cookie, { sourceProjectId: theirs.id, slideHtml: `<section><img src="${secret}"></section>` });
+  await refused(base, 'POST', `/api/projects/${own.id}/git/link`, stranger.cookie, { repo: dir });
+  for (const path of ['..%2f..%2foutside.txt', `..%2f${theirs.id}%2f${encodeURIComponent(secret)}`, encodeURIComponent(join(dataDir, 'outside.txt')), '.git%2fconfig', '%ff']) {
+    await refused(base, 'GET', `/api/projects/${own.id}/files/${path}`, stranger.cookie);
+  }
+
+  const { ticket } = (await jsonReq(base, `/api/projects/${own.id}/ticket`, { method: 'POST', cookie: stranger.cookie })).data;
+  const entered = await jsonReq(running.deckOrigin, `/p/${own.id}/.auth?ticket=${ticket}`);
+  const cookie = entered.setCookie.map((c) => c.split(';')[0]).join('; ');
+  assert.equal((await jsonReq(running.deckOrigin, `/p/${own.id}/index.html`, { cookie })).status, 200);
+  for (const [method, path, body] of [
+    ['GET', 'index.html'],
+    ['GET', secret],
+    ['GET', '.session/live'],
+    ['POST', '.session/hello', { name: '' }],
+    ['POST', '.session/op', {}],
+    ['POST', '.copy', { grant: 'a'.repeat(32), paths: [secret] }],
+  ]) {
+    await refused(running.deckOrigin, method, `/p/${theirs.id}/${path}`, cookie, body);
+  }
+  await refused(running.deckOrigin, 'GET', `/p/${own.id}/..%2f${theirs.id}%2f${encodeURIComponent(secret)}`, cookie);
+  assert.deepEqual([files(), readFileSync(join(dir, 'index.html'), 'utf8')], before);
+
+  running.store.listMembers = async () => readFileSync(join(dataDir, 'missing', 'members.json'), 'utf8');
+  const failed = await jsonReq(base, `/api/projects/${own.id}/shares`, { cookie: stranger.cookie });
+  assert.deepEqual([failed.status, failed.data], [500, { error: 'request failed' }]);
+});
+
 test('a mixed PATCH changes nothing, and access lost while a body is read refuses the write', async (t) => {
   const { running } = await bootServer(t);
   const base = running.url;
@@ -2024,24 +2104,6 @@ test('a duplicate needs the deck of its source, and a failed creation is rolled 
   assert.equal((await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects.length, 1);
 });
 
-test('a creation or a duplicate whose size cannot be recorded is still made once', async (t) => {
-  const { running } = await bootServer(t);
-  const base = running.url;
-  const owner = await signIn(base, 'claudio');
-  const update = running.store.updateProject;
-  running.store.updateProject = async () => {
-    throw new Error('store unavailable');
-  };
-  const made = await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Sized' } });
-  assert.equal(made.status, 201);
-  assert.equal(made.data.project.role, 'owner');
-  const dup = await jsonReq(base, `/api/projects/${made.data.project.id}/duplicate`, { method: 'POST', cookie: owner.cookie, body: {} });
-  assert.equal(dup.status, 201);
-  running.store.updateProject = update;
-  const listed = (await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects;
-  assert.deepEqual(listed.map((p) => p.title).sort(), ['Sized', 'Sized (Copy)']);
-});
-
 test('rapid consecutive saves of index.html over HTTP all land in order', async (t) => {
   const { running } = await bootServer(t);
   const base = running.url;
@@ -2167,7 +2229,7 @@ async function contractScenario(store, travel) {
   await step('the editor dashboard', () => store.listDashboard('e'));
   await step('the editor access', () => store.getAccess('e', project.id));
   await step('the viewer access by user', () => store.getAccessForUser(idOf('vic'), project.id));
-  await step('the editor renames', () => store.updateProject('e', project.id, { title: 'Orbits II', sizeBytes: 12 }));
+  await step('the editor renames', () => store.updateProject('e', project.id, { title: 'Orbits II' }));
   await step('the viewer cannot rename', () => store.updateProject('v', project.id, { title: 'No' }));
   await step('members', () => store.listMembers('v', project.id));
   await step('the editor cannot open a show link', () => store.setShowLink('e', project.id, true, 'show1'));

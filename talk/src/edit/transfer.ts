@@ -41,7 +41,7 @@ export async function readInside(root: string, rel: string): Promise<Buffer | nu
   }
 }
 
-export type Undo = { created: string[]; replaced: [string, Buffer][]; wrote: Map<string, string> };
+export type Undo = { created: string[]; replaced: [string, Buffer][]; wrote: Map<string, string>; room?: (bytes: number) => Promise<void> };
 
 export const undoLog = (): Undo => ({ created: [], replaced: [], wrote: new Map() });
 
@@ -50,6 +50,7 @@ export async function writeInside(root: string, rel: string, bytes: Buffer | str
   await mkdir(dirname(first.full), { recursive: true });
   const { full } = assertSafeProjectPath(root, rel, { allowCreate: true });
   const before = exclusive ? null : await readInside(root, rel);
+  await undo.room?.(Buffer.byteLength(bytes) - (before?.length ?? 0));
   if (before) undo.replaced.push([rel, before]);
   const handle = await open(full, constants.O_WRONLY | constants.O_CREAT | (exclusive ? constants.O_EXCL : constants.O_TRUNC) | NO_FOLLOW, 0o644);
   if (!before) undo.created.push(rel);

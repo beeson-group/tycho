@@ -16,7 +16,7 @@ import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } 
 import { AUTHOR, Disk, readOwnFile, readText, renameRetried } from './disk.ts';
 import { Files, Shared, toFull, toShort } from './embedded.ts';
 import { deckFigures, UNCONFINED } from '../../scripts/figures.mjs';
-import { FigureWatcher, type Box } from './figures.ts';
+import { FigureWatcher, type Box, type FigureOptions } from './figures.ts';
 import { assertSafeProjectPath, deleteProjectFile, deleteProjectSubfolder, editablePath, listProjectTree, makeProjectFolder, normalizeRelPath, ProjectPathError, writeProjectFile, writtenFile } from './files.ts';
 import { MoveWatcher } from './moves.ts';
 import { followMoves, renameInProject } from './rename.ts';
@@ -24,7 +24,7 @@ import { ENGINE_FOLDER, ENGINE_WORKER, isWritten, ROLE_FOLDERS, writtenRefusal }
 import { History, operationOf, type HistoryOptions } from './history.ts';
 import { Journal } from './journal.ts';
 import { isEarlier, Lineage, merged, type Fork } from './lineage.ts';
-import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
+import { error, fileInside, hiddenSegment, json, paramNames, reasonOf, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
 import { hostPolicy, refusedScripts, workerPolicy } from './policy.ts';
 import { MediaWatcher } from './media.ts';
 import { MAX_STATE, People, personIdOf, type AuthIdentity } from './people.ts';
@@ -100,6 +100,8 @@ export type ProjectOptions = {
   log?: (message: string) => void;
   onShare?: (request: Request) => Promise<Response>;
   liveShow?: string;
+  room?: FigureOptions['room'];
+  turn?: FigureOptions['turn'];
 };
 
 export type CloseOptions = {
@@ -650,7 +652,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const ownEngine = managed ? null : engineIn(root);
   const engine = options.engine ?? (ownEngine && `${ENGINE_FOLDER}/${ownEngine}`);
   const offers = new FigureOffers({ present: (client) => people.present(client), trusted: (client) => people.isHost(client), changed: () => figures.offered() });
-  const figures = new FigureWatcher(root, onDisk, { log, isolated: managed, offers, onChange: () => people.news() });
+  const figures = new FigureWatcher(root, onDisk, { log, isolated: managed, offers, room: options.room, turn: options.turn, onChange: () => people.news() });
   const mediaWatcher = new MediaWatcher(root, () => people.news());
   people.feed({
     rev: () => mediaWatcher.rev,
@@ -979,7 +981,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       });
     } catch (e) {
       await revert(root, undo);
-      return error(409, (e as Error).message);
+      return error(409, reasonOf(e));
     }
   }
 
@@ -1088,7 +1090,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         await renameRetried(tmp, file);
       } catch (e) {
         await unlink(tmp).catch(() => {});
-        return error(500, `could not write ${folder}/${name}.tex: ${(e as Error).message}`);
+        return error(500, `could not write ${folder}/${name}.tex: ${reasonOf(e)}`);
       }
       if (guest) uploaded(added, files);
       figures.changed();
@@ -1189,7 +1191,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         await renameRetried(tmp, file);
       } catch (e) {
         await unlink(tmp).catch(() => {});
-        return error(500, `could not write ${name}: ${(e as Error).message}`);
+        return error(500, `could not write ${name}: ${reasonOf(e)}`);
       }
       tex.sourceWritten();
       return json(200, {});

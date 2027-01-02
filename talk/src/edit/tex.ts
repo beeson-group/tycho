@@ -6,6 +6,7 @@ import { insideOf } from '../../scripts/figures.mjs';
 import { MOST_TEXT } from '../preamble.ts';
 import { citedKeys, folderTex, skippedLines, texScript } from '../texfile.ts';
 import { renameRetried, signature } from './disk.ts';
+import { reasonOf } from './http.ts';
 
 const STABLE = 300;
 const RETRY = 500;
@@ -49,7 +50,7 @@ export function deriveTex(dir: string, html: string): DerivedTex {
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code;
       if (!files.has(name)) files.set(name, '');
-      if (code !== 'ENOENT' && code !== 'ENOTDIR') unread.push(`${name} is not read: ${(e as Error).message}`);
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') unread.push(`${name} is not read: ${reasonOf(e)}`);
       return null;
     }
   };
@@ -238,7 +239,7 @@ export class TexWriter {
       if (reason === this.failure) return;
       this.failure = reason;
       this.log(`could not write ${this.file}: ${(e as Error).message}`);
-      this.onWriteError((e as Error).message);
+      this.onWriteError(reasonOf(e));
     }
   }
 }

@@ -30,7 +30,7 @@ export type Project = {
   githubRepo?: string;
   githubBranch?: string;
   autoBackupMinutes?: number;
-  sizeBytes: number;
+  readsClipboard: boolean;
   updatedAt: number;
   role: ProjectRole;
   thumbRev?: string | null;
@@ -221,7 +221,6 @@ export const api = {
       currentThemeVersion: string;
       upgradeAvailable: boolean;
       sizeWarning: boolean;
-      projectWarnBytes: number;
     }>(
       `/api/projects/${encodeURIComponent(id)}`,
     ),
@@ -260,7 +259,7 @@ export const api = {
     ),
 
   listFiles: (projectId: string) =>
-    request<{ files: FileEntry[]; folders: string[]; sizeBytes: number; sizeWarning: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/files`),
+    request<{ files: FileEntry[]; folders: string[]; sizeWarning: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/files`),
   readFile: (projectId: string, path: string) =>
     request<{ path: string; isText: boolean; size: number; version: string; text?: string; base64?: string }>(
       `/api/projects/${encodeURIComponent(projectId)}/files/${path.split('/').map(encodeURIComponent).join('/')}`,

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -10,7 +10,7 @@ import { inflateRawSync } from 'node:zlib';
 import { deckUrl, launch } from '../../scripts/chrome.mjs';
 import { findTools } from '../../scripts/figures.mjs';
 import { loadConfig } from '../server/config.ts';
-import { ExportQueue, STEPS_MAX, VIDEOS_MAX, localVideoFile, offline, pageSteps, readyMessage } from '../server/exports.ts';
+import { EXPORT_KEPT_MS, ExportQueue, STEPS_MAX, VIDEOS_MAX, localVideoFile, offline, pageSteps, readyMessage } from '../server/exports.ts';
 import { stage, stageProxy } from '../server/stage.ts';
 import { hashToken } from '../server/store.ts';
 import { startAppServer } from '../server/http.ts';
@@ -436,6 +436,26 @@ test('a finished export without its file is listed as expired, and is made again
   const file = await send(`${url}/${job.id}/download`, { headers: { Cookie: alice.cookie } });
   assert.equal(file.status, 200);
   assert.match(await file.text(), /<!doctype html>/i);
+});
+
+test('only finished exports older than an hour are deleted', async (t) => {
+  const { srv, alice, project, hash } = await bootTalk(t);
+  const made = {};
+  for (const name of ['old', 'fresh', 'unfinished']) made[name] = await finishedExport(srv, hash, project.id, 'zip', 'dark');
+  let finish;
+  srv.exportsQueue.runOne = () => new Promise((done) => (finish = done));
+  srv.exportsQueue.enqueue({ job: made.unfinished.job, person: alice.user.id, projectSlug: 'talk', themeVersion: project.themeVersion });
+  const kept = () => Object.keys(made).filter((name) => existsSync(made[name].path));
+
+  const now = Date.now();
+  await srv.exportsQueue.deleteOld(now);
+  assert.deepEqual(kept(), ['old', 'fresh', 'unfinished']);
+  const earlier = new Date(now - 2 * EXPORT_KEPT_MS);
+  for (const name of ['old', 'unfinished']) utimesSync(dirname(made[name].path), earlier, earlier);
+  await srv.exportsQueue.deleteOld(now);
+  finish();
+  assert.deepEqual(kept(), ['fresh', 'unfinished']);
+  assert.ok(existsSync(join(srv.pool.projectDir(project.id), 'index.html')));
 });
 
 test('nothing else in the export history moves when an export expires, is made again, or fails', { timeout: 180_000 }, async (t) => {

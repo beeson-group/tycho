@@ -15,6 +15,7 @@ export default defineSchema({
     lastLoginAt: v.number(),
     isOrgMember: v.optional(v.boolean()),
     logos: v.optional(v.object({ lockup: v.optional(v.string()), logo: v.optional(v.string()) })),
+    storageLimitBytes: v.optional(v.number()),
   })
     .index('by_login', ['login'])
     .index('by_provider_external', ['provider', 'externalId']),
@@ -67,7 +68,7 @@ export default defineSchema({
     githubRepo: v.optional(v.string()),
     githubBranch: v.optional(v.string()),
     autoBackupMinutes: v.optional(v.number()),
-    sizeBytes: v.number(),
+    sizeBytes: v.optional(v.number()),
     archived: v.boolean(),
     deletedAt: v.optional(v.number()),
     createdAt: v.number(),

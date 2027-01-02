@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
 import { createHash, createSign, randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { devNull, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 import { personIdOf } from '../../src/edit/people.ts';
@@ -12,9 +12,11 @@ import { mergeDecks } from '../../src/session/merge-decks.ts';
 import { slidesOf } from '../../src/session/slides.ts';
 import type { ServerConfig } from './config.ts';
 import type { ProjectPool } from './pool.ts';
-import { editablePath, forgetCreatedTree, untouchedCreatedFiles } from './files.ts';
+import { editablePath, forgetCreatedTree, projectSizeBytes, untouchedCreatedFiles } from './files.ts';
+import { sizeOnDisk, StorageFull } from './storage.ts';
 import type { ScheduledBackup, UserRecord } from './store.ts';
 import { themeVersionOf } from './themes.ts';
+import { told } from './told.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -23,7 +25,10 @@ const RESERVED = ['.session', '.slides-sync'];
 const REPO_SLUG = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const WRITE_ROLES = new Set(['admin', 'maintain', 'write']);
 const READ_ROLES = new Set([...WRITE_ROLES, 'triage', 'read']);
-const ENV_KEYS = ['PATH', 'Path', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'SYSTEMROOT', 'SystemRoot', 'USERPROFILE', 'LANG', 'LC_ALL'];
+const ENV_KEYS = ['PATH', 'Path', 'TMPDIR', 'TEMP', 'TMP', 'SYSTEMROOT', 'SystemRoot', 'LANG', 'LC_ALL'];
+const GIT_MS = 10 * 60_000;
+const WATCH_MS = 500;
+const TOKENS_KEPT = 1000;
 export const BOT_NAME = 'tycho.talk Auto-Backup';
 export const BOT_EMAIL = 'tycho-talk-bot@users.noreply.github.com';
 const API_VERSION = '2022-11-28';
@@ -84,6 +89,7 @@ export function gitEnv(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     GIT_TERMINAL_PROMPT: '0',
     GIT_OPTIONAL_LOCKS: '0',
     GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: devNull,
     GIT_AUTHOR_NAME: BOT_NAME,
     GIT_AUTHOR_EMAIL: BOT_EMAIL,
     GIT_COMMITTER_NAME: BOT_NAME,
@@ -99,20 +105,21 @@ const identity = (name: string, email: string): Record<string, string> => ({
   GIT_COMMITTER_EMAIL: email,
 });
 
-async function runGit(cwd: string, args: string[], extra: Record<string, string> = {}): Promise<{ stdout: string; stderr: string }> {
+async function runGit(cwd: string, args: string[], extra: Record<string, string> = {}, signal?: AbortSignal): Promise<{ stdout: string; stderr: string }> {
   try {
-    return await execFileAsync('git', args, { cwd, env: gitEnv(extra), maxBuffer: 16 * 1024 * 1024 });
+    return await execFileAsync('git', args, { cwd, env: gitEnv(extra), maxBuffer: 16 * 1024 * 1024, timeout: GIT_MS, signal });
   } catch (e) {
     const err = e as Error & { code?: number | string; stderr?: string; stdout?: string };
-    const detail = err.stderr?.trim() || err.message;
-    const wrapped = new GitError(redact(`git ${args[0]} failed: ${detail}`));
+    const detail = (err.stderr?.trim() || err.message).replaceAll(`${cwd}/`, '');
+    const wrapped = new GitError(redact(`git ${args[args[0] === '-c' ? 2 : 0]} failed: ${detail}`));
     Object.assign(wrapped, { code: err.code, stdout: err.stdout });
     throw wrapped;
   }
 }
 
 async function blobOf(cwd: string, name: string): Promise<Buffer> {
-  return (await execFileAsync('git', ['cat-file', 'blob', name], { cwd, env: gitEnv(), maxBuffer: 256 * 1024 * 1024, encoding: 'buffer' })).stdout;
+  const options = { cwd, env: gitEnv(), maxBuffer: 256 * 1024 * 1024, encoding: 'buffer', timeout: GIT_MS } as const;
+  return (await execFileAsync('git', ['cat-file', 'blob', name], options)).stdout;
 }
 
 const deckAt = (dir: string, ref: string): Promise<string | null> =>
@@ -188,6 +195,7 @@ export async function mintInstallationToken(config: ServerConfig, repoSlug: stri
   const cached = tokenCache.get(repoSlug);
   if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
   const minted = await installationToken(config, await installationOf(config, repoSlug, `repos/${repoSlug}`), [repoSlug.split('/')[1]]);
+  if (tokenCache.size >= TOKENS_KEPT) tokenCache.delete(tokenCache.keys().next().value!);
   tokenCache.set(repoSlug, minted);
   return minted.token;
 }
@@ -206,7 +214,7 @@ async function collaboratorPermission(config: ServerConfig, repo: string, login:
 
 export const githubHooks: { permission: RepoPermission } = { permission: collaboratorPermission };
 
-export type GitActor = { login: string; role: string; self?: boolean };
+export type GitActor = { login: string; role: string; self?: boolean; isOrgMember?: boolean };
 
 type Access = 'read' | 'write';
 
@@ -257,7 +265,7 @@ async function orgToken(config: ServerConfig, org: string): Promise<string> {
 
 export async function listRepositories(config: ServerConfig, user: GitActor, query: string): Promise<{ owner: string; repositories: Repository[] }> {
   const orgs = orgsOf(config);
-  if (!orgs.length) return { owner: user.login, repositories: [] };
+  if (!orgs.length || (user.isOrgMember === false && user.role !== 'admin')) return { owner: user.login, repositories: [] };
   const wanted = query.trim().toLowerCase();
   const found = new Map<string, Repository & { token: string }>();
   for (const org of config.githubAppInstallationId ? orgs.slice(0, 1) : orgs) {
@@ -376,6 +384,51 @@ async function assertSafeTree(dir: string, ref: string): Promise<void> {
   }
 }
 
+async function assertRoom(dir: string, ref: string, room: number): Promise<void> {
+  let grows = 0;
+  for (const entry of (await runGit(dir, ['ls-tree', '-r', '-l', '-z', '--full-tree', ref])).stdout.split('\0')) {
+    const tab = entry.indexOf('\t');
+    const size = Number(entry.slice(0, tab).split(' ').at(-1));
+    if (tab < 0 || !(size >= 0)) continue;
+    const before = await stat(join(dir, entry.slice(tab + 1))).then((info) => sizeOnDisk(info.size), () => 0);
+    grows += Math.max(0, sizeOnDisk(size) - before);
+  }
+  if (grows > room) throw new StorageFull();
+}
+
+async function uncommittedBytes(dir: string): Promise<number> {
+  if (!existsSync(join(dir, '.git'))) return projectSizeBytes(dir);
+  const { files } = await gitStatus(dir);
+  const sizes = await Promise.all(files.map(({ path }) => stat(join(dir, path)).then((info) => info.size, () => 0)));
+  return sizes.reduce((sum, size) => sum + size, 0);
+}
+
+const roomOf = async (config: ServerConfig): Promise<number> => (await config.gitRoom?.()) ?? Infinity;
+
+const packsOf = (dir: string): string => join(dir, '.git', 'objects', 'pack');
+
+async function packBytes(dir: string): Promise<number> {
+  const names = await readdir(packsOf(dir)).catch(() => []);
+  const sizes = await Promise.all(names.map((name) => stat(join(packsOf(dir), name)).then((info) => info.size, () => 0)));
+  return sizes.reduce((sum, size) => sum + size, 0);
+}
+
+async function withinRoom<T>(dir: string, room: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  if (room <= 0) throw new StorageFull();
+  const before = await packBytes(dir);
+  const halt = new AbortController();
+  const watch = setInterval(() => void packBytes(dir).then((now) => now - before > room && halt.abort()), WATCH_MS);
+  try {
+    return await work(halt.signal);
+  } catch (e) {
+    if (!halt.signal.aborted) throw e;
+    for (const name of await readdir(packsOf(dir))) if (name.startsWith('tmp_')) await rm(join(packsOf(dir), name), { force: true });
+    throw new StorageFull();
+  } finally {
+    clearInterval(watch);
+  }
+}
+
 export async function linkGitRepo(dir: string, config: ServerConfig, repo: string, branch = 'main'): Promise<{ repo: string; branch: string }> {
   const url = remoteUrlFor(config, repo);
   const safeBranch = await validateBranchName(branch);
@@ -396,7 +449,10 @@ export async function linkGitRepo(dir: string, config: ServerConfig, repo: strin
     (r) => r.stdout.trim(),
     () => '',
   );
-  if (head && (await fetchBranch(dir, config, repo, safeBranch).catch(() => false)) && !(await related(dir, head, `refs/remotes/origin/${safeBranch}`))) {
+  if (head && (await fetchBranch(dir, config, repo, safeBranch).catch((e) => {
+    if (e instanceof StorageFull) throw e;
+    return false;
+  })) && !(await related(dir, head, `refs/remotes/origin/${safeBranch}`))) {
     throw unrelatedHistory(safeBranch);
   }
   return { repo: repo.trim(), branch: safeBranch };
@@ -712,9 +768,11 @@ export async function gitCommit(
     members?: Member[];
     session?: ProjectSession;
     agent?: string | null;
+    room?: ServerConfig['gitRoom'];
   },
 ): Promise<{ committed: boolean; sha: string | null; message: string; coAuthors: CoAuthor[] }> {
   await flushSession(options.session);
+  if (options.room && (await uncommittedBytes(dir)) > (await options.room())) throw new StorageFull();
   const session = options.session;
   const deck = session ? Buffer.from(session.disk.bom ? `\ufeff${session.authority.text}` : session.authority.text, 'utf8') : deckOnDisk(dir);
   const entries = historyEntries(dir);
@@ -797,7 +855,7 @@ export async function gitOfflineBranch(
   for (const f of options.files) {
     if (editablePath(f.path) !== f.path) throw new GitError(`refusing the path ${JSON.stringify(f.path)}`, 422);
   }
-  await gitCommit(dir, { ...options, message: `Save the edits of the app before the offline edits of ${options.authorName}` });
+  await gitCommit(dir, { ...options, room: config.gitRoom, message: `Save the edits of the app before the offline edits of ${options.authorName}` });
   try {
     await gitPush(dir, config, options.repo, options.linkedBranch, options.actor);
   } catch {
@@ -843,7 +901,8 @@ async function fetchBranch(dir: string, config: ServerConfig, repo: string, bran
   const safeBranch = await validateBranchName(branch);
   const env = await transportEnv(dir, config, repo);
   try {
-    await runGit(dir, ['fetch', '--no-tags', 'origin', `+refs/heads/${safeBranch}:refs/remotes/origin/${safeBranch}`], env);
+    const args = ['-c', 'fetch.unpackLimit=1', 'fetch', '--no-tags', 'origin', `+refs/heads/${safeBranch}:refs/remotes/origin/${safeBranch}`];
+    await withinRoom(dir, await roomOf(config), (signal) => runGit(dir, args, env, signal));
     return true;
   } catch (e) {
     if (!/couldn't find remote ref/i.test((e as Error).message)) throw e;
@@ -1031,6 +1090,7 @@ export async function gitPullSafe(
   const tracking = `refs/remotes/origin/${safeBranch}`;
   const remoteSha = (await runGit(dir, ['rev-parse', tracking])).stdout.trim();
   await assertSafeTree(dir, remoteSha);
+  await assertRoom(dir, remoteSha, await roomOf(config));
   const localSha = await runGit(dir, ['rev-parse', '--verify', '-q', 'HEAD']).then(
     (r) => r.stdout.trim(),
     () => '',
@@ -1044,6 +1104,7 @@ export async function gitPullSafe(
       primaryUserId: options.primaryUserId,
       members: options.members,
       session: options.session,
+      room: config.gitRoom,
     });
 
   if (!localSha) {
@@ -1134,14 +1195,14 @@ export async function gitCommitAndSync(
     const pull = await gitPullSafe(dir, config, options);
     if (pull.status === 'fast-forward') return { commit: { committed: false, sha: pull.sha ?? null, message: 'Nothing to commit', coAuthors: [] }, pull, pushed: true };
   }
-  const commit = await gitCommit(dir, options);
+  const commit = await gitCommit(dir, { ...options, room: config.gitRoom });
   const pull = await gitPullSafe(dir, config, options);
   if (pull.status === 'conflict' || pull.status === 'no-remote') return { commit, pull, pushed: false };
   try {
     await gitPush(dir, config, options.repo, options.branch, options.actor);
     return { commit, pull, pushed: true };
   } catch (e) {
-    return { commit, pull, pushed: false, pushError: (e as Error).message };
+    return { commit, pull, pushed: false, pushError: told(e, [config.dataDir]) ?? 'request failed' };
   }
 }
 
@@ -1154,17 +1215,26 @@ export class GitAutoBackup {
   private readonly pool: ProjectPool;
   private readonly schedules: BackupSchedules;
   private readonly pinTheme: PinTheme;
+  private readonly left: (projectId: string) => Promise<number>;
   private readonly log: (message: string) => void;
   private readonly lastRun = new Map<string, number>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private running: Promise<string[]> | null = null;
   private stopped = false;
 
-  constructor(config: ServerConfig, pool: ProjectPool, schedules: BackupSchedules, pinTheme: PinTheme, log: (message: string) => void = () => {}) {
+  constructor(
+    config: ServerConfig,
+    pool: ProjectPool,
+    schedules: BackupSchedules,
+    pinTheme: PinTheme,
+    log: (message: string) => void = () => {},
+    left: GitAutoBackup['left'] = async () => Infinity,
+  ) {
     this.config = config;
     this.pool = pool;
     this.schedules = schedules;
     this.pinTheme = pinTheme;
+    this.left = left;
     this.log = log;
   }
 
@@ -1235,8 +1305,9 @@ export class GitAutoBackup {
     if (!status.remote || (!status.dirty && status.ahead === 0)) return { ran: false };
     if (await gitConflicts(dir, schedule.branch, session)) return { ran: false };
     const actor = schedule.owner && { ...schedule.owner, self: false };
+    const config = { ...this.config, gitRoom: () => this.left(projectId) };
     if (!status.dirty) {
-      const pull = await gitPullSafe(dir, this.config, {
+      const pull = await gitPullSafe(dir, config, {
         repo: schedule.repo,
         branch: schedule.branch,
         authorName: BOT_NAME,
@@ -1254,7 +1325,7 @@ export class GitAutoBackup {
       await gitPush(dir, this.config, schedule.repo, schedule.branch, actor);
       return { ran: true, pull };
     }
-    const result = await gitCommitAndSync(dir, this.config, {
+    const result = await gitCommitAndSync(dir, config, {
       repo: schedule.repo,
       branch: schedule.branch,
       message: `Auto-backup slides (${new Date(now).toISOString().slice(0, 16).replace('T', ' ')})`,

@@ -6,6 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import type { Authority } from '../session/authority.ts';
 import { apply, diff, mergePatches, type Patch } from '../session/patch.ts';
 import { BUDGET, EarlierTexts } from './earlier.ts';
+import { reasonOf } from './http.ts';
 
 export const AUTHOR = 'file';
 const QUIET = 250;
@@ -418,7 +419,7 @@ export class Disk {
       this.log(`could not write ${this.file}${this.stopped ? '' : ', trying again'}: ${message}`);
       this.failures++;
       this.retryAt = performance.now() + Math.min(5000, this.timing.quiet * 2 ** this.failures);
-      this.onWriteError({ message, unwritten: this.authority.n - this.writtenN });
+      this.onWriteError({ message: reasonOf(e), unwritten: this.authority.n - this.writtenN });
       this.schedule();
       return;
     } finally {

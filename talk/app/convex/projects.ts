@@ -1,4 +1,4 @@
-import { v } from 'convex/values';
+import { v, type GenericId } from 'convex/values';
 import type { DocumentByName } from 'convex/server';
 import {
   assertInternal,
@@ -8,14 +8,26 @@ import {
   effectiveRole,
   expired,
   MAX_NAME,
+  MAX_OPEN_INVITES,
+  MAX_TALKS,
   MAX_TITLE,
   mutation,
+  onDisk,
   query,
   requireActiveUser,
   restorable,
+  STORAGE_FULL,
   type DataModel,
   type DbReader,
 } from './lib.ts';
+
+async function ownedOnDisk(db: DbReader, ownerId: GenericId<'users'>) {
+  const owned = await db
+    .query('projects')
+    .withIndex('by_owner', (q) => q.eq('ownerId', ownerId))
+    .collect();
+  return owned.filter(onDisk);
+}
 
 async function peopleOf(db: DbReader, project: DocumentByName<DataModel, 'projects'>) {
   const memberships = await db
@@ -125,6 +137,7 @@ export const createProject = mutation({
   },
   handler: async (ctx, args) => {
     const user = await requireActiveUser(ctx.db, args.tokenHash);
+    if ((await ownedOnDisk(ctx.db, user._id)).length >= MAX_TALKS) throw new Error(STORAGE_FULL);
     const now = Date.now();
     const id = await ctx.db.insert('projects', {
       slug: capped(args.slug, MAX_TITLE, 'the slug'),
@@ -133,7 +146,6 @@ export const createProject = mutation({
       ownerId: user._id,
       themeVersion: capped(args.themeVersion, MAX_NAME, 'the theme version'),
       showLinkEnabled: false,
-      sizeBytes: 0,
       archived: false,
       createdAt: now,
       updatedAt: now,
@@ -149,7 +161,6 @@ export const updateProject = mutation({
     projectId: v.id('projects'),
     title: v.optional(v.string()),
     themeVersion: v.optional(v.string()),
-    sizeBytes: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const user = await requireActiveUser(ctx.db, args.tokenHash);
@@ -158,7 +169,6 @@ export const updateProject = mutation({
     const patch: Record<string, unknown> = { updatedAt: Date.now() };
     if (args.title !== undefined) patch.title = capped(args.title.trim() || 'Your Title', MAX_TITLE, 'the title');
     if (args.themeVersion !== undefined) patch.themeVersion = capped(args.themeVersion, MAX_NAME, 'the theme version');
-    if (args.sizeBytes !== undefined) patch.sizeBytes = args.sizeBytes;
     await ctx.db.patch(args.projectId, patch);
     const updated = await ctx.db.get(args.projectId);
     return updated ? { ...updated, id: updated._id } : null;
@@ -219,6 +229,26 @@ export const setGitBinding = mutation({
       autoBackupMinutes: args.repo ? Math.floor(args.minutes) : 0,
       updatedAt: Date.now(),
     });
+    return { ok: true };
+  },
+});
+
+export const storageOf = query({
+  args: { secret: v.string(), projectId: v.id('projects') },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    const ownerId = (await ctx.db.get(args.projectId))?.ownerId;
+    if (!ownerId) return null;
+    return { ownerId, limitBytes: (await ctx.db.get(ownerId))?.storageLimitBytes, projectIds: (await ownedOnDisk(ctx.db, ownerId)).map((p) => p._id) };
+  },
+});
+
+export const setStorageLimit = mutation({
+  args: { secret: v.string(), userId: v.id('users'), limitBytes: v.number() },
+  handler: async (ctx, args) => {
+    assertInternal(args.secret);
+    if (!(await ctx.db.get(args.userId))) throw new Error('user not found');
+    await ctx.db.patch(args.userId, { storageLimitBytes: args.limitBytes });
     return { ok: true };
   },
 });
@@ -337,6 +367,15 @@ export const shareProject = mutation({
       await ctx.db.patch(existing._id, { role: args.role });
       return { status: existing.status, targetUserId: target._id };
     }
+    let open = 0;
+    for (const { _id } of await ownedOnDisk(ctx.db, user._id)) {
+      const shares = await ctx.db
+        .query('memberships')
+        .withIndex('by_project', (q) => q.eq('projectId', _id))
+        .collect();
+      open += shares.filter((m) => m.status === 'pending').length;
+    }
+    if (open >= MAX_OPEN_INVITES) throw new Error('access denied');
     await ctx.db.insert('memberships', {
       projectId: args.projectId,
       userId: target._id,

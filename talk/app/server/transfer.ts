@@ -149,9 +149,10 @@ export async function transferSlideAssets(
   slideHtml: string,
   targetSession?: ProjectSession,
   themeCss?: string,
+  room?: Undo['room'],
 ): Promise<TransferResult> {
   if (slideHtml.length > SLIDE_MAX) throw new Error('the slide is too large to transfer, its limit is 4 MiB');
-  const undo = undoLog();
+  const undo = { ...undoLog(), room };
   try {
     const result = await transfer(sourceRoot, targetRoot, slideHtml, undo, targetSession);
     const targetHtml = targetSession?.authority.text ?? (await readInside(targetRoot, 'index.html'))?.toString('utf8') ?? '';

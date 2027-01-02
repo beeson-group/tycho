@@ -152,6 +152,14 @@ export async function launch({ probe = 10000, ...options } = {}) {
 
 const WITHOUT_CORE_DUMP = 'ulimit -c 0; exec "$0" "$@"';
 
+export const withoutDrafts = `(() => {
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (value, key) {
+    if (String(key).startsWith('beeson-draft:')) return this.get(key);
+    return key === undefined ? put.call(this, value) : put.call(this, value, key);
+  };
+})()`;
+
 async function start({ offline = true, timeout = 120000, setup = 15000, proxy = null, trust = null, sandbox = true, low = false } = {}) {
   const chrome = findChrome();
   const profile = mkdtempSync(join(tmpdir(), 'beeson-chrome-'));
@@ -303,15 +311,7 @@ async function start({ offline = true, timeout = 120000, setup = 15000, proxy = 
           if (mobile) await call('Emulation.setTouchEmulationEnabled', { enabled: true }, setupLimit);
           if (motion) await call('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }, setupLimit);
           if (!drafts) {
-            await call('Page.addScriptToEvaluateOnNewDocument', {
-              source: `{
-                const put = IDBObjectStore.prototype.put;
-                IDBObjectStore.prototype.put = function (value, key) {
-                  if (String(key).startsWith('beeson-draft:')) return this.get(key);
-                  return key === undefined ? put.call(this, value) : put.call(this, value, key);
-                };
-              }`,
-            }, setupLimit);
+            await call('Page.addScriptToEvaluateOnNewDocument', { source: withoutDrafts }, setupLimit);
           }
         })();
         settingUp.catch(() => {});

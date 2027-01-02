@@ -7,6 +7,7 @@ import { createServer } from 'node:net';
 import { extname, join, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream';
 import { MIME } from '../src/mime.mjs';
+import { withoutDrafts } from './chrome.mjs';
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const decoded = (path) => {
@@ -160,12 +161,13 @@ export async function launch(browser, { env = process.env, timeout = 120000, pro
     return result.value;
   }
 
-  function newPage() {
+  function newPage({ drafts = false } = {}) {
     return {
       errors: [],
       evaluate,
       async goto(url) {
         await request('POST', `/session/${id}/url`, { url });
+        if (!drafts) await evaluate(withoutDrafts);
         const start = Date.now();
         while ((await evaluate('document.visibilityState')) === 'hidden') {
           if (Date.now() - start < 5000) await sleep(100);

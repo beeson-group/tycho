@@ -3,6 +3,7 @@ import moonMap from '../../../../src/pytycho/_maps/moon.webp';
 import type { Turn } from './turn.ts';
 
 export type Body = 'moon' | 'earth';
+type Fit = { size: number; map: ImageData; frame: ImageData; dots: Float32Array; seen: string };
 type Skin = { map: string; polar: boolean; gain: number; gamma: number; night: number; limb: [number, number, number] };
 
 const SKINS: Record<Body, Skin> = {
@@ -11,6 +12,7 @@ const SKINS: Record<Body, Skin> = {
 };
 const SUN = [-0.745, 0.35, 0.568];
 const EAST = [Math.cos(0.22), Math.sin(0.22)];
+const shown = () => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done)));
 
 function blend(from: Uint8ClampedArray, a: number, b: number, low: number, fx: number, fy: number) {
   const top = from[a] + (from[b] - from[a]) * fx,
@@ -26,10 +28,8 @@ export class Globe {
   private readonly base = document.createElement('canvas');
   readonly loaded: Promise<void>;
   private ready = false;
-  private map: ImageData | null = null;
-  private frame: ImageData | null = null;
-  private dots = new Float32Array(0);
-  private seen = '';
+  private fit: Fit | null = null;
+  private next: Fit | null = null;
   private readonly tone: Float32Array;
   private readonly east: [number, number];
 
@@ -50,39 +50,51 @@ export class Globe {
     this.ready = true;
   }
 
-  private fit(size: number) {
+  private shrunk(size: number): ImageData {
     const map = document.createElement('canvas'),
-      pen = map.getContext('2d', { willReadFrequently: true })!,
-      radius = size / 2 - 1,
-      dots: number[] = [];
+      pen = map.getContext('2d', { willReadFrequently: true })!;
     map.width = Math.min(1024, Math.round(Math.PI * size));
     map.height = map.width >> 1;
     pen.imageSmoothingQuality = 'high';
     pen.drawImage(this.base, 0, 0, map.width, map.height);
-    this.map = pen.getImageData(0, 0, map.width, map.height);
-    this.canvas.width = this.canvas.height = size;
-    this.frame = this.pen.createImageData(size, size);
+    return pen.getImageData(0, 0, map.width, map.height);
+  }
+
+  private fitted(size: number, map = this.shrunk(size)): Fit {
+    const radius = size / 2 - 1,
+      dots = new Float32Array(7 * size * size);
+    let n = 0;
     for (let i = 0; i < size * size; i++) {
       const x = ((i % size) + 0.5 - size / 2) / radius,
         y = (size / 2 - Math.floor(i / size) - 0.5) / radius,
-        far = Math.hypot(x, y),
+        far = Math.sqrt(x * x + y * y),
         cover = Math.min(1, Math.max(0, (1 - far) * radius + 0.5));
       if (!cover) continue;
       const inside = Math.min(1, 0.999 / far),
         z = Math.sqrt(1 - (far * inside) ** 2),
         sun = x * inside * SUN[0] + y * inside * SUN[1] + z * SUN[2],
         day = Math.min(1, Math.max(0, (sun + 0.06) / 0.3));
-      dots.push(
-        i * 4,
-        x * inside,
-        y * inside,
-        z,
-        this.skin.night + day * day * (3 - 2 * day) * (0.45 + 0.55 * Math.max(0, sun)),
-        (1 - z) ** 3 * Math.max(0, sun + 0.15),
-        cover * 255,
-      );
+      dots[n++] = i * 4;
+      dots[n++] = x * inside;
+      dots[n++] = y * inside;
+      dots[n++] = z;
+      dots[n++] = this.skin.night + day * day * (3 - 2 * day) * (0.45 + 0.55 * Math.max(0, sun));
+      dots[n++] = (1 - z) ** 3 * Math.max(0, sun + 0.15);
+      dots[n++] = cover * 255;
     }
-    this.dots = Float32Array.from(dots);
+    return { size, map, frame: new ImageData(size, size), dots: dots.slice(0, n), seen: '' };
+  }
+
+  async prepare(size: number, heading: number, tilt: number) {
+    if (!this.ready || size < 4 || size === this.fit?.size) return;
+    await shown();
+    const map = this.shrunk(size);
+    await shown();
+    const fit = this.fitted(size, map);
+    await shown();
+    this.light(fit, heading, tilt);
+    this.next = fit;
+    await shown();
   }
 
   facing(heading: number, tilt: number): Turn {
@@ -96,15 +108,28 @@ export class Globe {
 
   draw(size: number, heading: number, tilt: number): boolean {
     if (!this.ready || size < 4) return false;
-    const key = `${size} ${heading.toFixed(4)} ${tilt.toFixed(4)}`;
-    if (key === this.seen) return true;
-    if (this.canvas.width !== size) this.fit(size);
-    this.seen = key;
+    const old = this.fit?.seen;
+    if (this.fit?.size !== size) {
+      this.fit = this.next?.size === size ? this.next : this.fitted(size);
+      this.next = null;
+      this.canvas.width = this.canvas.height = size;
+    }
+    this.light(this.fit, heading, tilt);
+    if (this.fit.seen === old) return true;
     this.version++;
-    const { dots, skin, tone } = this,
+    this.pen.putImageData(this.fit.frame, 0, 0);
+    return true;
+  }
+
+  private light(fit: Fit, heading: number, tilt: number) {
+    const seen = `${fit.size} ${heading.toFixed(4)} ${tilt.toFixed(4)}`;
+    if (seen === fit.seen) return;
+    fit.seen = seen;
+    const { skin, tone } = this,
+      { dots } = fit,
       turn = this.facing(heading, tilt),
-      { data: from, width: w, height: h } = this.map!,
-      { data: to } = this.frame!,
+      { data: from, width: w, height: h } = fit.map,
+      { data: to } = fit.frame,
       [red, green, blue] = skin.limb,
       [ex, ey, ez, nx, ny, nz, px, py, pz] = turn,
       low = 4 * w,
@@ -132,7 +157,5 @@ export class Globe {
       to[at + 2] = tone[blend(from, a + 2, b + 2, low, fx, fy)] * light + haze * blue;
       to[at + 3] = dots[k + 6];
     }
-    this.pen.putImageData(this.frame!, 0, 0);
-    return true;
   }
 }

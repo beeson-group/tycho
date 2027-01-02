@@ -32,16 +32,7 @@ export function install(app: App): void {
     run: async (a) => {
       const from = a.current();
       const shown = await presentAt(a, false, true);
-      if (shown) void presenter.open('present', from, shown.win, false, async () => (await presentAt(a, false, true))?.win ?? null);
-    },
-  });
-  c.define({
-    id: 'play.customizePresenter',
-    label: 'Customize Presenter View…',
-    menu: play(21),
-    enabled: (a) => ready(a) && !showing(),
-    run: (a) => {
-      void presenter.open('present', a.current(), null, true);
+      if (shown) void presenter.open('present', from, shown.win, async () => (await presentAt(a, false, true))?.win ?? null);
     },
   });
   c.define({

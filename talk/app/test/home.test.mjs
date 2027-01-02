@@ -463,9 +463,9 @@ test('Set Cover… shows every slide with its number, and a click on one makes i
   assert.equal(await page.evaluate(DIALOG), 'Cover of SciTech 2027');
   const COVERS = `[...document.querySelectorAll('.dialog .covers button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')])`;
   assert.deepEqual(await page.evaluate(COVERS), [['1', 'true'], ['2', 'false']]);
-  const rest = await page.evaluate(places('.dialog, .dialog :not(img)'));
+  const rest = await page.evaluate(places('.dialog, .dialog :not(img, .pick .value)'));
   await page.waitFor(`[...document.querySelectorAll('.dialog .covers button')].every((b) => b.querySelector('img')?.naturalWidth > 0)`, 30_000);
-  assert.deepEqual(await page.evaluate(places('.dialog, .dialog :not(img)')), rest, 'the slides are moved when their pictures arrive');
+  assert.deepEqual(await page.evaluate(places('.dialog, .dialog :not(img, .pick .value)')), rest, 'the slides are moved when their pictures arrive');
   await page.press(['.dialog .covers button', '2']);
   await page.waitFor(`!document.querySelector('.dialog')`);
   assert.ok(await page.evaluate(`!!${PICTURE}`), 'the old cover is shown until the new one is drawn');
@@ -833,30 +833,60 @@ test('an invitation is a bar above the list with Decline and Accept', { timeout:
   await page.waitFor(`!document.querySelector('.invite') && ${TITLES}.join() === 'Group Meeting, Dec 18'`);
 });
 
-test('New Talk asks for the name and offers Blank, Template, and Poster in one row', { timeout: 120_000 }, async (t) => {
-  const { running } = await boot(t);
+test('New Talk offers a blank talk, the template, and two posters, and nothing moves when the size of a poster is chosen', { timeout: 240_000 }, async (t) => {
+  const { running, dataDir } = await boot(t);
   const alice = await signIn(running.url, 'alice', 'Alice');
-  assert.equal((await fetch(`${running.url}/api/template/thumb`)).status, 401);
+  for (const path of ['', 'better/']) assert.equal((await fetch(`${running.url}/api/template/${path}thumb`)).status, 401);
+  assert.equal((await alice.get('/api/template/none/thumb')).status, 404);
   const open = await browse(t);
-  for (const [width, choice, kind] of [[1440, 'Template', 'talk'], [390, 'Poster', 'poster']]) {
+  const all = ['Blank', 'Template', 'Better Poster', 'Manifolds'];
+  const makes = [
+    [1440, 'Template', 'talk', null],
+    [1440, 'Better Poster', 'poster', 'A0 Portrait', '841mm 1189mm'],
+    [390, 'Manifolds', 'poster', 'Custom…', '24in 36in'],
+  ];
+  for (const [width, choice, kind, size, paper] of makes) {
     const page = await open(alice, running.url, { width });
     await page.press(button('New Talk'));
     await page.waitFor(`${DIALOG} === 'New Talk' && document.activeElement.placeholder === 'Name'`);
     const RADIOS = `[...document.querySelectorAll('.dialog [role=radio]')].map((r) => [r.textContent, r.getAttribute('aria-checked')])`;
-    assert.deepEqual(await page.evaluate(RADIOS), [['Blank', 'true'], ['Template', 'false'], ['Poster', 'false']]);
-    assert.equal(await page.evaluate(`new Set([...document.querySelectorAll('.dialog [role=radio]')].map((r) => r.getBoundingClientRect().top)).size`), 1);
-    const rest = await page.evaluate(places('.dialog, .dialog :not(img)'));
-    await page.waitFor(`document.querySelector('.dialog [role=radio] img')?.naturalWidth > 0`, 30_000);
+    assert.deepEqual(await page.evaluate(RADIOS), all.map((name) => [name, String(name === 'Blank')]));
+    assert.equal(await page.evaluate(`new Set([...document.querySelectorAll('.dialog [role=radio]')].map((r) => r.getBoundingClientRect().top)).size`), width > 699 ? 1 : 2);
+    const STILL = `Object.entries(${places('.dialog, .dialog :not(img, .pick .value)')}).map(([name, at]) => name.replace(/ off$/, '') + ' ' + at)`;
+    const rest = await page.evaluate(STILL);
+    await page.waitFor(`[...document.querySelectorAll('.dialog [role=radio] img')].filter((i) => i.naturalWidth > 0).length === 3`, 90_000);
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.dialog [role=radio] img')].map((i) => [i.naturalWidth, i.naturalHeight])`), [[640, 360], [640, 480], [640, 480]]);
     await page.press(['.dialog [role=radio]', choice]);
     await page.shown(['.dialog [aria-checked=true]', choice]);
-    assert.deepEqual(await page.evaluate(places('.dialog, .dialog :not(img)')), rest);
+    assert.deepEqual(await page.evaluate(STILL), rest);
+    const shown = (selector) => page.evaluate(`getComputedStyle(document.querySelector('${selector}')).visibility`);
+    assert.equal(await shown('.paper .pick'), size ? 'visible' : 'hidden');
+    if (size) {
+      await page.press(['.paper .pick', '48 × 36 in']);
+      await page.press(['.menu [role^=menuitem]', size]);
+      await page.waitFor(`document.querySelector('.paper .pick').textContent === ${JSON.stringify(size)}`);
+      assert.equal(await shown('.paper input'), size === 'Custom…' ? 'visible' : 'hidden');
+      assert.deepEqual(await page.evaluate(STILL), rest);
+      assert.equal(await page.evaluate(`document.querySelector('.dialog').scrollWidth <= document.querySelector('.dialog').clientWidth`), true);
+    }
+    if (size === 'Custom…') {
+      for (const [i, typed, settled] of [[0, '0.2', '1.00'], [0, '24', '24.00'], [1, 'abc', '36.00']]) {
+        await page.evaluate(`document.querySelectorAll('.paper input')[${i}].focus()`);
+        await page.send('Input.insertText', { text: typed });
+        await page.evaluate(`document.querySelector('.dialog input').focus()`);
+        await page.waitFor(`document.querySelectorAll('.paper input')[${i}].value === '${settled}'`);
+      }
+      assert.deepEqual(await page.evaluate(STILL), rest);
+    }
     await page.evaluate(`document.querySelector('.dialog input').focus()`);
     await page.send('Input.insertText', { text: `My ${choice}` });
     await page.key('Enter');
     await page.waitFor(`location.pathname.startsWith('/project/')`, 20_000);
     const made = (await alice.get('/api/projects')).data.projects.find((p) => p.title === `My ${choice}`);
     assert.equal(made.kind, kind);
-    if (choice === 'Template') assert.equal((await alice.get(`/api/projects/${made.id}/slides`)).data.slides.length > 5, true);
+    const { slides } = (await alice.get(`/api/projects/${made.id}/slides`)).data;
+    assert.equal(slides.length > 1, kind === 'talk');
+    if (paper) assert.match(readFileSync(join(dataDir, 'projects', made.id, 'index.html'), 'utf8'), new RegExp(`<body data-paper="${paper}">`));
   }
 });
 

@@ -1,4 +1,5 @@
-import { paperOf, pixelRatio } from './paper.ts';
+import { paperOf } from './paper.ts';
+import { pixelRatio } from './pixel-ratio.ts';
 
 type Viewer = HTMLElement & {
   canvas: HTMLCanvasElement | null;

@@ -331,7 +331,7 @@ export function stepProblems(found) {
 }
 
 export function outsideProblems(found) {
-  return found.outside.map(({ text, out }) => ({ kind: 'outside', text: `at the last step, ${quote(text)} runs ${out.toFixed(0)} px off the slide: shorten it, or move it into the 1920 by 1080 px of the slide` }));
+  return found.outside.map(({ text, out }) => ({ kind: 'outside', text: `at the last step, ${quote(text)} runs ${out.toFixed(0)} px off the slide: shorten it, or move it into the slide` }));
 }
 
 export function overlapProblems(found) {

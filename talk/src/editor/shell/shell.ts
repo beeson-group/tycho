@@ -2,6 +2,7 @@ import type { App } from '../app.ts';
 import type { Command, Context } from '../commands.ts';
 import { ask, type DialogOptions } from '../ui/dialog.ts';
 import { injectStyle, make, phone, PHONE, store } from '../ui/dom.ts';
+import { isPoster } from '../poster.ts';
 import { fillFormat as fillPanes } from '../inspector/inspector.ts';
 import { closeMenus, openContextMenu, openMenu, menuItems, type MenuItem } from '../ui/menu.ts';
 import { keyClashes, sheetClashes } from './keys-sheet.ts';
@@ -100,7 +101,7 @@ export function install(app: App): void {
     panel.setAttribute('role', 'tabpanel');
     panel.setAttribute('aria-labelledby', tab.id);
   }
-  tabs.append(...buttons);
+  tabs.append(...(isPoster() ? [formatTab] : buttons));
   const sides = (['comments', 'history'] as const).map((id) => {
     const title = make('div', 'title');
     const h = make('h2', '', id === 'history' ? 'History' : 'Comments');

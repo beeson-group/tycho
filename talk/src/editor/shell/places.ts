@@ -1,3 +1,4 @@
+import { isPoster } from '../poster.ts';
 import { injectStyle, phone, PHONE, stored } from '../ui/dom.ts';
 
 export type Size = { w: number; h: number };
@@ -50,7 +51,7 @@ html.beeson-editor .reveal:not(.beeson-peek) { position: fixed !important; inset
 html.beeson-editor .reveal .progress, html.beeson-editor .reveal .scrub, html.beeson-editor .reveal .slide-number, html.beeson-editor .theme-switch { display: none !important; }
 `;
 
-export const navShown = (): boolean => stored(NAV_KEY) !== '0' && !phone();
+export const navShown = (): boolean => stored(NAV_KEY) !== '0' && !phone() && !isPoster();
 export const inSession = (): boolean => document.documentElement.classList.contains('beeson-in-session');
 export const commentsShown = (): boolean => {
   try {

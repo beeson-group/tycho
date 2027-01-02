@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deckUrl, launch, openDeck, printView } from '../scripts/chrome.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { deckSettled, deckUrl, launch, openDeck, printView } from '../scripts/chrome.mjs';
 import { launch as launchDriver, safariSkip, serve } from '../scripts/webdriver.mjs';
+import { bodyTag, posterSlide } from '../app/server/posters.ts';
+import { choose, click, editorPage, places, render, state, undo } from './helpers/editor.mjs';
 import { paperText, parsePaper, slideSizeOf } from '../src/paper.ts';
 
 const PRINT = 300000;
@@ -77,14 +80,150 @@ test('a poster has the shape of its paper in the show, without a progress bar an
   assert.deepEqual(shown, []);
 });
 
+function deckWith(t, slides, { body = '<body data-paper="48in 36in">', options = '{}', query = 'still' } = {}) {
+  const dir = mkdtempSync('test/pages/poster-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const theme = '../../../theme';
+  const style = (name) => `<link rel="stylesheet" href="${theme}/${name}.css">`;
+  const script = (name) => `<script src="${theme}/${name}.js"></script>`;
+  writeFileSync(`${dir}/index.html`, `<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+${['vendor/reveal/reset', 'vendor/reveal/reveal', 'vendor/fonts/stix-two-text', 'beeson'].map(style).join('\n')}
+${['mathjax-config', 'vendor/mathjax/tex-svg'].map(script).join('\n')}
+</head>
+${body}
+<div class="reveal"><div class="slides">${slides}</div></div>
+${['vendor/reveal/reveal', 'vendor/reveal/notes', 'beeson'].map(script).join('\n')}
+<script>Beeson.start(${options});</script>
+</body>
+</html>`);
+  return deckUrl(`${dir}/index.html`, query);
+}
+
+const SIZES = ['48 × 36 in', '36 × 48 in', 'A0 Landscape', 'A0 Portrait', 'Custom…'];
+const shownIn = (page, selector) => page.evaluate(`[...document.querySelectorAll('${selector}')].filter((el) => el.checkVisibility()).map((el) => (el.getAttribute('aria-label') ?? el.textContent).trim())`);
+const ratio = (page) => page.evaluate(`(() => { const r = document.querySelector('.reveal .slides').getBoundingClientRect(); return r.width / r.height; })()`);
+const bodyOf = async (page) => (await render(page)).match(/<body[^>]*>/)[0];
+
+test('the editor of a poster has one page, without the navigator, the steps, the show, and the notes', { timeout: PRINT }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const talk = await editorPage(browser);
+  const page = await editorPage(browser, { deck: 'test/pages/poster.html' });
+  const [inTalk, inPoster] = [await shownIn(talk, '.beeson-edit-top .tb, .beeson-edit-menubar button'), await shownIn(page, '.beeson-edit-top .tb, .beeson-edit-menubar button')];
+  assert.ok(inTalk.some((name) => name.startsWith('Play')), inTalk.join(', '));
+  assert.ok(!inPoster.some((name) => /^(Play|Preview|Add Slide|Slide$|Steps)/.test(name)), inPoster.join(', '));
+  assert.deepEqual(await shownIn(page, '.beeson-edit-nav'), []);
+  for (const id of ['file.present', 'file.export.pptx', 'view.notes', 'view.lightTable', 'slide.new']) assert.equal((await state(page, id))?.enabled ?? false, false, id);
+  assert.equal((await state(talk, 'poster.size.1')).enabled, false);
+});
+
+test('the size of a poster is changed in the editor, its objects stay in place, and Undo takes it back', { timeout: PRINT }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  for (const width of [1440, 390]) {
+    const page = await editorPage(browser, { deck: 'test/pages/poster.html', page: { width, height: 900, mobile: width < 600 } });
+    if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format').then(() => true)`);
+    const corner = () => page.evaluate(`(() => { const { offsetLeft, offsetTop } = document.querySelector('.corner'); return [offsetLeft, offsetTop]; })()`);
+    const [at, rest] = [await corner(), await places(page, '.ed-num, .ed-drop .value')];
+    await click(page, '.beeson-edit-inspector .ed-drop [aria-label="Size"]');
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((e) => e.textContent)`), SIZES);
+    await page.evaluate(`document.querySelectorAll('.beeson-edit-menu .item')[3].click()`);
+    await page.waitFor(`document.body.dataset.paper === '841mm 1189mm'`);
+    await page.waitFor(`document.querySelector('.reveal .slides').offsetWidth === 1358`);
+    assert.ok(Math.abs((await ratio(page)) - 1358 / 1920) < 2e-3);
+    assert.equal(await bodyOf(page), '<body data-paper="841mm 1189mm">');
+    assert.deepEqual(await corner(), at);
+    assert.deepEqual(await places(page, '.ed-num, .ed-drop .value'), rest);
+    await choose(page, 'Size', 'Custom…');
+    await page.evaluate(`window.BeesonEditor.exec('poster.size.set', { width: 24, height: 36, unit: 'in' })`);
+    assert.equal(await bodyOf(page), '<body data-paper="24in 36in">');
+    await undo(page);
+    await undo(page);
+    await page.waitFor(`document.body.dataset.paper === '48in 36in' && document.querySelector('.reveal .slides').offsetWidth === 1920`);
+    assert.equal(await render(page), page.source);
+    await page.close();
+  }
+});
+
+test('the two templates keep every object on the page in each size', { timeout: PRINT }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  for (const template of ['better', 'manifolds']) {
+    for (const text of ['48in 36in', '36in 48in', '1189mm 841mm', '841mm 1189mm']) {
+      const paper = parsePaper(text);
+      const page = await browser.newPage();
+      await openDeck(page, deckWith(t, posterSlide({ template, paper }, null).html.replaceAll('src="figures/', 'src="../../../figures/'), { body: bodyTag(paper) }));
+      await page.waitFor(`[...document.querySelectorAll('section > .math')].every((math) => math.querySelector('mjx-container'))`);
+      await page.waitFor(deckSettled);
+      const out = await page.evaluate(`(() => {
+        const s = document.querySelector('.reveal .slides').getBoundingClientRect();
+        return [...document.querySelectorAll('.slides section > :not([data-locked])')].filter((el) => el.checkVisibility()).filter((el) => { const r = el.getBoundingClientRect(); return r.left < s.left - 1 || r.top < s.top - 1 || r.right > s.right + 1 || r.bottom > s.bottom + 1; }).map((el) => el.outerHTML.slice(0, 80));
+      })()`);
+      assert.deepEqual(out, [], `${template}, ${text}`);
+      assert.equal(await page.evaluate(`[...document.images].filter((image) => !image.naturalWidth).length`), 0);
+      await page.close();
+    }
+  }
+});
+
+const LOOP = '<div class="backdrop" data-backdrop="tubes" data-loop style="width: 1920px; height: 1440px"></div>';
+
+test('a poster with speaker notes is one page, and its dots have 150 dots per inch', { timeout: PRINT }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await printView(page, deckWith(t, `<section><div class="backdrop" data-backdrop="poincare" style="width: 1920px; height: 1440px"></div><aside class="notes">A note</aside></section>`, { options: "{ showNotes: 'separate-page' }", query: 'print-pdf&still' }));
+  await page.waitFor(`document.querySelector('.backdrop canvas')?.width > 300`);
+  assert.ok((await page.evaluate(`document.querySelector('.backdrop canvas').width`)) / 48 >= 150);
+  assert.equal(printed(await page.pdf()).boxes.length, 1);
+});
+
+test('the canvases of a poster printed on a phone are within the area limit of Safari', { timeout: PRINT }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 390, height: 844, mobile: true });
+  await printView(page, deckWith(t, `<section>${LOOP}</section>`, { query: 'print-pdf&still' }));
+  await page.waitFor(`document.querySelector('.backdrop canvas')?.width > 2000`);
+  const [width, height] = await page.evaluate(`(() => { const c = document.querySelector('.backdrop canvas'); return [c.width, c.height]; })()`);
+  assert.ok(width * height <= 4097 * 4097, `${width} by ${height} px`);
+});
+
+test('nothing moves on a poster in the show, while the same backdrop moves on a talk', { timeout: PRINT }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  for (const [body, moves] of [['<body data-paper="48in 36in">', false], ['<body>', true]]) {
+    const page = await browser.newPage({ motion: true });
+    await openDeck(page, deckWith(t, `<section>${LOOP}</section>`, { body, query: '' }));
+    await page.waitFor(`document.querySelector('.backdrop canvas')?.width > 300`);
+    await new Promise((done) => setTimeout(done, 500));
+    assert.equal(await page.evaluate(`!!Beeson.backdrops[0].raf`), moves, body);
+    await page.close();
+  }
+});
+
+test('a backdrop of a 16:9 talk is fitted to the slide also when its section has a height of its own', { timeout: PRINT }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const fitted = [];
+  for (const style of ['', ' style="height: 800px"']) {
+    const page = await browser.newPage();
+    await openDeck(page, deckWith(t, `<section${style}><div class="backdrop" data-backdrop="tubes" style="left: 960px; top: 100px; width: 800px; height: 600px"></div></section>`, { body: '<body>' }));
+    fitted.push(await page.evaluate(`Beeson.fitWindow(document.querySelector('.backdrop'))`));
+    await page.close();
+  }
+  assert.ok(fitted[0].half > 0);
+  assert.deepEqual(fitted[1], fitted[0]);
+});
+
 for (const [browser, skip] of Object.entries({ firefox: false, safari: safariSkip() })) {
   test(`a poster is laid out at its paper size in the print view of ${browser}`, { skip, timeout: PRINT }, async (t) => {
     const server = await serve('.');
+    t.after(() => server.close());
     const driver = await launchDriver(browser);
-    t.after(async () => {
-      await driver.close();
-      server.close();
-    });
+    t.after(() => driver.close());
     const page = driver.newPage();
     await page.goto(`${server.origin}/test/pages/poster.html?print-pdf&still`);
     await page.waitFor(`!!document.querySelector('.pdf-page > section') && Beeson.backdrops.length > 0 && document.querySelector('.backdrop canvas')?.width > 4000`, 60000);

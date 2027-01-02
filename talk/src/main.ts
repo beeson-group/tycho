@@ -87,7 +87,7 @@ const DEFAULTS: RevealOptions = {
   scrollActivationWidth: 0,
 };
 
-const POSTER_OPTIONS: RevealOptions = { progress: false, slideNumber: false, pdfSeparateFragments: false };
+const POSTER_OPTIONS: RevealOptions = { progress: false, slideNumber: false, pdfSeparateFragments: false, showNotes: false };
 
 const TRACED = ['title', 'section', 'closing'];
 
@@ -610,8 +610,8 @@ async function fitWindow(el: HTMLElement, box?: { left: number; top: number; wid
   }
   const trajectories = fileOf(el) !== null ? (await trajectoriesFor(el)).trajectories : builtIn(el.dataset.backdrop ?? '');
   const b = box ?? { left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
-  const slide = el.closest('section');
-  return b.width && b.height ? fitView(trajectories, b, { width: slide?.offsetWidth || 1920, height: slide?.offsetHeight || 1080 }) : null;
+  const paper = paperOf(document.body);
+  return b.width && b.height ? fitView(trajectories, b, paper ? slideSizeOf(paper) : { width: 1920, height: 1080 }) : null;
 }
 
 function completeAll(scope: ParentNode = document): void {
@@ -728,6 +728,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
     mark(tops, counting(tops));
   }
   const paper = paperOf(document.body);
+  if (paper) document.documentElement.setAttribute('data-still', '');
   mountLogos();
   mountQr(document);
   mountShapes(document);
@@ -739,7 +740,8 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   markViewers();
   const slides = new Set(document.querySelectorAll('.reveal .slides section'));
   deck.on('pdf-ready', () => {
-    if (paper) document.head.append(Object.assign(document.createElement('style'), { textContent: printStyle(paper) }));
+    const printed = paperOf(document.body);
+    if (printed) document.head.append(Object.assign(document.createElement('style'), { textContent: printStyle(printed) }));
     hydrateMedia(document);
     numberPages(slides);
     completeAll();
@@ -759,9 +761,22 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   if (EDITING && !document.querySelector('script[data-slides-editor]')) document.head.append(Object.assign(document.createElement('script'), { src: themeFile('editor.js') }));
   const config = { ...DEFAULTS, ...editing, ...options, ...(paper && POSTER_OPTIONS), ...(paper && slideSizeOf(paper)), plugins };
   const size = { w: Number(config.width), h: Number(config.height) };
+  const giveSize = (w: number, h: number) => {
+    document.body.style.setProperty('--slide-width', `${w}px`);
+    document.body.style.setProperty('--slide-height', `${h}px`);
+  };
   if (paper) {
-    document.body.style.setProperty('--slide-width', `${size.w}px`);
-    document.body.style.setProperty('--slide-height', `${size.h}px`);
+    giveSize(size.w, size.h);
+    new MutationObserver(() => {
+      const now = paperOf(document.body);
+      if (!now) return;
+      const { width, height } = slideSizeOf(now);
+      const had = deck.getConfig();
+      if (width === had.width && height === had.height) return;
+      giveSize(width, height);
+      deck.configure({ width, height });
+      document.dispatchEvent(new CustomEvent('beeson:paper'));
+    }).observe(document.body, { attributes: true, attributeFilter: ['data-paper'] });
   }
   if (size.w > 0 && size.h > 0) window.BeesonPlaces?.(size);
   if (EDITING) layOutAllWhileReady(document.querySelector('.reveal .slides')!);

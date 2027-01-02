@@ -1,6 +1,6 @@
 import { builtIn } from './backdrops.ts';
 import { typesetLabels } from './drawn-text.ts';
-import { pixelRatio } from './paper.ts';
+import { pixelRatio } from './pixel-ratio.ts';
 import { colormapColor, fileOf, fitView, load, mix, shadeOf, trajectoriesFor } from './trajectories.ts';
 import type { Colormap, Dot, Placed, TrajectoryData } from './trajectories.ts';
 

@@ -211,7 +211,7 @@ export const api = {
 
   dashboard: () =>
     request<{ projects: Project[]; launches?: Record<string, ProjectLaunch>; pendingInvites: PendingInvite[]; deleted: DeletedProject[]; currentThemeVersion: string }>('/api/projects'),
-  createProject: (body: { title: string; kind?: 'talk' | 'poster'; template?: 'blank' | 'demo' }) =>
+  createProject: (body: { title: string; kind?: 'talk' | 'poster'; template?: 'blank' | 'demo' | 'better' | 'manifolds'; paper?: string }) =>
     request<{ project: Project }>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
   getProject: (id: string) =>
     request<{

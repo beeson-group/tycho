@@ -1,6 +1,6 @@
 import type * as Three from 'three';
 import { typesetLabels } from './drawn-text.ts';
-import { pixelRatio } from './paper.ts';
+import { pixelRatio } from './pixel-ratio.ts';
 import { LINE_FRAGMENT, LINE_VERTEX, claimLive, clamp, disposeScene, dragToTurn, ease, lerp, mix3, num, releaseDrag, releaseLive, renderOffscreen, renderer, rgb, three } from './surface.ts';
 import type { RGB, Surface } from './surface.ts';
 

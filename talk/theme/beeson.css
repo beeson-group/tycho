@@ -390,6 +390,17 @@ body[data-mathjax] .reveal .backdrop .label:not(:has(*)) { visibility: hidden !i
 .reveal .slides section.figure,
 .reveal .slides section.section,
 .reveal .slides section.split { padding: 0; }
+body[data-paper] .reveal .slides section { padding: 0; }
+body[data-paper] .reveal .slides section::after { content: none; }
+body[data-paper] .reveal .slides section > :is(h1, h2, h3, p:not(.caption), ul, ol, dl, table, pre, blockquote, figure, img, video, tycho-viewer, .math, .qr, .tikz, .shape) { position: absolute; left: 0; top: 0; margin: 0; }
+body[data-paper] .reveal .slides section .backdrop { left: 0; width: var(--slide-width, 1920px); height: var(--slide-height, 1440px); }
+body[data-paper] .reveal .slides section .surface { left: calc(var(--slide-width, 1920px) - 800px); height: 800px; }
+body[data-paper] .reveal h1 { font-size: 136px; line-height: 1.02; }
+body[data-paper] .reveal h2 { font-size: 80px; }
+body[data-paper] .reveal h3 { font-size: 40px; line-height: 1.1; }
+body[data-paper] .reveal { font-size: 36px; }
+body[data-paper] .reveal .small { font-size: 28px; }
+body[data-paper] .reveal .math { font-size: 38px; }
 .reveal .slides section.title .backdrop,
 .reveal .slides section.closing .backdrop,
 .reveal .slides section.figure .backdrop,

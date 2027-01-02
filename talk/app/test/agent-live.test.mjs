@@ -579,6 +579,17 @@ function retext(session, from, to) {
   session.authority.enter([{ start: at, end: at + from.length, text: to }], 'test');
 }
 
+test('a show link of a poster takes the new size of its paper', async (t) => {
+  const { srv, alice } = lab;
+  const { project } = await (await write(srv.url, alice.cookie, '/api/projects', { title: 'Poster', kind: 'poster', template: 'better' })).json();
+  const { showLinkToken } = await (await write(srv.url, alice.cookie, `/api/projects/${project.id}/show-link`, { enabled: true })).json();
+  const session = await srv.pool.get(project.id, project.slug, project.themeVersion);
+  const page = await livePage(t, showLinkToken);
+  assert.equal(await page.evaluate(`document.querySelector('.reveal .slides').offsetHeight`), 1440);
+  retext(session, 'data-paper="48in 36in"', 'data-paper="36in 48in"');
+  await page.waitFor(`document.querySelector('.reveal .slides').offsetWidth === 1440 && document.querySelector('.reveal .slides').offsetHeight === 1920`);
+});
+
 test('a show link replaces only the changed slide on its first edit', async (t) => {
   const { showLinkToken, session } = await liveProject('First Edit Talk');
   const page = await livePage(t, showLinkToken);

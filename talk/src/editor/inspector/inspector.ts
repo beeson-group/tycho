@@ -7,6 +7,7 @@ import { arrangePane, openArrange } from './arrange.ts';
 import { group, installStyle, runner, type Control, type Run } from './controls.ts';
 import { imagePane, qrPane, videoPane, viewerPane } from './media.ts';
 import { commands as slideCommands, slidePane } from './slide.ts';
+import { commands as sizeCommands } from './paper.ts';
 import { tablePane } from './table.ts';
 import { textPane } from './text.ts';
 import { formulaPane, formulaView } from './formula.ts';
@@ -132,7 +133,7 @@ export function install(app: App): void {
   installStyle();
   installAlign(app);
   installFigure(app);
-  for (const c of slideCommands()) app.commands.define(c);
+  for (const c of [...slideCommands(), ...sizeCommands()]) app.commands.define(c);
   let pending = false;
   document.addEventListener('selectionchange', () => {
     if (pending || !shown?.root.isConnected) return;

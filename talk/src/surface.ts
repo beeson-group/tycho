@@ -1,6 +1,6 @@
 import type * as Three from 'three';
 import { typesetLabels } from './drawn-text.ts';
-import { pixelRatio } from './paper.ts';
+import { pixelRatio } from './pixel-ratio.ts';
 import { FUNCTION_NAMES, RAMPS, levelCurves, sample, surfaceFunction } from './surfaces.ts';
 import type { Graph, Height, State, SurfaceFunction } from './surfaces.ts';
 

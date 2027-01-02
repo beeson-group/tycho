@@ -145,7 +145,7 @@ test('the check fails on text off the slide at the last step of its slide, unles
   assert.equal(run.status, 1, run.stdout + run.stderr);
   const outside = failed(run, 'slide 1 (#/0/0)');
   assert.equal(outside.length, 1, outside.join('\n'));
-  assert.match(outside[0], /at the last step, "A line below the slide\." runs \d+ px off the slide: shorten it, or move it into the 1920 by 1080 px of the slide/);
+  assert.match(outside[0], /at the last step, "A line below the slide\." runs \d+ px off the slide: shorten it, or move it into the slide/);
   assert.deepEqual(failed(run, 'slide 2 (#/1/0)'), []);
   assert.deepEqual(failed(run, 'slide 3 (#/2/0)'), []);
   assert.match(allowed(run, 'slide 3 (#/2/0)').join('\n'), /at the last step, "A line below the slide on purpose\." runs \d+ px off the slide/);

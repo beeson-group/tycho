@@ -10,6 +10,7 @@ import { decodeAttr, LOGO_ATTRS, tokenize } from '../../src/editor/tokens.ts';
 import { FOLDERS, inLayout, ROLE_FOLDERS } from '../../src/layout.mjs';
 import type { ProjectKind } from '../../src/edit/project.ts';
 import type { NewLogos } from './logos.ts';
+import { bodyTag, placeFigures, posterSlide, type NewPoster } from './posters.ts';
 import { writeProjectMeta } from './themes.ts';
 
 export {
@@ -58,14 +59,13 @@ function escapeHtml(raw: string): string {
   return raw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-export function blankDeckHtml(title: string): string {
-  const safe = escapeHtml(title.trim() || 'Your Title');
+function deckHtml(title: string, mode: 'dark' | 'light', body: string, slides: string): string {
   return `<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="${mode}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${safe}</title>
+<title>${escapeHtml(title.trim() || 'Your Title')}</title>
 <link rel="icon" href="brand/favicon-32x32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="brand/favicon-192x192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="brand/apple-touch-icon-180x180.png">
@@ -83,20 +83,10 @@ try {
 <script src="theme/mathjax-config.js"></script>
 <script src="theme/vendor/mathjax/tex-svg.js"></script>
 </head>
-<body>
+${body}
 <div class="reveal">
 <div class="slides">
-<section class="title">
-  <div class="backdrop" data-trajectories="brand/transfer.js" data-duration="20" data-cx="-0.84" data-cy="0" data-half="1.128"></div>
-  <div class="title-text">
-    <h1>${safe}</h1>
-    <p class="sub">Beeson Group</p>
-  </div>
-</section>
-<section>
-  <h2>First slide</h2>
-  <p>Start editing here.</p>
-</section>
+${slides}
 </div>
 </div>
 <script src="theme/vendor/reveal/reveal.js"></script>
@@ -110,7 +100,23 @@ try {
 `;
 }
 
+export function blankDeckHtml(title: string): string {
+  const safe = escapeHtml(title.trim() || 'Your Title');
+  return deckHtml(title, 'dark', '<body>', `<section class="title">
+  <div class="backdrop" data-trajectories="brand/transfer.js" data-duration="20" data-cx="-0.84" data-cy="0" data-half="1.128"></div>
+  <div class="title-text">
+    <h1>${safe}</h1>
+    <p class="sub">Beeson Group</p>
+  </div>
+</section>
+<section>
+  <h2>First slide</h2>
+  <p>Start editing here.</p>
+</section>`);
+}
+
 const NEW_LOGOS = { lockup: 'title-logo', logo: 'slide-logo' } as const;
+const newLogoFile = (name: keyof typeof NEW_LOGOS, ext: string): string => `${ROLE_FOLDERS.logo}/${NEW_LOGOS[name]}.${ext}`;
 
 function placeLogos(targetDir: string, logos: NewLogos): void {
   const names = ['lockup', 'logo'] as const;
@@ -119,23 +125,23 @@ function placeLogos(targetDir: string, logos: NewLogos): void {
   for (const name of names) {
     const own = logos[name];
     if (typeof own === 'string') continue;
-    const file = `${ROLE_FOLDERS.logo}/${NEW_LOGOS[name]}.${own.ext}`;
+    const file = newLogoFile(name, own.ext);
     mkdirSync(join(targetDir, ROLE_FOLDERS.logo), { recursive: true });
     writeFileSync(join(targetDir, file), own.bytes);
     attrs.push(`data-${name}="${file}"`);
   }
   if (!attrs.length) return;
   const deck = join(targetDir, 'index.html');
-  writeFileSync(deck, readFileSync(deck, 'utf8').replace('<body>', `<body ${attrs.join(' ')}>`), 'utf8');
+  writeFileSync(deck, readFileSync(deck, 'utf8').replace(/<body\b/, `<body ${attrs.join(' ')}`), 'utf8');
 }
 
 export function initProjectFolder(
   targetDir: string,
-  options: { title: string; kind: ProjectKind; themeVersion: string; template?: 'blank' | 'demo'; repoRoot: string; logos?: NewLogos },
+  options: { title: string; kind: ProjectKind; themeVersion: string; template?: 'blank' | 'demo'; poster?: NewPoster; repoRoot: string; logos?: NewLogos },
 ): void {
   mkdirSync(targetDir);
   makeFolders(targetDir);
-  if (options.template === 'demo' && existsSync(join(options.repoRoot, 'index.html'))) {
+  if (options.template === 'demo' && !options.poster && existsSync(join(options.repoRoot, 'index.html'))) {
     const raw = readFileSync(join(options.repoRoot, 'index.html'), 'utf8');
     const titled = raw.replace(' with-logo', '').replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(options.title.trim() || 'Your Title')}</title>`);
     writeFileSync(join(targetDir, 'index.html'), titled, 'utf8');
@@ -146,7 +152,13 @@ export function initProjectFolder(
       cpSync(src, join(targetDir, file));
     }
   } else {
-    writeFileSync(join(targetDir, 'index.html'), blankDeckHtml(options.title), 'utf8');
+    if (options.poster) {
+      const { paper } = options.poster;
+      const logo = options.logos?.lockup;
+      const slide = posterSlide(options.poster, logo === 'none' ? null : logo === undefined || logo === 'default' ? undefined : newLogoFile('lockup', logo.ext));
+      writeFileSync(join(targetDir, 'index.html'), deckHtml(options.title, 'light', bodyTag(paper), slide.html), 'utf8');
+      placeFigures(options.repoRoot, targetDir, slide);
+    } else writeFileSync(join(targetDir, 'index.html'), blankDeckHtml(options.title), 'utf8');
     writeFileSync(join(targetDir, 'preamble.tex'), '', 'utf8');
     writeFileSync(join(targetDir, 'references.bib'), '', 'utf8');
     writeFileSync(join(targetDir, 'tex.js'), 'window.beesonTex = { macros: {}, references: {} };\n', 'utf8');

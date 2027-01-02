@@ -1,6 +1,7 @@
 import type { App } from '../app.ts';
 import { button, injectStyle, make, wire } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
+import { isPoster } from '../poster.ts';
 import { STATUS_H } from './places.ts';
 import { isHidden, showPlaces } from '../navigator/navigator.ts';
 
@@ -33,7 +34,8 @@ export function install(app: App): void {
   moon.classList.add('theme-twin');
   modeButton.append(moon);
 
-  bottom.append(prevButton, countEl, nextButton, make('span', 'gap'), app.notes.button, make('span', 'rule'), modeButton);
+  if (isPoster()) bottom.append(make('span', 'gap'), modeButton);
+  else bottom.append(prevButton, countEl, nextButton, make('span', 'gap'), app.notes.button, make('span', 'rule'), modeButton);
   const fail = (e: unknown) => app.fail(e);
   wire(prevButton, () => app.commands.run('navigate.previous'), fail);
   wire(nextButton, () => app.commands.run('navigate.next'), fail);

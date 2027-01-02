@@ -1,4 +1,5 @@
 import type { App, Platform, Region } from './app.ts';
+import { shownOnPoster, isPoster } from './poster.ts';
 import { display, fallback, matches, type KeyEvent } from './keymap.ts';
 
 export type Context = 'element' | 'text' | 'canvas' | 'slide' | 'navigator';
@@ -98,7 +99,8 @@ export class Commands {
   }
 
   list(): Command[] {
-    return [...this.byId.values()];
+    const all = [...this.byId.values()];
+    return isPoster() ? all.filter((c) => shownOnPoster(c.id)) : all;
   }
 
   label(id: string): string {
@@ -140,7 +142,7 @@ export class Commands {
 
   applies(id: string): boolean {
     const c = this.byId.get(id);
-    return !!c && (c.enabled?.(this.app) ?? true);
+    return !!c && (!isPoster() || shownOnPoster(id)) && (c.enabled?.(this.app) ?? true);
   }
 
   enabled(id: string, ev?: KeyboardEvent): boolean {

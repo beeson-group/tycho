@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import electron from 'electron';
 import { packageApp } from '../package.mjs';
 
-const LIMIT_MS = 90_000;
+const LIMIT_MS = 180_000;
 const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-desktop-')));
 const args = process.argv.slice(2);
 const only = args.filter((arg) => arg.startsWith('--only='));

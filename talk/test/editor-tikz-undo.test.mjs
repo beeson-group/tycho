@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { launch } from '../scripts/chrome.mjs';
+import { front } from './helpers/apply.mjs';
+import { C, clean, open, sessionUrl, TALK } from './helpers/client.mjs';
+import { press } from './helpers/editor.mjs';
+import { startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
+
+const E = 'window.BeesonEditor';
+const SHEET = 'dialog.beeson-edit-tikz';
+const FIGURE = '.reveal .slides > section.present .tikz[data-figure="figure"]';
+const ORBIT = '\\begin{tikzpicture}\n\\draw[accent] (0,0) circle (1);\n\\end{tikzpicture}\n';
+
+test('one Undo after Apply takes the source of a TikZ figure back and keeps the figure, one Redo applies it again, and a source that another person changed is kept', { timeout: 120_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const folder = talkFolder(t, TALK);
+  for (const dir of ['theme', 'brand']) cpSync(resolve(dir), join(folder.talk, dir), { recursive: true });
+  mkdirSync(join(folder.talk, 'tikz'));
+  const edit = await startEdit(folder.talk, { env: { XDG_CONFIG_HOME: folder.config, APPDATA: folder.config, TYCHO_TALK_TEXBIN: join(folder.root, 'no-tex') } });
+  t.after(async () => {
+    await stopEdit(edit);
+    rmSync(folder.root, { recursive: true, force: true });
+  });
+  const file = join(folder.talk, 'tikz', 'figure.tex');
+  const source = () => readFileSync(file, 'utf8');
+  const shown = (page) => page.evaluate(`document.querySelectorAll('${FIGURE}').length`);
+  const page = await open(browser, sessionUrl(edit), { name: 'Ann' });
+  await front(page);
+  await page.evaluate(`(() => {
+    const client = ${C};
+    let state = client.figures;
+    Object.defineProperty(client, 'figures', { get: () => state && { ...state, compiler: 'ready' }, set: (v) => void (state = v) });
+    return true;
+  })()`);
+  await page.evaluate(`${E}.exec('insert.tikzBlank')`);
+  await page.waitFor(`document.querySelector('${SHEET}')?.open`);
+  const blank = await page.evaluate(`document.querySelector('${SHEET} textarea').value`);
+  await press(page, 'Mod+Enter');
+  await page.waitFor(`!!document.querySelector('${FIGURE}')`);
+  await until(() => source() === blank, 'the source of the new figure');
+  await page.evaluate(`(${C}.app.selection.set('elements', [document.querySelector('${FIGURE}')]), true)`);
+  await page.evaluate(`${E}.exec('format.tikzSource')`);
+  await page.waitFor(`document.querySelector('${SHEET}')?.open && document.querySelector('${SHEET} textarea').value !== ''`);
+  await page.evaluate(`(() => { const t = document.querySelector('${SHEET} textarea'); t.value = ${JSON.stringify(ORBIT)}; t.dispatchEvent(new InputEvent('input', { bubbles: true })); return true; })()`);
+  await press(page, 'Mod+Enter');
+  await until(() => source() === ORBIT, 'the applied source');
+  await page.waitFor(`!document.querySelector('${SHEET}')?.open`);
+  await press(page, 'Mod+Z');
+  await page.evaluate(`${C}.app.history.idle().then(() => true)`);
+  assert.equal(await shown(page), 1);
+  assert.equal(source(), blank);
+  await press(page, 'Mod+Shift+Z');
+  await until(() => source() === ORBIT, 'the source after Redo', 5000);
+  assert.equal(await shown(page), 1);
+  const theirs = ORBIT.replace('circle (1)', 'circle (2)');
+  writeFileSync(file, theirs);
+  await press(page, 'Mod+Z');
+  await page.waitFor(`document.querySelector('.beeson-bubble')?.textContent.includes('another person')`, 5000);
+  assert.equal(source(), theirs);
+  assert.equal(await shown(page), 1);
+  clean(page, [/status of 409/, /status of 503/, /tikz\/figure\.js/]);
+});

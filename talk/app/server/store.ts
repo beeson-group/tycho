@@ -196,6 +196,7 @@ export interface AppStore {
   listUsers(tokenHash: string): Promise<UserRecord[]>;
   listAllProjects(tokenHash: string): Promise<ListedProject[]>;
   setUserStatus(tokenHash: string, targetUserId: string, status: 'active' | 'disabled'): Promise<{ by: string }>;
+  isDisabled(githubId: number): boolean;
   reassignProjectOwner(tokenHash: string, projectId: string, newOwnerId: string): Promise<void>;
   listAllowlist(tokenHash: string): Promise<AllowlistRecord[]>;
   addAllowlist(tokenHash: string, login: string, note?: string): Promise<{ id: string }>;
@@ -806,6 +807,10 @@ export class FileStore implements AppStore {
     }
     this.save();
     return { by: admin.name };
+  }
+
+  isDisabled(githubId: number): boolean {
+    return this.state.users.some((u) => u.provider === 'github' && u.externalId === String(githubId) && u.status === 'disabled');
   }
 
   async reassignProjectOwner(tokenHash: string, projectId: string, newOwnerId: string): Promise<void> {

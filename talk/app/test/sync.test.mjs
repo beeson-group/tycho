@@ -13,6 +13,8 @@ import { PersonKey, randomBytes, TalkKey, toBase64Url } from '../../src/sync/sea
 import { SyncAccount } from '../../src/sync/talk.ts';
 import { random } from '../../test/helpers/devices.mjs';
 import { startDeviceServer } from '../server/device-server.ts';
+import { FileStore } from '../server/store.ts';
+import { SyncServer } from '../server/sync.ts';
 import {
   bytes,
   childServer,
@@ -403,8 +405,9 @@ test('a sign-in is not counted as failed while GitHub does not answer, and its t
   assert.equal(await signIn('203.0.113.7', server.github.token('ann')), 'session');
 });
 
-test('a talk is reached only by the people with whom it is shared, in their role', async (t) => {
-  const server = await syncServer(t);
+test('a talk is reached only by the people with whom it is shared, in their role, and by nobody whose account is disabled', async (t) => {
+  const store = new FileStore();
+  const server = await syncServer(t, { adminExternalIds: ['local:head'] }, { store });
   const [ann, ben, cy] = [await server.person('ann'), await server.person('ben'), await server.person('cy')];
   const talk = await ann.create(DECK);
   await assert.rejects(ben.open(talk.id), code(404, 'not-found'));
@@ -423,9 +426,34 @@ test('a talk is reached only by the people with whom it is shared, in their role
   await talk.share(ben.id, 'editor', ben.key.publicKey);
   await settle(seen, talk);
   assert.equal(talk.text, seen.text);
+
+  const web = (path, body, cookie = '') =>
+    fetch(`${server.url}${path}`, {
+      method: 'POST',
+      headers: { cookie, origin: server.url, 'x-slides-app': '1', 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const [cookie] = (await web('/api/auth/dev-login', { login: 'head', name: 'Head' })).headers.getSetCookie()[0].split(';');
+  const inWeb = { provider: 'github', externalId: String(ben.id), login: 'ben', name: 'Ben', sessionTokenHash: 'ben', sessionExpiresAt: Infinity };
+  const { user } = await store.authenticateOAuth(inWeb);
+  const setStatus = async (status) => assert.equal((await web(`/api/admin/users/${user.id}/status`, { status }, cookie)).status, 200);
+  const own = await ben.create(DECK);
+  const waits = t.mock.method(SyncServer.prototype, 'changedIn');
+  const waiting = assert.rejects(seen.receive(50_000));
+  await until(() => waits.mock.callCount());
+  await setStatus('disabled');
+  await waiting;
+  await assert.rejects(ben.talks(), code(401, 'signed-out'));
+  await assert.rejects(SyncAccount.signIn(server.url, server.github.token('ben')), code(403, 'disabled'));
+  assert.equal((await ann.talks()).length, 1);
+  await setStatus('active');
+  assert.deepEqual((await ben.talks()).map(({ id }) => id).sort(), [talk.id, own.id].sort());
+  await SyncAccount.signIn(server.url, server.github.token('ben'));
+  await settle(seen, talk);
+
   await talk.unshare(ben.id);
   await assert.rejects(seen.sync(), code(404, 'not-found'));
-  assert.deepEqual(await ben.talks(), []);
+  assert.deepEqual((await ben.talks()).map(({ id }) => id), [own.id]);
 });
 
 test('a talk of another person is not taken over by its identifier', async (t) => {

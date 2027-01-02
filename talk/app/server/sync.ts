@@ -30,7 +30,7 @@ import {
 import { bearerOf } from './auth.ts';
 import type { ServerConfig } from './config.ts';
 import { Busy, closed, DELETED_KEPT_DAYS, Gate, MAX_TALKS, Pace, Turns } from './limits.ts';
-import { hashToken } from './store.ts';
+import { hashToken, type AppStore } from './store.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const SIGN_IN_KEPT = 30 * DAY;
@@ -164,6 +164,7 @@ const countedFile = (pieces: { size: number }[]) => pieces.reduce((sum, { size }
 export class SyncServer {
   private readonly config: ServerConfig;
   private readonly log: (message: string) => void;
+  private readonly store: Pick<AppStore, 'isDisabled'>;
   private readonly freeBytes: () => number;
   private readonly dir: string;
   private readonly files: string;
@@ -174,6 +175,7 @@ export class SyncServer {
   private readonly waiting = new Map<string, Set<() => void>>();
   private readonly counts = new Map<string, Count>();
   private readonly checked = new Map<string, Checked>();
+  private readonly open = new Map<ServerResponse, number>();
   private readonly nextChecks: (() => void)[] = [];
   private readonly gate = new Gate(new Pace(5000, 100), 500);
   private readonly uploads = new Turns(Infinity, 2);
@@ -185,9 +187,10 @@ export class SyncServer {
   private unused = new Set<string>();
   private stopping = false;
 
-  constructor(config: ServerConfig, log: (message: string) => void, freeBytes?: () => number) {
+  constructor(config: ServerConfig, log: (message: string) => void, store: Pick<AppStore, 'isDisabled'>, freeBytes?: () => number) {
     this.config = config;
     this.log = log;
+    this.store = store;
     this.dir = join(config.dataDir, 'sync');
     this.files = join(this.dir, 'files');
     this.freeBytes =
@@ -246,6 +249,10 @@ export class SyncServer {
     for (const talk of [...this.waiting.keys()]) this.wake(talk);
   }
 
+  endDisabled(): void {
+    for (const [res, account] of this.open) if (this.store.isDisabled(account)) res.destroy();
+  }
+
   async close(): Promise<void> {
     await this.onDisk().catch(() => {});
     closeSync(this.journal);
@@ -296,6 +303,8 @@ export class SyncServer {
     const account = this.signedIn(req);
     const person = String(account.id);
     this.gate.enter(person, res);
+    this.open.set(res, account.id);
+    res.once('close', () => this.open.delete(res));
     if (at === 'DELETE sign-in') return this.answerFlushed(res, this.signOut(req));
     if (at === 'GET account') return this.answerFlushed(res, infoOf(account));
     if (at === 'PUT account *' && id === 'key') return this.answerFlushed(res, this.setKey(account, await jsonOf(req)));
@@ -421,6 +430,7 @@ export class SyncServer {
     if (!id || !secret) throw new Refusal(503, 'closed', 'the desktop app is not registered at GitHub yet');
     const token = matching((await jsonOf(req)).token, TOKEN);
     const user = await this.userOf(req, token, () => this.githubUser(token, id, secret));
+    if (this.store.isDisabled(user.id)) throw new Refusal(403, 'disabled', 'this account is disabled');
     const session = randomBytes(32).toString('base64url');
     const now = Date.now();
     this.together(() => {
@@ -477,7 +487,7 @@ export class SyncServer {
 
   private signedIn(req: IncomingMessage): AccountRow {
     const found = this.accountOf(req);
-    if (!found) throw new Refusal(401, 'signed-out', 'sign in first');
+    if (!found || this.store.isDisabled(found.id)) throw new Refusal(401, 'signed-out', 'sign in first');
     return found;
   }
 

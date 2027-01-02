@@ -541,7 +541,7 @@ export async function startAppServer(
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const store = options.store ?? new FileStore(join(config.dataDir, 'store.json'));
   const device = options.device ?? null;
-  const sync = device ? null : new SyncServer(config, log, options.freeBytes);
+  const sync = device ? null : new SyncServer(config, log, store, options.freeBytes);
   const engine = engineIn(config.repoRoot);
   const storage = device ? null : new Storage(config, store, log);
   const deckCheck = async (id: string) => storage?.deckCheck(id);
@@ -2250,6 +2250,7 @@ export async function startAppServer(
         const status = body.status === 'disabled' ? 'disabled' : 'active';
         const resStatus = await store.setUserStatus(auth.tokenHash, targetUserId, status);
         if (status === 'disabled') {
+          sync?.endDisabled();
           await pool.disconnectUserEverywhere(targetUserId, resStatus.by);
           await admittedDone();
         }

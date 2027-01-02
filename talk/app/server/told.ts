@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
+import { basename } from 'node:path';
 
 const places = (dirs: string[]): string[] =>
   dirs.flatMap((dir) => {
@@ -18,7 +19,13 @@ export function told(e: unknown, dirs: string[] = []): string | null {
     e instanceof URIError || typeof (e as { status?: unknown }).status === 'number' || (Object.getPrototypeOf(e) === Error.prototype && !('code' in e));
   if (!meant) return null;
   const here = [...HERE, ...places(dirs)].filter((dir) => dir.length > 1);
+  const named = (text: string) => here.some((dir) => text.includes(dir));
   const parts = e.message.split(': ');
-  const shown = parts.findIndex((part) => here.some((dir) => part.includes(dir)));
-  return (shown < 0 ? parts : parts.slice(0, shown)).join(': ') || null;
+  const shown = parts.findIndex(named);
+  if (shown) return (shown < 0 ? parts : parts.slice(0, shown)).join(': ');
+  const cut = parts[0]
+    .split(/([\s'"]+)/)
+    .map((word) => (named(word) ? basename(word) : word))
+    .join('');
+  return named(cut) ? null : cut;
 }

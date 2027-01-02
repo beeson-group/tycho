@@ -14,6 +14,8 @@ const RUN = /^$|^(text|application)\/(x-)?(java|ecma)script$|^(module|importmap)
 const DEFINES = /\\(?:(?:re)?new(?:command|environment)|providecommand|DeclareRobustCommand|DeclareMathOperator|[gex]?def|let|label|definecolor|require)(?![A-Za-z])/;
 const MEDIA_END = new RegExp(`\\.(?:${MEDIA.join('|')})(?![\\w.])`, 'gi');
 const LONGEST_NAME = 255;
+const MOST_FOUND = 20_000;
+const SAME_ID = 8;
 const OF_THEME = /(?:^|[^\w.-])(?:theme|brand)\/[^\s"'`]*$/;
 const [THEOREM_TAG, THEOREM_CLASS] = THEOREM.split('.');
 
@@ -27,7 +29,9 @@ const nameOf = (path: string): string => {
 
 const mediaIn = (text: string): string[] => {
   const found = new Set<string>();
+  let n = 0;
   for (const { index, 0: end } of text.matchAll(MEDIA_END)) {
+    if (++n > MOST_FOUND) break;
     const path = text.slice(Math.max(0, index - LONGEST_NAME), index) + end;
     if (!OF_THEME.test(path)) found.add(nameOf(/[^\s"'`()]*$/.exec(path)![0]));
   }
@@ -37,11 +41,12 @@ const mediaIn = (text: string): string[] => {
 export function pictured(html: string): Deck {
   const tokens = tokenize(html);
   const { leaves, tags, ranges, frame } = deckSlides(html, tokens);
-  const none = () => ({ refers: new Set<string>(), lettered: false, outlined: false, reaches: false, theorems: 0 });
+  const none = () => ({ refers: new Set<string>(), lettered: false, outlined: false, reaches: false, theorems: '' });
   const found = leaves.map(none);
   const outside = none();
-  const theorems: string[] = [];
-  const defined = new Map<string, Set<number>>();
+  let theorems = '';
+  let references = 0;
+  const defined = new Map<string, number[]>();
   let slide = 0;
   for (const token of tokens) {
     while (slide < ranges.length && token.start >= ranges[slide].end) slide++;
@@ -51,13 +56,21 @@ export function pictured(html: string): Deck {
     const { name, attrs } = token;
     for (const attr of attrs) {
       const value = attr.value ?? '';
-      if (value.includes('#')) for (const [, id] of value.matchAll(/#([^\s"')]+)/g)) at.refers.add(id);
+      if (value.includes('#')) {
+        for (const [, id] of value.matchAll(/#([^\s"')]+)/g)) {
+          if (++references > MOST_FOUND) break;
+          at.refers.add(id);
+        }
+      }
       if (attr.name.startsWith('data-')) at.refers.add(value);
-      if (attr.name === 'id' && at !== outside) defined.set(value, (defined.get(value) ?? new Set()).add(slide));
+      if (attr.name === 'id' && at !== outside) {
+        const slides = defined.get(value) ?? [];
+        if (slides.at(-1) !== slide && slides.length < SAME_ID) defined.set(value, [...slides, slide]);
+      }
     }
     if (name === 'h1' || name === 'h2') at.lettered = true;
     if ((name === 'ol' || name === 'ul') && classesOf(token).includes(OUTLINE)) at.outlined = true;
-    if (name === THEOREM_TAG && classesOf(token).includes(THEOREM_CLASS)) at.theorems = theorems.push(html.slice(token.start, token.end));
+    if (name === THEOREM_TAG && classesOf(token).includes(THEOREM_CLASS)) at.theorems = theorems = hashOf(theorems + html.slice(token.start, token.end));
     if (APPLIED.has(name) || (name === 'script' && RUN.test(attrOf(token, 'type')?.value?.trim().toLowerCase() ?? ''))) at.reaches = true;
   }
   const equal = new Map<string, number>();
@@ -69,13 +82,10 @@ export function pictured(html: string): Deck {
     return before ? hashOf(`${hash} ${before}`) : hash;
   });
   const heads = runningHeads(found.map(({ lettered }, i) => ({ has: (name) => classesOf(tags[i]).includes(name), lettered, heading: () => own[i] }))).map(({ text }) => text);
-  const outline = [...new Set(heads)];
+  const outline = hashOf(JSON.stringify([...new Set(heads)]));
   const defining = ({ refers }: (typeof found)[number], i: number) => {
     const from = new Set<number>();
-    for (const id of refers) {
-      for (const k of defined.get(id) ?? []) from.add(k);
-      if (from.size === leaves.length) break;
-    }
+    for (const id of refers) for (const k of defined.get(id) ?? []) from.add(k);
     return [...from].flatMap((k) => (k === i ? [] : [[own[k], k - i]]));
   };
   const reaching = found.flatMap(({ reaches }, i) => (reaches ? [i] : []));
@@ -85,7 +95,7 @@ export function pictured(html: string): Deck {
     media: [frame, ...reaching.map((i) => leaves[i])].flatMap(mediaIn),
     slides: found.map((slide, i) => ({
       own: own[i],
-      place: JSON.stringify([heads[i], slide.outlined && outline, theorems.slice(0, slide.theorems), defining(slide, i)]),
+      place: JSON.stringify([heads[i], slide.outlined && outline, slide.theorems || [], defining(slide, i)]),
       media: mediaIn(leaves[i]),
     })),
   };
@@ -103,7 +113,13 @@ export function pictureKeys(deck: Deck, talk: { root: string; theme: string; pos
   const byAll = new Set([...deck.media, ...byCode]);
   const there = new Set(files.map(({ media }) => media));
   const users = new Map<string, number[]>();
-  deck.slides.forEach(({ media }, i) => media.forEach((name) => users.set(name, [...(users.get(name) ?? []), i])));
+  deck.slides.forEach(({ media }, i) =>
+    media.forEach((name) => {
+      const slides = users.get(name);
+      if (slides) slides.push(i);
+      else users.set(name, [i]);
+    }),
+  );
   const built = [...byAll, ...users.keys()].some((name) => !there.has(name));
   const named: string[][] = deck.slides.map(() => []);
   const everywhere: string[] = [];

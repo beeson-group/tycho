@@ -72,6 +72,28 @@ export class Turns {
   }
 }
 
+export class SharedTurns {
+  private readonly all: Turns;
+  private readonly guests: Turns;
+
+  constructor(atOnce: number, waitingEach = Infinity) {
+    this.all = new Turns(atOnce, 1, waitingEach);
+    this.guests = new Turns(Math.max(1, atOnce - 1), 1, waitingEach);
+  }
+
+  get busy(): boolean {
+    return this.all.busy;
+  }
+
+  full(person: string): boolean {
+    return this.all.full(person) || this.guests.full(person);
+  }
+
+  run<T>(person: string, ofLab: boolean, work: () => Promise<T>): Promise<T> {
+    return ofLab ? this.all.run(person, work) : this.guests.run(person, () => this.all.run(person, work));
+  }
+}
+
 const KEPT = 10_000;
 
 export class Pace {

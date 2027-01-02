@@ -12,7 +12,7 @@ import { externalOf, singleOf, SingleTooLarge } from '../../src/edit/single.ts';
 import { deriveTex } from '../../src/edit/tex.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
 import type { ServerConfig } from './config.ts';
-import { Busy, Turns } from './limits.ts';
+import { Busy, SharedTurns } from './limits.ts';
 import type { ProjectPool } from './pool.ts';
 import { stage, stageProxy, type Staged } from './stage.ts';
 import type { AppStore, ExportJobRecord } from './store.ts';
@@ -25,6 +25,7 @@ export const EXPORT_KEPT_MS = 60 * 60_000;
 type QueuedTask = {
   job: ExportJobRecord;
   person: string;
+  guest?: boolean;
   projectSlug: string;
   themeVersion: string;
   still?: boolean;
@@ -255,7 +256,7 @@ export class ExportQueue {
   private readonly store: AppStore;
   private readonly pool: ProjectPool;
   private readonly log: (message: string) => void;
-  private readonly turns: Turns;
+  private readonly turns: SharedTurns;
   private readonly unfinished = new Map<string, Promise<void>>();
   private readonly finished = new Map<string, string[]>();
   private closed = false;
@@ -267,7 +268,7 @@ export class ExportQueue {
     this.store = store;
     this.pool = pool;
     this.log = log;
-    this.turns = new Turns(config.exportConcurrency, 1, EXPORTS_EACH - 1);
+    this.turns = new SharedTurns(config.exportConcurrency, EXPORTS_EACH - 1);
   }
 
   get busy(): boolean {
@@ -344,9 +345,9 @@ export class ExportQueue {
       void this.fail(task.job.id, 'Server shutting down');
       return false;
     }
-    const { job, person } = task;
+    const { job, person, guest } = task;
     const done = this.turns
-      .run(person, () => (this.closed ? this.fail(job.id, 'Server shutting down') : this.runOne(task)))
+      .run(person, !guest, () => (this.closed ? this.fail(job.id, 'Server shutting down') : this.runOne(task)))
       .catch((e: Error) => this.fail(job.id, e.message))
       .finally(() => {
         this.again.delete(job.id);

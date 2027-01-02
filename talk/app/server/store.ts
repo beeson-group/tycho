@@ -137,7 +137,9 @@ export type OAuthAuthInput = {
   sessionExpiresAt: number;
 };
 
-export type AccountStorage = { ownerId: string; limitBytes?: number; projectIds: string[] };
+export type AccountStorage = { ownerId: string; ofLab: boolean; limitBytes?: number; projectIds: string[] };
+
+export const isOfLab = (user: Pick<UserRecord, 'role' | 'isOrgMember'>): boolean => user.role === 'admin' || user.isOrgMember !== false;
 
 export type GitBinding = { repo: string | null; branch: string; minutes: number };
 
@@ -400,7 +402,8 @@ export class FileStore implements AppStore {
   async storageOf(projectId: string): Promise<AccountStorage | null> {
     const ownerId = this.state.projects.find((p) => p.id === projectId)?.ownerId;
     if (!ownerId) return null;
-    return { ownerId, limitBytes: this.state.users.find((u) => u.id === ownerId)?.storageLimitBytes, projectIds: this.ownedOnDisk(ownerId).map((p) => p.id) };
+    const owner = this.state.users.find((u) => u.id === ownerId);
+    return { ownerId, ofLab: !owner || isOfLab(owner), limitBytes: owner?.storageLimitBytes, projectIds: this.ownedOnDisk(ownerId).map((p) => p.id) };
   }
 
   private ownedOnDisk(userId: string): ProjectRecord[] {

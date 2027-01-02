@@ -15,6 +15,7 @@ import { startAppServer } from '../server/http.ts';
 import { transferSlideAssets } from '../server/transfer.ts';
 import { getFunctionName, makeFunctionReference } from 'convex/server';
 import { convexToJson, jsonToConvex } from 'convex/values';
+import { Storage } from '../server/storage.ts';
 import { ConvexStore, FileStore } from '../server/store.ts';
 import * as adminModule from '../convex/admin.ts';
 import * as authModule from '../convex/auth.ts';
@@ -601,6 +602,30 @@ test('a viewer comments, a disabled user loses polls and CLI tokens, a CLI token
   const renamed = await signIn(base, 'alice-renamed', { externalId: 'gh-1' });
   assert.equal(renamed.id, first.id);
   assert.equal((await jsonReq(base, '/api/auth/me', { cookie: renamed.cookie })).data.user.login, 'alice-renamed');
+});
+
+test('the limit of an account is stored only after its talks are measured', async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'slides-storage-'));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const MB = 1024 ** 2;
+  const account = { ownerId: 'owner', projectIds: ['talk', 'unread'], ofLab: false };
+  const store = { storageOf: async () => ({ ...account }), setStorageLimit: async (_id, limitBytes) => void (account.limitBytes = limitBytes) };
+  const started = () => new Storage({ dataDir, accountBytes: MB, freeBytes: 0, projectWarnBytes: MB }, store);
+  const [talk, unread] = account.projectIds.map((id) => join(dataDir, 'projects', id));
+  mkdirSync(talk, { recursive: true });
+  writeFileSync(join(talk, 'video.mp4'), Buffer.alloc(3 * MB));
+  writeFileSync(unread, '');
+  await started().take('talk', 1);
+  assert.equal(account.limitBytes, undefined);
+
+  rmSync(unread);
+  const storage = started();
+  const opening = storage.isLarge('talk');
+  await storage.take('talk', 1);
+  await opening;
+  assert.ok(account.limitBytes >= 6 * MB);
+  await storage.take('talk', MB);
+  await assert.rejects(storage.take('talk', 4 * MB), { status: 413 });
 });
 
 test('a stranger with a talk of their own reaches no talk of somebody else, and no answer names a path of the server', async (t) => {
@@ -1476,8 +1501,9 @@ test('the migration renames custom properties only where declared or referenced,
   const legacy = readFileSync(join(dir, 'index.html'), 'utf8').replace(LOGO_BACKDROP, LEGACY_BACKDROP);
   await put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, legacy);
   await put(base, `/api/projects/${project.id}/files/preamble.tex`, owner.cookie, '\\newcommand{\\dv}{\\delta v}\n');
-  rmSync(join(dir, 'tex.js'));
   const session = await running.pool.get(project.id, project.slug, project.themeVersion);
+  await session.tex.idle();
+  rmSync(join(dir, 'tex.js'));
   const names = () => session.history.list().versions.map((v) => v.name ?? null);
   const named = names();
   const meta = readFileSync(join(dir, 'project.json'), 'utf8');

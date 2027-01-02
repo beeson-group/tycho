@@ -239,7 +239,9 @@ export const storageOf = query({
     assertInternal(args.secret);
     const ownerId = (await ctx.db.get(args.projectId))?.ownerId;
     if (!ownerId) return null;
-    return { ownerId, limitBytes: (await ctx.db.get(ownerId))?.storageLimitBytes, projectIds: (await ownedOnDisk(ctx.db, ownerId)).map((p) => p._id) };
+    const owner = await ctx.db.get(ownerId);
+    const ofLab = owner?.role === 'admin' || owner?.isOrgMember !== false;
+    return { ownerId, ofLab, limitBytes: owner?.storageLimitBytes, projectIds: (await ownedOnDisk(ctx.db, ownerId)).map((p) => p._id) };
   },
 });
 

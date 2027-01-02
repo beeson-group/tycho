@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { MOST_TEXT, readPreamble } from '../preamble.ts';
-import { Authority } from '../session/authority.ts';
+import { Authority, type DeckMax } from '../session/authority.ts';
 import { apply, checksum, valid } from '../session/patch.ts';
 import { FOLDER, NAMED } from '../embedded.ts';
 import { canEdit, formatVersion, FULL, isToken, parseVersion, PAST_MAX, type Comment, type HelloRequest, type NameRequest, type Newer, type OpPost, type OpRequest, type Role, type Version } from '../session/protocol.ts';
@@ -85,6 +85,7 @@ export type ProjectLimits = {
   zipHeld?: number;
   zipKeptMs?: number;
   sourceMax?: number;
+  deckMax?: DeckMax;
 };
 
 export type ProjectOptions = {
@@ -613,6 +614,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const zipName = exportName(options.name ?? basename(root));
   const appliedFile = join(sessionDir, 'applied.json');
   const authority = new Authority(text, {
+    deckMax: options.limits?.deckMax,
     applied: [...readApplied(appliedFile), ...(unwrittenEdits?.applied ?? [])],
     knows: (v) => lineage.knows(v),
   });

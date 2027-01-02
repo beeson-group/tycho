@@ -1,12 +1,14 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { openProject, type ProjectSession } from '../../src/edit/project.ts';
+import type { DeckMax } from '../../src/session/authority.ts';
 import type { Person } from '../../src/session/protocol.ts';
 import type { ServerConfig } from './config.ts';
 import { deleteProjectFolder, projectFolder } from './files.ts';
 import { resolveTheme, themeFingerprint } from './themes.ts';
 
 export type Guard = {
+  deckMax?: (projectId: string) => Promise<DeckMax | undefined>;
   room?: (projectId: string, bytes: number) => Promise<void>;
   turn?: <T>(projectId: string, work: () => Promise<T>) => Promise<T>;
 };
@@ -146,6 +148,7 @@ export class ProjectPool {
         this.active.delete(projectId);
       }
       const { room, turn } = this.guard;
+      const deckMax = await this.guard.deckMax?.(projectId);
       const session = openProject({
         root,
         name,
@@ -155,7 +158,7 @@ export class ProjectPool {
         managed: true,
         room: room && ((bytes) => room(projectId, bytes)),
         turn: turn && ((work) => turn(projectId, work)),
-        limits: { mediaMax: this.config.uploadMaxBytes },
+        limits: { mediaMax: this.config.uploadMaxBytes, deckMax },
         history: { maxBytes: this.config.historyMaxBytes },
         comments: { maxThreads: this.config.commentThreadsMax },
         log: (m) => this.log(`[${projectId}] ${m}`),

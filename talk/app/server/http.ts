@@ -15,6 +15,7 @@ import { TooLarge, zipOf } from '../../src/edit/zip.ts';
 import { cleanStem, LOGO_CSP, readProjectMeta, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
 import { ENGINE_FOLDER } from '../../src/layout.mjs';
 import { diff } from '../../src/session/patch.ts';
+import type { DeckMax } from '../../src/session/authority.ts';
 import { canEdit, type AgentVendor, type VersionOrigin } from '../../src/session/protocol.ts';
 import {
   apiWriteAllowed,
@@ -59,12 +60,12 @@ import {
   writeProjectFile,
 } from './files.ts';
 import { authorizeRepoLink, flushSession, GitAutoBackup, gitBranches, gitCommit, gitCommitAndSync, gitConflicts, gitDeck, gitDiff, GitError, gitFetch, gitHead, gitLog, gitOfflineBranch, gitPullSafe, gitPush, gitStatus, isUnreachable, linkGitRepo, linkTarget, listRepositories, redact, resolveSlide, unlinkGitRepo, userGitEmail, validateRepoInput, withGitLock, withRemoteRollback, type GitPullResult } from './git.ts';
-import { addressOf, Busy, closed, Gate, Pace, Turns } from './limits.ts';
+import { addressOf, Busy, closed, Gate, Pace, SharedTurns, Turns } from './limits.ts';
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { pictured } from './picture.ts';
 import { ProjectPool } from './pool.ts';
 import { Storage, StorageFull, sizeOnDisk } from './storage.ts';
-import { createStore, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
+import { createStore, isOfLab, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeFingerprint, themeVersionOf, upgradeProjectTheme } from './themes.ts';
 import { told } from './told.ts';
 import { transferSlideAssets } from './transfer.ts';
@@ -95,7 +96,9 @@ const ZIP_PIECE = 1024 * 1024;
 const TICKET_TTL_MS = 60_000;
 const PURGE_MS = 60 * 60_000;
 const BUSY_MS = 3000;
+const GUEST_JSON_MAX = 4 * 1024 * 1024;
 const SMALL_BODY = 256 * 1024;
+const GUEST_DECK: DeckMax = { characters: 2_000_000, parts: { '<section': 1000, '<': 50_000, '\n': 50_000 } };
 const NEW_TALK_BYTES = 1024 * 1024;
 const LANDING = '/landing/index.html';
 type Face = 'dashboard' | 'deck' | 'show';
@@ -320,8 +323,10 @@ async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
+const guests = new WeakSet<IncomingMessage>();
+
 async function readJsonBody(req: IncomingMessage, limit = JSON_MAX): Promise<Record<string, unknown>> {
-  const raw = await readBody(req, limit);
+  const raw = await readBody(req, guests.has(req) ? GUEST_JSON_MAX : limit);
   if (!raw.length) return {};
   const parsed = (() => {
     try {
@@ -499,15 +504,25 @@ export async function startAppServer(
   const store = options.store ?? createStore(config.convexUrl, config.internalSecret, config.dataDir);
   const engine = engineIn(config.repoRoot);
   const storage = new Storage(config, store, log);
-  const compiles = new Turns(2);
-  const checks = new Turns(config.warmChromeTabs, 1, 3);
+  const compiles = new SharedTurns(2);
+  const checks = new SharedTurns(config.warmChromeTabs, 3);
   const zips = new Turns(Infinity, 2, 4);
-  const uploads = new Turns(16, 4);
+  const uploads = new Turns(Infinity, 4);
+  const passes = new Turns(Infinity);
+  const pass = (person: string): Promise<void> => passes.run(person, () => new Promise((done) => setImmediate(done)));
   const gate = new Gate(new Pace(5000, 100), 500);
+  const shows = new Gate(new Pace(50_000, 200), 2000);
   const guestGit = new Pace(60, 0.1);
   const pool = new ProjectPool(config, log, () => engine && `${dashboardOrigin}/engine/${engine}`, {
+    deckMax: async (id) => {
+      const account = await storage.accountOf(id);
+      return !account || account.ofLab || (account.limitBytes ?? 0) > config.accountBytes ? undefined : GUEST_DECK;
+    },
     room: (id, bytes) => storage.take(id, bytes),
-    turn: async (id, work) => compiles.run((await store.storageOf(id))?.ownerId ?? id, work),
+    turn: async (id, work) => {
+      const account = await storage.accountOf(id);
+      return compiles.run(account?.ownerId ?? id, account?.ofLab ?? true, work);
+    },
   });
   const grants = options.grants ?? new CopyGrants();
   const ticketSecret = config.internalSecret || randomBytes(32).toString('base64url');
@@ -529,10 +544,12 @@ export async function startAppServer(
     return run;
   };
 
-  async function enter(person: string | null, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  async function enter(person: string | null, ofLab: boolean, req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (!ofLab) guests.add(req);
     if (person === null) return;
     gate.enter(person, res);
     if (bytesSent(req) > SMALL_BODY) await uploads.hold(person, () => closed(res));
+    await pass(person);
   }
 
   function answerTo(e: unknown, req: IncomingMessage, res?: ServerResponse): { status: number; message: string } {
@@ -601,6 +618,7 @@ export async function startAppServer(
           const again = await recheck(tokenHash, project.id, allowed);
           if (!again) return writeJson(res, denied[0], { error: denied[1] });
           if (again.project.themeVersion !== project.themeVersion) return writeJson(res, 409, { error: 'the theme of this project changed meanwhile, try again' });
+          await pass(again.user.id);
           await work(again, session);
         },
         open,
@@ -640,6 +658,11 @@ export async function startAppServer(
   const talkAt = async (id: string, themeVersion: string): Promise<Talk> => {
     const root = pool.projectDir(id);
     return { id, root, themeVersion, theme: await themeOf(themeVersion), poster: readProjectMeta(root)?.kind === 'poster' };
+  };
+  const talkFor = async (reader: string, { id, themeVersion }: Pick<ProjectRecord, 'id' | 'themeVersion'>): Promise<Talk> => {
+    const talk = await talkAt(id, themeVersion);
+    await pass(reader);
+    return talk;
   };
   let requested = -Infinity;
   const thumbs = new Thumbs(
@@ -701,10 +724,10 @@ export async function startAppServer(
     return owner === null || (!!owner && mayUseDefaults(owner));
   };
 
-  async function cardOf({ people, ...project }: Dashboard['projects'][number]) {
+  async function cardOf({ people, ...project }: Dashboard['projects'][number], reader: string) {
     const pictures = new Map(people.map((p) => [personIdOf(p.id), p.avatarUrl]));
     const owner = people.find((p) => p.id === project.ownerId);
-    const cover = thumbs.cover(await talkAt(project.id, project.themeVersion));
+    const cover = thumbs.cover(await talkFor(reader, project));
     return {
       ...forRole(project),
       readsClipboard: await mayReadClipboard(project, project.role),
@@ -753,7 +776,7 @@ export async function startAppServer(
     }
 
     const auth = await currentUser(req, store, config.secureCookies);
-    await enter(auth?.user.id ?? addressOf(req), req, res);
+    await enter(auth?.user.id ?? addressOf(req), !!auth && isOfLab(auth.user), req, res);
 
     if (path === '/api/auth/github' && method === 'GET') {
       if (!githubEnabled) {
@@ -911,7 +934,7 @@ export async function startAppServer(
         }
         writeJson(res, 200, {
           ...dashboard,
-          projects: await Promise.all(dashboard.projects.map(cardOf)),
+          projects: await Promise.all(dashboard.projects.map((project) => cardOf(project, auth.user.id))),
           launches,
           currentThemeVersion: config.currentThemeVersion,
         });
@@ -1137,7 +1160,7 @@ export async function startAppServer(
       }
 
       if (sub === 'slides' && method === 'GET') {
-        const slides = thumbs.slides(await talkAt(project.id, project.themeVersion), modeOf(url));
+        const slides = thumbs.slides(await talkFor(auth.user.id, project), modeOf(url));
         writeJson(res, slides ? 200 : 404, slides ?? { error: 'file not found' });
         return;
       }
@@ -1159,7 +1182,7 @@ export async function startAppServer(
         const slide = url.searchParams.get('slide');
         const thumb =
           slide === null
-            ? thumbs.coverPicture(await talkAt(project.id, project.themeVersion), modeOf(url), url.searchParams.get('at') ?? '')
+            ? thumbs.coverPicture(await talkFor(auth.user.id, project), modeOf(url), url.searchParams.get('at') ?? '')
             : thumbs.picture(project.id, modeOf(url), slide);
         writeThumb(req, res, url, thumb);
         return;
@@ -1481,6 +1504,7 @@ export async function startAppServer(
           storage.checkDisk();
           const job = await exportsQueue.admit(() => store.enqueueExport(auth.tokenHash, project.id, format, mode), {
             person: auth.user.id,
+            guest: !isOfLab(auth.user),
             projectSlug: project.slug,
             themeVersion: project.themeVersion,
             still: body.still === true,
@@ -1542,7 +1566,7 @@ export async function startAppServer(
           return;
         }
         storage.checkDisk();
-        const again = await exportsQueue.exportAgain(job, { person: auth.user.id, projectSlug: project.slug, themeVersion: project.themeVersion });
+        const again = await exportsQueue.exportAgain(job, { person: auth.user.id, guest: !isOfLab(auth.user), projectSlug: project.slug, themeVersion: project.themeVersion });
         if (again === 'not expired') {
           writeJson(res, 409, { error: 'this export has not expired' });
           return;
@@ -1775,6 +1799,7 @@ export async function startAppServer(
         }
         const body = await readJsonBody(req, config.uploadMaxBytes);
         const files = (Array.isArray(body.files) ? body.files : []).map((f: { path?: unknown; base64?: unknown }) => ({ path: String(f?.path ?? ''), bytes: Buffer.from(String(f?.base64 ?? ''), 'base64') }));
+        await storage.take(project.id, files.reduce((sum, { bytes }) => sum + sizeOnDisk(bytes.length), 0));
         const members = await membersOf();
         await withGit(canEdit, async ({ project: current }, session) => {
           if (!current.githubRepo) throw new GitError('the project is not linked to a GitHub repository', 400);
@@ -1803,7 +1828,7 @@ export async function startAppServer(
           writeJson(res, 503, { error: 'the server is stopping' });
           return;
         }
-        await checks.run(auth.user.id, async () => {
+        await checks.run(auth.user.id, isOfLab(auth.user), async () => {
           if (res.destroyed) return;
           const result = await verifier.check({
             projectId: project.id,
@@ -2115,8 +2140,10 @@ export async function startAppServer(
     }
     if (!first.access) return deny(first);
     const firstAccess = first.access;
-    await enter(firstAccess.user.id, req, res);
-    const limit = req.method === 'PUT' ? config.uploadMaxBytes : JSON_MAX;
+    const ofLab = isOfLab(firstAccess.user);
+    await enter(firstAccess.user.id, ofLab, req, res);
+    const isJson = (req.headers['content-type'] ?? '').toLowerCase().includes('application/json');
+    const limit = isJson && !ofLab ? GUEST_JSON_MAX : req.method === 'PUT' ? config.uploadMaxBytes : JSON_MAX;
     let body: Buffer;
     try {
       body = await readBody(req, limit);
@@ -2146,6 +2173,7 @@ export async function startAppServer(
         if (again.access.project.themeVersion !== pin) return { pin: again.access.project.themeVersion };
         const caller: Caller = { userId: again.access.user.id, name: again.access.user.name, role: again.access.role, avatarUrl: again.access.user.avatarUrl, direct: true };
         const query = url.search.startsWith('?') ? url.search.slice(1) : '';
+        await pass(caller.userId);
         const response = await session!.handle(toProjectRequest(req, url.pathname, query, body), rest, caller);
         const headers = isolated ? framedBy(response.headers, `'self' ${dashboardOrigin}`) : protect(response.headers);
         await sendResponse(req, res, { ...response, headers: { ...headers, ...extraAuthHeaders, 'x-edit-command': '1' } });
@@ -2165,6 +2193,11 @@ export async function startAppServer(
   }
 
   async function serveShowRoute(req: IncomingMessage, res: ServerResponse, url: URL, match: RegExpExecArray, face: Face): Promise<void> {
+    const address = addressOf(req);
+    if (address !== null) {
+      shows.enter(address, res);
+      await pass(address);
+    }
     const home = showOrigin ?? deckOrigin;
     const showToken = decodeURIComponent(match[1]);
     const gone = (): Promise<void> => sendResponse(req, res, /^\/(index\.html)?$/.test(match[2] ?? '/') ? { status: 404, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: DEAD_SHOW } : error(404, 'show link not found'));
@@ -2200,6 +2233,7 @@ export async function startAppServer(
       if (again.themeVersion !== project.themeVersion) return sendResponse(req, res, error(409, 'the theme of this project changed meanwhile, reload the deck'));
       const caller: Caller = { userId: `show:${showToken}`, name: 'Show', role: 'show', direct: true };
       const query = url.search.startsWith('?') ? url.search.slice(1) : '';
+      if (address !== null) await pass(address);
       const response = await session!.handle(toProjectRequest(req, url.pathname, query, Buffer.alloc(0)), match[2].slice(1), caller);
       await sendResponse(req, res, { ...response, headers: protect(response.headers) });
     }, true, true);

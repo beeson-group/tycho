@@ -253,7 +253,9 @@ void main() {
 const SHADOW_VERTEX = `${PLACE}
 out vec2 vAt;
 void main() {
-  vAt = (vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.0 - 1.0) * 3.6;
+  vec2 away = -uSun.xy * vec2(1, -1), ahead = normalize(away + vec2(1e-6, 0));
+  float along = mix(-1.17, 1.5 * length(away) + 1.84, float(gl_VertexID & 1)), aside = float(gl_VertexID >> 1) * 3.68 - 1.84;
+  vAt = along * ahead + aside * vec2(-ahead.y, ahead.x);
   gl_Position = clip(uPlace.xy + vAt * ${MOON}.0 * uPlace.z);
 }`;
 const SHADOW_FRAGMENT = `${SHADE}

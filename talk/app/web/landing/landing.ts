@@ -8,7 +8,7 @@ import { Orbit, RADIUS, clamp, ease, mix, type Place } from './kepler.ts';
 import { Lens, type Seat } from './lens.ts';
 import { Objects, preloadMedia } from './objects.ts';
 import { HOME, MOON, REST, SLOTS, orange, orbits, violet, type Sprite } from './orbits.ts';
-import { Source, closed, html, tex } from './source.ts';
+import { CONIC, FORMULA, Source, closed, html, tex } from './source.ts';
 import { Run, Steps } from './steps.ts';
 import { apart, between, facing } from './turn.ts';
 import luna from './luna.webp';
@@ -25,16 +25,6 @@ declare global {
     };
   }
 }
-type Deck = {
-  availableFragments(): { prev: boolean; next: boolean };
-  isFirstSlide(): boolean;
-  isLastSlide(): boolean;
-  isReady(): boolean;
-  getCurrentSlide(): HTMLElement | undefined;
-  on(event: string, listener: () => void): void;
-};
-type Backdrop = { el: HTMLElement; reset(): void; start(): void };
-type DeckWindow = Window & { Reveal: Deck; Beeson: { theme: { set(theme: string): void }; backdrops: Backdrop[] } };
 
 const KEY = 'beeson-theme';
 const TEMPLATE = `${import.meta.env.BASE_URL}template/`;
@@ -49,8 +39,7 @@ const PUSH = 800,
   SNAP = 8,
   ARRIVAL = 1400,
   QUIET = 400;
-const CONIC = 'r = \\frac{a \\left(1 - e^2\\right)}{1 + e \\cos\\theta}';
-const FORMULA = '\\frac{\\mathrm{d}A}{\\mathrm{d}t}\n  = \\frac{1}{2} r^2 \\dot{\\theta}';
+const TYPESET = new Map<string, string>(import.meta.env.TYPESET);
 const STOP = 1 / 3;
 const SENTENCE = ['Collaborate with other people', ', and agents,', ' in real time.'];
 const PACE = 32,
@@ -141,7 +130,7 @@ const ask = async (body: Body) => {
   if (gpu && maps[body] === 'none') await dress(body).catch(() => (maps[body] = 'none'));
 };
 moon.onload = async () => {
-  gpu?.moon(await createImageBitmap(moon));
+  gpu?.moon(await createImageBitmap(await (await fetch(luna)).blob()));
   wake(true);
   ask('moon');
 };
@@ -288,7 +277,7 @@ function paint() {
   style.opacity = String(level);
 }
 
-const chores: (() => Promise<unknown>)[] = [files, mathjax, async () => frame.src || openDeck()];
+const chores: (() => Promise<unknown>)[] = [files, async () => frame.src || openDeck()];
 let working = false,
   resting: ReturnType<typeof setTimeout> | undefined;
 async function chore() {
@@ -413,7 +402,6 @@ const stages: (Steps | undefined)[] = [
   new Steps($('#latex'), [
     async (run, show) => {
       await run.wait(1100);
-      if (!run.done) await run.until(mathjax().catch(() => {}));
       show(equation, $('#tex'));
       await run.wait(450);
       await type(run, formula, FORMULA);
@@ -659,8 +647,7 @@ const conic = () => (drawn ??= typeset(CONIC));
 cue.onclick = () => go(LAST);
 let taken = false;
 function eccentricity(e: number) {
-  areas.host.dataset.eccentricity = e.toFixed(4);
-  areas.read();
+  areas.eccentricity = Number((areas.host.dataset.eccentricity = e.toFixed(4)));
   dial();
   wake(true);
 }
@@ -689,7 +676,7 @@ async function type(run: Run, source: Source, text: string) {
   await run.type(text.length, PACE, (n) => {
     source.show(text.slice(0, n));
     source.mark(n < text.length ? n : null);
-    if (slide === LATEX || jax) render();
+    if (TYPESET.has(source.value)) render();
   });
 }
 
@@ -774,7 +761,7 @@ const figure = source(
     areas.read();
     ring = areas.extent;
     dial();
-    if (still.matches) areas.settle();
+    if (still.matches || !sky.classList.contains('shown')) areas.settle();
   },
 );
 function watch() {
@@ -921,8 +908,11 @@ let wheel = { at: -1e9, size: 0, sum: 0, armed: true, went: -1e9 };
 function onwheel(ev: WheelEvent) {
   if (ev.ctrlKey || ev.defaultPrevented) return;
   ev.preventDefault();
+  scroll(ev);
+}
+function scroll({ deltaY, deltaMode }: Pick<WheelEvent, 'deltaY' | 'deltaMode'>) {
   const now = performance.now(),
-    turn = ev.deltaY * (ev.deltaMode === 1 ? 30 : ev.deltaMode === 2 ? h : 1),
+    turn = deltaY * (deltaMode === 1 ? 30 : deltaMode === 2 ? h : 1),
     strength = Math.abs(turn),
     fresh = now - wheel.at > 160,
     pushed = now - wheel.went > 450 && strength > wheel.size * 1.5 + 6,
@@ -1304,12 +1294,16 @@ function mathjax() {
   return jax;
 }
 async function typeset(text: string): Promise<HTMLElement> {
-  await mathjax();
-  window.MathJax.texReset();
-  const node = await window.MathJax.tex2svgPromise(closed(text), { display: true });
-  node.removeAttribute('tabindex');
+  const node = document.createElement('mjx-container'),
+    known = TYPESET.get(text);
+  if (known) node.innerHTML = known;
+  else {
+    await mathjax();
+    window.MathJax.texReset();
+    node.append(...(await window.MathJax.tex2svgPromise(closed(text), { display: true })).childNodes);
+    if (text.trim() === '\\' || node.querySelector('[data-mjx-error], [data-mml-node="mtext"][fill="red"], [data-mml-node="merror"]')) throw Error();
+  }
   node.inert = true;
-  if (text.trim() === '\\' || node.querySelector('[data-mjx-error], [data-mml-node="mtext"][fill="red"], [data-mml-node="merror"]')) throw Error();
   const svg = node.querySelector('svg')!;
   svg.setAttribute('preserveAspectRatio', 'xMinYMid meet');
   svg.style.width = svg.getAttribute('width')!;
@@ -1329,86 +1323,43 @@ async function render() {
   }
 }
 formula.onedit = render;
-formula.area.addEventListener('focus', () => stages[LATEX]!.settle());
+formula.area.addEventListener('focus', () => {
+  stages[LATEX]!.settle();
+  mathjax().catch(() => {});
+});
 $('#tex').append(formula.box);
 
-const deckWindow = () => frame.contentWindow as DeckWindow;
-const step = (method: 'next' | 'prev') => frame.src && deckWindow().postMessage(JSON.stringify({ method }), '*');
-const waiting = new Map<number, FrameRequestCallback>();
-let awake = false,
-  gated = false,
-  traced = false,
-  ticket = 0;
-function gate(view: Window) {
-  const ask = view.requestAnimationFrame.bind(view),
-    cancel = view.cancelAnimationFrame.bind(view);
-  waiting.clear();
-  view.requestAnimationFrame = (callback) => {
-    if (awake) return ask(callback);
-    waiting.set(--ticket, callback);
-    return ticket;
-  };
-  view.cancelAnimationFrame = (id) => (id < 0 ? void waiting.delete(id) : cancel(id));
-  gated = true;
-  if (awake) rouse(true);
-  else if (!traced) for (const backdrop of backdrops()) backdrop.reset();
-}
-function backdrops() {
-  const { Reveal, Beeson } = deckWindow();
-  return Beeson.backdrops.filter(({ el }) => Reveal.getCurrentSlide()?.contains(el));
-}
+const step = (method: 'next' | 'prev') => frame.contentWindow!.postMessage(JSON.stringify({ method }), '*');
+let awake = false;
+const tell = () => frame.contentWindow!.postMessage({ theme: root.dataset.theme, awake }, '*');
 function rouse(now: boolean) {
   awake = now;
-  if (!now || !gated) return;
-  for (const [id, callback] of waiting)
-    deckWindow().requestAnimationFrame((time) => {
-      if (waiting.delete(id)) callback(time);
-    });
-  if (traced) return;
-  traced = true;
-  for (const backdrop of backdrops()) {
-    backdrop.reset();
-    backdrop.start();
-  }
+  tell();
 }
 async function files() {
   const html = await (await fetch(`${TEMPLATE}index.html`)).text(),
-    parts = [...new Set(html.match(/[\w./-]+\.(?:js|png)(?=")/g))].map((name) => TEMPLATE + name);
+    parts = [...new Set(html.match(/(?<=")[\w./-]+\.(?:js|png)(?=")/g))].map((name) => TEMPLATE + name);
   await Promise.all([...parts, earthDay, earthRelief].map(async (url) => (await fetch(url)).blob()));
 }
 function openDeck() {
-  gated = false;
   frame.src = `${TEMPLATE}index.html?theme=${root.dataset.theme}`;
   return new Promise((done) => frame.addEventListener('load', done, { once: true }));
 }
 frame.onload = () => {
-  const deck = deckWindow().Reveal;
-  function boundaries() {
-    const fragments = deck.availableFragments();
-    back.disabled = deck.isFirstSlide() && !fragments.prev;
-    forward.disabled = deck.isLastSlide() && !fragments.next;
-  }
-  for (const event of ['slidechanged', 'fragmentshown', 'fragmenthidden']) deck.on(event, boundaries);
-  const ready = () => {
-    boundaries();
-    gate(deckWindow());
-  };
-  if (deck.isReady()) ready();
-  else deck.on('ready', ready);
-  deckWindow().addEventListener('wheel', onwheel, { passive: false });
+  tell();
   frame.classList.add('ready');
 };
+addEventListener('message', ({ source, data }) => {
+  if (source !== frame.contentWindow) return;
+  if (data.wheel) scroll(data.wheel);
+  else if (data.ends) [back.disabled, forward.disabled] = data.ends;
+});
 forward.onclick = () => step('next');
 back.onclick = () => step('prev');
 
 function theme() {
   dark = root.dataset.theme === 'dark';
-  if (frame.src)
-    try {
-      deckWindow().Beeson.theme.set(root.dataset.theme!);
-    } catch {
-      void openDeck();
-    }
+  tell();
   const shades = [0, 0.5, 1];
   ecc.colormap = { name: [...shades.map((t) => violet(t, dark)), ...shades.map((t) => orange(t, dark))].map(hex) };
   paint();

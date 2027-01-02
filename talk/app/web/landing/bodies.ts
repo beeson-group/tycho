@@ -94,7 +94,7 @@ export class Bodies {
   }
 
   size(unit: number) {
-    const size = clamp(2 * Math.round(1.53 * unit), 40, 64);
+    const size = clamp(3.06 * unit, 40, 64);
     this.half = size / 2;
     this.host.style.setProperty('--size', `${size}px`);
     this.redraw();
@@ -280,7 +280,7 @@ export class Bodies {
         style.opacity = String(shown);
         body.shown = shown;
       }
-      if (shown) style.transform = `translate3d(${x - half}px, ${y - half}px, 0)${size === 1 ? '' : ` scale(${size})`}`;
+      if (shown) style.transform = `translate(${x - half}px, ${y - half}px) rotate(0.02deg)${size === 1 ? '' : ` scale(${size})`}`;
     }
     this.order.sort((a, b) => (a.near === b.near ? 0 : a.near - b.near));
     this.order.forEach((body, rank) => {

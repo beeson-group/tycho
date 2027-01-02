@@ -730,19 +730,23 @@ h2 {
   border: 2px solid var(--tone);
   opacity: 0;
 }
-#together s {
-  display: inline-block;
+#together s:empty {
+  position: absolute;
   width: 2px;
   height: 1em;
-  margin: 0 -1px;
-  vertical-align: -0.16em;
+  margin: 0.21em -1px;
   background: var(--tone);
+}
+#together s:empty + span {
+  visibility: hidden;
 }
 #together[data-by='coauthor'] {
   --tone: var(--coauthor);
+  white-space: pre-wrap;
 }
 #together[data-by='claude'] {
   --tone: var(--claude);
+  white-space: pre-wrap;
 }
 #together:is([data-by='coauthor'], [data-by='claude']):before {
   opacity: 1;
@@ -898,7 +902,7 @@ h2 {
   vertical-align: -0.16em;
   background: var(--ink);
 }
-#deserve .rest {
+#deserve s + span {
   visibility: hidden;
 }
 #page {
@@ -955,8 +959,7 @@ h2 {
   right: -5px;
 }
 .object b[data-handle='nw'],
-.object b[data-handle='n'],
-.object b[data-handle='ne'] {
+.object b[data-handle='n'] {
   top: -5px;
 }
 .object b[data-handle='sw'],
@@ -969,7 +972,6 @@ h2 {
 .object b[data-handle='sw'] {
   left: -5px;
 }
-.object b[data-handle='ne'],
 .object b[data-handle='e'],
 .object b[data-handle='se'] {
   right: -5px;
@@ -986,48 +988,11 @@ h2 {
   margin-top: -5px;
   cursor: ew-resize;
 }
-.object b[data-handle='ne'],
 .object b[data-handle='sw'] {
   cursor: nesw-resize;
 }
 .object b:is([data-handle='n'], [data-handle='s'], [data-handle='e'], [data-handle='w']):after {
   inset: -10px;
-}
-#you .object.diagram {
-  padding: 0;
-  pointer-events: none;
-}
-.diagram u {
-  position: absolute;
-  pointer-events: none;
-}
-.diagram u:nth-of-type(-n + 2) {
-  left: 0;
-  right: 0;
-  height: 18px;
-}
-.diagram u:nth-of-type(n + 3) {
-  top: 0;
-  bottom: 0;
-  width: 18px;
-}
-.diagram u:nth-of-type(1) {
-  top: -9px;
-}
-.diagram u:nth-of-type(2) {
-  bottom: -9px;
-}
-.diagram u:nth-of-type(3) {
-  left: -9px;
-}
-.diagram u:nth-of-type(4) {
-  right: -9px;
-}
-.diagram.selected {
-  z-index: 1;
-}
-.diagram.selected u {
-  pointer-events: auto;
 }
 #cue {
   position: absolute;
@@ -1047,9 +1012,6 @@ h2 {
   font:
     400 19px/1 Roman,
     serif;
-}
-#cue span:empty {
-  display: none;
 }
 #cue:after {
   content: '';
@@ -1072,7 +1034,6 @@ h2 {
   width: var(--size);
   height: var(--size);
   border-radius: 50%;
-  will-change: transform, opacity;
   cursor: grab;
   touch-action: none;
 }
@@ -1311,6 +1272,34 @@ nav.navigator button:not([aria-current='true'], :focus-visible):hover {
   opacity: 1;
   pointer-events: auto;
 }
+.delete {
+  position: absolute;
+  z-index: 1;
+  top: -11px;
+  right: -11px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  color: #444;
+  background: #fff;
+  border: 1px solid #444;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+  border-radius: 50%;
+  visibility: hidden;
+}
+.delete:after {
+  content: '';
+  position: absolute;
+  inset: -11px -11px -5px -5px;
+}
+.delete:hover {
+  color: #fff;
+  background: #444;
+}
+.selected .delete {
+  visibility: inherit;
+}
 .object [contenteditable] {
   outline: none;
   min-width: 0.5em;
@@ -1339,7 +1328,6 @@ nav.navigator button:not([aria-current='true'], :focus-visible):hover {
   display: block;
 }
 .object[data-kind='shape'],
-.object[data-kind='media'],
 .object[data-kind='qr'] {
   padding: 0;
 }

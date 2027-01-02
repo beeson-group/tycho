@@ -1,4 +1,5 @@
 import { resizeBox, type Handle } from '../../../src/editor/canvas/snap.ts';
+import { icon } from '../../../src/editor/ui/icons.ts';
 import { mountQr } from '../../../src/qr.ts';
 import { mountShapes } from '../../../src/shapes.ts';
 import type { Kind } from './bodies.ts';
@@ -9,7 +10,7 @@ import { clamp, kepler } from './kepler.ts';
 import { Panel } from './panel.ts';
 
 type Spot = { x: number; y: number };
-type Thing = Spot & { el: HTMLElement; kind: Kind | 'diagram'; scale: number; home: (() => Spot) | null; share: Spot };
+type Thing = Spot & { el: HTMLElement; kind: Kind; scale: number; share: Spot };
 type Snap = (...pairs: [number[], number[]][]) => { by: number; line: number | null };
 type Hosts = {
   snapped: Snap;
@@ -19,17 +20,15 @@ type Hosts = {
   eccentricity: () => number;
   defaultTex: string;
   formula: (text: string) => Promise<HTMLElement>;
-  spare: (ev: PointerEvent) => boolean;
-  changed: (done: boolean) => void;
+  changed: () => void;
   edited: () => void;
   removed: (kind: Kind) => void;
-  diagram: { box: () => Box; move: (x: number, y: number) => void; grow: (scale: number) => number };
 };
 
 const DEFAULT = 'https://github.com/beeson-group/tycho/commit/b555f90ad';
 const KEPLER_ROWS = [60, 120, 180];
-const CORNERS: Handle[] = ['nw', 'ne', 'sw', 'se'];
-const ALL_HANDLES: Handle[] = ['n', 'e', 's', 'w', 'nw', 'ne', 'sw', 'se'];
+const CORNERS: Handle[] = ['nw', 'sw', 'se'];
+const ALL_HANDLES: Handle[] = ['n', 'e', 's', 'w', ...CORNERS];
 const MIN_SHAPE = 24;
 const degrees = (angle: number) => ((angle * 180) / Math.PI).toFixed(2).padStart(6, '0');
 
@@ -70,38 +69,36 @@ export class Objects {
   private readonly host: HTMLElement;
   private readonly guides: HTMLElement[];
   private readonly with: Hosts;
-  private readonly diagram: Thing;
   private readonly panel: Panel;
   private chosen: Thing | null = null;
   private moving = false;
 
   constructor(host: HTMLElement, guides: HTMLElement[], panel: HTMLElement, hosts: Hosts) {
     this.host = host;
-    this.panel = new Panel(panel, hosts.edited, () => this.chosen?.el.focus({ preventScroll: true }), hosts.formula);
+    this.panel = new Panel(
+      panel,
+      () => {
+        if (this.chosen) this.fit(this.chosen);
+        hosts.edited();
+      },
+      () => this.chosen?.el.focus({ preventScroll: true }),
+      hosts.formula,
+    );
     this.guides = guides;
     this.with = hosts;
     addEventListener(
       'pointerdown',
       (ev) => {
-        if (!(ev.target instanceof Element && ev.target.closest('.object, #panel')) && !this.with.spare(ev)) this.select(null);
+        if (!(ev.target instanceof Element && ev.target.closest('.object, #panel'))) this.select(null);
       },
       true,
     );
     addEventListener('keydown', (ev) => {
       const { chosen } = this;
-      if ((ev.key !== 'Delete' && ev.key !== 'Backspace') || !chosen || chosen === this.diagram || ev.target instanceof HTMLTextAreaElement) return;
+      if ((ev.key !== 'Delete' && ev.key !== 'Backspace') || !chosen || ev.target instanceof HTMLTextAreaElement) return;
       ev.preventDefault();
       this.remove(chosen);
     });
-    const el = document.createElement('div');
-    el.className = 'object diagram';
-    el.tabIndex = -1;
-    el.setAttribute('aria-label', 'Diagram');
-    el.append(...Array.from({ length: 4 }, () => document.createElement('u')), ...grips());
-    host.append(el);
-    this.diagram = { el, kind: 'diagram', x: 0, y: 0, scale: 1, home: null, share: { x: 0, y: 0 } };
-    this.things.push(this.diagram);
-    this.listen(this.diagram);
   }
 
   layout() {
@@ -109,49 +106,42 @@ export class Objects {
     Object.assign(this.guides[0].style, { top: `${y}px`, height: `${h}px` });
     Object.assign(this.guides[1].style, { left: `${x}px`, width: `${w}px` });
     for (const thing of this.things) {
-      if (thing === this.diagram) continue;
       if (thing.kind === 'shape') {
         const content = thing.el.querySelector<HTMLElement>('.content')!;
         if (content.style.width) content.style.width = `${Math.min(parseFloat(content.style.width), Math.max(MIN_SHAPE, w - 16))}px`;
         if (content.style.height) content.style.height = `${Math.min(parseFloat(content.style.height), Math.max(MIN_SHAPE, h - 16))}px`;
         mountShapes(content);
       }
-      Object.assign(thing, thing.home?.() ?? { x: x + thing.share.x * w, y: y + thing.share.y * h });
-      this.seat(thing);
+      Object.assign(thing, { x: x + thing.share.x * w, y: y + thing.share.y * h });
+      this.fit(thing);
     }
-    this.surround();
-  }
-
-  surround() {
-    const { el } = this.diagram,
-      { x, y, w, h } = this.with.diagram.box();
-    Object.assign(this.diagram, { x: x + w / 2, y: y + h / 2 });
-    Object.assign(el.style, { width: `${w}px`, height: `${h}px`, transform: `translate(${x}px, ${y}px)` });
-  }
-
-  hold() {
-    this.select(this.diagram);
   }
 
   get boxes() {
-    return this.things.filter((thing) => thing !== this.diagram).map(({ el }) => el.getBoundingClientRect());
+    return this.things.map(({ el }) => el.getBoundingClientRect());
   }
 
-  add(kind: Kind, x: number, y: number, calm: boolean, home: Thing['home'] = null) {
+  add(kind: Kind, x: number, y: number, calm: boolean) {
     const el = document.createElement('div'),
       content = document.createElement('div');
     el.className = 'object';
     el.dataset.kind = kind;
     el.tabIndex = 0;
     content.className = 'content';
-    el.append(content, ...grips(kind === 'shape' ? ALL_HANDLES : CORNERS));
+    const bin = document.createElement('button');
+    bin.className = 'delete';
+    bin.ariaLabel = 'Delete';
+    bin.append(icon('close', 11));
+    for (const name of ['pointerdown', 'keydown'] as const) bin.addEventListener(name, (ev) => ev.stopPropagation());
+    bin.onclick = () => this.remove(thing);
+    el.append(content, ...grips(kind === 'shape' ? ALL_HANDLES : CORNERS), bin);
     this.fill(kind, content);
     this.host.append(el);
-    const thing: Thing = { el, kind, x, y, scale: 1, home, share: { x: 0, y: 0 } };
+    const thing: Thing = { el, kind, x, y, scale: 1, share: { x: 0, y: 0 } };
     this.things.push(thing);
     this.listen(thing);
     this.seat(thing);
-    if (!calm || !home) this.select(thing);
+    this.select(thing);
     if (!calm)
       content.animate(
         [
@@ -161,7 +151,7 @@ export class Objects {
         { duration: 420, easing: 'cubic-bezier(0.2, 1.25, 0.35, 1)' },
       );
     if (kind === 'text' && matchMedia('(pointer: fine)').matches) this.write(thing, true);
-    this.with.changed(true);
+    this.with.changed();
     return el;
   }
 
@@ -175,13 +165,14 @@ export class Objects {
     } else if (kind === 'formula') {
       const initial = this.with.defaultTex;
       content.dataset.tex = initial;
-      void this.with.formula(initial).then((node) => {
-        if (!content.isConnected || content.dataset.tex !== initial) return;
-        content.replaceChildren(node);
+      const show = (drawn: Node | string) => {
         const thing = this.things.find((each) => each.el.contains(content));
-        if (thing) this.seat(thing);
-        this.with.changed(true);
-      });
+        if (!thing || content.dataset.tex !== initial) return;
+        content.replaceChildren(drawn);
+        this.fit(thing);
+        this.with.changed();
+      };
+      void this.with.formula(initial).then(show, () => show(initial));
     } else if (kind === 'media') {
       void preloadMedia();
       for (const [cls, src] of [
@@ -202,7 +193,7 @@ export class Objects {
       content.append(code);
       requestAnimationFrame(() => {
         mountQr(content);
-        this.with.changed(true);
+        this.with.changed();
       });
     } else if (kind === 'shape') {
       content.classList.add('shape', 'rounded');
@@ -247,23 +238,24 @@ export class Objects {
   private write(thing: Thing, all: boolean) {
     const text = thing.el.querySelector<HTMLElement>('.content')!;
     text.focus({ preventScroll: true });
-    if (all) getSelection()?.selectAllChildren(text);
+    getSelection()?.selectAllChildren(text);
+    if (!all) getSelection()?.collapseToEnd();
   }
 
   private remove(thing: Thing) {
     this.things.splice(this.things.indexOf(thing), 1);
     if (thing === this.chosen) this.select(null);
     thing.el.remove();
-    this.with.changed(true);
-    if (thing.kind !== 'diagram') this.with.removed(thing.kind);
+    this.with.changed();
+    this.with.removed(thing.kind);
+  }
+
+  private fit(thing: Thing) {
+    if (thing.kind !== 'shape') this.size(thing, thing.scale);
+    this.seat(thing);
   }
 
   private seat(thing: Thing) {
-    if (thing === this.diagram) {
-      this.with.diagram.move(thing.x - thing.el.offsetWidth / 2, thing.y - thing.el.offsetHeight / 2);
-      this.surround();
-      return;
-    }
     const { el } = thing,
       { x, y, w, h } = this.with.frame(),
       wide = el.offsetWidth / 2 + 8,
@@ -272,7 +264,7 @@ export class Objects {
     thing.y = clamp(thing.y, y + Math.min(tall, h / 2), y + Math.max(h - tall, h / 2));
     thing.share = { x: (thing.x - x) / w, y: (thing.y - y) / h };
     el.style.transform = `translate(${thing.x}px, ${thing.y}px) translate(-50%, -50%)`;
-    if (thing === this.chosen) this.beside();
+    if (thing === this.chosen && !(document.activeElement instanceof HTMLTextAreaElement)) this.beside();
   }
 
   private snap(thing: Thing) {
@@ -280,7 +272,7 @@ export class Objects {
       b = thing.el.offsetHeight / 2,
       { x, y } = thing,
       frame = this.with.frame(),
-      focus = thing === this.diagram ? { x: frame.x + frame.w / 2, y: frame.y + frame.h / 2 } : this.with.focus(),
+      focus = this.with.focus(),
       boxes = [...this.with.parts(), ...this.things.filter((each) => each !== thing).map(({ el }) => el.getBoundingClientRect())],
       across = this.with.snapped(
         [[x - a, x + a], boxes.flatMap(({ left, right }) => [left, right])],
@@ -299,15 +291,10 @@ export class Objects {
   }
 
   private size(thing: Thing, scale: number) {
-    if (thing === this.diagram) {
-      thing.scale = this.with.diagram.grow(Math.abs(scale - 1) < 0.03 ? 1 : scale);
-      this.surround();
-      return;
-    }
     const frame = this.with.frame(),
       before = { w: thing.el.offsetWidth / thing.scale, h: thing.el.offsetHeight / thing.scale },
       room = Math.min((frame.w - 24) / before.w, (frame.h - 24) / before.h, 3);
-    thing.scale = clamp(Math.abs(scale - 1) < 0.03 ? 1 : scale, 0.5, room);
+    thing.scale = clamp(Math.abs(scale - 1) < 0.03 ? 1 : scale, Math.min(0.5, room), room);
     thing.el.style.setProperty('--scale', String(thing.scale));
   }
 
@@ -353,6 +340,7 @@ export class Objects {
         })
       | null = null;
     el.onpointerdown = (ev) => {
+      if (ev.button || !ev.isPrimary) return;
       ev.stopPropagation();
       this.select(thing);
       if (text && document.activeElement === text && text.contains(ev.target as Node)) return;
@@ -373,7 +361,7 @@ export class Objects {
       el.setPointerCapture(ev.pointerId);
     };
     el.onpointermove = (ev) => {
-      if (!drag) return;
+      if (!drag || !ev.isPrimary) return;
       const mx = ev.clientX - drag.px,
         my = ev.clientY - drag.py;
       drag.moved ||= Math.hypot(mx, my) > 3;
@@ -386,20 +374,19 @@ export class Objects {
         this.resizeShape(thing, resizeBox(drag.box, drag.grip, mx, my, { aspect, center: ev.altKey, free: !keep }));
       } else if (drag.grip) this.size(thing, (drag.scale * Math.hypot(ev.clientX - thing.x, ev.clientY - thing.y)) / drag.reach);
       else {
-        thing.home = null;
         thing.x = drag.x + mx;
         thing.y = drag.y + my;
         if (!ev.metaKey && !ev.ctrlKey) this.snap(thing);
       }
-      if (!drag.grip || thing !== this.diagram) this.seat(thing);
-      this.with.changed(false);
+      this.seat(thing);
     };
     el.onlostpointercapture = () => {
       if (text && drag && !drag.moved) this.write(thing, false);
       this.moving = false;
       if (drag?.moved) {
+        el.focus({ preventScroll: true });
         this.beside();
-        this.with.changed(true);
+        this.with.changed();
       }
       drag = null;
       for (const guide of this.guides) guide.hidden = true;
@@ -410,8 +397,9 @@ export class Objects {
         text.blur();
         return;
       }
-      if (ev.key === 'Enter' || (ev.key === 'Tab' && !ev.shiftKey)) {
-        if (this.panel.focus()) ev.preventDefault();
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        this.panel.focus();
+        ev.preventDefault();
         return;
       }
       const by = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, -8], ArrowDown: [0, 8] }[ev.key];
@@ -427,17 +415,17 @@ export class Objects {
         } else this.size(thing, thing.scale + (ev.key === '-' ? -0.05 : 0.05));
       } else return;
       ev.preventDefault();
-      thing.home = null;
       this.seat(thing);
-      this.with.changed(true);
+      this.with.changed();
     };
     el.onfocus = () => this.select(thing);
-    if (text)
-      text.onblur = () => {
-        getSelection()?.removeAllRanges();
-        if (!text.textContent?.trim() && this.things.includes(thing)) this.remove(thing);
-        else this.with.changed(true);
-      };
+    if (!text) return;
+    text.oninput = () => this.fit(thing);
+    text.onblur = () => {
+      getSelection()?.removeAllRanges();
+      if (!text.textContent?.trim() && this.things.includes(thing)) this.remove(thing);
+      else this.with.changed();
+    };
   }
 
   room(kind: Kind, near: Spot, taken: DOMRect[], ring: DOMRect): Spot {

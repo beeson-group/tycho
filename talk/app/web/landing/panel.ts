@@ -11,7 +11,7 @@ const SHAPES: [string, string][] = [
   ['arrow', 'Block Arrow'],
 ];
 const LIMIT = 84,
-  GAP = 12,
+  GAP = 18,
   AIR = 6;
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, kind: string, ...parts: (Node | string)[]) => {
   const el = document.createElement(tag);
@@ -45,7 +45,7 @@ export class Panel {
       if (this.menu && (ev.key === 'Delete' || ev.key === 'Backspace')) return;
       ev.stopPropagation();
       if (ev.key === 'Escape' && this.menu && !this.menu.hidden) this.toggle(false);
-      else if (ev.key === 'Escape' || (ev.key === 'Tab' && ev.shiftKey)) this.leave();
+      else if (ev.key === 'Escape') this.leave();
       else return;
       ev.preventDefault();
     });
@@ -73,10 +73,13 @@ export class Panel {
       bottom = frame.y + frame.h - AIR,
       under = at.y + at.h + GAP,
       over = at.y - GAP - tall,
-      below = under + tall + list <= bottom || over - list < top,
+      below = under + tall + list <= bottom || (over - list < top && under + tall <= bottom),
       x = clamp(at.x + (at.w - wide) / 2, frame.x + AIR, frame.x + frame.w - AIR - wide),
-      y = below ? Math.min(under, bottom - tall - list) : over;
-    if (this.menu) this.menu.hidden = true;
+      y = below ? under : Math.max(over, top);
+    if (this.menu) {
+      this.menu.style.translate = `0 ${below ? Math.min(0, bottom - under - tall - list) : Math.max(0, top + list - y)}px`;
+      this.menu.hidden = true;
+    }
     this.host.classList.toggle('up', !below);
     this.host.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
   }
@@ -169,7 +172,7 @@ export class Panel {
     field.onkeydown = (ev) => {
       if (ev.key !== 'Enter' || ev.isComposing) return;
       ev.preventDefault();
-      field.blur();
+      this.leave();
     };
     this.control = field;
     this.host.replaceChildren(field, note);
@@ -211,7 +214,7 @@ export class Panel {
     field.onkeydown = (ev) => {
       if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;
       ev.preventDefault();
-      field.blur();
+      this.leave();
     };
     this.control = field;
     this.host.replaceChildren(field);

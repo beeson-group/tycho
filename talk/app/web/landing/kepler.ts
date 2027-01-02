@@ -173,10 +173,13 @@ export class Orbit {
   }
 
   get extent(): [left: number, top: number, right: number, bottom: number] {
+    const { tipped } = this;
+    this.tipped = Number(this.solid);
     const ring = Array.from({ length: 72 }, (_, i) => this.project(...kepler((i * tau) / 72, this.e))),
       [fx, fy] = this.project(0, 0),
       xs = [...ring.map(([x]) => x), fx - RADIUS, fx + RADIUS],
       ys = [...ring.map(([, y]) => y), fy - RADIUS, fy + RADIUS];
+    this.tipped = tipped;
     return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   }
 
@@ -375,7 +378,7 @@ export class Orbit {
     for (const name of ['violet', 'orange', 'ink']) this.tones[name] = style.getPropertyValue(`--${name}`).trim();
   }
 
-  color(name: string) {
+  private color(name: string) {
     return this.tones[name] ?? (CSS.supports('color', name) ? name : 'transparent');
   }
 

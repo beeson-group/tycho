@@ -23,7 +23,7 @@ export type Orbits = {
   draw(scene: Scene): void;
   moon(image: TexImageSource): void;
   globe(image: TexImageSource): void;
-  face(slot: number, side: number, sheet: ImageBitmap, column: number): void;
+  face(slot: number, side: number, picture: HTMLCanvasElement): void;
   halo(halo: Halo): void;
 };
 type Row = number[];
@@ -457,15 +457,11 @@ export function orbits(canvas: HTMLCanvasElement): Orbits | null {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture);
     if (slot !== HALO) gl.generateMipmap(gl.TEXTURE_2D);
   }
-  function face(slot: number, side: number, sheet: ImageBitmap, column: number) {
+  function face(slot: number, side: number, picture: HTMLCanvasElement) {
     if (gl.isContextLost()) return;
     gl.activeTexture(gl.TEXTURE0 + slot);
     const [inside, format] = slot === SLOTS.earth.uDay ? [gl.RGBA8, gl.RGBA] : [gl.R8, gl.RED];
-    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, column * FACE);
-    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, side * FACE);
-    gl.texImage2D(FACES[side], 0, inside, FACE, FACE, 0, format, gl.UNSIGNED_BYTE, sheet);
-    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
-    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    gl.texImage2D(FACES[side], 0, inside, format, gl.UNSIGNED_BYTE, picture);
     if (side === 5) gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
   }
   function draw(scene: Scene) {

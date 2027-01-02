@@ -39,6 +39,25 @@ export class Run {
     }
     paint(1);
   }
+
+  async type(length: number, pace: number, show: (typed: number) => void) {
+    let typed = 0,
+      last = -pace;
+    await this.until(
+      new Promise<void>((yes) => {
+        const step = (now: number) => {
+          if (this.done || typed === length) return yes();
+          if (now - last > pace) {
+            last = now;
+            show(++typed);
+          }
+          requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }),
+    );
+    if (typed < length) show(length);
+  }
 }
 
 export type Step = (run: Run, show: (...parts: Element[]) => void) => Promise<void>;
@@ -85,13 +104,4 @@ export class Steps {
     this.run?.finish();
     void this.start();
   }
-}
-
-export function rhythm(text: string): (t: number) => number {
-  let sum = 0;
-  const marks = [...text].map((c, i) => (sum += (/[\s,.]/.test(c) ? 1.5 : 1) * (0.7 + 0.6 * Math.abs(Math.sin(12.9898 * (i + 1))))));
-  return (t) => {
-    const reached = marks.findIndex((mark) => mark > t * sum);
-    return t >= 1 || reached < 0 ? text.length : reached;
-  };
 }

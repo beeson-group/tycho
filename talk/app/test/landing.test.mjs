@@ -281,7 +281,6 @@ test('every slide of the landing page works, its diagram stays as it was left, a
   await next(3);
   await page.waitFor(`document.querySelector('#lens').dataset.owner === 'you'`);
   assert.deepEqual(await page.evaluate(diagram), ['earth', 0.3, '3d']);
-  await page.waitFor(`!!document.querySelector('iframe').contentWindow?.Reveal?.isReady?.()`, 30_000);
   const solid = await labels();
   assert.notDeepEqual(solid, flat);
   assert.deepEqual(await spin(), solid, 'the diagram does not turn under the lens');
@@ -332,6 +331,46 @@ test('every slide of the landing page works, its diagram stays as it was left, a
   assert.deepEqual(page.errors, []);
 });
 
+test('no displayed letter moves to another line while the coauthor and Claude type', { timeout: 60_000 }, async (t) => {
+  const running = await boot(t);
+  const page = await open(t, { motion: true });
+  await page.goto(`${running.url}/`);
+  await page.waitFor(`!!document.querySelector('.theme-switch')`);
+  await page.evaluate(`(() => {
+    const p = document.querySelector('#together p'),
+      range = document.createRange();
+    window.lines = [];
+    new MutationObserver(() => {
+      const row = [];
+      for (const node of p.childNodes)
+        if (node.nodeType === 3 || getComputedStyle(node).visibility !== 'hidden')
+          for (let i = 0, text = node.firstChild ?? node; i < (text.length ?? 0); i++) {
+            range.setStart(text, i);
+            range.setEnd(text, i + 1);
+            if (text.data[i].trim()) row.push([text.data[i], Math.round(range.getBoundingClientRect().top)]);
+          }
+      lines.push(row);
+    }).observe(p, { childList: true });
+    document.querySelectorAll('nav button')[3].click();
+  })()`);
+  await page.waitFor(`document.querySelector('#lens').dataset.owner === 'claude'`, 20_000);
+  const lines = await page.evaluate('lines');
+  assert.ok(lines.length > 40, `${lines.length} changes`);
+  assert.equal(
+    lines
+      .at(-1)
+      .map(([letter]) => letter)
+      .join(''),
+    'Collaboratewithotherpeople,andagents,inrealtime.',
+  );
+  for (const [i, row] of lines.slice(1).entries()) {
+    const before = lines[i],
+      head = row.findIndex(([letter], k) => letter !== before[k]?.[0]),
+      kept = head < 0 ? row.length : head;
+    assert.deepEqual(row.slice(0, kept), before.slice(0, kept), row.map(([letter]) => letter).join(''));
+  }
+});
+
 test('the objects of the slide designed around you are pulled off the orbit, changed, and deleted, and nothing else moves', { timeout: 120_000 }, async (t) => {
   const running = await boot(t);
   await Promise.all(
@@ -367,6 +406,18 @@ test('the objects of the slide designed around you are pulled off the orbit, cha
         })()`);
       const body = (label) => `document.querySelector('#bodies > .body[aria-label="${label}"]')`;
       assert.equal(await page.evaluate(`getComputedStyle(${body('Text')}).visibility`), 'hidden', `the text was taken off the orbit ${at}`);
+      assert.deepEqual(
+        await page.evaluate(
+          `[...document.querySelectorAll('#bodies > .body')].map((el) => getComputedStyle(el)).filter(({ visibility }) => visibility === 'visible').map(({ willChange, filter, transform }) => [willChange, filter, new DOMMatrix(transform).b !== 0].join())`,
+        ),
+        Array(5).fill('auto,none,true'),
+        `Firefox rounds an icon to whole pixels when it is a layer of its own or is not rotated ${at}`,
+      );
+      await page.evaluate(`(() => {
+        const { left, top, width, height } = document.querySelector('#areas canvas').getBoundingClientRect(), sky = document.querySelector('#sky');
+        for (const type of ['pointerdown', 'pointerup', 'click']) sky.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, clientX: left + width / 2, clientY: top + height / 2 }));
+      })()`);
+      assert.equal(await page.evaluate(`document.querySelectorAll('#objects .object').length`), 0, `the diagram is not an object ${at}`);
       const object = (kind) => `document.querySelector('#objects .object[data-kind=${kind}]')`;
       for (const [label, kind] of [
         ['Formula', 'formula'],
@@ -415,6 +466,13 @@ test('the objects of the slide designed around you are pulled off the orbit, cha
       assert.deepEqual(await rest(), placed, `an edit moves nothing ${at}`);
       await page.evaluate(`${object('formula')}.focus(), dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }))`);
       await page.waitFor(`!${object('formula')} && getComputedStyle(${body('Formula')}).visibility !== 'hidden'`);
+      await page.evaluate(`${body('Table')}.click()`);
+      await page.waitFor(`${object('table')}?.classList.contains('selected') && ${QUIET}`);
+      const [x, y] = await page.evaluate(
+        `(() => { const r = ${object('table')}.querySelector('.delete').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`,
+      );
+      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+      await page.waitFor(`!${object('table')} && getComputedStyle(${body('Table')}).visibility !== 'hidden'`);
       await page.evaluate(`document.querySelector('#prev').click()`);
       await page.waitFor(`${SLIDE(3)} && ${QUIET}`);
       await page.evaluate(`document.querySelector('#next').click()`);
@@ -504,29 +562,41 @@ test('the HTML under the lens is read while it is typed, and nothing but words, 
   assert.deepEqual(page.errors, []);
 });
 
-test('the Earth of the first slide is fetched only once the diagram has the Earth, and it is displayed there afterwards', { timeout: 60_000 }, async (t) => {
-  const running = await boot(t);
-  const page = await open(t);
-  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-  const fetched = `performance.getEntriesByType('resource').flatMap((r) => /earth-(day|relief)/.exec(r.name)?.[0] ?? []).sort().join()`;
-  const choose = (n) => page.evaluate(`document.querySelectorAll('nav > button')[${n}].click()`);
-  const settle = () => page.evaluate(`new Promise((done) => setTimeout(done, 1500))`);
-  await page.goto(`${running.url}/`);
-  await page.waitFor(`/relief-/.test(performance.getEntriesByType('resource').map((r) => r.name).join())`);
-  await settle();
-  assert.equal(await page.evaluate(fetched), '');
-  const { left, top } = await page.evaluate(`document.querySelector('#engraving').getBoundingClientRect().toJSON()`);
-  const clip = { x: left + 1030, y: top + 340, width: 60, height: 40, scale: 1 };
-  const moon = await page.screenshot(clip);
-  await choose(3);
-  await page.waitFor(`document.querySelector('#areas').dataset.orbit === 'earth' && ${fetched} === 'earth-day,earth-relief'`);
-  await settle();
-  await choose(0);
-  await settle();
-  const earth = await page.screenshot(clip);
-  assert.equal(Buffer.compare(Buffer.from(moon), Buffer.from(earth)) === 0, false);
-  assert.deepEqual(page.errors, []);
-});
+test(
+  'the template and the Earth are loaded on the first slide while nothing moves there, and never on a slide with a moving diagram',
+  { timeout: 90_000 },
+  async (t) => {
+    const running = await boot(t);
+    const page = await open(t);
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    const fetched = `performance.getEntriesByType('resource').flatMap((r) => /earth-(day|relief)/.exec(r.name)?.[0] ?? []).sort().join()`;
+    const loaded = `[${fetched}, document.querySelector('iframe').hasAttribute('src'), 'MathJax' in window]`;
+    const choose = (n) => page.evaluate(`document.querySelectorAll('nav > button')[${n}].click()`);
+    const settle = () => page.evaluate(`new Promise((done) => setTimeout(done, 1500))`);
+    await page.goto(`${running.url}/`);
+    await page.waitFor(`!!document.querySelector('.theme-switch')`);
+    for (const n of [1, 3]) {
+      await choose(n);
+      await settle();
+      assert.deepEqual(await page.evaluate(loaded), ['', false, false], `slide ${n + 1}`);
+    }
+    await page.goto('about:blank');
+    await page.goto(`${running.url}/`);
+    await page.waitFor(`JSON.stringify(${loaded}) === '["earth-day,earth-relief",true,true]'`, 30_000);
+    await settle();
+    const { left, top } = await page.evaluate(`document.querySelector('#engraving').getBoundingClientRect().toJSON()`);
+    const clip = { x: left + 1030, y: top + 340, width: 60, height: 40, scale: 1 };
+    const moon = await page.screenshot(clip);
+    await choose(3);
+    await page.waitFor(`document.querySelector('#areas').dataset.orbit === 'earth'`);
+    await settle();
+    await choose(0);
+    await settle();
+    const earth = await page.screenshot(clip);
+    assert.equal(Buffer.compare(Buffer.from(moon), Buffer.from(earth)) === 0, false);
+    assert.deepEqual(page.errors, []);
+  },
+);
 
 test('the Earth of the diagram has no line through its center when the canvas is painted on the processor', { timeout: 60_000 }, async (t) => {
   const running = await boot(t);
@@ -614,7 +684,8 @@ test('the areas fan out each time the first slide becomes the diagram, and the t
   const page = await open(t);
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
   await page.goto(`${running.url}/`);
-  await page.waitFor(`!!document.querySelector('.theme-switch')`);
+  const deck = `document.querySelector('iframe').contentWindow`;
+  await page.waitFor(`!!${deck}?.Reveal?.isReady?.()`, 30_000);
   const fan = () =>
     page.evaluate(`new Promise((done) => {
       const buttons = document.querySelectorAll('nav > button'), areas = document.querySelector('#areas'), pen = areas.querySelector('canvas').getContext('2d');
@@ -632,8 +703,6 @@ test('the areas fan out each time the first slide becomes the diagram, and the t
     await page.evaluate(`new Promise((done) => setTimeout(done, 1300))`);
   }
   await page.evaluate(`document.querySelectorAll('nav > button')[3].click()`);
-  const deck = `document.querySelector('iframe').contentWindow`;
-  await page.waitFor(`!!${deck}?.Reveal?.isReady?.()`, 30_000);
   await page.evaluate(`new Promise((done) => setTimeout(done, 500))`);
   await page.evaluate(`{
     window.drawn = 0;

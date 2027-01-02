@@ -2,14 +2,14 @@ import { icon } from '../../../../web/src/runtime/icons.ts';
 import { defineSlider, type TychoSliderElement } from '../../../../web/src/runtime/slider.ts';
 import { ThemeToggle, storedTheme, type Themed } from '../../../../web/src/runtime/theme-toggle.ts';
 import { Bodies, type Body as Icon, type Kind } from './bodies.ts';
-import { Editor, type Box } from './editor.ts';
+import { Editor } from './editor.ts';
 import type { Body } from './globe.ts';
 import { Orbit, RADIUS, clamp, ease, mix, type Place } from './kepler.ts';
 import { Lens, type Seat } from './lens.ts';
 import { Objects, preloadMedia } from './objects.ts';
 import { HOME, MOON, REST, SLOTS, orange, orbits, violet, type Sprite } from './orbits.ts';
 import { Source, closed, html, tex } from './source.ts';
-import { Run, Steps, rhythm } from './steps.ts';
+import { Run, Steps } from './steps.ts';
 import { apart, between, facing } from './turn.ts';
 import luna from './luna.webp';
 import terrain from './relief.webp';
@@ -47,12 +47,14 @@ const GROUP = [0, 1, 1, 2, 3, 4];
 const PUSH = 800,
   FLIGHT = 950,
   SNAP = 8,
-  ARRIVAL = 1400;
-const RING = [-321, -127, 329, 162];
+  ARRIVAL = 1400,
+  QUIET = 400;
 const CONIC = 'r = \\frac{a \\left(1 - e^2\\right)}{1 + e \\cos\\theta}';
 const FORMULA = '\\frac{\\mathrm{d}A}{\\mathrm{d}t}\n  = \\frac{1}{2} r^2 \\dot{\\theta}';
 const STOP = 1 / 3;
 const SENTENCE = ['Collaborate with other people', ', and agents,', ' in real time.'];
+const PACE = 32,
+  EDIT = 74;
 const root = document.documentElement;
 const query = new URLSearchParams(location.search);
 const $ = <T extends Element = HTMLElement>(q: string): T => document.querySelector<T>(q)!;
@@ -82,7 +84,7 @@ const main = $('main'),
   forward = $<HTMLButtonElement>('#forward'),
   thumbnails = [...document.querySelectorAll<HTMLButtonElement>('nav button')],
   still = matchMedia('(prefers-reduced-motion: reduce)'),
-  editor = new Editor(YOU, areas, still, () => stand());
+  editor = new Editor(YOU, areas, still, () => desk());
 let w = 0,
   h = 0,
   dpr = 1,
@@ -99,7 +101,8 @@ let w = 0,
   arrived = 0,
   sent = -1,
   place = home(),
-  kept: Place | null = null,
+  ring = areas.extent,
+  reached = 0,
   pointer: { x: number; y: number } | null = null;
 
 type Maps = 'none' | 'asked' | 'here';
@@ -118,11 +121,15 @@ async function dress(body: Body) {
             [earthDay, [uDay]],
             [earthRelief, [uLights, east, north, uWater]],
           ];
+  const tile = document.createElement('canvas'),
+    pen = tile.getContext('2d', { alpha: false, willReadFrequently: true })!;
   for (const [url, slots] of sheets) {
     const sheet = await createImageBitmap(await (await fetch(url)).blob(), { colorSpaceConversion: 'none' });
+    tile.width = tile.height = sheet.height / 6;
     for (const [column, slot] of slots.entries())
       for (let side = 0; side < 6; side++) {
-        gpu!.face(slot, side, sheet, column);
+        pen.drawImage(sheet, -column * tile.width, -side * tile.height);
+        gpu!.face(slot, side, tile);
         await new Promise((done) => setTimeout(done));
       }
     sheet.close();
@@ -130,8 +137,8 @@ async function dress(body: Body) {
   maps[body] = 'here';
   wake(true);
 }
-const ask = (body: Body) => {
-  if (gpu && maps[body] === 'none') dress(body).catch(() => {});
+const ask = async (body: Body) => {
+  if (gpu && maps[body] === 'none') await dress(body).catch(() => {});
 };
 moon.onload = async () => {
   gpu?.moon(await createImageBitmap(moon));
@@ -142,6 +149,7 @@ moon.src = luna;
 plate.addEventListener('webglcontextrestored', () => {
   maps.moon = maps.earth = 'none';
   ask('moon');
+  chores.push(() => ask('earth'));
   wake(true);
 });
 const shown = (): Body => (maps.earth === 'here' ? areas.body : 'moon');
@@ -159,7 +167,7 @@ const plot = (): Place =>
 
 function desk(): Place {
   const { frame: f, inset, page } = editor,
-    [left, top, right, bottom] = RING,
+    [left, top, right, bottom] = ring,
     about = 2 * bodies.radius,
     at = plot();
   if (compact) {
@@ -180,33 +188,22 @@ function desk(): Place {
     y = under + room / 2 - ((top + bottom) / 2) * unit;
   return { x: at.x + Math.round(x - at.x), y: at.y + Math.round(y - at.y), unit };
 }
-function stand(): Place {
-  const at = desk(),
-    { x, y, w: wide, h: tall } = editor.frame;
-  return kept ? { x: x + kept.x * wide, y: y + kept.y * tall, unit: at.unit * kept.unit } : at;
-}
-function keep(at: Place) {
-  const { x, y, w: wide, h: tall } = editor.frame;
-  kept = { x: (at.x - x) / wide, y: (at.y - y) / tall, unit: at.unit / desk().unit };
+function unfold(now: boolean) {
+  if (!editor.share) ring = areas.extent;
+  editor.open(now);
 }
 function passing(): Place {
   const { share } = editor;
   if (!share) return plot();
   const from = plot(),
-    to = stand();
+    to = desk();
   return { x: mix(from.x, to.x, share), y: mix(from.y, to.y, share), unit: mix(from.unit, to.unit, share) };
 }
 function redrawn() {
-  const at = editor.share ? stand() : plot();
+  const at = editor.share ? desk() : plot();
   if (Math.abs(at.unit / areas.seat.unit - 1) <= 0.001) return;
   areas.place(at, w, h);
   wake(true);
-}
-function around(): Box {
-  const [left, top, right, bottom] = areas.extent,
-    at = stand(),
-    air = bodies.radius + 8;
-  return { x: at.x + left * at.unit - air, y: at.y + top * at.unit - air, w: (right - left) * at.unit + 2 * air, h: (bottom - top) * at.unit + 2 * air };
 }
 
 function size() {
@@ -218,7 +215,7 @@ function size() {
   plate.height = Math.round(h * dpr);
   bodies.size(measure());
   editor.layout(w, h, compact, measure());
-  areas.place(editor.share ? stand() : plot(), w, h);
+  areas.place(editor.share ? desk() : plot(), w, h);
   seats();
   formula.fit();
   lens.layout(w, h, compact);
@@ -291,7 +288,18 @@ function paint() {
   style.opacity = String(level);
 }
 
+const chores: (() => Promise<unknown>)[] = [files, mathjax, async () => frame.src || openDeck(), () => ask('earth')];
+let working = false,
+  resting: ReturnType<typeof setTimeout> | undefined;
+async function chore() {
+  if (slide || working || !chores.length) return;
+  working = true;
+  await chores.shift()!().catch(() => {});
+  working = false;
+  wake();
+}
 function wake(full = false) {
+  clearTimeout(resting);
   dirty ||= full;
   if (!raf) raf = requestAnimationFrame(tick);
 }
@@ -313,7 +321,6 @@ function tick(now: number) {
     follow(dt);
     dirty = busy = true;
   }
-  if (areas.body === 'earth') ask('earth');
   const whole = Number(shown() === 'earth');
   if (earth !== whole) {
     if (!aim.power) Object.assign(aim, rest());
@@ -359,8 +366,9 @@ function tick(now: number) {
   bodies.playing = play;
   busy = bodies.frame(dt) || busy;
   busy = lens.frame(dt) || busy;
-  if (busy) wake();
-  else last = 0;
+  if (busy) return wake();
+  last = 0;
+  resting = setTimeout(chore, QUIET);
 }
 
 function follow(dt: number) {
@@ -405,37 +413,33 @@ const stages: (Steps | undefined)[] = [
   new Steps($('#latex'), [
     async (run, show) => {
       await run.wait(1100);
-      await run.until(mathjax().catch(() => {}));
+      if (!run.done) await run.until(mathjax().catch(() => {}));
       show(equation, $('#tex'));
       await run.wait(450);
       await type(run, formula, FORMULA);
-      formula.show(FORMULA);
-      if (slide === LATEX) render();
-      if (slide === LATEX && !frame.src) openDeck();
     },
   ]),
   new Steps(groups[2], [
     async (run, show) => {
       const p = $('#together p'),
-        text = SENTENCE[0] + SENTENCE[2],
-        typed = rhythm(text);
+        text = SENTENCE[0] + SENTENCE[2];
       await run.wait(PUSH + 100);
+      p.replaceChildren(caret());
       show(p);
       author('coauthor');
       await run.wait(300);
-      await run.tween(2200, (t) => p.replaceChildren(text.slice(0, typed(t)), caret()));
+      await run.type(text.length, PACE, (n) => p.replaceChildren(text.slice(0, n), caret(), unseen(text.slice(n))));
       await run.wait(500);
       p.replaceChildren(text);
       author('');
       await run.wait(1400);
     },
     async (run) => {
-      const p = $('#together p'),
-        typed = rhythm(SENTENCE[1]);
+      const p = $('#together p');
       author('claude');
       p.replaceChildren(SENTENCE[0], caret(), SENTENCE[2]);
       await run.wait(700);
-      await run.tween(1000, (t) => p.replaceChildren(SENTENCE[0] + SENTENCE[1].slice(0, typed(t)), caret(), SENTENCE[2]));
+      await run.type(SENTENCE[1].length, PACE, (n) => p.replaceChildren(SENTENCE[0] + SENTENCE[1].slice(0, n), caret(), SENTENCE[2]));
       await run.wait(600);
       p.replaceChildren(SENTENCE.join(''));
       author('');
@@ -466,7 +470,7 @@ const stages: (Steps | undefined)[] = [
       if (!run.done) void part(run);
       await run.wait(950);
       if (slide === YOU) {
-        editor.open(run.done);
+        unfold(run.done);
         wake(true);
       }
       await run.wait(1750);
@@ -480,16 +484,11 @@ const stages: (Steps | undefined)[] = [
         editor.light('index.html');
       }
       const words = [...line.childNodes],
-        text = line.textContent!,
-        typed = rhythm(text);
-      const from = tip,
+        { length } = line.textContent!,
+        from = tip,
         edge = box.getBoundingClientRect();
-      await run.tween(1050, (t) => {
-        if (!run.done) point({ x: mix(from.x, edge.right + 16, ease(clamp(1.6 * t))), y: mix(from.y, edge.bottom + 12, ease(clamp(1.6 * t))) });
-        const rest = Object.assign(document.createElement('span'), { className: 'rest' });
-        rest.append(...cut(words, typed(t), text.length));
-        line.replaceChildren(...cut(words, 0, typed(t)), caret(), rest);
-      });
+      if (!run.done) void run.tween(650, (t) => point({ x: mix(from.x, edge.right + 16, ease(t)), y: mix(from.y, edge.bottom + 12, ease(t)) }));
+      await run.type(length, PACE, (n) => line.replaceChildren(...cut(words, 0, n), caret(), unseen(...cut(words, n, length))));
       line.replaceChildren(...words);
       bodies.take(bodies.of('text'));
       await run.wait(250);
@@ -498,10 +497,10 @@ const stages: (Steps | undefined)[] = [
     },
     async (run, show) => {
       show(line, cue);
-      if (!run.done) void handed();
+      if (run.done) delete hand.dataset.on;
+      else void handed();
       await run.wait(500);
       void conic().catch(() => {});
-      if (!frame.src) openDeck();
     },
   ]),
   undefined,
@@ -591,15 +590,12 @@ async function carry(run: Run, kind: Kind, goal: () => Point) {
   bodies.spend(body);
   delete hand.dataset.pressed;
 }
-let handled = false;
-addEventListener('pointerdown', () => (handled = true), { capture: true, once: true });
 async function handed() {
   const from = tip,
     to = pointer ?? { x: from.x + 0.05 * w, y: from.y + 0.06 * h };
   delete hand.dataset.pressed;
   await new Run(false).tween(600, (t) => point({ x: mix(from.x, to.x, ease(t)), y: mix(from.y, to.y, ease(t)) }));
   delete hand.dataset.on;
-  if (!handled) objects.select(null);
 }
 
 const square = ({ x, y }: Point, half: number) => new DOMRect(x - half, y - half, 2 * half, 2 * half);
@@ -613,38 +609,12 @@ const objects = new Objects($('#objects'), [$('#line-x'), $('#line-y')], $('#pan
   snapped: (...pairs) => snapped(...pairs),
   frame: () => editor.frame,
   parts,
-  spare: (ev) => grasped(ev),
-  changed: (done) => {
-    if (!done) return;
-    redrawn();
-    mirrored(120);
-  },
+  changed: () => mirrored(120),
   edited: () => {
     editor.light('index.html');
     mirrored(240);
   },
   removed: (kind) => bodies.restore(bodies.of(kind)),
-  diagram: {
-    box: around,
-    move: (x, y) => {
-      const now = around(),
-        at = stand(),
-        { frame: f } = editor,
-        left = clamp(x, f.x - 0.5 * now.w, f.x + f.w - 0.5 * now.w),
-        top = clamp(y, f.y - 0.5 * now.h, f.y + f.h - 0.5 * now.h);
-      keep({ x: at.x + left - now.x, y: at.y + top - now.y, unit: at.unit });
-      wake(true);
-    },
-    grow: (by) => {
-      const at = stand(),
-        scale = clamp(by, 0.45, 1.6),
-        unit = desk().unit * scale,
-        [left, top, right, bottom] = areas.extent;
-      keep({ x: at.x + ((left + right) / 2) * (at.unit - unit), y: at.y + ((top + bottom) / 2) * (at.unit - unit), unit });
-      wake(true);
-      return scale;
-    },
-  },
   focus: () => areas.at,
   eccentricity: () => areas.eccentricity,
   defaultTex: CONIC,
@@ -654,7 +624,7 @@ function put(body: Icon, x: number, y: number) {
   const keyed = body.el.matches(':focus-visible');
   bodies.spend(body);
   const el = objects.add(body.kind, x, y, still.matches);
-  if (keyed) el.focus({ preventScroll: true });
+  if (keyed || body.kind !== 'text') el.focus({ preventScroll: true });
   editor.light(body.kind === 'media' ? 'figures' : 'index.html');
 }
 bodies.onhold = () => stages[YOU]!.settle();
@@ -662,9 +632,11 @@ bodies.ondrop = (body, x, y) => {
   if (slide === YOU) put(body, x, y);
   else bodies.release(body);
 };
-bodies.onpick = async (body) => {
+let flights = Promise.resolve();
+bodies.onpick = (body) => (flights = flights.then(() => fly(body)));
+async function fly(body: Icon) {
   const from = { ...body.at },
-    center = stand(),
+    center = desk(),
     half = 1.05 * 326 * center.unit,
     orbits = bodies.list.filter((each) => each !== body).map((each) => square(each.at, bodies.radius + 4)),
     ring = new DOMRect(
@@ -680,7 +652,7 @@ bodies.onpick = async (body) => {
       if (body.state === 'held') bodies.carry(body, mix(from.x, to.x, ease(t)), mix(from.y, to.y, ease(t)) - 0.04 * h * Math.sin(Math.PI * ease(t)));
     });
   if (body.state === 'held') bodies.ondrop(body, to.x, to.y);
-};
+}
 let drawn: Promise<HTMLElement> | undefined;
 const conic = () => (drawn ??= typeset(CONIC));
 
@@ -714,19 +686,19 @@ $('#play').onclick = () => {
 };
 
 async function type(run: Run, source: Source, text: string) {
-  const typed = rhythm(text);
-  let shown = -1;
-  await run.tween(2600, (t) => {
-    const length = typed(t);
-    if (length === shown) return;
-    shown = length;
-    source.show(text.slice(0, length));
-    source.mark(t < 1 ? length : null);
-    render();
+  await run.type(text.length, PACE, (n) => {
+    source.show(text.slice(0, n));
+    source.mark(n < text.length ? n : null);
+    if (slide === LATEX || jax) render();
   });
 }
 
 const caret = () => Object.assign(document.createElement('s'), { ariaHidden: 'true' });
+const unseen = (...parts: (Node | string)[]) => {
+  const rest = document.createElement('span');
+  rest.append(...parts);
+  return rest;
+};
 function author(name: '' | 'coauthor' | 'claude') {
   $('#together').dataset.by = name;
 }
@@ -800,6 +772,7 @@ const figure = source(
     areas.host.querySelectorAll('i').forEach((label) => label.remove());
     areas.host.append(...now.querySelectorAll('i'));
     areas.read();
+    ring = areas.extent;
     dial();
     if (still.matches) areas.settle();
   },
@@ -814,19 +787,16 @@ function watch() {
 async function edit(run: Run, after: string, was: string, now: string) {
   const at = figure.value.indexOf(after + was) + after.length;
   if (at < after.length) return;
-  figure.mark(at + was.length);
+  let end = at + was.length;
+  const write = (text: string) => {
+    figure.replace(at, end, text);
+    figure.mark((end = at + text.length));
+  };
+  figure.mark(end);
   await run.wait(700);
-  for (let n = was.length; n; n--) {
-    figure.replace(at + n - 1, at + n, '');
-    figure.mark(at + n - 1);
-    await run.wait(90);
-  }
+  await run.type(was.length, EDIT, (n) => write(was.slice(0, -n)));
   await run.wait(200);
-  for (let n = 0; n < now.length; n++) {
-    figure.replace(at + n, at + n, now[n]);
-    figure.mark(at + n + 1);
-    await run.wait(120);
-  }
+  await run.type(now.length, EDIT, (n) => write(now.slice(0, n)));
 }
 let leaving: ReturnType<typeof setTimeout> | undefined;
 function go(to: number) {
@@ -838,6 +808,7 @@ function go(to: number) {
     above = Math.min(group, 1);
   if (group === was) stages[from]?.settle();
   slide = to;
+  reached = Math.max(reached, to);
   arrived = performance.now();
   if (to) dim();
   drift.x = drift.y = 0;
@@ -859,17 +830,17 @@ function go(to: number) {
   bodies.set(to >= YOU, still.matches || from < 0 || from === LAST);
   if (to < YOU) editor.close(false, still.matches || from === LAST);
   else if (to === LAST) editor.close(true, still.matches);
-  else if (from !== to && stages[YOU]!.complete) editor.open(from === LAST);
+  else if (editor.opened) unfold(from === LAST);
   if (from === LAST) redrawn();
   if (to === HTML || to === LATEX) groups[1].dataset.face = to === LATEX ? 'latex' : 'html';
   if (to && to !== LAST) areas.docked = to === LATEX;
   law.classList.toggle('docked', to === LATEX);
   if (to !== YOU) {
-    for (const guest of guests) delete guest.dataset.on;
+    for (const pointer of [...guests, hand]) delete pointer.dataset.on;
     objects.select(null);
   }
   if (to === LATEX && !equation.children.length) void render();
-  if (to === AGENTS && Number(/data-eccentricity="([^"]*)/.exec(figure.value)?.[1]) !== ecc.value)
+  if (to >= AGENTS && Number(/data-eccentricity="([^"]*)/.exec(figure.value)?.[1]) !== ecc.value)
     figure.show(figure.value.replace(/(data-eccentricity=")[^"]*/, `$1${Number(ecc.value.toFixed(4))}`));
   $('#html').inert = to !== HTML;
   $('#latex').inert = to !== LATEX;
@@ -895,9 +866,10 @@ function go(to: number) {
       layer.classList.toggle('shown', group < 4);
       bodies.seen = group < 4;
       wake();
-      stages.forEach((stage, i) => i !== slide && i <= Math.max(from, slide) && stage?.settle());
-      if (slide >= AGENTS && !frame.src && (slide !== YOU || stages[YOU]!.complete)) openDeck();
-      if (slide === LAST) rouse(true);
+      stages.forEach((stage, i) => i !== slide && i <= reached && stage?.settle());
+      if (slide !== LAST) return;
+      if (!frame.src) void openDeck();
+      rouse(true);
     },
     still.matches ? 0 : PUSH + 60,
   );
@@ -1004,12 +976,7 @@ for (const name of ['pointerup', 'pointercancel'] as const)
 
 type Hold = { x: number; y: number; angles: [number, number] };
 let steering = false,
-  swung = false,
   turning: Hold | null = null;
-function grasped(ev: { clientX: number; clientY: number; target: EventTarget | null }) {
-  const { x, y, w: wide, h: tall } = around();
-  return ev.target === sky && ev.clientX > x && ev.clientY > y && ev.clientX < x + wide && ev.clientY < y + tall;
-}
 const steered = () => (slide === HTML || slide === LATEX || slide === YOU) && !flight;
 const onball = (ev: PointerEvent, share = 1) => {
   const { x, y } = reach(ev);
@@ -1018,7 +985,6 @@ const onball = (ev: PointerEvent, share = 1) => {
 const holdable = (ev: PointerEvent) =>
   slide ? steered() && areas.steerable && areas.within(ev.clientX, ev.clientY) : !flight && maps[shown()] === 'here' && onball(ev);
 const grip = (ev: PointerEvent, from: Point = { x: ev.clientX, y: ev.clientY }) => {
-  swung = false;
   turning = { ...from, angles: slide ? areas.angles : [...held[shown()]] };
   Object.assign(drift, { x: 0, y: 0, at: ev.timeStamp });
   sky.style.cursor = 'grabbing';
@@ -1056,16 +1022,8 @@ sky.onpointerdown = (ev) => {
 sky.onpointermove = (ev) => {
   if (steering) areas.take(ev.clientX, ev.clientY);
   else if (turning && !slide) roll(turning, ev);
-  else if (turning) {
-    swung ||= Math.hypot(ev.clientX - turning.x, ev.clientY - turning.y) > 4;
-    if (!swung) return;
-    areas.orbit(turning.angles, ev.clientX - turning.x, ev.clientY - turning.y);
-    if (slide === YOU) objects.surround();
-  } else sky.style.cursor = holdable(ev) || (steered() && slide !== YOU && areas.distance(ev.clientX, ev.clientY) < 40 * areas.at.unit) ? 'grab' : '';
-};
-sky.onclick = (ev) => {
-  if (slide === YOU && !swung && grasped(ev)) objects.hold();
-  swung = false;
+  else if (turning) areas.orbit(turning.angles, ev.clientX - turning.x, ev.clientY - turning.y);
+  else sky.style.cursor = holdable(ev) || (steered() && slide !== YOU && areas.distance(ev.clientX, ev.clientY) < 40 * areas.at.unit) ? 'grab' : '';
 };
 sky.onlostpointercapture = (ev) => {
   steering = areas.held = false;
@@ -1403,9 +1361,15 @@ function rouse(now: boolean) {
     backdrop.start();
   }
 }
+async function files() {
+  const html = await (await fetch(`${TEMPLATE}index.html`)).text(),
+    parts = [...new Set(html.match(/[\w./-]+\.(?:js|png)(?=")/g))].map((name) => TEMPLATE + name);
+  await Promise.all([...parts, earthDay, earthRelief].map(async (url) => (await fetch(url)).blob()));
+}
 function openDeck() {
   gated = false;
   frame.src = `${TEMPLATE}index.html?theme=${root.dataset.theme}`;
+  return new Promise((done) => frame.addEventListener('load', done, { once: true }));
 }
 frame.onload = () => {
   const deck = deckWindow().Reveal;
@@ -1433,7 +1397,7 @@ function theme() {
     try {
       deckWindow().Beeson.theme.set(root.dataset.theme!);
     } catch {
-      openDeck();
+      void openDeck();
     }
   const shades = [0, 0.5, 1];
   ecc.colormap = { name: [...shades.map((t) => violet(t, dark)), ...shades.map((t) => orange(t, dark))].map(hex) };

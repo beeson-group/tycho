@@ -26,8 +26,8 @@ export class Editor {
   frame: Box = { x: 0, y: 0, w: 1, h: 1 };
   inset = 0;
   page = { x: 0, y: 0 };
+  opened = 0;
   private slid = 0;
-  private opened = 0;
   private goal = { slid: 0, opened: 0 };
   private on = false;
   private turn = 0;
@@ -139,7 +139,7 @@ export class Editor {
     const { frame, inset } = this;
     this.page = { x: Math.round(frame.x + inset - head.x), y: Math.round(frame.y + 0.92 * inset - head.y - 0.1 * unit) };
     Object.assign(this.edge.style, { width: `${frame.w}px`, height: `${frame.h}px` });
-    const middle = compact ? '' : `${frame.x + frame.w / 2}px`;
+    const middle = compact ? '' : `${Math.min(frame.x + frame.w / 2, pager.left - 100)}px`;
     if (middle) $('#cue').style.setProperty('--middle', middle);
     this.shown = -1;
     this.paint();
@@ -222,7 +222,7 @@ export class Editor {
     if (canvas.width) pen.drawImage(canvas, 0, 0);
     Object.assign(stamp.style, { left: `${frame.x}px`, top: `${frame.y}px`, width: `${frame.w}px`, height: `${frame.h}px` });
     sheet.style.transform = `translate(${page.x}px, ${page.y}px)`;
-    const things = [...document.querySelectorAll<HTMLElement>('#objects .object:not(.diagram)')].map((el) => {
+    const things = [...document.querySelectorAll<HTMLElement>('#objects .object')].map((el) => {
       const copy = el.cloneNode(true) as HTMLElement;
       copy.classList.remove('selected');
       return copy;

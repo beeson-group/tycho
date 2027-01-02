@@ -668,11 +668,13 @@ export async function startAppServer(
   async function cardOf({ people, ...project }: Dashboard['projects'][number]) {
     const pictures = new Map(people.map((p) => [personIdOf(p.id), p.avatarUrl]));
     const owner = people.find((p) => p.id === project.ownerId);
-    const cover = thumbs.cover(await talkAt(project.id, project.themeVersion));
+    const talk = await talkAt(project.id, project.themeVersion);
+    const cover = thumbs.cover(talk);
     return {
       ...forRole(project),
       thumbRev: cover?.at ?? null,
       thumbOld: cover?.old,
+      paper: thumbs.onPaper(talk),
       owner: { name: owner?.name ?? '', avatarUrl: owner?.avatarUrl },
       shared: people.length > 1,
       present: pool.peopleIn(project.id).map(({ person, name, color }) => ({ name, color, avatarUrl: pictures.get(person) })),

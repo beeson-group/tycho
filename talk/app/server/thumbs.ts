@@ -64,6 +64,10 @@ export class Thumbs {
     return this.shown(talk.id, keys, MODES)[deck.cover - 1];
   }
 
+  onPaper(talk: Talk): boolean {
+    return !!this.deckOf(talk)?.paper;
+  }
+
   slides(talk: Talk, mode: Mode): { cover: number; slides: (Shown & { slide: string })[] } | null {
     const deck = this.deckOf(talk);
     if (!deck) return null;

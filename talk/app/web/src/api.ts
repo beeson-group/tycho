@@ -35,6 +35,7 @@ export type Project = {
   role: ProjectRole;
   thumbRev?: string | null;
   thumbOld?: string | null;
+  paper?: boolean;
   owner: { name: string; avatarUrl?: string };
   shared: boolean;
   present: { name: string; color: number; avatarUrl?: string }[];

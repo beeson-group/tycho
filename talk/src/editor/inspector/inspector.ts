@@ -7,6 +7,7 @@ import { arrangePane, openArrange } from './arrange.ts';
 import { group, installStyle, runner, type Control, type Run } from './controls.ts';
 import { imagePane, qrPane, videoPane, viewerPane } from './media.ts';
 import { commands as slideCommands, slidePane } from './slide.ts';
+import { isPoster } from '../poster.ts';
 import { commands as sizeCommands } from './paper.ts';
 import { tablePane } from './table.ts';
 import { textPane } from './text.ts';
@@ -49,7 +50,7 @@ function viewOf(app: App): { panes: PaneKind[]; items: readonly Element[] } {
   if (el.localName === 'pre' && isCode(el)) return { panes: ['code', 'arrange'], items: els };
   const surface = surfaceOf(app);
   if (surface) return { panes: ['surface', 'arrange'], items: [el, surface] };
-  if (viewerOf(app)) return { panes: ['viewer', 'arrange'], items: els };
+  if (viewerOf(app) && !isPoster()) return { panes: ['viewer', 'arrange'], items: els };
   if (hasText(el)) return { panes: ['text', 'arrange'], items: els };
   return { panes: ['arrange'], items: els };
 }

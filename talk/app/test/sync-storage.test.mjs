@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http, { request } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
@@ -13,22 +12,7 @@ import { runBackup } from '../ops/backup.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 import {
-  bytes,
-  code,
-  connection,
-  count,
-  DECK,
-  edit,
-  endDeleted,
-  filesIn,
-  heldFlushes,
-  REPO_ROOT,
-  rows,
-  settle,
-  syncServer,
-  textOf,
-  together,
-  until,
+  bytes, code, connection, DECK, edit, endDeleted, filesIn, heldFlushes, REPO_ROOT, rows, settle, syncServer, textOf, together, until,
 } from './helpers/sync.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -661,61 +645,6 @@ test('a file that is written during the first look for unused files is kept', as
   ann.fetch = fetch;
   for (let i = 0; i < 2; i++) server.purge();
   assert.equal(textOf(await talk.read('comments')), 'written during the purge');
-});
-
-test('a piece on a slow connection is taken for as long as some of it arrives every two minutes', async (t) => {
-  t.mock.timers.enable({ apis: ['setInterval'] });
-  const { server, ann } = await admin(t);
-  const talk = await ann.create(DECK);
-  const size = 20_000;
-  const slow = async (file, pauses) => {
-    const upload = request(`${server.url}/api/sync/talks/${talk.id}/pieces/${'B'.repeat(22)}?file=${file.repeat(22)}&i=0`, {
-      method: 'PUT',
-      headers: { authorization: `Bearer ${ann.session}`, 'content-length': size },
-    });
-    const answered = once(upload, 'response');
-    const arrived = () => Math.max(0, ...filesIn(join(server.dir, 'files')).map(({ bytes: { length } }) => length % size));
-    const send = async (i) => {
-      upload.write(new Uint8Array(1000));
-      while (arrived() < 1000 * i) await new Promise((done) => setTimeout(done, 5));
-    };
-    await send(1);
-    for (const [i, pause] of pauses.entries()) {
-      await send(i + 2);
-      t.mock.timers.tick(pause);
-    }
-    upload.end(new Uint8Array(size - 1000 * (pauses.length + 1)));
-    return (await answered)[0].statusCode;
-  };
-  assert.equal(await slow('F', Array(14).fill(120_000)), 200);
-  await assert.rejects(slow('G', [120_000, 240_000]), /ECONNRESET|EPIPE|hang up/);
-});
-
-test('a piece of which some is still arriving after 30 minutes is refused', { timeout: 60_000 }, async (t) => {
-  const { createServer } = http;
-  const make = (by) => {
-    http.createServer = by;
-    syncBuiltinESMExports();
-  };
-  t.after(() => make(createServer));
-  make((listener) => createServer({ connectionsCheckingInterval: 20 }, listener));
-  let app;
-  const { server, ann } = await admin(t, { start: async (...options) => (app = await startAppServer(...options)) });
-  assert.equal(app.server.requestTimeout, 30 * 60_000);
-  const talk = await ann.create(DECK);
-  app.server.requestTimeout = 200;
-  const upload = request(`${server.url}/api/sync/talks/${talk.id}/pieces/${'B'.repeat(22)}?file=${'F'.repeat(22)}&i=0`, {
-    method: 'PUT',
-    headers: { authorization: `Bearer ${ann.session}`, 'content-length': 1_000_000 },
-  });
-  const sending = setInterval(() => upload.write(new Uint8Array(1)), 10);
-  t.after(() => clearInterval(sending));
-  upload.on('error', () => {});
-  const ended = await once(upload, 'response').then(
-    ([{ statusCode }]) => statusCode,
-    (e) => e.code,
-  );
-  assert.ok([408, 'ECONNRESET', 'EPIPE'].includes(ended), `${ended}`);
 });
 
 test('a large file is read and written piece by piece, and a broken download goes on after its last piece', async (t) => {

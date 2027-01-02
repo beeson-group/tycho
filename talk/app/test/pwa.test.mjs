@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import fsp from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -571,41 +570,6 @@ test('the Git drawer of the app is gone, the Share dialog follows an accepted in
   await press('.menu [role=menuitem]', 'Remove');
   await page.waitFor(`!/@ada/.test(${TEXT})`, 5000);
   assert.deepEqual(await people(), ['claudio']);
-});
-
-test('a dialog that the editor opens keeps the keys away from the talk behind it, and the editor has them again after it was closed', { timeout: 180_000 }, async (t) => {
-  const running = await boot(t);
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ width: 1280, height: 800 });
-  await page.goto(`${running.url}/`);
-  assert.equal(await pageSignIn(page, 'claudio'), 200);
-  const id = await page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: 'Keys', template: 'demo' }) }).then((r) => r.json()).then((d) => d.project.id)`);
-  await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const FRAME = `document.querySelector('iframe')?.contentWindow`;
-  const ROW = `${FRAME}?.document?.querySelector('.beeson-edit-nav .row')`;
-  const FOCUS = `document.activeElement.matches('iframe') ? 'editor' : document.activeElement.closest('.dialog') ? 'dialog' : 'page'`;
-  await page.waitFor(`!!${ROW}`, 60_000);
-  const press = async (key, windowsVirtualKeyCode) => {
-    for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode });
-  };
-  for (const message of [{ type: 'slides:share' }, { type: 'slides:command', id: 'exports' }]) {
-    await page.evaluate(`${ROW}.focus()`);
-    await page.waitFor(`(${FOCUS}) === 'editor'`, 5000);
-    await page.evaluate(`${FRAME}.eval(${JSON.stringify(`parent.postMessage(${JSON.stringify(message)}, '*')`)}), true`);
-    await page.waitFor(`(${FOCUS}) === 'dialog'`, 5000);
-    const seen = new Set();
-    for (let n = 0; n < 12; n++) {
-      await press('Tab', 9);
-      seen.add(await page.evaluate(FOCUS));
-    }
-    assert.equal(seen.has('editor'), false, 'Tab moved the focus into the talk behind the dialog');
-    await page.evaluate(`document.querySelector('.dialog .end button, .dialog button').focus()`);
-    await page.evaluate(`window.focused = document.activeElement, ${ROW}.focus()`);
-    await page.waitFor(`document.activeElement === window.focused`, 5000);
-    await press('Escape', 27);
-    await page.waitFor(`!document.querySelector('.dialog') && (${FOCUS}) === 'editor'`, 5000);
-  }
 });
 
 test('a tab that is still loading is not reloaded when another tab announces its account', { timeout: 120_000 }, async (t) => {

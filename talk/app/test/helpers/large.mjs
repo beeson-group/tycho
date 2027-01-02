@@ -4,25 +4,6 @@ import { edit, registrationOf } from './sync.mjs';
 
 export const CHANGES = 300;
 const SLIDES = 100;
-const PICTURE_BYTES = 37_500;
-
-const picture = (slide) => {
-  const ends = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><path fill="none" stroke="#7c3aed" d="M0 180', '"/></svg>'];
-  const points = [];
-  for (let i = 0, bytes = 0; bytes < PICTURE_BYTES; i++)
-    bytes += points.push(`L${(i * 7919 * (slide + 1)) % 640} ${(i * 104729) % 360}`) && points.at(-1).length;
-  return `data:image/svg+xml;base64,${Buffer.from(ends.join(points.join(''))).toString('base64')}`;
-};
-const slides = () =>
-  Array.from(
-    { length: SLIDES },
-    (_, i) => `<section>\n  <h2>Slide ${i}</h2>\n  <p>Words of slide ${i}.</p>\n  <img src="${picture(i)}" width="320" height="180" alt="">\n</section>\n`,
-  ).join('');
-
-export function largeDeck(deck) {
-  const at = deck.lastIndexOf('</section>') + '</section>'.length;
-  return `${deck.slice(0, at)}\n${slides()}${deck.slice(at)}`;
-}
 
 export const wordsIn = (text) => new Set(text.match(/ word\d+/g)).size;
 

@@ -21,9 +21,8 @@ app.setPath('sessionData', join(dir, 'session'));
 
 export const place = join(dir, 'place');
 mkdirSync(place, { recursive: true });
-export const chromeStarted = join(dir, 'chrome-started');
 const chrome = join(dir, 'chrome.sh');
-writeFileSync(chrome, `#!/bin/sh\necho started > '${chromeStarted}'\n`);
+writeFileSync(chrome, '#!/bin/sh\nexit 1\n');
 chmodSync(chrome, 0o755);
 process.env.CHROME_PATH = chrome;
 export const calls: unknown[][] = [];
@@ -143,27 +142,3 @@ export const runIn = (work: (desktop: Desktop) => Promise<void>) =>
       app.on('quit', () => app.exit(code));
       app.quit();
     });
-
-export type TraceEvent = { name: string; ph: string; pid: number; tid: number; ts: number; dur?: number; args: Record<string, unknown> };
-export async function traced<Event extends TraceEvent>({ webContents }: Page, includedCategories: string[], work: () => Promise<unknown>): Promise<Event[]> {
-  const tools = webContents.debugger;
-  if (!tools.isAttached()) tools.attach('1.3');
-  await tools.sendCommand('Tracing.start', { transferMode: 'ReturnAsStream', traceConfig: { includedCategories } });
-  await work();
-  const ended = new Promise<string>((done) =>
-    tools.on('message', (_event, method, { stream }: { stream: string }) => method === 'Tracing.tracingComplete' && done(stream)),
-  );
-  await tools.sendCommand('Tracing.end');
-  const handle = await ended;
-  let text = '';
-  for (let end = false; !end;) {
-    const { data, eof, base64Encoded } = (await tools.sendCommand('IO.read', { handle, size: 4 << 20 })) as {
-      data: string;
-      eof: boolean;
-      base64Encoded?: boolean;
-    };
-    text += base64Encoded ? Buffer.from(data, 'base64').toString('utf8') : data;
-    end = eof;
-  }
-  return (JSON.parse(text) as { traceEvents: Event[] }).traceEvents;
-}

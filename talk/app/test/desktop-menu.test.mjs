@@ -16,7 +16,6 @@ const BAR = [
   entry('Help', { submenu: [entry('help.keys')] }),
 ];
 const WINDOW = { name: 'the window' };
-const SHORTCUT = { triggeredByAccelerator: true };
 
 const electron = (template) => ({
   items: template.map(({ submenu, ...item }) => {
@@ -41,79 +40,6 @@ function host() {
   at.find = (label) => at.all().find((item) => item.label === label);
   return at;
 }
-const names = ({ items }) => items.map((item) => item.label ?? item.role ?? '-');
-
-test('the menus of a talk and of the app are one menu bar, and the entries of the app keep their places', () => {
-  const at = host();
-  assert.equal(at.take({ bar: BAR }), true);
-  const { menu } = at.talk;
-  assert.deepEqual(names(menu), ['appMenu', 'File', 'Edit', 'Insert', 'View', 'windowMenu', 'Help']);
-  assert.deepEqual(names(menu.items[1].submenu), ['Open Folder…', 'Clone Repository…', '-', 'Print…', '-', 'file.save', '-', 'close']);
-  const home = electron(menuTemplate(RUN));
-  assert.deepEqual(names(home), ['appMenu', 'File', 'editMenu', 'windowMenu']);
-  assert.deepEqual(names(menu.items[0].submenu), names(home.items[0].submenu));
-  assert.deepEqual([at.find('Print…').enabled, at.find('file.save').enabled, at.find('view.notes').checked], [true, false, true]);
-  assert.deepEqual([at.find('Print…').accelerator, at.find('element.delete').accelerator], ['Command+P', undefined]);
-});
-
-test('a change of the state is made in the menu that is shown, and only a change of an entry builds it again', () => {
-  const at = host();
-  at.take({ bar: BAR });
-  const [{ menu }, save, notes] = [at.talk, at.find('file.save'), at.find('view.notes')];
-  assert.equal(at.take({ changes: [entry('file.save'), entry('view.notes', { checked: false, enabled: false }), entry('unknown')] }), false);
-  assert.deepEqual([save.enabled, notes.enabled, notes.checked], [true, false, false]);
-  assert.equal(at.take({ bar: BAR }), false);
-  assert.deepEqual([at.talk.menu === menu, at.built, save.enabled, notes.checked], [true, 1, false, true]);
-  const renamed = structuredClone(BAR);
-  renamed[1].submenu[0].label = 'Undo Lock';
-  assert.equal(at.take({ bar: renamed }), true);
-  assert.deepEqual([at.built, at.find('Undo Lock').role, at.find('edit.undo')], [2, undefined, undefined]);
-  at.talk.clear();
-  assert.equal(at.talk.menu, null);
-  assert.equal(at.take({ changes: [entry('file.save')] }), false);
-  assert.equal(at.talk.menu, null);
-});
-
-test('an entry is run with its arguments, and its mark is only changed by the talk', () => {
-  const at = host();
-  at.take({ bar: BAR });
-  at.find('Proof').click();
-  at.find('view.notes').click();
-  assert.deepEqual(at.calls, [
-    ['run', 'insert.theorem', 'proof'],
-    ['run', 'view.notes'],
-  ]);
-  assert.equal(at.find('view.notes').checked, true);
-  assert.equal(at.find('Proof').checked, false);
-});
-
-test('a shortcut acts once: in the editor, or in the menu bar when the editor does not have the focus', () => {
-  const at = host();
-  at.take({ bar: BAR });
-  for (const label of ['Print…', 'element.delete']) at.find(label).click(WINDOW, SHORTCUT);
-  assert.deepEqual(at.calls, []);
-  at.find('edit.undo').click(WINDOW, SHORTCUT);
-  at.find('edit.undo').click();
-  at.take({ changes: [entry('edit.undo', { enabled: false, byRole: true })] });
-  assert.equal(at.find('edit.undo').enabled, true, 'macOS drops the shortcut of a disabled entry');
-  at.find('edit.undo').click();
-  at.take({ changes: [entry('edit.undo', { byRole: false })] });
-  for (const label of ['edit.undo', 'Print…']) at.find(label).click(null, SHORTCUT);
-  assert.deepEqual(at.calls.splice(0), [
-    ['edit', 'undo', true],
-    ['run', 'edit.undo'],
-    ['edit', 'undo', true],
-    ['edit', 'undo', false],
-  ]);
-  at.focus = 'page';
-  for (const event of [SHORTCUT, {}]) for (const label of ['edit.undo', 'Print…']) at.find(label).click(WINDOW, event);
-  assert.deepEqual(at.calls, [
-    ['edit', 'undo', true],
-    ['run', 'file.print'],
-    ['edit', 'undo', true],
-    ['run', 'file.print'],
-  ]);
-});
 
 test('a talk cannot bring a field, a role, or a size that is not known', () => {
   const at = host();

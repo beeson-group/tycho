@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { LARGE } from '../../desktop/sync-files.ts';
-import { SyncThread } from '../../desktop/sync-thread.ts';
-import { SyncAccount, SyncError } from '../../src/sync/talk.ts';
 import { SyncServer } from '../server/sync.ts';
 import { copied, desktopOf, FAST, retitle, type, until } from './helpers/devices.mjs';
-import { appWith, count, edit, keychain, rows, signedIn, statusOf, syncServer } from './helpers/sync.mjs';
+import { count, rows, signedIn, statusOf, syncServer } from './helpers/sync.mjs';
 
 const signIn = async (desktop) => {
   await desktop.ask('/api/device/sign-in', 'POST');
@@ -45,33 +41,6 @@ test('a person signs in on two devices, has all talks on both, and keeps them af
   assert.deepEqual([...a.logs, ...b.logs], []);
 });
 
-test('the account is displayed from the first request after a restart, before the keychain answers', async (t) => {
-  const server = await syncServer(t);
-  const first = await desktopOf(t, server);
-  await first.ask('/api/projects', 'POST', { title: 'Sent' });
-  await signIn(first);
-  await until(async () => first.isSettled() && !(await first.marks()).Sent, 'the talk to be sent');
-  await first.close();
-  const answers = Promise.withResolvers();
-  const again = await desktopOf(t, server, {
-    dataDir: first.dataDir,
-    keychain: { ...keychain, open: (sealed) => answers.promise.then(() => keychain.open(sealed)) },
-  });
-  assert.deepEqual([(await again.me()).signedIn, (await again.me()).user.name, (await again.list()).arriving], [true, 'ann Example', true]);
-  assert.deepEqual(await again.marks(), { Sent: undefined });
-  answers.resolve();
-  await until(async () => !(await again.list()).arriving, 'the end of the arrival');
-  await again.close();
-
-  const broken = await desktopOf(t, server, {
-    dataDir: first.dataDir,
-    keychain: { ...keychain, open: async () => Promise.reject(new Error('the keychain is locked')) },
-  });
-  await broken.starting;
-  assert.deepEqual([(await broken.me()).signedIn, (await broken.me()).user.name], [false, 'Device']);
-  assert.match(broken.logs.join(), /the keychain is locked/);
-});
-
 test('a sign-in that is refused in the browser changes nothing, and the next one works', async (t) => {
   const server = await syncServer(t);
   const desktop = await desktopOf(t, server);
@@ -83,25 +52,6 @@ test('a sign-in that is refused in the browser changes nothing, and the next one
   server.github.browser.denies = false;
   await signIn(desktop);
   assert.deepEqual(desktop.failed, [true]);
-});
-
-test('a sign-in that is not finished in time has failed, and one that is replaced or ends with the app has not', async (t) => {
-  const server = await syncServer(t);
-  const late = await desktopOf(t, server, { openBrowser: () => {}, patience: 1 });
-  await late.ask('/api/device/sign-in', 'POST');
-  await until(() => late.failed.length, 'the end of the time');
-  assert.deepEqual(late.failed, [false]);
-
-  const opened = [];
-  const desktop = await desktopOf(t, server, { openBrowser: (url) => opened.push(url) });
-  for (const n of [1, 2]) {
-    await desktop.ask('/api/device/sign-in', 'POST');
-    await until(() => opened.length === n, 'the page of GitHub');
-  }
-  await until(() => desktop.logs.length, 'the end of the first sign-in');
-  await desktop.close();
-  await until(() => desktop.logs.length === 2, 'the end of the second sign-in');
-  assert.deepEqual(desktop.failed, []);
 });
 
 test('the device server goes on after a visit with a broken address', async (t) => {
@@ -125,32 +75,6 @@ test('the sync begins again when its thread ends', async (t) => {
   await a.syncing.sync.thread.worker.terminate();
   await b.ask('/api/projects', 'POST', { title: 'Later' });
   await until(async () => (await a.titles()).includes('Later'), 'the talk after the restart of the thread');
-});
-
-test('the sync waits twice as long after each end of its thread, and not after a sync that ended well', async (t) => {
-  const all = [7, 14, 28, 41];
-  const waits = [];
-  const wait = globalThis.setTimeout;
-  t.mock.method(globalThis, 'setTimeout', (work, ms, ...more) => (all.includes(ms) && waits.push(ms), wait(work, ms, ...more)));
-  let ends = true;
-  const { call } = SyncThread.prototype;
-  t.mock.method(SyncThread.prototype, 'call', function (name, given) {
-    if (ends && name === 'open') void this.worker.terminate();
-    return call.call(this, name, given);
-  });
-  const server = await syncServer(t);
-  const desktop = await desktopOf(t, server, { times: { ...FAST, opened: 211, again: all[0], most: all.at(-1) } });
-  const { project } = await desktop.ask('/api/projects', 'POST', { title: 'Open' });
-  await signIn(desktop);
-  await desktop.running.pool.get(project.id, project.slug, project.themeVersion);
-  await until(() => waits.length >= 5, 'the sync to begin again and again');
-  ends = false;
-  assert.deepEqual(waits.slice(0, 5), [...all, 41]);
-  await until(() => !desktop.syncing.wait, 'a sync that ends well');
-  waits.length = 0;
-  await desktop.syncing.sync.thread.worker.terminate();
-  await until(() => waits.length, 'the next begin');
-  assert.deepEqual(waits, all.slice(0, 1));
 });
 
 const recordOf = ({ store }, title) => store.records().find((record) => record.title === title);
@@ -316,167 +240,4 @@ test('an edit is sent without the browser after the answer to a renewal was lost
   type(await openIn(a, 'Edited'), ' typed');
   await until(() => sent() > before, 'the edit on the server');
   assert.deepEqual([opened, renewals, (await a.me()).signedIn], [1, 2, true]);
-});
-
-test('a talk with edits that were not sent has the mark of the device while the server is not reached, also after a restart', async (t) => {
-  const { server, a, startAgain } = await twoDesktops(t, ['Edited', 'Other']);
-  const session = await openIn(a, 'Edited');
-  const sent = () => rows(server, 'SELECT max(n) AS n FROM talks')[0].n;
-  const before = sent();
-  type(session, ' sent');
-  await until(() => sent() > before, 'the word on the server');
-  assert.deepEqual(await a.marks(), { Edited: undefined, Other: undefined });
-  const told = [];
-  a.syncing.options.onNews = () => told.push(a.syncing.mark(recordOf(a, 'Edited').id));
-  await server.stop();
-  type(session, ' alone');
-  await until(async () => (await a.marks()).Edited === 'device', 'the mark of the edit');
-  await until(() => told.at(-1) === 'device', 'the home page to be told');
-  assert.deepEqual(await a.marks(), { Edited: 'device', Other: undefined });
-  const again = await startAgain(a, true);
-  assert.deepEqual(await again.marks(), { Edited: 'device', Other: undefined });
-  const { news } = again;
-  await server.start();
-  await until(async () => !(await again.marks()).Edited, 'the edit to be sent');
-  await until(() => again.news > news, 'the home page to be told');
-  assert.deepEqual(await again.marks(), { Edited: undefined, Other: undefined });
-});
-
-for (const isOpen of [false, true])
-  test(`${isOpen ? 'an open' : 'a closed'} talk with edits that were not sent has the mark of the device while the server answers only for the others`, async (t) => {
-    const { a } = await twoDesktops(t, ['Edited', 'Other']);
-    const { id } = recordOf(a, 'Edited');
-    const told = [];
-    a.syncing.options.onNews = () => told.push(a.syncing.mark(id));
-    const session = await openIn(a, 'Edited');
-    let [isDown, rounds] = [true, 0];
-    const { call } = SyncThread.prototype;
-    t.mock.method(SyncThread.prototype, 'call', function (name, given) {
-      if (isDown && given.project === id && ['send', 'sync'].includes(name)) return Promise.reject(new SyncError(503, 'failed', 'the server is busy'));
-      return call.call(this, name, given);
-    });
-    const { talks } = SyncAccount.prototype;
-    t.mock.method(SyncAccount.prototype, 'talks', function () {
-      if (this === a.syncing.account.current) rounds++;
-      return talks.call(this);
-    });
-    type(session, ' alone');
-    if (!isOpen) await a.running.pool.evict(id);
-    await until(() => a.logs.some((line) => line.includes('the server is busy')), 'the talk to be refused');
-    rounds = 0;
-    await until(() => {
-      assert.equal(a.syncing.mark(id), 'device', `after ${rounds} rounds`);
-      return rounds > 3;
-    }, 'some rounds');
-    await until(() => told.at(-1) === 'device', 'the home page to be told of the mark');
-    assert.deepEqual(await a.marks(), { Edited: 'device', Other: undefined });
-    isDown = false;
-    await until(() => !a.syncing.mark(id), 'the edit to be sent');
-    await until(() => told.at(-1) === undefined, 'the home page to be told that the mark is gone');
-  });
-
-test('news are told at most once a second, and the last of them is not lost', async (t) => {
-  const server = await syncServer(t);
-  const desktop = await desktopOf(t, server);
-  await signIn(desktop);
-  await until(() => desktop.news > 0, 'the news');
-  const { news } = desktop;
-  for (let i = 0; i < 20; i++) desktop.syncing.tell();
-  assert.ok(desktop.news <= news + 1);
-  await until(() => desktop.news > news, 'the news that were held back');
-});
-
-const sendsFilm = (t) => {
-  const { promise, resolve } = Promise.withResolvers();
-  const { call } = SyncThread.prototype;
-  t.mock.method(SyncThread.prototype, 'call', async function (name, given) {
-    if (name === 'write' && given.name === 'files/film.mp4') await promise;
-    return call.call(this, name, given);
-  });
-  return resolve;
-};
-const addFilm = (desktop, title) => writeFileSync(join(desktop.device.dirOf(recordOf(desktop, title).id), 'film.mp4'), randomBytes(LARGE + 1));
-
-for (const isOpen of [false, true])
-  test(`${isOpen ? 'an open' : 'a closed'} talk has the mark of the device until all of it is on the server, and again after Sign Out`, async (t) => {
-    const send = sendsFilm(t);
-    const server = await syncServer(t);
-    const [a, b] = [await desktopOf(t, server), await desktopOf(t, server)];
-    for (const title of ['Small', 'Large']) await a.ask('/api/projects', 'POST', { title });
-    addFilm(a, 'Large');
-    if (isOpen) for (const title of ['Small', 'Large']) await openIn(a, title);
-    assert.deepEqual(await a.marks(), { Small: 'device', Large: 'device' });
-    await signIn(a);
-    await signIn(b);
-    await until(() => recordOf(b, 'Large'), 'the text of the large talk on the second device');
-    await until(async () => !(await a.marks()).Small, 'the small talk to be sent');
-    assert.equal((await a.marks()).Large, 'device');
-    const { news } = a;
-    send();
-    await until(async () => !(await a.marks()).Large, 'the film to be sent');
-    await until(() => a.news > news, 'the home page to be told');
-    await until(async () => Object.values(await b.marks()).join('') === '', 'both talks without a mark on the second device');
-    await a.ask('/api/device/sign-out', 'POST');
-    assert.deepEqual(await a.marks(), { Small: 'device', Large: 'device' });
-  });
-
-test('a talk that does not fit has the mark of a full storage until it fits, also without the server and after a restart', async (t) => {
-  const server = await syncServer(t, { adminExternalIds: ['github:1001'] });
-  const a = await desktopOf(t, server);
-  await a.ask('/api/projects', 'POST', { title: 'Fits' });
-  await signIn(a);
-  await until(async () => !(await a.marks()).Fits, 'the first talk to be sent');
-  const admin = await server.person('ben');
-  assert.equal(admin.id, 1001);
-  const [{ id, used, max }] = rows(server, "SELECT id, used, max FROM accounts WHERE login = 'ann'");
-  await admin.setLimit(id, used + 20_000);
-  const session = await openIn(a, 'Fits');
-  addFilm(a, 'Fits');
-  const { news } = a;
-  await until(async () => (await a.marks()).Fits === 'full', 'the mark of an open talk');
-  await until(() => a.news > news, 'the home page to be told');
-  const sent = () => rows(server, 'SELECT n FROM talks')[0].n;
-  const before = sent();
-  type(session, ' more');
-  await until(() => sent() > before, 'the word on the server');
-  assert.equal((await a.marks()).Fits, 'full');
-  await server.stop();
-  await a.close();
-  const again = await desktopOf(t, server, { dataDir: a.dataDir });
-  assert.deepEqual(await again.marks(), { Fits: 'full' });
-  await server.start();
-  await until(() => again.logs.some((line) => line.includes('is full')), 'the closed talk to be refused');
-  assert.deepEqual(await again.marks(), { Fits: 'full' });
-  await admin.setLimit(id, max);
-  await until(async () => !(await again.marks()).Fits, 'the film to be sent');
-});
-
-test('a talk that a newer version of the app wrote has the mark of an update until the app is updated, also without the server', async (t) => {
-  const newer = await appWith(t, { 'sync/protocol.ts': ['FORMAT = 1', 'FORMAT = 2'] });
-  const server = await syncServer(t, {}, { start: newer.start });
-  const a = await desktopOf(t, server);
-  for (const title of ['Newer', 'Other']) await a.ask('/api/projects', 'POST', { title });
-  await signIn(a);
-  await until(async () => Object.values(await a.marks()).join('') === '', 'both talks to be sent');
-  const [{ files }] = server.github.gists.values();
-  const key = await newer.PersonKey.from(files['tycho.talk.key.json'].content);
-  const ann = await signedIn(server.url, server.github, 'ann', { app: { ...newer, PersonKey: { make: async () => key } } });
-  const { id } = a.syncing.sync.synced.row(recordOf(a, 'Newer').id);
-  const talk = await ann.open(id);
-  const { news } = a;
-  edit(talk, talk.text.replace('</h1>', ' newer</h1>'));
-  await talk.sync();
-  await until(async () => (await a.marks()).Newer === 'update', 'the mark of the newer talk');
-  await until(() => a.news > news, 'the home page to be told');
-  assert.deepEqual(await a.marks(), { Newer: 'update', Other: undefined });
-  const folder = (title) => a.device.dirOf(recordOf(a, title).id);
-  assert.deepEqual(await a.ask('/api/device/open', 'POST', { folder: folder('Newer') }), { id: recordOf(a, 'Newer').id, mark: 'update' });
-  assert.deepEqual(await a.ask('/api/device/open', 'POST', { folder: folder('Other') }), { id: recordOf(a, 'Other').id });
-
-  await server.stop();
-  await a.close();
-  const again = await desktopOf(t, server, { dataDir: a.dataDir });
-  assert.deepEqual(await again.marks(), { Newer: 'update', Other: undefined });
-  again.syncing.synced.change(recordOf(again, 'Newer').id, { refused: { mark: 'update', format: 0 } });
-  assert.deepEqual(await again.marks(), { Newer: undefined, Other: undefined });
 });

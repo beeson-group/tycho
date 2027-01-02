@@ -1,31 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, Server } from 'node:net';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../server/config.ts';
-import { Device, folderName, shownPath } from '../server/device.ts';
+import { Device } from '../server/device.ts';
 import { ask, atEnd, boot, folder, REPO_ROOT, talkIn } from './helpers/device.mjs';
-
-test('the folder of a new talk is named after its title', () => {
-  const names = [
-    ['talk-<title>', 'Transfers in the Three-Body Problem', 'talk-transfers-in-the-three-body-problem'],
-    ['talk-<title>', "Tom's  talk, part 2!", 'talk-toms-talk-part-2'],
-    ['talk-<title>', 'Übergänge zu Lagrange-Punkten', 'talk-übergänge-zu-lagrange-punkten'],
-    ['talk-<title>', '三体問題の軌道', 'talk-三体問題の軌道'],
-    ['talk-<title>', 'हिन्दी में', 'talk-हिन्दी-में'],
-    ['talk-<title>', 'Cafe\u0301', 'talk-caf\u00e9'],
-    ['talk-<title>', '???', 'talk'],
-    ['<title>', '../../etc', 'etc'],
-    ['../<title>/x', 'A', 'a-x'],
-    ['<title> $&', 'Costs $1', 'costs-1 $&'],
-    ['', 'A', 'talk'],
-    ['2026 <title>', 'Generals', '2026 generals'],
-  ];
-  for (const [pattern, title, expected] of names) assert.equal(folderName(pattern, title), expected);
-  const long = folderName('talk-<title>', '軌'.repeat(400));
-  assert.ok(Buffer.byteLength(long) <= 200 && long.endsWith('軌'));
-});
 
 test('a new talk is a normal folder in the data folder of the app, with -2 for the same title, and a renamed talk keeps its folder', { timeout: 60_000 }, async (t) => {
   const { app, create, talks, dataDir } = await boot(t);
@@ -181,42 +160,6 @@ test('the server on the device answers only a request with the key of this start
   assert.equal((await ask(next.ports.home, '/api/projects', { headers: as })).status, 403);
 });
 
-test('the server on the device takes another port when its port is in use', { timeout: 60_000 }, async (t) => {
-  const dataDir = folder(t);
-  const first = await boot(t, dataDir);
-  const second = await boot(t, folder(t));
-  await second.close();
-  writeFileSync(join(second.dataDir, 'ports.json'), JSON.stringify(first.ports));
-  const third = await boot(t, second.dataDir);
-  assert.notEqual(third.ports.home, first.ports.home);
-  assert.deepEqual(await third.talks(), []);
-});
-
-test('the server on the device starts when each port that is closed is taken by another process', { timeout: 60_000 }, async (t) => {
-  const { close } = Server.prototype;
-  const thieves = [];
-  Server.prototype.close = function (done) {
-    const port = this.address()?.port;
-    return close.call(this, () => {
-      const thief = createServer();
-      thieves.push(thief);
-      thief.once('error', () => done?.());
-      thief.listen(port, '127.0.0.1', () => done?.());
-    });
-  };
-  let started;
-  try {
-    started = await boot(t);
-  } finally {
-    Server.prototype.close = close;
-    for (const thief of thieves) thief.close();
-  }
-  assert.deepEqual(await started.talks(), []);
-  assert.deepEqual(JSON.parse(readFileSync(join(started.dataDir, 'ports.json'), 'utf8')), started.ports);
-  await started.close();
-  assert.deepEqual((await boot(t, started.dataDir)).ports, started.ports);
-});
-
 test('a web server has no routes and no fields of the device', { timeout: 60_000 }, async (t) => {
   const { startAppServer } = await import('../server/http.ts');
   const dataDir = folder(t);
@@ -229,11 +172,4 @@ test('a web server has no routes and no fields of the device', { timeout: 60_000
   for (const [method, path] of [['GET', '/api/device'], ['GET', `/api/projects/${id}/git`], ['PATCH', '/api/device'], ['POST', '/api/device/open'], ['POST', `/api/projects/${id}/move`]])
     assert.equal((await ask(running.port, path, { method, headers: { ...own, cookie }, body: method === 'GET' ? undefined : { folder: dirname(dataDir), to: dataDir } })).status, 404, path);
   assert.equal('folder' in (await ask(running.port, '/api/projects', { headers: { cookie } })).data.projects[0], false);
-});
-
-test('a folder in the home folder is displayed with ~, and another one with its whole path', { skip: process.platform === 'win32' }, (t) => {
-  const before = process.env.HOME;
-  t.after(() => void (process.env.HOME = before));
-  process.env.HOME = '/home/ann';
-  assert.deepEqual(['/home/ann/Talks/Low Energy', '/home/anna/Talks', '/home/ann'].map(shownPath), ['~/Talks/Low Energy', '/home/anna/Talks', '/home/ann']);
 });

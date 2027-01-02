@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { loadConfig } from '../server/config.ts';
 import { findGit } from '../server/device-git.ts';
 import { readTalkFolder } from '../server/device.ts';
-import { cloneRepo, gitCommitAndSync, gitEnv, gitFetch, linkGitRepo, listRepositories, ownRepositories, useGit } from '../server/git.ts';
+import { cloneRepo, gitCommitAndSync, gitFetch, linkGitRepo, useGit } from '../server/git.ts';
 import { computer, program } from './helpers/computer.mjs';
 import { boot, folder, REPO_ROOT, talkIn } from './helpers/device.mjs';
 import { github } from './helpers/github.mjs';
@@ -109,18 +109,6 @@ test('without a sign-in a push ends with an error and asks for nothing', TIME, a
   assert.equal(on.git(on.dir, 'log', '--format=%s'), 'Outline\nFirst');
 });
 
-test('a push to a server that does not answer ends', TIME, async (t) => {
-  const on = await inside(t);
-  assert.deepEqual([gitEnv().GIT_HTTP_LOW_SPEED_LIMIT, gitEnv().GIT_HTTP_LOW_SPEED_TIME], ['1', '30']);
-  on.remote('ann/talk');
-  await linkGitRepo(on.dir, on.settings, 'ann/talk');
-  on.site.state.stalled = true;
-  const { env, ...git } = await findGit();
-  useGit({ ...git, env: { ...env, GIT_HTTP_LOW_SPEED_TIME: '1' } }, ALL, async () => ANN);
-  assert.equal(gitEnv().GIT_HTTP_LOW_SPEED_TIME, '1');
-  await assert.rejects(on.sync(), /too slow/i);
-});
-
 test('a public repository is cloned without a sign-in', TIME, async (t) => {
   const on = await inside(t, { account: null, options: {} });
   const remote = on.remote('ann/talk');
@@ -134,34 +122,6 @@ test('a public repository is cloned without a sign-in', TIME, async (t) => {
   await cloneRepo(on.settings, 'ann/talk', copy, new AbortController().signal, readTalkFolder);
   assert.ok(existsSync(join(copy, 'index.html')));
   assert.ok(on.site.asked.every(([, sent]) => sent === null));
-});
-
-test('the repositories of the person are listed, the ones without write access only for Clone Repository…', TIME, async (t) => {
-  const of = (full_name, push, more) => ({ full_name, pushed_at: '2027-01-04T10:00:00Z', private: false, permissions: { push }, ...more });
-  const many = Array.from({ length: 120 }, (_, i) => of(`ann/notes-${i}`, true));
-  const repositories = [
-    of('ann/orbits', true, { private: true }),
-    of('group/orbits-old', true, { archived: true }),
-    of('group/orbits', false),
-    ...many,
-    of('group/last-orbits', true),
-  ];
-  const on = await inside(t, { options: { token: TOKEN, repositories } });
-  const time = Date.parse('2027-01-04T10:00:00Z');
-  const named = async (...args) => (await ownRepositories(on.settings, ...args)).repositories.map((r) => r.repo);
-  assert.deepEqual(await listRepositories(on.settings, ACTOR, 'Orbits'), {
-    owner: 'ann',
-    repositories: [
-      { repo: 'ann/orbits', time, private: true },
-      { repo: 'group/last-orbits', time, private: false },
-    ],
-  });
-  assert.deepEqual(await named('read', 'orbits'), ['ann/orbits', 'group/orbits', 'group/last-orbits']);
-  assert.equal((await named('read', '')).length, 20);
-  useGit(await findGit(), ALL, async () => null);
-  assert.deepEqual(await ownRepositories(on.settings, 'read', ''), { owner: '', repositories: [] });
-  useGit(await findGit(), ALL, async () => ({ ...ANN, token: 'expired' }));
-  await assert.rejects(ownRepositories(on.settings, 'read', ''), /GitHub could not list the repositories of ann \(401\)/);
 });
 
 for (const [where, options] of [

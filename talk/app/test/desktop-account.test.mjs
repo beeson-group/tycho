@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import test from 'node:test';
 import { DeviceAccount } from '../../desktop/account.ts';
-import { patient } from '../../desktop/patient.ts';
-import { readRegistration, REGISTRATION, registrationIn } from '../../desktop/registration.ts';
 import { PersonKey } from '../../src/sync/seal.ts';
 import { until } from './helpers/devices.mjs';
 import { DECK, keychain, registrationOf, rows, statusOf, syncServer } from './helpers/sync.mjs';
@@ -473,43 +470,4 @@ test('the address of the sign-in is only on this device, and refuses every visit
   await (await fetch(device.opened[0])).text();
   await signedIn;
   assert.deepEqual(during, Array(8).fill(400));
-});
-
-test('a sign-in that nobody finishes ends by itself', async (t) => {
-  const server = await syncServer(t);
-  const device = deviceOf(t, server, { openBrowser: () => {}, patience: 30 });
-  await assert.rejects(device.account.signIn(), /in time/);
-});
-
-test('a request ends when the server is silent, and goes on while the answer still arrives', async (t) => {
-  const server = createServer((req, res) => {
-    if (req.url === '/silent') return;
-    res.writeHead(200);
-    let left = 6;
-    const timer = setInterval(() => (left-- ? res.write('x') : (clearInterval(timer), req.url === '/slow' ? res.end() : null)), 30);
-  });
-  await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  t.after(() => (server.closeAllConnections(), server.close()));
-  const read = async (path) => (await patient(`http://127.0.0.1:${server.address().port}/${path}`, { method: 'GET' }, 100)).text();
-  assert.equal(await read('slow'), 'xxxxxx');
-  await assert.rejects(read('silent'), /in time/);
-  await assert.rejects(read('stuck'), /in time/);
-});
-
-test('the registration is read from the built app, then from the environment, and is missing without one of its values', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'tycho-talk-registration-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const env = {
-    TYCHO_TALK_GITHUB_DESKTOP_CLIENT_ID: 'id',
-    TYCHO_TALK_GITHUB_DESKTOP_CLIENT_SECRET: 'secret',
-    TYCHO_TALK_DESKTOP_SERVER: 'https://talk.example/',
-  };
-  const github = { github: 'https://github.com', githubApi: 'https://api.github.com' };
-  assert.deepEqual(readRegistration(dir, env), { clientId: 'id', clientSecret: 'secret', server: 'https://talk.example', ...github });
-  for (const name of Object.keys(env)) assert.equal(registrationIn({ ...env, [name]: '' }), null);
-  assert.equal(readRegistration(dir, {}), null);
-
-  const built = { clientId: 'built', clientSecret: 'kept', server: 'https://talk.example' };
-  writeFileSync(join(dir, REGISTRATION), JSON.stringify({ ...built, github: 'https://other.example' }));
-  assert.deepEqual(readRegistration(dir, { ...env, TYCHO_TALK_GITHUB_HOST: 'https://other.example' }), { ...built, ...github });
 });

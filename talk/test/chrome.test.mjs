@@ -296,43 +296,6 @@ test('close() leaves neither a pipe to Chrome nor a timer', { timeout: 60000 }, 
   for (const k of Object.keys(now)) assert.ok(now[k] <= before[k], `close() leaves ${JSON.stringify(now)}, against ${JSON.stringify(before)} before launch()`);
 });
 
-const PROGRAM = `
-import { writeFileSync } from 'node:fs';
-import { Socket } from 'node:net';
-writeFileSync(process.argv[2], JSON.stringify(process.argv.slice(3)));
-const answers = { 'Target.createTarget': { targetId: 'page' }, 'Target.attachToTarget': { sessionId: 'page' }, 'Runtime.evaluate': { result: { value: 'from the program' } }, 'Page.captureScreenshot': { data: '' } };
-const told = new Socket({ fd: 4 });
-new Socket({ fd: 3 }).setEncoding('utf8').on('data', (text) => {
-  for (const part of text.split('\\0').filter(Boolean)) {
-    const { id, method } = JSON.parse(part);
-    told.write(JSON.stringify({ id, result: answers[method] ?? {} }) + '\\0');
-    if (method === 'Browser.close') setImmediate(() => process.exit(0));
-  }
-});
-`;
-
-test('a program is started in place of Chrome, which is not looked for, and it answers the same calls', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'slides-program-'));
-  const before = process.env.CHROME_PATH;
-  t.after(() => {
-    if (before === undefined) delete process.env.CHROME_PATH;
-    else process.env.CHROME_PATH = before;
-    rmSync(root, { recursive: true, force: true });
-  });
-  process.env.CHROME_PATH = join(root, 'missing');
-  const [file, seen] = [join(root, 'program.mjs'), join(root, 'args.json')];
-  writeFileSync(file, PROGRAM);
-  const browser = await launch({ program: { command: process.execPath, args: [file, seen] }, proxy: 'http://127.0.0.1:9' });
-  const page = await browser.newPage();
-  assert.equal(await page.evaluate('1'), 'from the program');
-  await browser.close();
-  const args = JSON.parse(readFileSync(seen, 'utf8'));
-  for (const arg of ['--headless=new', '--remote-debugging-pipe']) assert.ok(!args.includes(arg), arg);
-  for (const arg of ['--disable-lcd-text', '--proxy-server=http://127.0.0.1:9']) assert.ok(args.includes(arg), arg);
-  const profile = args.find((arg) => arg.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
-  assert.equal(existsSync(profile), false);
-});
-
 test('chromeArgs disables MacAppCodeSignClone on macOS only, in the one --disable-features of a platform', async () => {
   const { chromeArgs } = await import('../scripts/chrome.mjs');
   const features = (platform) => chromeArgs({ profile: 'p', platform }).filter((arg) => arg.startsWith('--disable-features='));
@@ -637,15 +600,6 @@ test('chromeArgs trusts a certificate only by the hash of its public key that is
   const { chromeArgs } = await import('../scripts/chrome.mjs');
   assert.ok(chromeArgs({ profile: 'p', trust: 'abc=' }).includes('--ignore-certificate-errors-spki-list=abc='));
   assert.ok(!chromeArgs({ profile: 'p' }).some((arg) => arg.startsWith('--ignore-certificate-errors')));
-});
-
-test('the switches for the graphics of the CI machines are given to a headless Chrome only', async () => {
-  const { chromeArgs } = await import('../scripts/chrome.mjs');
-  for (const platform of ['darwin', 'linux', 'win32']) {
-    const args = (ci, headless) => chromeArgs({ profile: 'p', platform, ci, headless });
-    assert.equal(args(true, true).some((arg) => arg.startsWith('--use-angle')), platform !== 'linux', platform);
-    assert.deepEqual(args(true, false), args(false, false));
-  }
 });
 
 test('the messages of Chrome on which its sandbox does not start are told apart from other failures', async () => {

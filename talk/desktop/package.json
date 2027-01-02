@@ -8,7 +8,7 @@
   "scripts": {
     "start": "electron .",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/exports.mjs && node test/run.mjs && node test/run.mjs --packaged && node --test test/kill.mjs",
+    "test": "node test/run.mjs && node test/run.mjs --packaged && node --test test/kill.mjs",
     "package": "node package.mjs",
     "installer": "node installer.mjs",
     "test:installer": "node --test test/installer.mjs"

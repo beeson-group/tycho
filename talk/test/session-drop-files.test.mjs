@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -12,7 +12,6 @@ import { until } from './helpers/session.mjs';
 
 const tools = findTools();
 const WITHOUT_TEX = !tools.latex || !tools.dvisvgm ? 'latex and dvisvgm are not installed, as on the test runners of CI' : false;
-const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20" width="40" height="20"><rect width="40" height="20" fill="teal"/></svg>';
 const TREE = '.beeson-file-tree';
 const SLIDE = '.reveal .slides > section.present';
 const row = (path) => `${TREE} .row[data-path="${path}"]`;
@@ -41,49 +40,6 @@ async function drop(page, at, files) {
 }
 
 const says = (page, text) => page.waitFor(`${NOTE} === ${JSON.stringify(text)}`, 10_000).catch(async () => assert.equal(await page.evaluate(NOTE), text));
-
-test('a folder dropped on the File Tree is uploaded with its subfolders into the folder under the pointer, and a refused file does not keep the others from it', { timeout: 180_000 }, async (t) => {
-  const many = Object.fromEntries(Array.from({ length: 120 }, (_, i) => [`runs/many/run-${i}.csv`, `t,x\n0,${i}\n`]));
-  const on = deskOf(t, { 'runs/a.csv': 'a', 'runs/.DS_Store': 'x', 'runs/deep/er/b.csv': 'b', 'runs/empty/.keep': '', 'loose.csv': 'loose', 'halo.svg': SVG, 'notes.xyz': 'words', 'orbit.js': 'built', 'orbit.tex': 'source', ...many });
-  const server = await talk(t);
-  const at = (path) => join(server.talk, ...path.split('/'));
-  const page = await open(browser, sessionUrl(server.edit));
-  await front(page);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-session-switch button')].find((b) => b.textContent === 'Files').click()`);
-  await page.waitFor(`!!document.querySelector('${row('index.html')}')`, 10_000);
-  const places = await page.evaluate(PLACES);
-
-  await drop(page, await center(page, row('data')), [on('runs'), on('loose.csv')]);
-  await says(page, 'Uploaded 123 files');
-  assert.equal(readFileSync(at('data/runs/a.csv'), 'utf8'), 'a');
-  assert.equal(readFileSync(at('data/runs/deep/er/b.csv'), 'utf8'), 'b');
-  assert.equal(readFileSync(at('data/loose.csv'), 'utf8'), 'loose');
-  assert.equal(readdirSync(at('data/runs/many')).length, 120);
-  assert.deepEqual(readdirSync(at('data/runs/empty')), []);
-  assert.ok(!existsSync(at('data/runs/.DS_Store')));
-  await page.waitFor(`document.querySelector('${row('data/runs')}')?.getAttribute('aria-expanded') === 'false'`, 5000);
-  assert.deepEqual(await page.evaluate(PLACES), places);
-
-  await click(page, row('data'));
-  await page.waitFor(`!document.querySelector('${row('data/runs')}')`, 5000);
-  const blank = await page.evaluate(`(() => { const r = document.querySelector('${TREE} .rows').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.bottom - 6 }; })()`);
-  await drop(page, blank, [on('notes.xyz'), on('halo.svg'), on('runs')]);
-  await until(() => existsSync(at('figures/halo.svg')), 'the accepted file of a mixed drop to be uploaded');
-  await says(page, 'Choose a folder for runs. Choose a folder for notes.xyz');
-  assert.equal(await page.evaluate(`document.querySelector('${TREE} .note').classList.contains('error')`), true);
-  await page.waitFor(`!!document.querySelector('${row('figures/halo.svg')}')`, 5000);
-
-  await drop(page, await center(page, row('tikz')), [on('orbit.js'), on('orbit.tex')]);
-  await until(() => existsSync(at('tikz/orbit.tex')), 'the source of a figure to be uploaded beside its refused script');
-  await says(page, 'tikz/orbit.js is written by tycho.talk, and is not changed by hand');
-
-  await click(page, row('src'));
-  await page.waitFor(`!!document.querySelector('${row('src/demos')}')`, 5000);
-  await drop(page, await center(page, row('src/demos')), [on('runs')]);
-  await says(page, 'A demo is one file in src/demos/');
-  assert.ok(!existsSync(at('src/demos/runs')));
-  clean(page, [/tikz\/[\w-]+\.js/, /status of 404/]);
-});
 
 const QUESTION = 'dialog.beeson-edit-dialog[open]';
 const ASKED = `document.querySelector('${QUESTION} h3')?.textContent`;

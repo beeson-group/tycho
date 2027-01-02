@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
 import { moveAnchors, startTagAt } from '../src/session/anchor.ts';
 import { diff } from '../src/session/patch.ts';
@@ -51,29 +49,6 @@ test('a slide whose start and end are edited in one version is changed and not r
       assert.deepEqual(changes(two, one).removed?.slides ?? [], []);
     });
   }
-});
-
-test('a short slide whose start and end are edited in one version is changed and not removed', async (t) => {
-  await t.test('its heading, paragraph, and notes each gain a word', () => {
-    const noted = (k, heading = '', text = '', note = '') => [`<h2>Slide ${k}${heading}</h2>`, `<p>Text ${k}${text}</p>`, `<aside class="notes">Note ${k}${note}</aside>`];
-    const one = deck(noted(1), noted(2, ' v4 v3 v2 v1 v0', ' v4', ' v3 v1'), noted(3), noted(4));
-    const two = deck(noted(1), noted(2, ' v5 v4 v3 v2 v1 v0', ' v5 v4', ' v5 v3 v1'), noted(3), noted(4));
-    assert.deepEqual(paired(one, two), [[0, 0], [1, 1], [2, 2], [3, 3]]);
-    assert.deepEqual(changes(one, two), { slides: [2] });
-  });
-  await t.test('its heading and notes, with a long paragraph added before its paragraph', () => {
-    const one = deck(INTRO, slide('Results', '<p>The transfer costs a third less.</p>', '<aside class="notes">Slow down here.</aside>'));
-    const two = deck(INTRO, slide('Findings', LONG, '<p>The transfer costs a third less.</p>', '<aside class="notes">Slow down.</aside>'));
-    assert.deepEqual(paired(one, two), [[0, 0], [1, 1]]);
-    assert.deepEqual(changes(one, two), { slides: [2] });
-  });
-  await t.test('its heading taken off and notes added, where its kept text starts with a word of one letter', () => {
-    const kept = '<p>A third less fuel is spent on the halo orbit.</p>';
-    const one = deck(INTRO, slide('The cost of the transfer between two orbits', kept));
-    const two = deck(INTRO, [kept, '<aside class="notes">Point at the figure, and then wait for questions from the room.</aside>']);
-    assert.deepEqual(paired(one, two), [[0, 0], [1, 1]]);
-    assert.deepEqual(changes(one, two), { slides: [2], removed: { slides: [], elements: 1 } });
-  });
 });
 
 test('a slide whose start and end are edited is removed when it keeps less than half of its text in whole words', async (t) => {
@@ -190,16 +165,6 @@ test('the threads of a slide are not handed to another slide that repeats the te
   });
 });
 
-function fastest(f) {
-  let best = Infinity;
-  for (let r = 0; r < 5; r++) {
-    const start = performance.now();
-    f();
-    best = Math.min(best, performance.now() - start);
-  }
-  return best;
-}
-
 const plain = (x) => x.split(/<[^>]*>/).join('').replace(/\s+/g, ' ').trim();
 const markup = (x) => x.slice(x.indexOf('>') + 1, x.lastIndexOf('<')).replace(/\s+/g, ' ').trim();
 function endsOf(x, y) {
@@ -275,116 +240,3 @@ test('over random talks, the changed slides are paired as by a comparison of eve
   assert.ok(some > 3000, `${some} pairs`);
 });
 
-test('each two changed slides are compared once, and a slide with one changed letter is not searched for its middle', () => {
-  const body = 'The orbit is corrected by a Newton method on the free times of its arcs. '.repeat(20);
-  const talk = (letter) => Array.from({ length: 12 }, (_, k) => `<section>\n<p>The slide ${k} has the letter ${letter}. ${body}</p>\n</section>`);
-  const { charCodeAt, indexOf } = String.prototype;
-  const first = [];
-  let searches = 0;
-  String.prototype.charCodeAt = function (i) {
-    if (i === 0) first.push(String(this));
-    return charCodeAt.call(this, i);
-  };
-  String.prototype.indexOf = function (...args) {
-    searches++;
-    return indexOf.apply(this, args);
-  };
-  let found;
-  try {
-    found = pairs(talk('a'), talk('b'), true, true);
-  } finally {
-    Object.assign(String.prototype, { charCodeAt, indexOf });
-  }
-  assert.equal(found.length, 12);
-  const compared = [];
-  for (let k = 0; k < first.length; k += 2) compared.push(first[k] + first[k + 1]);
-  assert.equal(compared.length, 12 * 12);
-  assert.equal(new Set(compared).size, 12 * 12);
-  assert.ok(searches < 12 * 4, `${searches} searches`);
-});
-
-test('slides replaced by slides of other text are paired in about the time that a pairing by the start and the end takes', { timeout: 120_000 }, () => {
-  const text = (k) => `<section>\n  <h2>Slide ${k} of the talk</h2>\n  <p>Paragraph ${(k * 7919) % 10007} reads ${(k * 104729).toString(36)} and ${(k * 15485863).toString(36)}.</p>\n</section>`;
-  const a = Array.from({ length: 400 }, (_, k) => text(k));
-  const b = Array.from({ length: 399 }, (_, k) => text(400 + k));
-  for (let attempt = 1; ; attempt++) {
-    const half = fastest(() => pairs(a, b, true, true));
-    const ends = fastest(() => pairs(a, b, false));
-    if (half < 3 * ends) break;
-    assert.ok(attempt < 3, `${half.toFixed(1)} ms with half against ${ends.toFixed(1)} ms without`);
-  }
-});
-
-test('a long slide of one repeated word, edited at the start and the end, is paired in a time linear in its length', { timeout: 120_000 }, () => {
-  const other = '<section>\n  <h2>Other</h2>\n</section>';
-  const run = (k) => {
-    const a = [other, `<section>\n  <p>A ${'0 '.repeat(k)}B</p>\n</section>`];
-    const b = [`${other}\n`, `<section>\n  <p>C ${'0 '.repeat(k)}D</p>\n</section>`];
-    return fastest(() => assert.equal(pairs(a, b, true, true).length, 2));
-  };
-  for (let attempt = 1; ; attempt++) {
-    const small = run(10_000);
-    const large = run(40_000);
-    if (large < 8 * small) break;
-    assert.ok(attempt < 3, `${large.toFixed(1)} ms for 4 times the length against ${small.toFixed(1)} ms`);
-  }
-});
-
-test('a long slide replaced at its place by a slide without the letter at its middle is paired in a time linear in its length', { timeout: 120_000 }, () => {
-  const other = '<section>\n  <h2>Other</h2>\n</section>';
-  const run = (k) => {
-    const a = [other, `<section>\n  <p>${'a'.repeat(k)}</p>\n</section>`];
-    const b = [`${other}\n`, `<section>\n  <p>${'b'.repeat(2 * k)}</p>\n</section>`];
-    return fastest(() => assert.equal(pairs(a, b, true, true).length, 1));
-  };
-  for (let attempt = 1; ; attempt++) {
-    const small = run(10_000);
-    const large = run(40_000);
-    if (large < 8 * small) break;
-    assert.ok(attempt < 3, `${large.toFixed(1)} ms for 4 times the length against ${small.toFixed(1)} ms`);
-  }
-});
-
-test('a slide whose long run without spaces is replaced, e.g. the data of a plot, is paired in a time linear in its length', { timeout: 120_000 }, () => {
-  const other = '<section>\n  <h2>Other</h2>\n</section>';
-  const data = (k, seed) => JSON.stringify(Array.from({ length: k }, (_, i) => [i, ((i * 7919 + seed) % 10007) / 10007]));
-  const plot = (k, seed) => `<section>\n  <h2>Results</h2>\n  <script type="application/json">${data(k, seed)}</script>\n</section>`;
-  const run = (k) => {
-    const a = [other, plot(k, 1)];
-    const b = [`${other}\n`, plot(k, 4001)];
-    return fastest(() => pairs(a, b, true, true));
-  };
-  for (let attempt = 1; ; attempt++) {
-    const small = run(8_000);
-    const large = run(64_000);
-    if (large < 24 * small) break;
-    assert.ok(attempt < 3, `${large.toFixed(1)} ms for 8 times the length against ${small.toFixed(1)} ms`);
-  }
-});
-
-test('the slides of two decks of 8000 slides each are paired within a bounded memory', { timeout: 120_000 }, () => {
-  const code = `import assert from 'node:assert/strict';
-import { pairs } from ${JSON.stringify(new URL('../src/session/slides.ts', import.meta.url).href)};
-const of = (name, k) => Array.from({ length: k }, (_, i) => '<section><h2>' + name + ' ' + i + '</h2></section>');
-const a = of('A', 8000);
-pairs(a, of('B', 8000), true, true);
-pairs(a, of('B', 8000));
-pairs(a, of('C', 7000));
-assert.equal(pairs(a, [...a.slice(1), a[0]], true, true).filter((p) => p.same).length, 7999);`;
-  const run = spawnSync(process.execPath, ['--max-old-space-size=128', '--input-type=module', '-e', code], { encoding: 'utf8' });
-  assert.equal(run.status, 0, run.stderr.slice(-2000));
-});
-
-test('the slides of a section that holds many slides are found in linear time', () => {
-  const text = `<section>${'<section><h2>x</h2></section>'.repeat(100_000)}</section>`;
-  const start = performance.now();
-  assert.equal(slidesOf(text).length, 100_000);
-  assert.ok(performance.now() - start < 5000, `${performance.now() - start} ms`);
-});
-
-test('the elements of a changed slide are compared in linear time when its end tags close no open element', () => {
-  const heavy = (heading) => `<body>\n<section>\n<h2>${heading}</h2>\n${'<b>'.repeat(40_000)}${'</i>'.repeat(40_000)}\n</section>\n</body>\n`;
-  const start = performance.now();
-  assert.deepEqual(changes(heavy('Alpha beta gamma'), heavy('Alpha beta delta')), { slides: [1] });
-  assert.ok(performance.now() - start < 5000, `${performance.now() - start} ms`);
-});

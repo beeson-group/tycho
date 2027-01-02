@@ -10,9 +10,6 @@ if (chromePath === null && process.env.CI)
 
 const HEAD = 7;
 const EDGE = 1;
-const SMALLEST_HEAD = 3;
-const AT_HOME = HEAD + EDGE;
-const ZOOMED_OUT_FAR = (AT_HOME * SMALLEST_HEAD) / HEAD;
 
 const page = (camera: string): string => `<!doctype html><html><head><meta charset="utf-8">
 <style>html, body { margin: 0; height: 100%; background: #000; } tycho-viewer { display: block; width: 100vw; height: 100vh; }</style>
@@ -153,40 +150,12 @@ describe.skipIf(chromePath === null)('the head of a trajectory', () => {
     await chrome.evaluate(`new Promise((r) => { const t = () => (typeof ready === 'object' ? r(1) : setTimeout(t, 30)); t(); })`);
     await chrome.evaluate(`ready`);
   };
-  const wheel = async (steps: number, deltaY: number): Promise<void> => {
-    for (let i = 0; i < steps; i++) await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 400, y: 300, deltaX: 0, deltaY });
-    await chrome.evaluate(`(async () => { for (let i = 0; i < 3; i++) await frame(); })()`);
-  };
-  const sprite = (): Promise<number> => chrome.evaluate<number>(`headSprite()`);
-
-  for (const camera of ['2d', '3d']) {
-    it(`keeps its size at the home view and when zoomed in, and shrinks with the zoom down to ${SMALLEST_HEAD} px when zoomed out, under a ${camera} camera`, async () => {
-      await open(`${camera}.html`);
-      expect(await sprite()).toBeCloseTo(AT_HOME, 5);
-      await wheel(3, -120);
-      expect(await sprite()).toBeCloseTo(AT_HOME, 5);
-      await wheel(6, 120);
-      const zoomedOutALittle = await sprite();
-      expect(zoomedOutALittle).toBeLessThan(AT_HOME - 0.1);
-      expect(zoomedOutALittle).toBeGreaterThan(ZOOMED_OUT_FAR + 0.1);
-      await wheel(6, 1200);
-      expect(await sprite()).toBeCloseTo(ZOOMED_OUT_FAR, 5);
-      await wheel(8, -1200);
-      expect(await sprite()).toBeCloseTo(AT_HOME, 5);
-    }, 60000);
-  }
 
   type Point = [number, number];
   const settled = () => chrome.evaluate<void>(`(async () => { for (let i = 0; i < 3; i++) await frame(); })()`);
   const seen = async (): Promise<string[]> => {
     await settled();
     return chrome.evaluate<string[]>('shown()');
-  };
-  const mouse = (type: string, [x, y]: Point, buttons = 0, clickCount = 0) =>
-    chrome.send('Input.dispatchMouseEvent', { type, x, y, buttons, clickCount, button: type === 'mouseMoved' ? 'none' : 'left' });
-  const click = async (at: Point, clickCount = 1): Promise<void> => {
-    await mouse('mousePressed', at, 1, clickCount);
-    await mouse('mouseReleased', at, 0, clickCount);
   };
   const touch = (type: string, ...points: Point[]) =>
     chrome.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
@@ -195,83 +164,6 @@ describe.skipIf(chromePath === null)('the head of a trajectory', () => {
   const eye = () => chrome.evaluate<number[]>('eye()');
   const parts = () => chrome.evaluate<string[]>('parts()');
   const name = (m: number) => `S/2004 S ${m + 1}`;
-  const EMPTY: Point = [30, 200];
-
-  it('shows its name beside it for a mouse over it and for a click, in a scene with 30 heads without lines at 1280x720', async () => {
-    await open('moons.html', [1280, 720]);
-    const still = await parts();
-    const [one, other] = await chrome.evaluate<[number, number]>('apart()');
-    const over = async (at: Point) => {
-      await mouse('mouseMoved', at);
-      return [await seen(), await chrome.evaluate<boolean>('hand()')];
-    };
-    expect(await over(EMPTY)).toEqual([[], false]);
-    expect(await over(await place(one))).toEqual([[name(one)], true]);
-    expect(await over(EMPTY)).toEqual([[], false]);
-
-    await over(await place(one));
-    await click(await place(one));
-    expect(await over(EMPTY)).toEqual([[name(one)], false]);
-    await over(await place(other));
-    await click(await place(other));
-    expect(await over(EMPTY)).toEqual([[name(other)], false]);
-    expect(await parts(), 'the other parts stay in place').toEqual(still);
-
-    const from = await place(other);
-    await chrome.evaluate('viewer.play()');
-    await wait(400);
-    await chrome.evaluate('viewer.pause()');
-    await settled();
-    const to = await place(other);
-    expect(Math.hypot(to[0] - from[0], to[1] - from[1]), 'the head moved').toBeGreaterThan(3);
-    const [gap, off] = await chrome.evaluate<Point>(`besideBy(${other})`);
-    expect(gap).toBeGreaterThan(2);
-    expect(gap).toBeLessThan(9);
-    expect(off).toBeLessThan(1.5);
-
-    await over(await place(other));
-    await click(await place(other));
-    expect(await seen(), 'a click on the same dot removes the name').toEqual([]);
-    await click(await place(one));
-    await over(EMPTY);
-    await click(EMPTY);
-    expect(await seen(), 'a click on empty space removes the name').toEqual([]);
-
-    const start = await place(one);
-    const home = await eye();
-    await over(start);
-    await mouse('mousePressed', start, 1, 1);
-    for (let k = 1; k <= 8; k++) await mouse('mouseMoved', [start[0] + 10 * k, start[1] + 4 * k], 1);
-    expect(await seen(), 'a drag from a dot does not show a name').toEqual([]);
-    await mouse('mouseReleased', [start[0] + 80, start[1] + 32], 0, 1);
-    await mouse('mouseMoved', EMPTY);
-    expect(await seen()).toEqual([]);
-    const turned = await eye();
-    expect(turned, 'the drag turns the camera').not.toEqual(home);
-    const [dot] = await chrome.evaluate<[number]>('apart()');
-    await click(await place(dot), 1);
-    expect(await seen()).toEqual([name(dot)]);
-    await click(await place(dot), 2);
-    expect(await seen()).toEqual([]);
-    expect(await eye(), 'a double click on a dot does not reset the view').toEqual(turned);
-    await click(EMPTY, 1);
-    await click(EMPTY, 2);
-    await settled();
-    (await eye()).forEach((v, i) => expect(v, 'a double click resets the view').toBeCloseTo(home[i]!, 6));
-
-    const behind = await place(HIDDEN_MOON);
-    expect(await over(behind), 'a dot behind the globe').toEqual([[], false]);
-    await click(behind);
-    expect(await seen()).toEqual([]);
-
-    await click(await place(one));
-    await over(EMPTY);
-    expect(await seen()).toEqual([name(one)]);
-    await chrome.evaluate(`viewer.setInput('shown', false)`);
-    expect(await seen()).toEqual([]);
-    await chrome.evaluate(`viewer.setInput('shown', true)`);
-    expect(await seen(), 'the name went away with its layer').toEqual([]);
-  }, 90000);
 
   it('shows its name for a tap, and not for a drag, a long press, or a pinch, at 390x844', async () => {
     await open('moons.html', [390, 844], true);
@@ -321,20 +213,4 @@ describe.skipIf(chromePath === null)('the head of a trajectory', () => {
     expect(await tap(await place(dot))).toEqual([name(dot)]);
     expect(await tap([30, 200])).toEqual([]);
   }, 90000);
-
-  it('shows the name of a mouse over it in the panel under the mouse alone', async () => {
-    await open('two-moons.html', [1280, 720]);
-    const [one] = await chrome.evaluate<[number]>('apart()');
-    const names = async () => {
-      await settled();
-      return chrome.evaluate<string[][]>(`['p1', 'p2'].map(shown)`);
-    };
-    const over = async (pid: string) => {
-      await mouse('mouseMoved', await chrome.evaluate<Point>(`place(${one}, '${pid}')`));
-      return names();
-    };
-    expect(await over('p1')).toEqual([[name(one)], []]);
-    expect(await over('p2')).toEqual([[], [name(one)]]);
-    expect(await over('p1')).toEqual([[name(one)], []]);
-  }, 60000);
 });

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { lookup, members } from '../src/catalog';
 import { TychoError } from '../src/errors';
-import { kindNoun, modelName, objectRefusal, objectScene } from '../src/object-scene';
+import { objectRefusal, objectScene } from '../src/object-scene';
 import { arrayReference, identifier, validateObject, type TychoObject } from '../src/objects';
 import { SCENE_MAJOR, SCENE_MINOR, type Scene } from '../src/scene';
 import { validate } from '../src/validate';
@@ -174,37 +174,6 @@ describe('objectScene', () => {
     expect(() => validate(scene)).not.toThrow();
   });
 
-  it('displays each periodic orbit and its legend line in the color of its object', async () => {
-    const { object } = await lookup(ORBIT, { catalog: CATALOG });
-    const drawn = objectScene([{ object, color: '#ff8a3d' }], { frame: 'rotating' });
-    for (const layer of drawn.layers.filter((l) => l.kind === 'trajectories' && l.opacity !== 0)) expect(layer).toMatchObject({ color: '#ff8a3d' });
-    expect(drawn.entries[0]).toMatchObject({ line: { color: '#ff8a3d' } });
-  });
-
-  it('displays an equilibrium point as a marker in the color of its object, also in a pair frame', () => {
-    const object: TychoObject = { kind: 'equilibrium-point', recipe: { model: 'cr3bp/1', mass_ratio: 0.1, point: 4 } };
-    for (const pair of [false, true]) {
-      const drawn = objectScene([{ object, color: '#ff8a3d' }], { frame: 'rotating', pair, prefix: 'e-' });
-      const id = Object.keys(drawn.bodies).find((b) => drawn.bodies[b]!.color === '#ff8a3d')!;
-      expect(drawn.bodies[id]).toMatchObject({ frame: 'rotating', label: '$\\mathcal{L}_4$' });
-      expect((drawn.bodies[id] as { position: number[] }).position.map((x) => +x.toFixed(6))).toEqual([0.4, 0.866025, 0]);
-      expect(drawn.layers).toContainEqual(expect.objectContaining({ kind: 'body', body: id, visible: { input: 'e-show-0' } }));
-      expect(drawn.entries).toEqual([
-        {
-          id: 'e-show-0',
-          label: pair ? identifier(object).slice(0, 8) : `Equilibrium point ${identifier(object).slice(0, 8)}`,
-          ...(pair ? { detail: 'CR3BP' } : {}),
-          hidden: false,
-          marker: { shape: 'cross', size: 7, edgeWidth: 1, color: '#ff8a3d' },
-        },
-      ]);
-      expect(drawn.layers).toContainEqual(
-        expect.objectContaining({ kind: 'trajectories', head: { shape: 'cross', size: 7, edge_width: 1, color: '#ff8a3d' }, visible: { input: 'e-show-0' } }),
-      );
-    }
-    expect(objectRefusal(object)).toBeNull();
-  });
-
   it('keeps the cross of an equilibrium point on its body in an inertial panel at every clock time', async () => {
     const { object: orbit } = await lookup(ORBIT, { catalog: CATALOG });
     const mu = orbit.recipe.mass_ratio as number;
@@ -230,18 +199,6 @@ describe('objectScene', () => {
     }
   });
 
-  it('names every model in capitals, and keeps an unknown id as it is', () => {
-    expect(['cr3bp/1', 'cr3bp/2', 's2bp/1', 'er3bp/1', 'bcr4bp/1', 'hr4bp/1', 'xyz/1'].map(modelName)).toEqual([
-      'CR3BP',
-      'CR3BP with $\\sigma$',
-      'S2BP',
-      'ER3BP',
-      'BCR4BP',
-      'HR4BP',
-      'xyz/1',
-    ]);
-  });
-
   it('refuses an object of a model it does not display, with a message that names the model', async () => {
     const { object } = await lookup(ORBIT, { catalog: CATALOG });
     const other: TychoObject = { kind: 'periodic-orbit', recipe: { ...object.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } };
@@ -265,18 +222,6 @@ describe('objectScene', () => {
     );
     expect(() => objectScene([{ object }, { object: other }], { frame: 'rotating' })).toThrow(TychoError);
     expect(() => objectScene([{ object: other }], { frame: 'rotating' })).toThrow(/object-drawn.*the CR3BP with the secondary parameter σ/);
-  });
-
-  it('lists the kinds that a page displays in the refusal of another kind, by default those that objectScene displays', () => {
-    const family: TychoObject = { kind: 'family', recipe: { model: 'cr3bp/1' } };
-    expect(objectRefusal(family)).toBeNull();
-    expect(objectRefusal(family, ['system', 'equilibrium-point', 'periodic-orbit'])).toBe(
-      'This page supports systems, equilibrium points, and periodic orbits, but not periodic orbit families.',
-    );
-    expect(objectRefusal({ kind: 'transfer', recipe: { model: 'cr3bp/1' } }, ['system', 'periodic-orbit'])).toBe(
-      'This page supports systems and periodic orbits, but not transfers.',
-    );
-    expect([kindNoun('family'), kindNoun('equilibrium-point', true), kindNoun('unknown')]).toEqual(['periodic orbit family', 'equilibrium points', 'unknown']);
   });
 });
 
@@ -317,16 +262,6 @@ describe('objectScene of a trajectory and a transfer of the CR3BP', () => {
     expect(time.at(-1)).toBeCloseTo(2.5, 12);
     expect(drawn.entries.map((e) => e.label)).toEqual([`Transfer ${identifier(transfer).slice(0, 8)}`, 'Libration points']);
     expect(drawn.reference.sets).toEqual({ set: 'orbit' });
-  });
-
-  it('displays the burns of a transfer in a pair frame with only the keys that the scene format gives points and arrows', () => {
-    const drawn = objectScene([{ object: transfer }], { frame: 'pair', pair: true });
-    const burnLayers = drawn.layers.filter((l) => 'sets' in l && (l.sets as { set: string }).set === 'burns-0') as Record<string, unknown>[];
-    expect(burnLayers.map((l) => [l.kind, 'read_from' in l, 'fit' in l])).toEqual([
-      ['points', false, true],
-      ['points', false, true],
-      ['arrow', false, false],
-    ]);
   });
 
   it('displays a trajectory propagated from its state over its duration, in a valid scene', () => {

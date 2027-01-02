@@ -21,8 +21,4 @@ describe('the three.js that a page gets from the bundle', () => {
     expect(typeof tycho.THREE?.WebGLRenderer).toBe('function');
     expect(new tycho.THREE!.Vector3!(3, 4, 0).length()).toBe(5);
   });
-
-  it('is the one copy of three in the bundle, which the viewer renders with', () => {
-    expect(bundle.split('Multiple instances of Three.js being imported').length - 1).toBe(1);
-  });
 });

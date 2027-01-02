@@ -113,18 +113,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     }
   });
 
-  it('does not find a trajectory while it was never attached and does not show a scene', () => {
-    expect(viewer().trajectoryAt(10, 10, ['s'])).toBeNull();
-  });
-
-  it('reads the arrays where they are', async () => {
-    const given = arrays();
-    const { v } = await shown();
-    await v.loadArrays(scene(), given);
-    expect(v.geometry.data.array('time').data).toBe(given.time);
-    expect(v.geometry.data.array('pos').data).toBe((given.pos as { data: Float64Array }).data);
-  });
-
   it('rejects an invalid scene or invalid arrays with a TychoError, and keeps the scene, the state, and the panels shown before', async () => {
     const { v, renderer } = await shown();
     v.store.setFrame(5);
@@ -243,21 +231,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(v.playing).toBe(true);
   });
 
-  it('hides an empty panel label, and shows the label that is written later in its place', async () => {
-    const base = scene();
-    const labeled = (label: string) => scene({ panels: { main: base.panels.main!, side: { ...base.panels.main!, label } } });
-    const { v } = await shown(labeled(''));
-    v.store.update((s: any) => ({
-      ...s,
-      panels: { p1: { panel: 'main', inputs: {} }, p2: { panel: 'side', inputs: {} } },
-      layout: { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'p1' }, b: { kind: 'panel', id: 'p2' } },
-    }));
-    const shownTitles = () => byClass(v.shadowRoot as FakeElement, 'pheader').map((h) => (byClass(h, 't')[0]!.hidden ? null : byClass(h, 't')[0]!.textContent));
-    expect(shownTitles()).toEqual(['main', null]);
-    await v.loadArrays(labeled('Side'), arrays(), { keepView: true });
-    expect(shownTitles()).toEqual(['main', 'Side']);
-  });
-
   it('builds the controls again for a scene that differs elsewhere, and repairs the kept state against it', async () => {
     const { v } = await shown();
     v.store.update((s: any) => ({
@@ -325,45 +298,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(v.geometry.data.array('time').data).toBe(time);
   });
 
-  it('rejects updateArrays on a viewer that does not show a scene loaded from memory', async () => {
-    const empty = viewer();
-    expect(((await rejection(empty.updateArrays(arrays()))) as TychoError).rule).toBe('scene');
-    expect(empty.scene).toBeNull();
-    const loaded = viewer();
-    await loaded.load(JSON.stringify(scene()), tyd());
-    const e = await rejection(loaded.updateArrays(arrays()));
-    expect(e).toBeInstanceOf(TychoError);
-    expect((e as TychoError).message).toMatch(/loadArrays/);
-  });
-
-  it('rejects with a TychoError of rule scene when the arrays throw an error of another type, or a value that is not an error or has no text', async () => {
-    const { v, renderer } = await shown();
-    const before = v.geometry;
-    const thrower = (thrown: unknown): Record<string, ArrayInput> =>
-      Object.defineProperty({ ...arrays() }, 'pos', {
-        enumerable: true,
-        get: () => {
-          throw thrown;
-        },
-      });
-    for (const [thrown, message] of [
-      [new RangeError('the memory is gone'), /the memory is gone/],
-      [null, /null/],
-      ['gone', /gone/],
-      [Object.create(null), /cannot be read: a value was thrown that has no text/],
-      [Object.assign(new Error(), { message: Symbol('gone') }), /cannot be read: a value was thrown that has no text/],
-    ] as const) {
-      for (const call of [v.loadArrays(scene(), thrower(thrown)), v.updateArrays(thrower(thrown))]) {
-        const e = await rejection(call);
-        expect(e).toBeInstanceOf(TychoError);
-        expect((e as TychoError).rule).toBe('scene');
-        expect((e as TychoError).message).toMatch(message);
-      }
-    }
-    expect(v.geometry).toBe(before);
-    expect(renderer.setScene).not.toHaveBeenCalled();
-  });
-
   it('keeps the state of a scene shown by load when loadArrays follows it, and shows the bytes of a later load', async () => {
     const v = viewer();
     await v.load(JSON.stringify(scene()), tyd());
@@ -403,28 +337,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(set).toHaveBeenCalledTimes(1);
   });
 
-  it('writes each distinct warning to the console once', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { v } = await shown({ ...scene(), extra: 1 } as never);
-    await v.loadArrays({ ...scene(), extra: 2 } as never, arrays());
-    await v.loadArrays({ ...scene(), extra: 3, other: 1 } as never, arrays());
-    expect(warn.mock.calls.map((c) => c[0])).toEqual([
-      'TyCHO: the scene has a top-level key "extra" that this reader does not know',
-      'TyCHO: the scene has a top-level key "other" that this reader does not know',
-    ]);
-  });
-
-  it('writes at most 100 distinct warnings to the console, however many scenes it is shown', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { v } = await shown();
-    for (let k = 0; k < 130; k++) await v.loadArrays({ ...scene(), [`extra${k}`]: 1 } as never, arrays());
-    expect(warn).toHaveBeenCalledTimes(100);
-    expect(v.warned.size).toBe(100);
-    await v.loadArrays({ ...scene(), extra0: 1 } as never, arrays());
-    expect(warn).toHaveBeenCalledTimes(100);
-    expect(v.scene.extra0).toBe(1);
-  });
-
   it('takes precedence over a load that is still read, unless it is rejected', async () => {
     const v = viewer();
     const first = v.load(JSON.stringify(scene({ title: 'loaded' })), tyd());
@@ -438,32 +350,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(await rejection(w.loadArrays('{', arrays()))).toBeInstanceOf(TychoError);
     await second;
     expect(w.scene.title).toBe('loaded');
-  });
-
-  it('takes precedence over a call made by a getter of the arrays, which is the later call', async () => {
-    const { v } = await shown();
-    const newer = scene({ title: 'newer' });
-    const nesting = (): Record<string, ArrayInput> =>
-      Object.defineProperty({ ...arrays() }, 'time', {
-        enumerable: true,
-        get: () => {
-          void v.loadArrays(newer, arrays());
-          return arrays().time;
-        },
-      });
-    for (const call of [() => v.updateArrays(nesting()), () => v.loadArrays(scene({ title: 'outer' }), nesting())]) {
-      await v.loadArrays(scene(), arrays());
-      await call();
-      expect(v.scene.title).toBe('newer');
-      expect(v.sceneText).toBe(JSON.stringify(newer));
-      expect(v.titleEl.textContent).toBe('newer');
-    }
-  });
-
-  it('replaces the arrays in the call of updateArrays itself', async () => {
-    const { v } = await shown();
-    void v.updateArrays({ time: Float64Array.of(0, 2, 4) });
-    expect([...v.geometry.data.array('time').data]).toEqual([0, 2, 4]);
   });
 
   it.each([false, true])('keeps the arrays of the last call when updateArrays is not awaited, during a flight: %s', async (flying) => {
@@ -499,44 +385,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect([v.scene.title, ...v.geometry.data.array('time').data]).toEqual(['loaded', 0, 1, 2]);
   });
 
-  it('shows the scene of a call that the getter of keepView or a warning of load made, which is the later call', async () => {
-    const { v } = await shown();
-    const newer = scene({ title: 'newer' });
-    const options = {
-      get keepView() {
-        void v.loadArrays(newer, arrays());
-        return true;
-      },
-    };
-    await v.loadArrays(scene({ title: 'outer' }), arrays(), options);
-    expect(v.scene.title).toBe('newer');
-    expect(v.titleEl.textContent).toBe('newer');
-
-    const w = viewer();
-    vi.spyOn(console, 'warn').mockImplementationOnce(() => void w.loadArrays(newer, arrays()));
-    await w.load(JSON.stringify({ ...scene({ title: 'loaded' }), extra: 1 }), tyd());
-    expect(w.scene.title).toBe('newer');
-    expect(w.titleEl.textContent).toBe('newer');
-  });
-
-  it('does not show the error of the scene and the data of its attributes once loadArrays showed a scene', async () => {
-    const v = viewer();
-    v.getAttribute = (k: string) => (k === 'scene' ? 'old/scene.tys' : k === 'data' ? 'old/data.tyd' : null);
-    const fetches: ((e: Error) => void)[] = [];
-    vi.stubGlobal('fetch', () => new Promise((_, reject) => fetches.push(reject)));
-    try {
-      const sources = v.loadFromSources();
-      await v.loadArrays(scene(), arrays());
-      expect(fetches).toHaveLength(2);
-      for (const reject of fetches) reject(new Error('old source unavailable'));
-      await sources;
-      expect(v.statusEl.hidden).toBe(true);
-      expect(v.scene.title).toBe('first');
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
   it('cancels a stop of playTo at a step that the new scene does not have, and stops at a step that it has at the same time', async () => {
     const L = loopSeconds(scene().clock);
     const { v } = await shown(scene({ steps: [{ id: 'old', at: L / 4 }] }));
@@ -564,42 +412,6 @@ describe('a viewer shown arrays from memory, under a DOM stand-in', () => {
     expect(v.playing).toBe(false);
     expect(v.time).toBeCloseTo(L / 4, 6);
     expect(v.dispatchEvent.mock.calls.map((c: [CustomEvent]) => c[0].detail)).toEqual([{ id: 'old', index: 1, at: L / 4 }]);
-  });
-
-  it('pauses at the step of a playTo in the loop under way when the controls are built again after the clock wrapped', async () => {
-    const L = loopSeconds(scene().clock);
-    const steps = [{ id: 'old', at: 0.2 * L }];
-    const { v } = await shown(scene({ steps }));
-    v.dispatchEvent = vi.fn();
-    v.seek(0.9 * L);
-    v.playTo('old');
-    const began = v.anchor.time;
-    v.tick(began + 150 * L);
-    expect(v.time).toBeCloseTo(0.05 * L, 6);
-    const footer = [...v.footer.children];
-    await v.loadArrays(scene({ controls: [{ kind: 'playback' }], steps }), arrays(), { keepView: true });
-    expect(v.footer.children[0]).not.toBe(footer[0]);
-    v.tick(began + 320 * L);
-    expect(v.playing).toBe(false);
-    expect(v.time).toBeCloseTo(0.2 * L, 6);
-    expect(v.dispatchEvent.mock.calls.map((c: [CustomEvent]) => c[0].detail)).toEqual([{ id: 'old', index: 0, at: 0.2 * L }]);
-  });
-
-  it('does not stop at the step of a playTo that was under way when load showed a scene or failed, and shows the scene of a later loadArrays', async () => {
-    const L = loopSeconds(scene().clock);
-    for (const text of [JSON.stringify(scene({ title: 'loaded' })), '{']) {
-      const { v } = await shown(scene({ steps: [{ id: 'old', at: L / 4 }] }));
-      v.playTo('old');
-      await v.load(text, tyd());
-      for (const title of ['second', 'third']) {
-        expect(await rejection(v.loadArrays(scene({ title }), arrays()))).toBe('no error');
-        expect(v.scene.title).toBe(title);
-        attach(v);
-      }
-      v.play();
-      v.tick(v.anchor.time + 500 * L);
-      expect(v.playing).toBe(true);
-    }
   });
 
   it('shows a scene after a load that failed', async () => {

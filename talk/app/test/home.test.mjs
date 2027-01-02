@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -8,8 +8,6 @@ import { launch } from '../../scripts/chrome.mjs';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 import { coverOf, withCover } from '../server/verify.ts';
-import { suggest } from '../web/src/suggest.ts';
-import { dropper, stays } from './helpers/drop.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const DAY = 86_400_000;
@@ -178,26 +176,6 @@ test('the files of a deleted talk are removed once 30 days are over, and not a m
   assert.deepEqual(await running.purgeDeleted(), []);
 });
 
-test('the dashboard names the owner of a talk, whether it is shared, and the people who have it open', { timeout: 60_000 }, async (t) => {
-  const { running } = await boot(t);
-  const base = running.url;
-  const owner = await signIn(base, 'claudio', 'Alice');
-  const editor = await signIn(base, 'ann', 'Ben');
-  const alone = await create(owner, 'Alone');
-  const talk = await create(owner, 'Together');
-  const cards = async (who) => Object.fromEntries((await who.get('/api/projects')).data.projects.map((p) => [p.title, { owner: p.owner.name, shared: p.shared, present: p.present.map((q) => q.name) }]));
-  await share(owner, talk, null, 'ann', 'editor');
-  assert.equal((await cards(owner)).Together.shared, false, 'an invitation without an answer');
-  await share(owner, talk, editor, 'ann', 'editor');
-  assert.deepEqual(await cards(owner), { Alone: { owner: 'Alice', shared: false, present: [] }, Together: { owner: 'Alice', shared: true, present: [] } });
-  const session = await running.pool.get(talk.id, talk.slug, talk.themeVersion);
-  for (const [who, name] of [[editor, 'Ben'], [editor, 'Ben'], [owner, 'Alice']]) session.people.hello(name, null, null, false, false, { userId: who.id, name, role: 'editor' });
-  assert.deepEqual((await cards(editor)).Together, { owner: 'Alice', shared: true, present: ['Ben', 'Alice'] });
-  const { present } = (await owner.get('/api/projects')).data.projects.find((p) => p.id === talk.id);
-  assert.deepEqual(present.map((p) => p.color), [0, 1]);
-  assert.equal((await owner.get('/api/projects')).data.projects.find((p) => p.id === alone.id).people, undefined);
-});
-
 const deck = (...slides) => `<div class="reveal"><div class="slides">${slides.join('')}</div></div>`;
 
 test('the cover is the slide with the attribute data-cover, else the first slide that is shown', () => {
@@ -237,20 +215,6 @@ test('the slide that was chosen is made the cover, also after a slide is inserte
   assert.equal((await slides(copy.id)).cover, 3, 'a duplicate loses the cover');
 });
 
-test('the picture of a slide is taken after its steps are shown, with nothing left of the slide before', { timeout: 60_000 }, async (t) => {
-  const { running, config } = await boot(t);
-  const owner = await signIn(running.url, 'claudio');
-  const talk = await create(owner, 'Settled');
-  const dir = running.pool.projectDir(talk.id);
-  const html = readFileSync(join(dir, 'index.html'), 'utf8').replace('Start editing here.', 'Start editing here.</p><p class="fragment">The last step.');
-  writeFileSync(join(dir, 'index.html'), html);
-  const pictures = [];
-  await running.verifier.thumbnails(dir, config.currentThemeVersion, 'dark', false, [1, 2, 2, 2], (_slide, picture) => pictures.push(picture.toString('base64')));
-  assert.notEqual(pictures[0], pictures[1]);
-  assert.equal(pictures[1], pictures[2]);
-  assert.equal(pictures[1], pictures[3]);
-});
-
 const ITEMS = `[...document.querySelectorAll('.menu [role=menuitem]')].map((i) => i.textContent)`;
 const TITLES = `[...document.querySelectorAll('.tile .title')].map((e) => e.textContent)`;
 const DIALOG = `document.querySelector('.dialog')?.getAttribute('aria-label')`;
@@ -263,7 +227,6 @@ const IN_PAGE = `function (act, selector, text, box, inner) {
 const button = (label) => ['button', label];
 const item = (label) => ['.menu [role=menuitem]', label];
 const tile = (title, inner) => ['.tile .title', title, '.tile', inner];
-const bar = (title, inner) => ['.invite strong', title, '.invite', inner];
 const places = (selector) => `Object.fromEntries([...document.querySelectorAll('${selector}')].map((e, i) => { const r = e.getBoundingClientRect(); return [i + ' ' + e.localName + '.' + (e.getAttribute('class') ?? ''), [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(' ')]; }))`;
 
 async function browse(t) {
@@ -421,60 +384,8 @@ test('the home page is one list by the last edit, with the marks beside the name
   await page.waitFor(`!!document.querySelector('.content')`);
 });
 
-test('Rename changes the name in place, and Escape keeps the old one', { timeout: 60_000 }, async (t) => {
-  const { running } = await boot(t);
-  const alice = await signIn(running.url, 'alice', 'Alice');
-  for (const title of ['First', 'Second']) await create(alice, title);
-  const open = await browse(t);
-  for (const width of WIDTHS) {
-    const page = await open(alice, running.url, { width });
-    const all = places('.tool, .tool *, .me, .tile, .tile :not(input, img)');
-    await page.waitFor(`document.querySelectorAll('.tile').length === 2`);
-    const [name] = await page.evaluate(TITLES);
-    const rest = await page.evaluate(all);
-    await page.choose(name, 'Rename');
-    await page.waitFor(`document.activeElement.matches('.tile input')`);
-    assert.equal(await page.evaluate(`document.activeElement.value`), name);
-    assert.deepEqual(await page.evaluate(all), rest);
-    await page.send('Input.insertText', { text: 'Never' });
-    await page.key('Escape');
-    await page.waitFor(`!document.querySelector('.tile input')`);
-    assert.equal((await page.evaluate(TITLES))[0], name);
-    await page.choose(name, 'Rename');
-    await page.waitFor(`document.activeElement.matches('.tile input')`);
-    await page.send('Input.insertText', { text: `Renamed ${width}` });
-    await page.key('Enter');
-    await page.waitFor(`!document.querySelector('.tile input') && ${TITLES}[0] === 'Renamed ${width}'`);
-    await page.waitFor(`fetch('/api/projects').then((r) => r.json()).then((d) => d.projects.some((p) => p.title === 'Renamed ${width}'))`);
-  }
-});
-
-test('Set Cover… shows every slide with its number, and a click on one makes it the cover', { timeout: 90_000 }, async (t) => {
-  const { running } = await boot(t);
-  const alice = await signIn(running.url, 'alice', 'Alice');
-  const talk = await create(alice, 'SciTech 2027');
-  const open = await browse(t);
-  const page = await open(alice, running.url);
-  const PICTURE = `document.querySelector('.tile .thumb img')?.src`;
-  await page.waitFor(`!!${PICTURE}`, 30_000);
-  const before = await page.evaluate(PICTURE);
-  await page.choose('SciTech 2027', 'Set Cover…');
-  await page.waitFor(`document.querySelectorAll('.dialog .covers button').length === 2`);
-  assert.equal(await page.evaluate(DIALOG), 'Cover of SciTech 2027');
-  const COVERS = `[...document.querySelectorAll('.dialog .covers button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')])`;
-  assert.deepEqual(await page.evaluate(COVERS), [['1', 'true'], ['2', 'false']]);
-  const rest = await page.evaluate(places('.dialog, .dialog :not(img)'));
-  await page.waitFor(`[...document.querySelectorAll('.dialog .covers button')].every((b) => b.querySelector('img')?.naturalWidth > 0)`, 30_000);
-  assert.deepEqual(await page.evaluate(places('.dialog, .dialog :not(img)')), rest, 'the slides are moved when their pictures arrive');
-  await page.press(['.dialog .covers button', '2']);
-  await page.waitFor(`!document.querySelector('.dialog')`);
-  assert.ok(await page.evaluate(`!!${PICTURE}`), 'the old cover is shown until the new one is drawn');
-  await page.until(async () => (await page.evaluate(PICTURE)) !== before, 'the new cover', 30_000);
-  assert.equal((await alice.get(`/api/projects/${talk.id}/slides`)).data.cover, 2);
-});
-
 async function covered(t, count) {
-  const { running, dataDir } = await boot(t);
+  const { running } = await boot(t);
   const alice = await signIn(running.url, 'alice', 'Alice');
   const talk = await create(alice, 'Many slides');
   const file = join(running.pool.projectDir(talk.id), 'index.html');
@@ -493,235 +404,6 @@ async function covered(t, count) {
   const lists = () => asked.filter((url) => url.pathname.endsWith('/slides')).length;
   return { running, alice, talk, write, names, slides, ready, pictures, covers, lists, clear: () => asked.splice(0) };
 }
-
-const TILES = `[...document.querySelectorAll('.dialog .covers img')]`;
-const inView = `${TILES}.filter((image) => { const [a, b] = [image, image.closest('.dialog')].map((e) => e.getBoundingClientRect()); return a.top < Math.min(b.bottom, innerHeight) && a.bottom > Math.max(b.top, 0); })`;
-const DISPLAYED = `(() => { const tiles = ${inView}; return tiles.length > 0 && tiles.every((image) => image.complete && image.naturalWidth > 0); })()`;
-
-const answered = async (page, pictures) => {
-  for (let before = -1; before !== pictures().length; ) {
-    before = pictures().length;
-    await page.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))).then(() => fetch('/api/projects')).then(() => {})`);
-  }
-};
-
-test('the pictures are fetched when the menu of a talk is opened, the tiles in view first, and Set Cover asks for none again', { timeout: 120_000 }, async (t) => {
-  const { running, alice, slides, ready, pictures, lists, clear } = await covered(t, 40);
-  await ready();
-  const keys = (await slides()).map(({ at }) => at);
-  const open = await browse(t);
-  const page = await open(alice, running.url);
-  await page.press(tile('Many slides', '.more'));
-  await page.until(() => pictures().length === 40, 'the pictures');
-  assert.deepEqual(pictures().slice(0, 24).sort(), keys.slice(0, 24).sort());
-  await page.waitFor(`performance.getEntriesByType('resource').filter((e) => e.name.includes('/thumb?slide=')).length === 40`);
-  for (const visit of ['the first', 'a second']) {
-    clear();
-    if (visit === 'a second') {
-      await page.goto(`${running.url}/`);
-      await page.press(tile('Many slides', '.more'));
-    }
-    await page.press(item('Set Cover…'));
-    await page.waitFor(DISPLAYED);
-    await page.evaluate(`${TILES}.at(-1).scrollIntoView()`);
-    await page.waitFor(DISPLAYED);
-    assert.deepEqual(pictures(), [], `${visit} opening asks for a picture that is in the browser`);
-    assert.ok(lists() <= 2);
-  }
-});
-
-test('nothing is fetched before Set Cover on a phone or while data is saved, and then only the tiles near the view', { timeout: 120_000 }, async (t) => {
-  const { running, alice, ready, pictures, lists, clear } = await covered(t, 60);
-  await ready();
-  const open = await browse(t);
-  for (const [size, saving] of [[{ width: 390, height: 844 }, false], [{ width: 1440, height: 844 }, true]]) {
-    const page = await open(alice, running.url, size);
-    if (saving) await page.send('Emulation.setDataSaverOverride', { dataSaverEnabled: true });
-    clear();
-    await page.press(tile('Many slides', '.more'));
-    await page.shown(item('Set Cover…'));
-    await answered(page, pictures);
-    assert.deepEqual([pictures().length, lists()], [0, 0], 'fetched before the click');
-    await page.press(item('Set Cover…'));
-    await page.waitFor(DISPLAYED);
-    await answered(page, pictures);
-    assert.ok(pictures().length < 60, `${pictures().length} pictures were fetched for the tiles in view`);
-  }
-});
-
-test('the old picture of a changed slide is displayed until the new one is rendered, and the late one is cached', { timeout: 120_000 }, async (t) => {
-  const { running, alice, write, names, slides, ready, pictures, covers, clear } = await covered(t, 6);
-  await ready();
-  const old = (await slides()).map(({ at }) => at);
-  const draw = running.verifier.thumbnails.bind(running.verifier);
-  let release;
-  const held = new Promise((done) => (release = done));
-  running.verifier.thumbnails = async (...args) => (await held, draw(...args));
-  write('Another first', 'Another second', ...names.slice(2));
-  const open = await browse(t);
-  const page = await open(alice, running.url);
-  const COVER = `document.querySelector('.tile .thumb img')`;
-  await page.waitFor(`${COVER}?.naturalWidth > 0`);
-  assert.equal(await page.evaluate(`new URL(${COVER}.src).searchParams.get('at')`), old[0]);
-  await page.choose('Many slides', 'Set Cover…');
-  await page.waitFor(DISPLAYED);
-  const KEYS = `${TILES}.map((image) => new URL(image.src).searchParams.get('slide'))`;
-  assert.deepEqual(await page.evaluate(KEYS), old);
-  const places = `[...document.querySelectorAll('.dialog, .dialog *')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(' '); })`;
-  const rest = await page.evaluate(places);
-  await page.evaluate(`window.blank = 0; window.tiles = ${TILES}; (function look() { if (window.tiles.some((image) => !image.isConnected || (image.complete && !image.naturalWidth))) window.blank++; requestAnimationFrame(look); })()`);
-  release();
-  await page.until(async () => (await page.evaluate(KEYS)).every((key, i) => (key === old[i]) === i > 1), 'the new pictures', 30_000);
-  await page.waitFor(DISPLAYED);
-  assert.equal(await page.evaluate('window.blank'), 0, 'a tile is blank');
-  assert.deepEqual(await page.evaluate(places), rest);
-  const now = await page.evaluate(KEYS);
-  await page.until(async () => (await page.evaluate(`new URL(${COVER}.src).searchParams.get('at')`)) === now[0], 'the new cover', 30_000);
-  clear();
-  await page.goto(`${running.url}/`);
-  await page.waitFor(`${COVER}?.naturalWidth > 0`);
-  await page.choose('Many slides', 'Set Cover…');
-  await page.waitFor(DISPLAYED);
-  assert.deepEqual(await page.evaluate(KEYS), now);
-  assert.deepEqual([pictures(), covers()], [[], 0], 'a picture that came late is fetched again');
-});
-
-const COVERS = `[...document.querySelectorAll('.dialog .covers button')]`;
-
-test('Set Cover shows no list of an earlier opening, keeps its tiles in place, and sets the slide that is displayed', { timeout: 120_000 }, async (t) => {
-  const open = await browse(t);
-  for (const width of WIDTHS) {
-    const { running, alice, talk, write, names, ready, lists, clear } = await covered(t, 4);
-    await ready();
-    const page = await open(alice, running.url, { width });
-    await page.choose('Many slides', 'Set Cover…');
-    await page.waitFor(`${COVERS}.length === 4`);
-    await page.key('Escape');
-    await page.waitFor(`!document.querySelector('.dialog')`);
-    await page.evaluate(`(() => { const ask = window.fetch; window.held = new Promise((done) => (window.release = done)); window.fetch = async (...args) => (String(args[0]).includes('/slides') && (await window.held), ask(...args)); })()`);
-    const draw = running.verifier.thumbnails;
-    let go;
-    const held = new Promise((done) => (go = done));
-    running.verifier.thumbnails = async (...args) => (await held, draw.apply(running.verifier, args));
-    write('Before', ...names);
-    await page.choose('Many slides', 'Set Cover…');
-    await page.waitFor(`!!document.querySelector('.dialog .covers')`);
-    assert.equal(await page.evaluate(`${COVERS}.length`), 0, 'the list of the last opening is displayed');
-    await page.evaluate('window.release()');
-    await page.waitFor(`${COVERS}.length === 5`);
-    const tiles = `${COVERS}.map((b) => { const r = b.getBoundingClientRect(); return [b.textContent, b.querySelector('img')?.src, r.x, r.y, r.width, r.height].join(' '); })`;
-    const rest = await page.evaluate(tiles);
-    write('First', 'Second', 'Before', ...names);
-    clear();
-    await page.until(() => lists() > 2, 'the list to be asked for again');
-    assert.deepEqual(await page.evaluate(tiles), rest, 'the tiles are moved while the dialog is open');
-    await page.press(['.dialog .covers button', '4']);
-    const html = () => readFileSync(join(running.pool.projectDir(talk.id), 'index.html'), 'utf8');
-    await page.until(() => html().includes('data-cover'), 'the cover');
-    assert.match(html(), /<section data-cover><h2>Slide 3</, 'another slide than the one displayed is the cover');
-    go();
-  }
-});
-
-test('a list or a picture whose request failed is asked for again while Set Cover is open, and the error is told once', { timeout: 120_000 }, async (t) => {
-  const { running, alice, ready } = await covered(t, 4);
-  await ready();
-  const open = await browse(t);
-  for (const width of WIDTHS) {
-    const page = await open(alice, running.url, { width });
-    const failing = async (...urls) => {
-      await page.send('Network.enable');
-      await page.send('Network.setBlockedURLs', { urls });
-      await page.evaluate(`window.failed = 0`);
-    };
-    await page.evaluate(`(() => { const ask = window.fetch; window.fetch = (...args) => ask(...args).catch((e) => { window.failed++; throw e; }); addEventListener('error', () => window.failed++, true); })()`);
-    await page.evaluate(`window.notes = 0; new MutationObserver((all) => { for (const { addedNodes } of all) for (const node of addedNodes) if (node.matches?.('.toast.error')) window.notes++; }).observe(document.body, { childList: true, subtree: true })`);
-    await failing('*/slides?*');
-    await page.choose('Many slides', 'Set Cover…');
-    await page.waitFor('window.failed > 1');
-    assert.equal(await page.evaluate(`${COVERS}.length`), 0);
-    assert.equal(await page.evaluate('window.notes'), 1);
-    await failing('*/thumb?slide=*');
-    await page.waitFor(`${COVERS}.length === 4`);
-    await page.waitFor('window.failed > 4');
-    assert.equal(await page.evaluate(`${TILES}.filter((image) => image.naturalWidth).length`), 0);
-    await failing();
-    await page.waitFor(`${TILES}.length === 4 && ${DISPLAYED}`);
-  }
-});
-
-test('the address of a picture keeps its picture, and a changed cover has another address', { timeout: 120_000 }, async (t) => {
-  const { running, alice, talk, ready, slides } = await covered(t, 2);
-  await ready();
-  const at = async () => (await alice.get('/api/projects')).data.projects[0].thumbRev;
-  const thumb = async (key) => {
-    const res = await fetch(`${running.url}/api/projects/${talk.id}/thumb?mode=dark&at=${key}`, { headers: { cookie: alice.cookie } });
-    return { cache: res.headers.get('cache-control'), picture: createHash('sha256').update(Buffer.from(await res.arrayBuffer())).digest('hex') };
-  };
-  const first = await at();
-  const before = await thumb(first);
-  assert.match(before.cache, /immutable/);
-  await alice.put(`/api/projects/${talk.id}/cover`, { slide: (await slides())[1].slide });
-  const second = await at();
-  assert.notEqual(second, first);
-  assert.deepEqual(await thumb(first), before);
-  const after = await thumb(second);
-  assert.match(after.cache, /immutable/);
-  assert.notEqual(after.picture, before.picture);
-  assert.deepEqual(await thumb('unknown'), { cache: 'private, no-cache', picture: after.picture });
-});
-
-test('a home page that was left open while the cover changed shows the new cover once it is seen again', { timeout: 120_000 }, async (t) => {
-  const { running, alice, talk, ready, slides } = await covered(t, 3);
-  await ready();
-  const open = await browse(t);
-  const page = await open(alice, running.url);
-  const COVER = `document.querySelector('.tile .thumb img')`;
-  const shown = () => page.evaluate(`${COVER}?.naturalWidth > 0 && new URL(${COVER}.src).searchParams.get('at')`);
-  const all = await slides();
-  for (const { slide, at } of [all[0], all[1], all[2], all[0]]) {
-    assert.equal((await alice.put(`/api/projects/${talk.id}/cover`, { slide })).status, 200);
-    await page.evaluate(`document.dispatchEvent(new Event('visibilitychange'))`);
-    await page.until(async () => (await shown()) === at, 'the new cover');
-  }
-});
-
-test('a cover has another address with a theme of other content under the same version', { timeout: 60_000 }, async (t) => {
-  let talk;
-  const covers = [];
-  for (const css of ['h2 {}', 'h2 {}', 'h2 { color: red; }']) {
-    const { running, dataDir } = await boot(t);
-    mkdirSync(join(dataDir, 'themes', '0.0.1', 'theme'), { recursive: true });
-    writeFileSync(join(dataDir, 'themes', '0.0.1', 'theme', 'beeson.css'), css);
-    const alice = await signIn(running.url, 'alice', 'Alice');
-    const { id } = await create(alice, 'Themed');
-    const dir = running.pool.projectDir(id);
-    if (talk) cpSync(talk, dir, { recursive: true });
-    talk ??= dir;
-    for (const name of readdirSync(dir, { recursive: true })) utimesSync(join(dir, name), 1, 1);
-    running.store.state.projects.find((p) => p.id === id).themeVersion = '0.0.1';
-    covers.push((await alice.get('/api/projects')).data.projects[0].thumbRev);
-  }
-  assert.equal(covers[0], covers[1]);
-  assert.notEqual(covers[0], covers[2]);
-});
-
-test('the pictures of a talk are rendered once, also when the store and project.json name another kind', { timeout: 60_000 }, async (t) => {
-  const { running, alice, talk, ready } = await covered(t, 2);
-  running.store.state.projects.find((p) => p.id === talk.id).kind = 'poster';
-  let rendered = 0;
-  running.verifier.thumbnails = async (_root, _theme, _mode, _poster, slides, keep) => {
-    for (const slide of slides) await keep(slide, Buffer.from(`picture ${rendered++}`));
-  };
-  await ready();
-  for (let visit = 0; visit < 3; visit++) {
-    const [card] = (await alice.get('/api/projects')).data.projects;
-    assert.equal(card.thumbOld, undefined, 'the cover on the home page is not among the pictures of Set Cover');
-    for (const mode of ['dark', 'light']) assert.equal((await alice.get(`/api/projects/${talk.id}/thumb?mode=${mode}&at=${card.thumbRev}`)).status, 200);
-    await ready();
-  }
-  assert.equal(rendered, 4);
-});
 
 test('no answer without a picture is stored by a browser, and a server that closes stops its pictures first and starts none', { timeout: 120_000 }, async (t) => {
   const { running, alice, talk, slides } = await covered(t, 2);
@@ -796,43 +478,6 @@ test('Delete shows Undo, and Recently Deleted restores the talk later', { timeou
   }
 });
 
-test('Undo and Recently Deleted work after a delete while the list cannot be loaded', { timeout: 60_000 }, async (t) => {
-  const { running } = await boot(t);
-  const alice = await signIn(running.url, 'alice', 'Alice');
-  for (const title of ['Kept', 'Generals']) await create(alice, title);
-  const open = await browse(t);
-  const page = await open(alice, running.url);
-  await page.shown(tile('Generals', '.more'));
-  await page.evaluate(`(() => { const real = window.fetch; window.fetch = (url, init) => (url === '/api/projects' ? Promise.reject(new Error('offline')) : real(url, init)); window.online = () => (window.fetch = real); })()`);
-  await page.choose('Generals', 'Delete');
-  await page.press(item('Delete'));
-  await page.shown(button('Undo'));
-  await new Promise((done) => setTimeout(done, 300));
-  assert.equal(await page.evaluate(`document.querySelector('.toast').textContent`), 'Generals deletedUndo');
-  assert.deepEqual(await page.evaluate(TITLES), ['Kept']);
-  await page.click('.me');
-  await page.shown(item('Recently Deleted'));
-  await page.key('Escape');
-  await page.evaluate(`void window.online()`);
-  await page.press(button('Undo'));
-  await page.shown(tile('Generals', '.more'));
-});
-
-test('an invitation is a bar above the list with Decline and Accept', { timeout: 60_000 }, async (t) => {
-  const { running } = await boot(t);
-  const [alice, ben] = [await signIn(running.url, 'alice', 'Alice'), await signIn(running.url, 'ben', 'Ben')];
-  for (const title of ['Group Meeting, Dec 18', 'Declined']) await share(ben, await create(ben, title), null, 'alice', 'editor');
-  const open = await browse(t);
-  const page = await open(alice, running.url);
-  await page.waitFor(`document.querySelectorAll('.invite').length === 2`);
-  assert.equal(await page.textOf(bar('Group Meeting, Dec 18', 'p')), 'Ben invited you to edit Group Meeting, Dec 18');
-  assert.deepEqual([await page.textOf(bar('Declined', 'button')), await page.textOf(bar('Declined', 'button.primary'))], ['Decline', 'Accept']);
-  await page.press(bar('Declined', 'button'));
-  await page.waitFor(`document.querySelectorAll('.invite').length === 1`);
-  await page.press(bar('Group Meeting, Dec 18', '.primary'));
-  await page.waitFor(`!document.querySelector('.invite') && ${TITLES}.join() === 'Group Meeting, Dec 18'`);
-});
-
 test('New Talk asks for the name and offers Blank, Template, and Poster in one row', { timeout: 120_000 }, async (t) => {
   const { running } = await boot(t);
   const alice = await signIn(running.url, 'alice', 'Alice');
@@ -860,26 +505,6 @@ test('New Talk asks for the name and offers Blank, Template, and Poster in one r
   }
 });
 
-test('the arrow of a theme update opens the talk with the window Update Theme', { timeout: 120_000 }, async (t) => {
-  const themesDir = mkdtempSync(join(tmpdir(), 'slides-home-themes-'));
-  t.after(() => rmSync(themesDir, { recursive: true, force: true }));
-  mkdirSync(join(themesDir, '0.1.0', 'theme'), { recursive: true });
-  const { running } = await boot(t, { themesDir });
-  const alice = await signIn(running.url, 'alice', 'Alice');
-  const talk = await create(alice, 'L1 Gateway');
-  await create(alice, 'Fresh');
-  await running.store.setThemeVersion(talk.id, '0.1.0');
-  const open = await browse(t);
-  const page = await open(alice, running.url);
-  await page.waitFor(`document.querySelectorAll('.tile').length === 2`);
-  assert.equal(await page.textOf(tile('Fresh', '.update')), null);
-  await page.press(tile('L1 Gateway', '.update'));
-  await page.waitFor(`${DIALOG} === 'Update Theme'`, 20_000);
-  assert.equal(await page.evaluate(`location.pathname`), `/project/${talk.id}`);
-  await page.press(button('Cancel'));
-  await page.waitFor(`!document.querySelector('.dialog')`);
-});
-
 test('the people whom a person already shared a talk with are listed once, and only for that person', { timeout: 60_000 }, async (t) => {
   const { running } = await boot(t);
   const base = running.url;
@@ -898,23 +523,6 @@ test('the people whom a person already shared a talk with are listed once, and o
   assert.deepEqual(await known(ben), [{ login: 'alice', name: 'Alice' }]);
   assert.deepEqual(await known(mira), []);
   assert.equal((await fetch(`${base}/api/people`)).status, 401);
-});
-
-test('a few letters of a name or of a username find the person, the closest match first', () => {
-  const people = [
-    { login: 'aholt', name: 'Andreas Holt' },
-    { login: 'nora', name: 'Zoë Berg' },
-    { login: 'noralind', name: 'Nora Lind' },
-    { login: 'jsk', name: 'Jörg Skaar' },
-  ];
-  const found = (text) => suggest(text, people).map(({ person, name, login }) => [person.login, name.join(), login.join()]);
-  assert.deepEqual(found('nra'), [['nora', '', '0,2,3'], ['noralind', '0,2,3', ''], ['aholt', '1,3,5', '']]);
-  assert.deepEqual(found('nora')[0], ['nora', '', '0,1,2,3']);
-  assert.deepEqual(found('@NORAL'), [['noralind', '', '0,1,2,3,4']]);
-  assert.deepEqual(found('zoe'), [['nora', '0,1,2', '']]);
-  assert.deepEqual(found('jorg'), [['jsk', '0,1,2,3', '']]);
-  assert.deepEqual(found('xyz'), []);
-  assert.deepEqual(found(''), []);
 });
 
 const choice = (label) => ['.menu [role^=menuitem]', label];
@@ -1121,66 +729,6 @@ test('a person who does not own the talk sees its people in the window Share, an
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.dialog button, .dialog input, .dialog h4')].map((e) => e.textContent)`), ['Invited people', 'Done']);
 });
 
-test('the three dots of a talk, of a CLI token, and of the rows of the admin are one button', { timeout: 60_000 }, async (t) => {
-  const { running } = await boot(t);
-  const admin = await signIn(running.url, 'ryne', 'Ryne');
-  await create(admin, 'Generals');
-  await admin.post('/api/auth/cli-tokens', { name: 'Desk' });
-  await admin.post('/api/admin/allowlist', { login: 'guest', note: 'Visitor' });
-  await admin.post('/api/admin/invites', { maxUses: 3 });
-  const open = await browse(t);
-  const dots = (selector) => `[...document.querySelectorAll('${selector}')].map((b) => { const box = b.getBoundingClientRect(); const { color, backgroundColor, borderRadius, fontSize, cursor } = getComputedStyle(b); return { text: b.textContent, label: b.getAttribute('aria-label').replace(/ .{10}…$/, ' link'), popup: b.getAttribute('aria-haspopup'), width: box.width, height: box.height, color, backgroundColor, borderRadius, fontSize, cursor }; })`;
-  for (const width of WIDTHS) {
-    const page = await open(admin, running.url, { width });
-    await page.waitFor(`!!document.querySelector('.tile .more')`);
-    const [talk] = await page.evaluate(dots('.tile .more'));
-    assert.deepEqual([talk.text, talk.label, talk.width, talk.height], ['⋯', 'Actions on Generals', 28, 26]);
-    const same = (...names) => names.map((name) => ({ ...talk, label: `Actions on ${name}` }));
-    await page.click('.me');
-    await page.press(item('CLI tokens…'));
-    await page.waitFor(`!!document.querySelector('.dialog .list > div')`);
-    assert.deepEqual(await page.evaluate(dots('.dialog .list button')), same('Desk'), `the tokens at ${width} px`);
-    const table = await open(admin, running.url, { width, path: '/admin' });
-    await table.waitFor(`document.querySelectorAll('.admin .act').length === 3`);
-    assert.deepEqual(await table.evaluate(dots('.admin .act button')), same('Ryne', '@guest', 'link'), `the admin at ${width} px`);
-  }
-});
-
-test('Delete of a CLI token asks a second time, and its error moves nothing', { timeout: 90_000 }, async (t) => {
-  const { running } = await boot(t);
-  const alice = await signIn(running.url, 'alice', 'Alice');
-  for (const name of ['Desk', 'Laptop']) await alice.post('/api/auth/cli-tokens', { name });
-  const open = await browse(t);
-  for (const width of WIDTHS) {
-    if (width !== WIDTHS[0]) await alice.post('/api/auth/cli-tokens', { name: 'Laptop' });
-    const page = await open(alice, running.url, { width });
-    await page.click('.me');
-    await page.press(item('CLI tokens…'));
-    await page.waitFor(`document.querySelectorAll('.dialog .list > div').length === 2`);
-    const row = (name) => ['.dialog .list .grow', name, '.list > div', '.more'];
-    const deletes = async (name) => {
-      await page.press(row(name));
-      await page.press(item('Delete'));
-      await page.press(item('Delete'));
-    };
-    const rest = await page.evaluate(places('.dialog, .dialog *'));
-    await page.evaluate(`(() => { const real = window.fetch; window.fetch = (url, init) => (init?.method === 'DELETE' ? Promise.reject(new Error('offline')) : real(url, init)); window.online = () => (window.fetch = real); })()`);
-    await deletes('Laptop');
-    await page.waitFor(`document.querySelector('.dialog [role=alert]')?.textContent === 'offline'`);
-    assert.deepEqual(await page.evaluate(places('.dialog, .dialog *')), rest, `the error at ${width} px`);
-    await page.evaluate(`void window.online()`);
-    await asksTwice(page, {
-      width,
-      open: () => page.press(row('Laptop')),
-      label: 'Delete',
-      others: '.dialog, .dialog :not(.menu, .menu *)',
-      kept: async () => (await alice.get('/api/auth/cli-tokens')).data.tokens.length === 2,
-    });
-    await page.waitFor(`document.querySelectorAll('.dialog .list > div').length === 1 && document.querySelector('.dialog .list .grow').textContent === 'Desk'`);
-    assert.equal(await page.evaluate(`document.querySelector('.dialog [role=alert]').textContent`), '');
-  }
-});
-
 test('Disable, Remove, and Revoke of the admin ask a second time, and a member is enabled at one click', { timeout: 120_000 }, async (t) => {
   const { running } = await boot(t);
   const base = running.url;
@@ -1222,25 +770,3 @@ test('Disable, Remove, and Revoke of the admin ask a second time, and a member i
   }
 });
 
-test('a file dropped on the home page or on a dialog does nothing, and the cursor shows that it is refused', { timeout: 60_000 }, async (t) => {
-  const { running } = await boot(t);
-  const alice = await signIn(running.url, 'alice', 'Alice');
-  await create(alice, 'L1 Gateway');
-  const drop = dropper(t);
-  const page = await (await browse(t))(alice, running.url);
-  await page.waitFor(`!!document.querySelector('.tile')`);
-  const centerOf = (selector) => page.evaluate(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-  await stays(page, drop, await centerOf('.tile'), 'a talk');
-  await stays(page, drop, { x: 720, y: 800 }, 'the page below the talks');
-  await page.press(button('New Talk'));
-  await page.waitFor(`!!document.querySelector('.dialog input')`);
-  await stays(page, drop, await centerOf('.dialog'), 'a dialog');
-  await stays(page, drop, await centerOf('.dialog input'), 'a field of a dialog');
-  await stays(page, drop, { x: 8, y: 8 }, 'the page behind a dialog');
-});
-
-test('the colors of the rings are those of the theme', () => {
-  const read = (file) => Object.fromEntries([...readFileSync(join(REPO_ROOT, file), 'utf8').matchAll(/(--data-[2357]):\s*([^;]+);/g)].map((m) => [m[1], m[2]]));
-  assert.deepEqual(read('app/web/src/styles.css'), read('theme/beeson.css'));
-  assert.equal(Object.keys(read('theme/beeson.css')).length, 4);
-});

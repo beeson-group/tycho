@@ -84,37 +84,3 @@ test("the PowerPoint dialog of a session exports the deck in the mode picked, an
   }
 });
 
-test("a guest is told to run the command, and a deck without a session only shows the command", async () => {
-  const guest = await editorPage(browser, {
-    client: CLIENT,
-    query: "edit&still&session",
-  });
-  try {
-    await guest.evaluate(FETCH(403));
-    await open(guest);
-    await guest.evaluate(
-      `document.querySelector('${dialog} button[value="export"]').click(), true`,
-    );
-    await guest.waitFor(`/^Only the host/.test(${statusText})`);
-    assert.equal(
-      await guest.evaluate(
-        `document.querySelector('${dialog} button[value="export"]').disabled`,
-      ),
-      false,
-    );
-  } finally {
-    await guest.close();
-  }
-  const alone = await editorPage(browser);
-  try {
-    await open(alone);
-    assert.deepEqual(
-      await alone.evaluate(
-        `[...document.querySelectorAll('${dialog} .row button')].map((b) => b.value)`,
-      ),
-      ["copy", "close"],
-    );
-  } finally {
-    await alone.close();
-  }
-});

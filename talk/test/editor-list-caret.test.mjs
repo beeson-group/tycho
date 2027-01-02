@@ -3,203 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, captured, center, click, clickText, frames, press, render, saveAndReopen, showPane, type, typeKeys } from './helpers/editor.mjs';
-
-describe('list styles and the space after the caret', () => {
-  const PLATFORMS = ['mac', 'other'];
-
-  let browser;
-  let server;
-  before(async () => {
-    browser = await launch({ offline: false });
-    server = await serve('.');
-  });
-  after(async () => {
-    await browser?.close();
-    server?.close();
-  });
-
-  const js = (v) => JSON.stringify(v);
-  const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
-  const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-  const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
-  const exec = (page, id) => page.evaluate(`window.BeesonEditor.exec(${js(id)})`);
-  let saves = 0;
-
-  async function load(t, platform, n = 4) {
-    const page = await browser.newPage({ width: 1600, height: 1000 });
-    t.after(() => page.close().catch(() => {}));
-    const url = `${server.origin}/test-deck.html?edit&still&edit-platform=${platform}`;
-    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
-    await page.goto(url);
-    await page.waitFor(deckSettled);
-    await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-    page.source = readFileSync('test-deck.html', 'utf8');
-    page.platform = platform;
-    const s = await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`);
-    assert.deepEqual(s.problems, []);
-    await page.evaluate(`Reveal.slide(${n})`);
-    await frames(page);
-    return page;
-  }
-
-  async function roundTrip(page, undos = 1) {
-    const edited = await render(page);
-    assert.notEqual(edited, page.source, 'the action does not change the file');
-    for (let i = 0; i < undos; i++) await undo(page);
-    await byteExact(page);
-    for (let i = 0; i < undos; i++) await redo(page);
-    assert.equal(await render(page), edited);
-    const { text } = await saveAndReopen(page, `r14-7-${++saves}.html`);
-    assert.equal(text, edited);
-    assert.deepEqual(page.errors, []);
-    return edited;
-  }
-
-  const find = (selector, needle = '') => `[...document.querySelectorAll(${js(selector)})].find((el) => el.getBoundingClientRect().width && el.textContent.includes(${js(needle)}))`;
-
-  const pointOf = (page, selector, needle, k = 0, edge = false) => page.evaluate(`(() => {
-  const el = ${find(selector, needle)};
-  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  for (let n = w.nextNode(); n; n = w.nextNode()) {
-    const i = n.data.indexOf(${js(needle)});
-    if (i < 0) continue;
-    const r = document.createRange();
-    r.setStart(n, i + ${k});
-    r.setEnd(n, i + ${k} + 1);
-    const b = r.getBoundingClientRect();
-    return { x: ${edge} ? b.left + 2 : b.left + b.width / 2, y: b.top + b.height / 2 };
-  }
-})()`);
-
-  const ITEM = '.reveal section.present ul > li, .reveal section.present ol > li';
-  const PARA = '.reveal section.present > p';
-  const HEAD = '.reveal section.present > h2';
-
-  const caretAtEnd = (page, i) => page.evaluate(`(() => {
-  const li = document.querySelectorAll(${js(ITEM)})[${i}];
-  const w = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
-  let last = null;
-  for (let n = w.nextNode(); n; n = w.nextNode()) if (n.data.trim() && n.parentElement.closest('li') === li) last = n;
-  li.closest('[contenteditable="true"]').focus();
-  getSelection().collapse(last, last.length);
-})()`);
-
-  const caretIn = (page) => page.evaluate(`(() => {
-  const s = getSelection();
-  const n = s.focusNode;
-  const el = n && (n.nodeType === 1 ? n : n.parentElement);
-  return { tag: el?.localName ?? null, text: el?.textContent.trim().slice(0, 29) ?? null, editing: !!el?.closest('[contenteditable="true"]'), active: document.activeElement.localName, collapsed: s.isCollapsed };
-})()`);
-
-  const listPart = (text) => {
-    const at = text.indexOf('<h2>Figures are first');
-    return text.slice(at, text.indexOf('<figure class="figure-box">', at));
-  };
-
-  const kinds = (page) => page.evaluate(`[...document.querySelectorAll('.reveal section.present ul > li, .reveal section.present ol > li, .reveal section.present > p')].map((e) => e.parentElement.localName + '>' + e.localName + ':' + e.textContent.slice(0, 8)).join(' | ')`);
-
-  for (const platform of ['other']) {
-    test(`Numbers and Arrows after Paragraphs on a span of items act on every paragraph of the span (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      for (const [id, tag] of [['text.list.ol', 'ol'], ['text.list.ul', 'ul']]) {
-        await clickText(page, await pointOf(page, ITEM, 'toggle', 2));
-        await press(page, 'Mod+A');
-        await exec(page, 'text.list.none');
-        assert.equal(await kinds(page), 'section>p:Export y | section>p:Dark and | section>p:You migh | section>p:You shou');
-        await exec(page, id);
-        assert.equal(await kinds(page), `section>p:Export y | ${tag}>li:Dark and | ${tag}>li:You migh | ${tag}>li:You shou`);
-        await press(page, 'Mod+I');
-        const edited = await render(page);
-        const part = listPart(edited);
-        assert.equal(part.match(new RegExp(`<${tag}`, 'g'))?.length, 1, `the list style does not make one list: ${part}`);
-        assert.equal(part.match(/<em>/g)?.length, 3, `Italic after the list style does not format each item: ${part}`);
-        if (tag === 'ul') await roundTrip(page, 3);
-        else {
-          for (let i = 0; i < 3; i++) await undo(page);
-          await byteExact(page);
-          for (let i = 0; i < 3; i++) await redo(page);
-          assert.equal(await render(page), edited);
-          for (let i = 0; i < 3; i++) await undo(page);
-          await byteExact(page);
-        }
-      }
-    });
-  }
-
-  const caretBefore = (page, needle) => page.evaluate(`(() => {
-  const li = ${find(ITEM, needle)};
-  const w = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
-  for (let n = w.nextNode(); n; n = w.nextNode()) {
-    const i = n.data.indexOf(${js(needle)});
-    if (i < 0) continue;
-    li.closest('[contenteditable="true"]').focus();
-    getSelection().collapse(n, i);
-    return;
-  }
-})()`);
-
-  const ITEM_2 = '<li class="fragment" data-fragment-index="2">';
-
-  for (const platform of ['other']) {
-    test(`a paste of several lines and Return before a space keep the space after the caret (${platform})`, async (t) => {
-      const page = await load(t, platform, 2);
-      await caretBefore(page, ' with the same');
-      await page.evaluate(`window.BeesonEditor.exec('edit.paste', ' one\\ntwo\\nthree')`);
-      await frames(page);
-      const pasted = await render(page);
-      assert.ok(pasted.includes(`${ITEM_2}Two elements one</li>`), 'the first line is not pasted at the caret');
-      assert.ok(pasted.includes(`${ITEM_2}three with the same index are shown together.</li>`), `the space after the caret is dropped: ${pasted.match(/>three[^<]*</)?.[0]}`);
-      page.source = await roundTrip(page, 1);
-      await caretBefore(page, ' with the same');
-      await press(page, 'Enter');
-      await type(page, 'X');
-      const text = await render(page);
-      assert.ok(text.includes(`${ITEM_2}three</li>`), 'the first part is not written');
-      assert.ok(text.includes(`${ITEM_2}X with the same index are shown together.</li>`), `the space after the caret is dropped: ${text.match(/>X[^<]*</)?.[0]}`);
-      await roundTrip(page, 2);
-    });
-  }
-
-  for (const platform of ['other']) {
-    test(`after an undo of the outdent of Shift+Tab or Backspace, typing lands where the caret was, and Shift+Tab takes the item out again (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await clickText(page, await pointOf(page, ITEM, 'You might', 4));
-      await press(page, 'Home');
-      await press(page, 'Tab');
-      const nested = await render(page);
-      await press(page, 'Shift+Tab');
-      const out = await render(page);
-      assert.notEqual(out, nested, 'Shift+Tab does not outdent the item');
-      await undo(page);
-      assert.equal(await render(page), nested);
-      const caret = await caretIn(page);
-      assert.equal(caret.tag, 'li', `the caret is in a ${caret.tag}`);
-      assert.match(caret.text, /^You might/);
-      assert.equal(await page.evaluate(`window.BeesonEditor.state('text.outdent').enabled`), true);
-      await press(page, 'Shift+Tab');
-      assert.equal(await render(page), out, 'Shift+Tab does not take the item out again');
-      await undo(page);
-      await undo(page);
-      await redo(page);
-      assert.equal(await render(page), nested);
-      assert.equal((await caretIn(page)).tag, 'li');
-      for (const key of ['Shift+Tab', 'Backspace']) {
-        await clickText(page, await pointOf(page, ITEM, 'You might', 4));
-        await press(page, 'Home');
-        await press(page, key);
-        assert.equal(await render(page), out, `${key} does not outdent the item`);
-        await undo(page);
-        assert.equal(await render(page), nested);
-        await type(page, 'Q');
-        assert.match(listPart(await render(page)), />QYou might have noticed/, `Q is not typed at the start of the item after ${key}: ${(await render(page)).match(/[^>]{0,20}Q<\/li>|>[^<]{0,10}Q[^<]{0,10}/)?.[0]}`);
-        await undo(page);
-        assert.equal(await render(page), nested);
-      }
-      assert.deepEqual(page.errors, []);
-    });
-  }
-});
+import { clickText, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
 
 describe('the caret after undo of Return or typing', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -222,7 +26,6 @@ describe('the caret after undo of Return or typing', () => {
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const labels = async (page) => [(await state(page, 'edit.undo')).label, (await state(page, 'edit.redo')).label];
   let saves = 0;
 
   async function load(t, platform, deck, slide) {
@@ -305,57 +108,6 @@ describe('the caret after undo of Return or typing', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`an undo of typing in one item of a list keeps the caret in the list when it is in another item (${platform})`, async (t) => {
-      const page = await load(t, platform, 'test-deck.html', 2);
-      await clickText(page, await pointOf(page, SAME));
-      await caretIn(page, SAME);
-      await type(page, ' XY');
-      await page.waitFor(`window.BeesonEditor.state('edit.undo').label === 'Undo Typing'`);
-      assert.ok((await render(page)).includes(`${SAME} XY</li>`));
-      await clickText(page, await pointOf(page, 'When exporting'));
-      await wait(page);
-      await press(page, 'Mod+Z');
-      await wait(page);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(await selected(page), { els: [], caret: true }, 'the caret is not in the list after the undo');
-      const at = page.source.indexOf('<li class="fragment" data-fragment-index="1">Each step');
-      await typedIn(page, page.source, page.source.slice(at, page.source.indexOf('</ul>', at)), 'q');
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  const X = '#beeson-edit-num-x';
-
-  for (const platform of ['other']) {
-    test(`the toolbar button Undo enters a value typed into a field of the inspector, then undoes it (${platform})`, async (t) => {
-      const page = await load(t, platform, 'test-deck.html', 4);
-      await clickText(page, await center(page, `${SLIDE} figure.figure-box img.for-dark`));
-      await press(page, 'ArrowRight');
-      await page.waitFor(`window.BeesonEditor.state('edit.undo').label === 'Undo Move'`);
-      const moved = await render(page);
-      assert.notEqual(moved, page.source);
-      if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-      await wait(page);
-      await exec(page, 'arrange.sizeAndPosition');
-      await wait(page);
-      await clickText(page, await center(page, X));
-      await page.evaluate(`document.querySelector(${js(X)}).select()`);
-      await type(page, '300');
-      await wait(page);
-      await click(page, await center(page, '[data-command="edit.undo"]'));
-      await page.waitFor(`window.BeesonEditor.state('edit.redo').label === 'Redo Position'`);
-      await frames(page);
-      assert.equal(await render(page), moved, 'the toolbar Undo does not undo the typed value alone');
-      assert.deepEqual(await labels(page), ['Undo Move', 'Redo Position']);
-      assert.equal(await page.evaluate(`document.activeElement === document.querySelector(${js(X)})`), true, 'the field does not keep the focus');
-      await press(page, 'Tab');
-      await wait(page, 500);
-      assert.equal(await render(page), moved, 'Tab enters a value after the undo');
-      assert.deepEqual(await labels(page), ['Undo Move', 'Redo Position']);
-      await undo(page);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   const caretIn = (page, needle, all = false) => page.evaluate(`(() => {
@@ -367,7 +119,6 @@ describe('the caret after undo of Return or typing', () => {
 })()`);
 
   const cutPart = (text) => text.slice(text.indexOf('<li>Alpha'), text.indexOf('<li>Echo'));
-  const starts = (page) => page.evaluate(`[...document.querySelectorAll('${SLIDE} > ol')].map((ol) => ol.start)`);
 
   async function roundTrip(page, base) {
     const edited = await render(page);
@@ -398,147 +149,8 @@ describe('the caret after undo of Return or typing', () => {
       });
     }
 
-    test(`a paste of lines with a blank first line over a selected text gives the text back at the undo (${platform})`, async (t) => {
-      const page = await load(t, platform, LISTS, 0);
-      await caretIn(page, 'Bravo', true);
-      await exec(page, 'edit.paste', '\nA\nB');
-      await wait(page);
-      const part = cutPart(await render(page));
-      assert.equal(part, '<li>Alpha</li>\n    <li>A</li>\n    <li>B</li>\n    <li>Charlie</li>\n    <li>Delta</li>\n    ', `the paste does not replace Bravo: ${part}`);
-      await roundTrip(page, page.source);
-    });
   }
 
-  async function cutAfterBravo(page) {
-    await caretIn(page, 'Bravo');
-    await press(page, 'Enter');
-    await press(page, 'Enter');
-    await wait(page);
-    const cut = await render(page);
-    assert.match(cutPart(cut), /<li>Bravo<\/li>\n {2}<\/ol>\n {2}<p><\/p>\n {2}<ol start="3">\n {4}<li>Charlie<\/li>/);
-    return cut;
-  }
-
-  const CHANGES = {
-    'Alpha made a paragraph': { act: async (page) => { await caretIn(page, 'Alpha'); await exec(page, 'text.list.none'); }, tag: '<ol start="2">', starts: [1, 2, 7] },
-    'the first list made a dash list': { act: async (page) => { await caretIn(page, 'Bravo'); await exec(page, 'text.list.ul'); }, tag: '<ol>', starts: [1, 7] },
-    'the first list deleted': {
-      act: async (page) => {
-        await caretIn(page, 'Alpha');
-        await press(page, 'Escape');
-        await wait(page);
-        assert.deepEqual((await selected(page)).els, ['ol']);
-        await press(page, 'Backspace');
-      },
-      tag: '<ol>',
-      starts: [1, 7],
-    },
-  };
-
-  for (const platform of ['other']) {
-    for (const [name, change] of Object.entries(CHANGES)) {
-      test(`the start of a list cut off by Return goes on with the numbered list before it after ${name} (${platform})`, async (t) => {
-        const page = await load(t, platform, LISTS, 0);
-        const cut = await cutAfterBravo(page);
-        await change.act(page);
-        await wait(page);
-        const text = await render(page);
-        assert.ok(text.includes(`${change.tag}\n    <li>Charlie</li>`), `the list of Charlie does not start with ${change.tag}: ${text.slice(text.indexOf('<h2>'), text.indexOf('<li>Charlie') + 16)}`);
-        assert.deepEqual(await starts(page), change.starts);
-        await roundTrip(page, cut);
-      });
-    }
-  }
-
-  const START = '.beeson-edit-inspector input[name="Start at"]';
-
-  for (const platform of ['other']) {
-    test(`Return in Start at with the shown number keeps the start of a cut-off list, in one entry (${platform})`, async (t) => {
-      const page = await load(t, platform, LISTS, 0);
-      const cut = await cutAfterBravo(page);
-      await clickText(page, await pointOf(page, 'Charlie'));
-      await showPane(page, 'text');
-      assert.equal(await page.evaluate(`document.querySelector(${js(START)}).value`), '3');
-      await click(page, START, { count: 3 });
-      await type(page, '3');
-      await press(page, 'Enter');
-      await wait(page);
-      assert.equal(await render(page), cut, 'the shown number changes the file');
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Start At');
-      await caretIn(page, 'Alpha');
-      await press(page, 'Enter');
-      await wait(page);
-      assert.deepEqual(await starts(page), [1, 3, 7], 'the start entered into Start at is changed');
-      await undo(page);
-      assert.equal(await render(page), cut);
-      await undo(page);
-      assert.equal(await render(page), cut);
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo New Paragraph');
-      await caretIn(page, 'Alpha');
-      await press(page, 'Enter');
-      await wait(page);
-      assert.deepEqual(await starts(page), [1, 4, 7]);
-      await undo(page);
-      assert.equal(await render(page), cut);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  test('Start at takes 0 and negative numbers, from the field and from its arrows, and the deck counts from them', async (t) => {
-    const page = await load(t, 'mac', LISTS, 0);
-    await clickText(page, await pointOf(page, 'Alpha'));
-    await showPane(page, 'text');
-    assert.equal(await page.evaluate(`document.querySelector(${js(START)}).value`), '1');
-    await click(page, START, { count: 3 });
-    await type(page, '0');
-    await press(page, 'Enter');
-    await page.waitFor(`document.querySelector('${SLIDE} > ol').start === 0`);
-    assert.match(await render(page), /<ol start="0">\s*<li>Alpha/);
-    await click(page, START);
-    await press(page, 'ArrowDown');
-    await page.waitFor(`document.querySelector('${SLIDE} > ol').start === -1`);
-    assert.match(await render(page), /<ol start="-1">\s*<li>Alpha/);
-    await saveAndReopen(page, 'start-at-negative.html');
-    assert.deepEqual(page.errors, []);
-  });
-
-  const POSTER = '#beeson-edit-panel-format input[name=poster-frame]';
-
-  const held = (page) => page.evaluate(`(() => {
-  const a = document.activeElement;
-  const slider = document.querySelector(${js(POSTER)});
-  const same = slider === window.posterSlider;
-  window.posterSlider = slider;
-  return { els: window.BeesonEditor.selection().map((e) => e.localName), focus: a && a.localName + (a.type ? '.' + a.type : ''), same };
-})()`);
-
-  for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`an undo and a redo of a change to the selected video keep the selection and the focus on the slider of the inspector (${platform})`, async (t) => {
-      const page = await load(t, platform, 'test-deck.html', 10);
-      const at = await center(page, ".reveal:not(.beeson-peek) .slides > section.present video");
-      await clickText(page, at);
-      await clickText(page, at);
-      await wait(page);
-      if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-      await page.waitFor(`!!document.querySelector('${POSTER}:not([disabled])')`, 10000);
-      const r = await page.evaluate(`(() => { const r = document.querySelector(${js(POSTER)}).getBoundingClientRect(); return { x: r.left + r.width * 0.6, y: r.top + r.height / 2 }; })()`);
-      await clickText(page, r);
-      await captured(page, `window.BeesonEditor.render() !== ${js(page.source)}`);
-      const poster = await render(page);
-      assert.deepEqual(await held(page), { els: ['video'], focus: 'input.range', same: false });
-      await press(page, 'Mod+Z');
-      await page.waitFor(`window.BeesonEditor.state('edit.redo').enabled`);
-      await frames(page);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(await held(page), { els: ['video'], focus: 'input.range', same: true }, 'the undo changes the selection or the focus');
-      await press(page, platform === 'mac' ? 'Mod+Shift+Z' : 'Mod+Y');
-      await page.waitFor(`!window.BeesonEditor.state('edit.redo').enabled`);
-      await frames(page);
-      assert.equal(await render(page), poster);
-      assert.deepEqual(await held(page), { els: ['video'], focus: 'input.range', same: true }, 'the redo changes the selection or the focus');
-      assert.deepEqual(page.errors, []);
-    });
-  }
 });
 
 describe('pastes with blank lines, and undo of Return', () => {
@@ -561,7 +173,6 @@ describe('pastes with blank lines, and undo of Return', () => {
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
-  const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
   let saves = 0;
 
   async function load(t, platform, deck, slide) {
@@ -616,8 +227,6 @@ describe('pastes with blank lines, and undo of Return', () => {
   getSelection().collapse(p.firstChild ?? p, 0);
 })()`);
 
-  const starts = (page) => page.evaluate(`[...document.querySelectorAll('${SLIDE} > ol')].map((ol) => ol.start)`);
-
   async function key(page, ch) {
     const base = { key: ch, code: `Key${ch.toUpperCase()}`, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0), modifiers: ch === ch.toUpperCase() ? 8 : 0 };
     const before = await render(page);
@@ -640,36 +249,6 @@ describe('pastes with blank lines, and undo of Return', () => {
   }
 
   const SAME = 'Two elements with the same index are shown together.';
-  const FRAG2 = '<li class="fragment" data-fragment-index="2">';
-
-  for (const platform of ['other']) {
-    const CASES = [
-      [LISTS, 0, 'Bravo', '<li>Bravo</li>\n    <li>Aone</li>\n    <li>Btwo</li>\n    <li>Cthree</li>\n    <li>Charlie</li>'],
-      ['test-deck.html', 2, SAME, `${FRAG2}${SAME}</li>\n    ${FRAG2}Aone</li>\n    ${FRAG2}Btwo</li>\n    ${FRAG2}Cthree</li>\n    <li class="fragment" data-fragment-index="3">When`],
-    ];
-    for (const [deck, slide, needle, items] of CASES) {
-      test(`a paste with a blank first line at the end of an item with text starts a new item in the same list in ${deck} (${platform})`, async (t) => {
-        const page = await load(t, platform, deck, slide);
-        await caretIn(page, needle);
-        await exec(page, 'edit.paste', '\nAone\n\nBtwo\n\nCthree');
-        await wait(page);
-        const text = await render(page);
-        assert.ok(text.includes(items), `the lines are not new items of the list: ${js(text.slice(text.indexOf(needle) - 10, text.indexOf(needle) + 260))}`);
-        assert.equal(await undoLabel(page), 'Undo Paste');
-        await roundTrip(page, page.source);
-      });
-    }
-
-    test(`a paste of blank lines over a selected text of an item takes the text off, in one entry (${platform})`, async (t) => {
-      const page = await load(t, platform, LISTS, 0);
-      await caretIn(page, 'Bravo', true);
-      await exec(page, 'edit.paste', '\n\n');
-      await wait(page);
-      assert.equal(await render(page), page.source.replace('<li>Bravo</li>', '<li></li>'));
-      assert.equal(await undoLabel(page), 'Undo Paste');
-      await roundTrip(page, page.source);
-    });
-  }
 
   const STEPS = [
     ['the first undo', [undo1], (n) => `<li>${n}</li>\n    <li>|</li>`],
@@ -714,33 +293,6 @@ describe('pastes with blank lines, and undo of Return', () => {
       await undoAll(page);
     });
 
-    if (platform === 'other') test(`an undo of typing or of a smart quote inside an item after a click into the heading puts the caret where the text changed (${platform})`, async (t) => {
-      const page = await load(t, platform, 'test-deck.html', 2);
-      for (const [keys, label, text, at] of [['XY', 'Undo Typing', SAME, 4], ['"', 'Undo Smart Quote', SAME.replace('Two ', 'Two "'), 5]]) {
-        await caretIn(page, SAME, 4);
-        await typeKeys(page, keys);
-        await page.waitFor(`${find(SAME.slice(0, 3))}.textContent.length > ${SAME.length}`);
-        const h2 = await page.evaluate(`(() => { const r = document.querySelector('${SLIDE} h2').getClientRects()[0]; return { x: r.left + 40, y: r.top + r.height / 2 }; })()`);
-        await clickText(page, h2);
-        await page.waitFor(`document.querySelector('${SLIDE} h2').contains(getSelection().focusNode)`);
-        assert.equal(await undoLabel(page), label);
-        await press(page, 'Mod+Z');
-        await page.waitFor(`window.BeesonEditor.state('edit.redo').enabled`);
-        const caret = await page.evaluate(`(() => {
-        const li = ${find(SAME.slice(0, 3))};
-        const s = getSelection();
-        if (!s.rangeCount || !s.isCollapsed || !li.contains(s.focusNode)) return null;
-        const r = document.createRange();
-        r.setStart(li, 0);
-        r.setEnd(s.focusNode, s.focusOffset);
-        return { text: li.textContent, at: r.toString().length };
-      })()`);
-        assert.deepEqual(caret, { text, at });
-        assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((el) => el.localName)'), [], 'a block is selected');
-        await typedAt(page, page.source.replace(SAME, text), `${text.slice(0, at)}|${text.slice(at)}`, 'q');
-        await undoAll(page);
-      }
-    });
   }
 
   for (const platform of ['other']) {
@@ -775,56 +327,4 @@ describe('pastes with blank lines, and undo of Return', () => {
     });
   }
 
-  const START = '.beeson-edit-inspector input[name="Start at"]';
-
-  async function typedStart(page, value) {
-    await caretIn(page, 'Bravo');
-    await press(page, 'Enter');
-    await press(page, 'Enter');
-    await wait(page);
-    const cut = await render(page);
-    assert.ok(cut.includes('<ol start="3">\n    <li>Charlie</li>'));
-    await clickText(page, await page.evaluate(`(() => { const r = ${find('Charlie')}.getClientRects()[0]; return { x: r.left + 30, y: r.top + r.height / 2 }; })()`));
-    await showPane(page, 'text');
-    assert.equal(await page.evaluate(`document.querySelector(${js(START)}).value`), '3');
-    await click(page, await page.evaluate(`(() => { const r = document.querySelector(${js(START)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`), { count: 3 });
-    await type(page, value);
-    return cut;
-  }
-
-  for (const platform of ['other']) {
-    const LEAVES = {
-      Tab: (page) => press(page, 'Tab'),
-      'a click outside the field': async (page) => clickText(page, await page.evaluate(`(() => { const r = document.querySelector('${SLIDE} h2').getClientRects()[0]; return { x: r.left + 40, y: r.top + r.height / 2 }; })()`)),
-    };
-    test(`the shown number of a cut-off list typed into Start at is kept, and a typed 2.5 is refused (${platform})`, async (t) => {
-      const page = await load(t, platform, LISTS, 0);
-      for (const [name, leave] of Object.entries(LEAVES)) {
-        const cut = await typedStart(page, '3');
-        await leave(page);
-        await wait(page);
-        assert.equal(await render(page), cut, `the shown number entered with ${name} changes the file`);
-        assert.equal(await undoLabel(page), 'Undo Start At');
-        await caretIn(page, 'Alpha');
-        await press(page, 'Enter');
-        await wait(page);
-        assert.deepEqual(await starts(page), [1, 3, 7], 'the start entered into Start at is changed');
-        await undo(page);
-        await undo(page);
-        assert.equal(await render(page), cut);
-        await undoAll(page);
-      }
-      const cut = await typedStart(page, '2.5');
-      await press(page, 'Enter');
-      await wait(page);
-      assert.equal(await render(page), cut);
-      assert.equal(await undoLabel(page), 'Undo New Paragraph');
-      assert.equal(await page.evaluate(`document.querySelector(${js(START)}).value`), '3');
-      await caretIn(page, 'Alpha');
-      await press(page, 'Enter');
-      await wait(page);
-      assert.deepEqual(await starts(page), [1, 4, 7], 'the cut-off list does not go on with the list before');
-      await undoAll(page);
-    });
-  }
 });

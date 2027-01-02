@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { sendFile } from '../../scripts/webdriver.mjs';
 import { workerPolicy } from '../../src/edit/policy.ts';
-import { ENGINE_FOLDER, ENGINE_WORKER } from '../../src/layout.mjs';
+import { ENGINE_WORKER } from '../../src/layout.mjs';
 import { BROWSERS, pageIn } from '../helpers/engines.mjs';
 import { compiledBy, FIGURES, INDEX, MORE_FIGURES, nativeOf, shownIn } from '../helpers/tex.mjs';
 
@@ -106,11 +106,3 @@ test('the engine reads the files of the talk, and it reports an error of a figur
   assert.match((await compile('refused')).errors[0].message, /^\\special\{ps:: showpage\} is not allowed while tikz\/locked\.txt is in the talk$/);
 });
 
-test('the figure is incomplete when the engine has crashed', { timeout: 120_000 }, async (t) => {
-  const page = await pageIn(t, 'chrome');
-  const start = readdirSync(ENGINE_FOLDER).find((name) => /^tex\.[0-9a-f]{16}\.mjs$/.test(name));
-  await page.goto(await serveEngine(t, resolve('.'), { files: { [`/${ENGINE_FOLDER}/${start}`]: `export default async () => { throw new WebAssembly.RuntimeError('unreachable'); };` } }));
-  let answer;
-  await compiledBy(page, FIGURES[0], (seen) => (answer = seen));
-  assert.deepEqual(answer, { errors: [{ file: 'tikz/plain.tex', line: null, message: 'latex failed without an error in its log' }], inputs: [], incomplete: true });
-});

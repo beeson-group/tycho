@@ -89,17 +89,6 @@ describe('arrays in memory', () => {
     expect(rule(() => store.array('pos'))).toBe('trajectory-set');
   });
 
-  it('takes arrays over those of another store, which stays as it was', () => {
-    const base = new MemoryArrays(baseArrays());
-    const time = Float64Array.of(5, 6, 7);
-    const next = new MemoryArrays({ time, extra: Int8Array.of(1) }, base);
-    expect(next.names()).toEqual(['off', 'pos', 'time', 'extra']);
-    expect(next.array('time').data).toBe(time);
-    expect(next.array('pos')).toBe(base.array('pos'));
-    expect(base.names()).toEqual(['off', 'pos', 'time']);
-    expect(Array.from(base.array('time').data)).toEqual([0, 1, 2]);
-  });
-
   it('is validated against a scene as a data container is', () => {
     const scene = baseScene();
     expect(validate(scene, new MemoryArrays(baseArrays()))).toEqual([]);

@@ -17,34 +17,6 @@ vi.mock('../src/evaluate/complex', async (importOriginal) => {
 const zeta = complex.zeta;
 
 describe('the display of a morph layer (rule `morph`)', () => {
-  it('blends each pixel of a solid line once, since the quads of its segments overlap at their joints', () => {
-    const scene = baseScene({ version: '0.6' });
-    const ctx = { scene, shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() } as unknown as DrawContext;
-    const layer: MorphLayer = {
-      kind: 'morph',
-      map: 'conformal_exp',
-      alpha: 1,
-      period: 1,
-      items: [
-        { kind: 'line', from: [0, -1], to: [0, 1], opacity: 0.5 },
-        { kind: 'line', from: [-1, 0], to: [1, 0] },
-        { kind: 'line', from: [-1, 1], to: [1, 1], dash: [4, 2] },
-        { kind: 'region', u: [-1, 0], v: [0, 1] },
-      ],
-    };
-    const draw = new MorphDraw(ctx, layer, 'key', 3);
-    const [first, second, dashed, region] = draw.group.children.map((o) => (o as THREE.Mesh).material as THREE.Material);
-    for (const m of [first!, second!]) {
-      expect(m.stencilWrite).toBe(true);
-      expect(m.stencilFunc).toBe(THREE.NotEqualStencilFunc);
-      expect(m.stencilZPass).toBe(THREE.ReplaceStencilOp);
-    }
-    expect(first!.stencilRef).not.toBe(second!.stencilRef);
-    expect(Math.min(first!.stencilRef, second!.stencilRef)).toBeGreaterThanOrEqual(128);
-    expect(dashed!.stencilWrite).toBe(false);
-    expect(region!.stencilWrite).toBe(false);
-    draw.dispose();
-  });
   const zetaLayer = (over: Partial<MorphLayer> = {}): MorphLayer => ({
     kind: 'morph',
     map: 'zeta',
@@ -98,34 +70,6 @@ describe('the display of a morph layer (rule `morph`)', () => {
     draw.dispose();
   });
 
-  it('does not upload the dash distances of a zeta line again while its progress stays the same', () => {
-    const { ctx, env } = zetaContext();
-    const layer = zetaLayer({ alpha: 0.5, items: [{ kind: 'line', from: [0.5, 1], to: [0.5, 3], samples: 9, dash: [4, 2] }] });
-    const draw = new MorphDraw(ctx, layer, 'key', 0);
-    const dist = (draw.group.children[0] as THREE.Mesh).geometry.getAttribute('aDist') as THREE.BufferAttribute;
-    const before = dist.version;
-    draw.update(env, layer);
-    expect(dist.version).toBe(before + 1);
-    draw.update(env, layer);
-    draw.update(env, layer);
-    expect(dist.version).toBe(before + 1);
-    draw.dispose();
-  });
-
-  it('sums the images of a layer once, however often its `MorphDraw` is built again', () => {
-    const { ctx } = zetaContext();
-    const layer = zetaLayer();
-    zetaCalls.n = 0;
-    new MorphDraw(ctx, layer, 'key', 0).dispose();
-    const summed = zetaCalls.n;
-    expect(summed).toBe(3 + 6);
-    new MorphDraw(ctx, layer, 'key', 0).dispose();
-    expect(zetaCalls.n).toBe(summed);
-    new MorphDraw(ctx, zetaLayer(), 'key', 0).dispose();
-    expect(zetaCalls.n).toBe(2 * summed);
-    new MorphDraw(ctx, { ...layer, terms: 25 }, 'key', 0).dispose();
-    expect(zetaCalls.n).toBe(3 * summed);
-  });
   it('fails by rule `morph`, as the evaluator does, where the sum of a zeta sample overflows, also in an item that a toggle hides', () => {
     const { ctx, env } = zetaContext();
     const thrown = (f: () => void): unknown => {

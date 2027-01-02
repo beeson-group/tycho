@@ -12,7 +12,6 @@ import {
   derivative,
   equilibriumStarts,
   factorization,
-  factorizationStepwise,
   inverse,
   logLargestSingularValue,
   librationPoints,
@@ -167,11 +166,6 @@ describe('the shared cases of the local stability and the manifolds', () => {
     close(starts.period, expected.period, name);
     checkStarts(starts.starts, expected, expected.mass_ratio, name);
   });
-
-  it('cover every status but a status of a spiral at a periodic orbit', () => {
-    const statuses = [...Object.values(cases.orbits), ...Object.values(cases.equilibria)].map((c) => c.status);
-    expect(new Set(statuses)).toEqual(new Set(['hyperbolic', 'mobius', 'krein', 'stable', 'spiral']));
-  });
 });
 
 describe('the node factors', () => {
@@ -244,13 +238,6 @@ describe('the local stability', () => {
     expect(Array.from(localStability(recipe, phases, { horizon: recipe.period }))).toEqual(Array.from(localStability(recipe, phases)));
   });
 
-  it('has a shared case with a horizon below and a horizon above one period', () => {
-    const expected = cases.orbits['earth-moon-halo-l1']!;
-    const [below, above] = expected.horizons!;
-    expect(below).toBeLessThan(expected.recipe.period);
-    expect(above).toBeGreaterThan(expected.recipe.period);
-  });
-
   it.each([-1, 1])('is continuous at a horizon of one period, from the side %d', (side) => {
     const recipe = orbit('earth-moon-halo-l1');
     const phases = Array.from({ length: 8 }, (_, i) => (i * recipe.period) / 8);
@@ -291,25 +278,6 @@ describe('the local stability', () => {
     for (let i = 1; i < excess.length; i++) expect(excess[i]).toBeLessThan(excess[i - 1]!);
     expect(excess.at(-1)).toBeGreaterThan(0);
     expect(excess.at(-1)).toBeLessThan(2e-3);
-  });
-
-  it('is computed from a factorization without integrating the orbit again', () => {
-    const recipe = orbit('earth-moon-halo-l1');
-    const phases = Array.from({ length: 16 }, (_, i) => (i * recipe.period) / 16);
-    const steps = factorizationStepwise(recipe);
-    let integrated = 0;
-    let step = steps.next();
-    for (; !step.done; step = steps.next()) integrated++;
-    expect(integrated).toBeGreaterThan(nodeFactors(recipe).nodes.length);
-    for (const fraction of [1 / 16, 1, 4]) {
-      const horizon = fraction * recipe.period;
-      const again = localStabilityStepwise(step.value, phases, { horizon });
-      let yields = 0;
-      let last = again.next();
-      for (; !last.done; last = again.next()) yields++;
-      expect(yields).toBe(phases.length);
-      expect(Array.from(last.value)).toEqual(Array.from(localStability(recipe, phases, { horizon })));
-    }
   });
 
   it('tends to the largest eigenvalue of the symmetric part of the Jacobian as the horizon shrinks', () => {

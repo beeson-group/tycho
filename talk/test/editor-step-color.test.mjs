@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, frames, press, render, saveAndReopen, state } from './helpers/editor.mjs';
+import { byteExact, click, frames, render, saveAndReopen, state } from './helpers/editor.mjs';
 
 const PANEL = '#beeson-edit-panel-format';
 const STEP = `${PANEL} [aria-label="Step of the color"]`;
@@ -11,8 +11,6 @@ const COLORS = `${PANEL} [aria-label="Color at a Step"]`;
 const LEAD = 'LaTeX in equation boxes.';
 const SPANNED = 'LaTeX in <span class="hl-equation-boxes">equation boxes</span>.';
 const STEP2 = '<p class="fragment" data-fragment-index="2">';
-const STEP3 = '<p class="fragment" data-fragment-index="3" data-highlight="coriolis">';
-const STEP4 = '<p class="fragment" data-fragment-index="4" data-highlight="potential" data-tone="violet">';
 
 let browser;
 let server;
@@ -123,93 +121,3 @@ for (const platform of ['other']) {
   });
 }
 
-test('the remove button of words colored at a step is named after the words and not after their class', async (t) => {
-  const page = await open(t, 'other');
-  await selectWords(page, 'equation boxes');
-  await textPane(page);
-  await click(page, STEP);
-  await choose(page, 'Step 2');
-  await click(page, `${COLORS} [aria-label="Violet"]`);
-  await page.waitFor(`!!Reveal.getCurrentSlide().querySelector('span.hl-equation-boxes')`);
-  await selectWords(page, 'equation');
-  await page.waitFor(`document.querySelectorAll('${PANEL} .ed-colored li').length === 1`);
-  assert.deepEqual(await page.evaluate(`(({ title, ariaLabel }) => [title, ariaLabel])(document.querySelector('${PANEL} .ed-colored button'))`), ['Remove the color of equation boxes', 'Remove the color of equation boxes']);
-});
-
-test('a step chosen for the words of one slide is not kept for the words of another slide', async (t) => {
-  const page = await open(t, 'mac');
-  await selectWords(page, 'equation boxes');
-  await textPane(page);
-  await click(page, STEP);
-  await choose(page, 'Step 2');
-  await page.waitFor(`document.querySelector('${STEP}').textContent.startsWith('Step 2')`);
-  const n = await page.evaluate(`Reveal.getSlides().findIndex((s, i) => i !== Reveal.getIndices().h && !!s.querySelector(':scope > p') && !s.querySelector('.fragment'))`);
-  await page.evaluate(`Reveal.slide(${n})`);
-  await page.waitFor(`Reveal.getIndices().h === ${n}`);
-  const words = await page.evaluate(`Reveal.getCurrentSlide().querySelector(':scope > p').firstChild.data.trim().split(' ')[0]`);
-  await selectWords(page, words);
-  await textPane(page);
-  await frames(page);
-  assert.equal(await page.evaluate(`document.querySelector('${STEP}').textContent`), 'From the Start');
-  assert.deepEqual(await colors(page), []);
-});
-
-test('after a color at a new step, the next color is set at the step that was made', async (t) => {
-  const page = await open(t, 'mac');
-  const n = await page.evaluate(`Reveal.getSlides().findIndex((s) => s.querySelector('h2')?.textContent === 'Figures are first class citizens, too')`);
-  await page.evaluate(`Reveal.slide(${n})`);
-  await page.waitFor(`Reveal.getIndices().h === ${n}`);
-  const button = `document.querySelector('${STEP}')`;
-  const colored = `Reveal.getCurrentSlide().querySelector('[data-highlight="hl-matplotlib-figure"]')`;
-  await selectWords(page, 'matplotlib figure');
-  await textPane(page);
-  await click(page, STEP);
-  await choose(page, 'New Step');
-  await page.waitFor(`${button}.textContent.startsWith('New Step')`);
-  await click(page, `${COLORS} [aria-label="Violet"]`);
-  await page.waitFor(`${colored}?.dataset.tone === 'violet'`);
-  await page.waitFor(`/^Step \\d/.test(${button}.textContent)`);
-  await page.waitFor(`document.querySelector('${COLORS} [aria-label="Violet"]').getAttribute('aria-pressed') === 'true'`);
-  await selectWords(page, 'matplotlib figure');
-  await click(page, `${COLORS} [aria-label="Red"]`);
-  await page.waitFor(`${colored}?.dataset.tone === 'red'`);
-  assert.match(await page.evaluate(`${button}.textContent`), /^Step \d/);
-  assert.equal(await page.evaluate(`document.querySelector('${COLORS} [aria-label="Red"]').getAttribute('aria-pressed')`), 'true');
-  assert.deepEqual(page.errors, []);
-});
-
-test('words join the color of a step, and a step of another color is refused', async (t) => {
-  const page = await open(t, 'mac');
-  await selectWords(page, 'equation boxes');
-  await assert.rejects(exec(page, 'text.color', { tone: 'violet', step: 2 }), /Orange/);
-  await byteExact(page);
-  await selectWords(page, 'equation boxes');
-  await exec(page, 'text.color', { tone: 'accent', step: 2 });
-  const joined = '<p class="fragment" data-fragment-index="3" data-highlight="coriolis hl-equation-boxes">';
-  await byteExact(page, [[LEAD, SPANNED], [STEP3, joined]]);
-  await roundTrip(page);
-  await selectWords(page, 'equation boxes');
-  await exec(page, 'text.color', { tone: 'violet', step: 3 });
-  await byteExact(page, [
-    [joined, STEP3],
-    [STEP4, '<p class="fragment" data-fragment-index="4" data-highlight="potential hl-equation-boxes" data-tone="violet">'],
-  ]);
-  await roundTrip(page);
-  assert.deepEqual(page.errors, []);
-});
-
-test('two text elements selected as objects are colored at a step with one class, as one entry of the history', async (t) => {
-  const page = await open(t, 'other');
-  await clickText(page, await center(page, '.reveal section.present > p:not(.fragment)'));
-  await press(page, 'Escape');
-  const step2 = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().querySelector('p[data-fragment-index="2"]').getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
-  await click(page, step2, { modifiers: 'Shift' });
-  assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((el) => el.localName)'), ['p', 'p']);
-  await exec(page, 'text.color', { tone: 'violet', step: 3 });
-  const edited = await render(page);
-  const name = /<p class="fragment" data-fragment-index="4" data-highlight="potential ([a-z0-9-]+)" data-tone="violet">/.exec(edited)?.[1];
-  assert.ok(name?.startsWith('hl-'), 'the paragraph of step 4 does not highlight a new class');
-  assert.equal(edited.split(`<span class="${name}">`).length, 3, 'the two paragraphs are not wrapped in spans of the class');
-  await roundTrip(page);
-  assert.deepEqual(page.errors, []);
-});

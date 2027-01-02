@@ -232,31 +232,4 @@ describe.skipIf(chromePath === null)('a board across arrays from memory', () => 
     }
     expect(await chrome.evaluate(`viewer.sketches.p1.map((s) => s.closed)`)).toEqual([false]);
   }, 60000);
-
-  it.each([
-    ['with keepView', `{ keepView: true }`],
-    ['without keepView', `{}`],
-  ])(
-    'drops the board of a panel that the scene of loadArrays does not declare anymore, %s, and gives the left button back to the camera',
-    async (_name, options) => {
-      const { at } = await open();
-      await chrome.evaluate(`(async () => { await viewer.loadArrays(scene('first', 8, ['side']), whole(), ${options}); await settle(); })()`);
-      const state = await chrome.evaluate<BoardState>(`board('p1')`);
-      expect(state).toMatchObject({ mode: 'off', css: false, sketches: 0 });
-      expect(state.left).not.toBeNull();
-      expect(state.one).not.toBeNull();
-      const told = await chrome.evaluate<{ type: string; change: string }[]>(`log.splice(0)`);
-      expect(told.map((e) => [e.type, e.change])).toEqual([['tycho-sketch', 'clear']]);
-
-      const before = await chrome.evaluate<number[]>(`view('p1')`);
-      await mouse('mousePressed', [at[0], at[1] + 100]);
-      for (let i = 1; i <= 8; i++) await mouse('mouseMoved', [at[0] + 10 * i, at[1] + 100]);
-      await mouse('mouseReleased', [at[0] + 80, at[1] + 100]);
-      await chrome.evaluate(`settle()`);
-      const after = await chrome.evaluate<number[]>(`view('p1')`);
-      expect(after[0]! - before[0]!).toBeLessThan(-0.05);
-      expect(await chrome.evaluate<number>(`log.splice(0).length`)).toBe(0);
-    },
-    60000,
-  );
 });

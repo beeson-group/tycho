@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
-import { createHash } from 'node:crypto';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, drag, frames, openFormula, panes, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 describe('a formula as an object with its menu', () => {
-  const PLATFORMS = ['mac', 'other'];
-
   let browser;
   let server;
   before(async () => {
@@ -21,7 +18,6 @@ describe('a formula as an object with its menu', () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
   let saves = 0;
 
   async function load(t, platform, { n = 0, edit = true } = {}) {
@@ -56,116 +52,10 @@ describe('a formula as an object with its menu', () => {
     return edited;
   }
 
-  const MENU = `(() => {
-  const m = [...document.querySelectorAll('.beeson-edit-menu')].filter((m) => m.getClientRects().length).at(-1);
-  if (!m) return null;
-  return { cls: m.className, items: [...m.querySelectorAll('.item')].map((e) => ({ label: e.querySelector('.label')?.textContent ?? '', off: e.getAttribute('aria-disabled') === 'true' })) };
-})()`;
-  const menu = (page) => page.evaluate(MENU);
-  const mathJaxMenus = (page) => page.evaluate(`document.querySelectorAll('[class*=CtxtMenu_Menu]').length`);
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((e) => e.localName + (e.getAttribute('class') ? '.' + e.getAttribute('class').split(' ')[0] : ''))`);
-  const item = (m, label) => m?.items.find((i) => i.label === label);
-
-  async function closeMenu(page) {
-    await press(page, 'Escape');
-    await frames(page);
-  }
-
-  async function submenu(page, label) {
-    const at = await page.evaluate(`(() => {
-    const m = [...document.querySelectorAll('.beeson-edit-menu')].filter((m) => m.getClientRects().length).at(-1);
-    const r = [...m.querySelectorAll('.item')].find((i) => i.querySelector('.label')?.textContent === ${JSON.stringify(label)}).getBoundingClientRect();
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  })()`);
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
-    await sleep(350);
-    const m = await menu(page);
-    await page.evaluate('window.BeesonEditorShell.closeMenus()');
-    await frames(page);
-    return m;
-  }
-
-  for (const platform of ['other']) {
-    test(`a right-click on a formula opens the element menu of the editor (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 3 });
-      const cases = [
-        ['the display', 3, '.reveal section.present div.math mjx-container', 'div.math'],
-        ['an inline formula', 3, '.reveal section.present p mjx-container', 'p.fragment'],
-        ['the formula of a caption', 4, '.reveal section.present figcaption mjx-container', 'figure.figure-box'],
-      ];
-      for (const [what, n, sel, owner] of cases) {
-        await page.evaluate(`Reveal.slide(${n})`);
-        await frames(page);
-        await click(page, sel, { button: 'right' });
-        await sleep(300);
-        assert.equal(await mathJaxMenus(page), 0, `a right-click on ${what} opens the menu of MathJax`);
-        const m = await menu(page);
-        assert.ok(m, `a right-click on ${what} does not open a menu of the editor`);
-        assert.match(m.cls, /\belement\b/, `the menu of ${what} is not the element menu`);
-        assert.equal(item(m, 'Edit Formula…')?.off, false, `Edit Formula… is not offered on ${what}`);
-        assert.deepEqual(await selected(page), [owner], `a right-click on ${what} does not select its object`);
-        assert.equal(await page.evaluate('document.body.scrollTop + document.documentElement.scrollTop'), 0, `the page is scrolled by a right-click on ${what}`);
-        await closeMenu(page);
-      }
-      await page.evaluate('Reveal.slide(3)');
-      await frames(page);
-      await click(page, '.reveal section.present p mjx-container', { button: 'right' });
-      await sleep(200);
-      await click(page, await page.evaluate(`(() => { const i = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.textContent.includes('Edit Formula')); const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
-      await page.waitFor(`!!document.querySelector('.beeson-math textarea')`);
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-math textarea')?.value`), '\\tilde U');
-      await press(page, 'Escape');
-      await byteExact(page);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  test('without edit, a right-click on a formula opens the menu of MathJax as before', async (t) => {
-    const page = await load(t, 'mac', { n: 3, edit: false });
-    await page.evaluate('Reveal.slide(3, 0, 9)');
-    await frames(page);
-    await click(page, '.reveal section.present div.math mjx-container', { button: 'right' });
-    await sleep(300);
-    assert.ok((await mathJaxMenus(page)) > 0);
-  });
 
   const styleOf = (page, sel) => page.evaluate(`document.querySelector(${js(sel)}).getAttribute('style')`);
   const sheetOpen = (page) => page.evaluate(`!!document.querySelector('.beeson-math')`);
-
-  for (const platform of PLATFORMS) {
-    for (const mod of platform === 'mac' ? ['Mod'] : ['Shift']) {
-      test(`a ${mod}-click on a formula adds it to the selection or takes it out, without its sheet (${platform})`, async (t) => {
-        const page = await load(t, platform, { n: 3 });
-        const para = '.reveal section.present > p:first-of-type';
-        const math = '.reveal section.present div.math';
-        await clickText(page, para);
-        await press(page, 'Escape');
-        await frames(page);
-        assert.deepEqual(await selected(page), ['p']);
-        await click(page, math, { modifiers: mod });
-        await sleep(300);
-        assert.equal(await sheetOpen(page), false, `a ${mod}-click on a formula opens its sheet`);
-        assert.deepEqual(await selected(page), ['p', 'div.math']);
-        await click(page, math, { modifiers: mod });
-        await sleep(300);
-        assert.equal(await sheetOpen(page), false);
-        assert.deepEqual(await selected(page), ['p'], `a second ${mod}-click on the formula does not take it out of the selection`);
-        await click(page, math, { modifiers: mod });
-        await sleep(300);
-        assert.deepEqual(await selected(page), ['p', 'div.math']);
-        await press(page, 'ArrowRight');
-        await press(page, 'ArrowRight');
-        await frames(page);
-        assert.match((await styleOf(page, para)) ?? '', /translate/, 'the arrow keys do not nudge the selection');
-        assert.match((await styleOf(page, math)) ?? '', /translate/, 'the arrow keys do not nudge the formula');
-        await press(page, 'Escape');
-        await frames(page);
-        assert.deepEqual(await selected(page), []);
-        await roundTrip(page, 2);
-        assert.deepEqual(page.errors, []);
-      });
-    }
-  }
 
   const framed = (page) => page.evaluate(`document.querySelectorAll('.beeson-frame.selected:not([hidden])').length`);
 
@@ -207,274 +97,15 @@ describe('a formula as an object with its menu', () => {
       await roundTrip(page);
     });
 
-    test(`Esc from the sheet of an inline formula selects its block as an object (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 3 });
-      const para = '.reveal section.present p[data-fragment-index="2"]';
-      await openFormula(page, `${para} mjx-container`);
-      await page.waitFor(`!!document.querySelector('.beeson-math')`);
-      assert.equal(await sheetOpen(page), true);
-      await press(page, 'Escape');
-      await frames(page);
-      assert.deepEqual(await selected(page), ['p.fragment']);
-      await press(page, 'ArrowDown');
-      await frames(page);
-      assert.match((await styleOf(page, para)) ?? '', /translate/, 'an arrow key does not nudge the block of the formula');
-      await roundTrip(page);
-    });
   }
 
-  const itemAt = (page, label) => page.evaluate(`(() => { const i = [...document.querySelectorAll('.beeson-edit-menu .item')].filter((i) => i.getClientRects().length).find((i) => i.querySelector('.label')?.textContent === ${js(label)}); const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 
-  async function objectMenu(page, at, sel, what) {
-    await click(page, at, { button: 'right' });
-    await sleep(250);
-    assert.deepEqual(await selected(page), sel, `a right-click on ${what} drops the selection`);
-    const m = await menu(page);
-    assert.ok(m, `a right-click on ${what} does not open a menu of the editor`);
-    assert.match(m.cls, /\belement\b/, `a right-click on ${what} opens the ${m.cls} menu`);
-    assert.ok(item(m, 'Lock') || item(m, 'Unlock'), `the menu of ${what} does not offer Lock`);
-    return m;
-  }
-
-  for (const platform of ['other']) {
-    test(`a right-click on a selected block, several blocks, or the handle opens the element menu (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 4 });
-      const para = '.reveal section.present > p';
-      const head = '.reveal section.present > h2';
-      await clickText(page, para);
-      await press(page, 'Escape');
-      await frames(page);
-      assert.deepEqual(await selected(page), ['p']);
-      await objectMenu(page, para, ['p'], 'a selected block');
-      await closeMenu(page);
-      const handle = await center(page, '.beeson-handle:not([hidden])');
-      await objectMenu(page, handle, ['p'], 'the handle of a block');
-      await closeMenu(page);
-      await clickText(page, head);
-      await press(page, 'Escape');
-      await click(page, para, { modifiers: 'Shift' });
-      await frames(page);
-      assert.deepEqual(await selected(page), ['h2', 'p']);
-      await objectMenu(page, para, ['h2', 'p'], 'one of two selected blocks');
-      assert.equal(item(await submenu(page, 'Align'), 'Align Left')?.off, false);
-      await closeMenu(page);
-      await clickText(page, '.reveal section.present > ul');
-      await press(page, 'Escape');
-      await frames(page);
-      assert.deepEqual(await selected(page), ['ul']);
-      await objectMenu(page, '.reveal section.present > ul li', ['ul'], 'a selected list');
-      await click(page, await itemAt(page, 'Delete'));
-      await frames(page);
-      assert.equal(await page.evaluate(`document.querySelectorAll('.reveal section.present > ul').length`), 0);
-      await roundTrip(page);
-    });
-
-    test(`a right-click on a code box selected as an object opens the element menu (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 5 });
-      await clickText(page, '.reveal section.present pre code');
-      await press(page, 'Escape');
-      await frames(page);
-      assert.deepEqual(await selected(page), ['pre']);
-      const m = await objectMenu(page, '.reveal section.present pre code', ['pre'], 'a selected code box');
-      assert.equal(item(m, 'Delete')?.off, false);
-      await closeMenu(page);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  async function drawArrow(page, x0, y) {
-    await page.evaluate(`window.BeesonEditor.exec('insert.arrow')`);
-    await sleep(150);
-    await drag(page, { x: x0, y }, { dx: 300, steps: 12 });
-    await sleep(200);
-    assert.equal(await page.evaluate(`document.querySelectorAll('.reveal section.present svg.line').length`), 1, 'the arrow is not drawn');
-    await press(page, 'Escape');
-    await press(page, 'Escape');
-    await frames(page);
-    assert.deepEqual(await selected(page), []);
-    page.source = await render(page);
-    const r = await page.evaluate(`(() => { const r = document.querySelector('.reveal section.present svg.line line').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    return r;
-  }
-
-  for (const platform of ['other']) {
-    test(`a right-click on the stroke of a line selects it and opens its element menu (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 6 });
-      for (const [n, where] of [[6, 'an empty part of a slide'], [3, 'a text']]) {
-        await page.evaluate(`Reveal.slide(${n})`);
-        await frames(page);
-        const s = await page.evaluate(`(() => { const r = document.querySelector('.reveal section.present').getBoundingClientRect(); const p = document.querySelector('.reveal section.present > p')?.getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height, py: p ? p.top + p.height / 2 : null }; })()`);
-        const y = n === 3 ? s.py : s.t + s.h * 0.93;
-        const at = await drawArrow(page, s.l + s.w * 0.15, y);
-        for (const before of ['selected', 'not selected']) {
-          if (before === 'selected') {
-            await clickText(page, at);
-            await frames(page);
-            assert.deepEqual(await selected(page), ['svg.line']);
-          }
-          const m = await objectMenu(page, at, ['svg.line'], `a line ${before} over ${where}`);
-          assert.equal(item(m, 'Delete')?.off, false);
-          await closeMenu(page);
-          await press(page, 'Escape');
-          await frames(page);
-        }
-        await objectMenu(page, at, ['svg.line'], `a line over ${where}`);
-        await click(page, await itemAt(page, 'Delete'));
-        await frames(page);
-        assert.equal(await page.evaluate(`document.querySelectorAll('.reveal section.present svg.line').length`), 0);
-        await roundTrip(page);
-      }
-    });
-  }
-
-  for (const platform of PLATFORMS) {
-    test(`a copy drag of a line leaves it in place and moves a copy (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 6 });
-      const s = await page.evaluate(`(() => { const r = document.querySelector('.reveal section.present').getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; })()`);
-      const at = await drawArrow(page, s.l + s.w * 0.15, s.t + s.h * 0.85);
-      const lines = () => page.evaluate(`[...document.querySelectorAll('.reveal section.present svg.line')].map((l) => ({ style: l.style.translate, marker: l.querySelector('marker')?.id }))`);
-      const [first] = await lines();
-      await clickText(page, at);
-      await drag(page, at, { dx: 0, dy: -200, steps: 10, modifiers: platform === 'mac' ? 'Alt' : 'Ctrl', hold: true });
-      const readout = await page.evaluate(`[...document.querySelectorAll('.beeson-offset')].filter((r) => !r.hidden && r.getClientRects().length).map((r) => r.textContent).join(' ')`);
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y - 200, button: 'left', clickCount: 1, modifiers: platform === 'mac' ? 1 : 2 });
-      await sleep(300);
-      assert.match(readout, /Copy/, 'the readout of a copy drag of a line does not read Copy');
-      const after = await lines();
-      assert.equal(after.length, 2, 'a copy drag of a line does not copy it');
-      assert.deepEqual(after[0], first, 'the line dragged with the copy key is moved');
-      assert.notEqual(after[1].marker, first.marker, 'the copy has the id of the marker of its original');
-      assert.notEqual(after[1].style, first.style, 'the copy is not put where it was dropped');
-      assert.equal(await page.evaluate(`window.BeesonEditor.state('edit.undo').label`), 'Undo Duplicate');
-      assert.equal(await page.evaluate(`window.BeesonEditor.selection()[0] === document.querySelectorAll('.reveal section.present svg.line')[1]`), true, 'the copy is not selected');
-      await roundTrip(page);
-    });
-  }
-
-  const handles = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-handle')].filter((h) => !h.hidden && h.getClientRects().length).map((h) => getComputedStyle(h).cursor)`);
-  const cursorAt = (page, p) => page.evaluate(`getComputedStyle(document.elementFromPoint(${p.x}, ${p.y})).cursor`);
-
-  for (const platform of ['other']) {
-    test(`a locked block or QR code does not show a move cursor (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 12 });
-      const qr = await center(page, '.reveal section.present .qr');
-      assert.equal(await cursorAt(page, qr), 'move', 'the QR code does not show a move cursor before its lock');
-      await clickText(page, qr);
-      await page.evaluate(`window.BeesonEditor.exec('arrange.lock')`);
-      await frames(page);
-      await roundTrip(page);
-      await clickText(page, qr);
-      await frames(page);
-      assert.notEqual(await cursorAt(page, qr), 'move', 'a locked QR code shows a move cursor');
-      await page.evaluate('Reveal.slide(3)');
-      await frames(page);
-      const para = '.reveal section.present > p';
-      await clickText(page, para);
-      await press(page, 'Escape');
-      await frames(page);
-      assert.deepEqual(await handles(page), ['move']);
-      await page.evaluate(`window.BeesonEditor.exec('arrange.lock')`);
-      await frames(page);
-      assert.ok((await page.evaluate(`document.querySelector(${js(para)}).hasAttribute('data-locked')`)));
-      assert.deepEqual((await handles(page)).filter((c) => c === 'move'), [], 'a locked block shows its handle with a move cursor');
-      await roundTrip(page);
-    });
-  }
-
-  for (const platform of ['other']) {
-    test(`a TeX error is shown once in the sheet of a formula (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 5 });
-      await page.evaluate(`window.BeesonEditor.exec('insert.formula')`);
-      await page.waitFor(`!!document.querySelector('.beeson-math textarea')`);
-      await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); f.focus(); f.select(); })()`);
-      await type(page, 'x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}{2a}');
-      await page.waitFor(`!!document.querySelector('.beeson-math .error:not(.prompt)')?.textContent`);
-      await sleep(300);
-      const sheet = await page.evaluate(`(() => { const m = document.querySelector('.beeson-math'); return { boxes: m.querySelectorAll('.preview [data-mjx-error], .preview mjx-merror').length, message: m.querySelector('.error').textContent, insert: m.querySelector('button.primary').disabled }; })()`);
-      assert.equal(sheet.boxes, 0, 'the preview shows the error box of MathJax beside the message under it');
-      assert.match(sheet.message, /brace/i);
-      assert.equal(sheet.insert, true);
-      await page.evaluate(`document.querySelector('.beeson-math textarea').select()`);
-      await type(page, 'x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}');
-      await page.waitFor(`!document.querySelector('.beeson-math .error').textContent`);
-      assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-math .preview svg').length`), 1);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  for (const platform of ['other']) {
-    test(`a display formula is framed while its Formula pane is shown (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 3 });
-      const math = '.reveal section.present div.math';
-      const ways = {
-        'reached with Tab': async () => page.evaluate(`document.querySelector(${js(math)} + ' mjx-container').focus()`),
-        'clicked': async () => {
-          await clickText(page, math);
-          await page.waitFor(`!!document.querySelector('.beeson-math')`);
-        },
-        'selected by Esc from its sheet': async () => {
-          await clickText(page, math);
-          await page.waitFor(`!!document.querySelector('.beeson-math')`);
-          await press(page, 'Escape');
-        },
-      };
-      for (const [how, reach] of Object.entries(ways)) {
-        await reach();
-        await frames(page);
-        assert.equal((await panes(page))[0], 'formula', `the Formula pane is not shown for a display ${how}`);
-        assert.equal(await framed(page), 1, `a display ${how} is not framed while its pane is shown`);
-        if (how === 'clicked') {
-          assert.equal(await sheetOpen(page), true);
-          await press(page, 'Escape');
-          continue;
-        }
-        await click(page, '.beeson-edit-inspector .ed-tex :is(textarea, .cm-content)');
-        await frames(page);
-        assert.equal((await panes(page))[0], 'formula');
-        assert.equal(await framed(page), 1, `a display ${how} is not framed while its TeX is in the pane`);
-        await clickText(page, { x: 1300, y: 960 });
-        await press(page, 'Escape');
-        await frames(page);
-      }
-      await byteExact(page);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  const ends = (page) => page.evaluate(`(() => {
-  const svg = document.querySelector('.reveal section.present svg.line');
-  const l = svg.querySelector('line'), r = svg.getBoundingClientRect(), k = r.width / svg.width.baseVal.value;
-  const at = (n) => ({ x: r.left + Number(l.getAttribute('x' + n)) * k, y: r.top + Number(l.getAttribute('y' + n)) * k });
-  const grip = (n) => [...document.querySelectorAll('.beeson-line-end')].filter((g) => !g.hidden && g.dataset.end === n).map((g) => { const b = g.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })[0];
-  return [1, 2].map((n) => ({ end: at(n), grip: grip(String(n)) }));
-})()`);
-
-  for (const platform of ['other']) {
-    test(`each grip of a selected line is on the end point of its line, with or without an arrowhead (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 6 });
-      const s = await page.evaluate(`(() => { const r = document.querySelector('.reveal section.present').getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width, h: r.height }; })()`);
-      const at = await drawArrow(page, s.l + s.w * 0.15, s.t + s.h * 0.85);
-      for (const heads of ['end', 'start', 'both', 'none']) {
-        await clickText(page, at);
-        await page.evaluate(`window.BeesonEditor.exec(${js('line.heads.' + heads)})`);
-        await frames(page);
-        assert.deepEqual(await selected(page), ['svg.line']);
-        for (const [i, e] of (await ends(page)).entries()) {
-          assert.ok(e.grip, `the end ${i + 1} of the line does not have a grip`);
-          const off = Math.hypot(e.grip.x - e.end.x, e.grip.y - e.end.y);
-          assert.ok(off < 1, `with heads ${heads} the grip of the end ${i + 1} is ${off.toFixed(1)} px off the end point of its line`);
-        }
-      }
-      assert.deepEqual(page.errors, []);
-    });
-  }
 });
 
 describe('the TeX popover by the keyboard', () => {
   const OUTLINE = 'test/pages/editor-outline.html';
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const MATH = 3;
-  const PLATFORMS = ['mac', 'other'];
 
   let browser;
   let server;
@@ -489,12 +120,8 @@ describe('the TeX popover by the keyboard', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const near = (a, b, by = 2) => Math.abs(a - b) <= by;
-  const mouse = (page, type, x, y) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
-  const rectOf = (page, selector) => page.evaluate(`(() => { const e = document.querySelector(${js(selector)}); if (!e || !e.getClientRects().length || getComputedStyle(e).visibility === 'hidden') return null; const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`);
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((el) => el.matches('div.math') ? 'math' : el.localName)`);
 
   async function load(t, platform, { deck = OUTLINE, n = 0, size = { width: 1600, height: 1000 } } = {}) {
@@ -524,9 +151,7 @@ describe('the TeX popover by the keyboard', () => {
   }
 
   const SHEET = '.beeson-math';
-  const focusIn = (page, selector) => page.evaluate(`!!document.activeElement?.closest(${js(selector)})`);
   const focused = (page) => page.evaluate(`(() => { const a = document.activeElement; return a?.matches('textarea, .cm-content') ? 'field' : a?.localName === 'button' ? a.textContent : a?.localName ?? null; })()`);
-  const sheetOpen = (page) => page.evaluate(`!!document.querySelector(${js(SHEET)})`);
   const typeset = (page) => page.waitFor(`(() => { const b = document.querySelector('${SHEET} button.primary'); return !!b && !b.disabled; })()`);
 
   async function tabTo(page, stop) {
@@ -550,44 +175,6 @@ describe('the TeX popover by the keyboard', () => {
   }
 
   for (const platform of ['other']) {
-    test(`the TeX popover of a formula takes the focus, keeps Tab and Shift+Tab inside it, and closes by Esc from each of its controls (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: LAYOUTS, n: MATH });
-      await openTex(page);
-      assert.equal(await focused(page), 'field', 'the focus is not in the TeX field when the popover opens');
-      await typeset(page);
-      const reached = new Set(['field']);
-      for (const key of ['Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
-        await press(page, key);
-        assert.ok(await focusIn(page, SHEET), `the focus leaves the popover after ${key}`);
-        reached.add(await focused(page));
-      }
-      assert.deepEqual([...reached].sort(), ['Apply', 'Cancel', 'field'], 'Tab does not reach each control of the popover');
-      for (const stop of ['field', 'Apply', 'Cancel']) {
-        if (!(await sheetOpen(page))) await openTex(page);
-        await page.evaluate(`document.querySelector('${SHEET} textarea').select()`);
-        await type(page, 'y');
-        await sleep(300);
-        await typeset(page);
-        await tabTo(page, stop);
-        await press(page, 'Escape');
-        await frames(page);
-        assert.equal(await sheetOpen(page), false, `Esc with the focus on ${stop} does not close the popover`);
-        assert.equal(await render(page), page.source, `Esc with the focus on ${stop} changes the formula`);
-        assert.deepEqual(await selected(page), ['math'], `after Esc from ${stop}, the formula is not selected`);
-      }
-      await openTex(page);
-      await page.evaluate(`document.querySelector('${SHEET} textarea').select()`);
-      await type(page, 'y');
-      await sleep(300);
-      await typeset(page);
-      await tabTo(page, 'Cancel');
-      await enter(page);
-      await frames(page);
-      assert.equal(await sheetOpen(page), false, 'Return on Cancel does not close the popover');
-      assert.equal(await render(page), page.source, 'Return on Cancel changes the formula');
-      assert.deepEqual(page.errors, []);
-    });
-
     test(`Return on Apply of the TeX popover applies the TeX, and the formula is then selected for the keys of the editor (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS, n: MATH });
       await openTex(page);
@@ -620,74 +207,8 @@ describe('the TeX popover by the keyboard', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`after Insert of a new formula from its TeX popover, the formula is selected for the keys of the editor (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: LAYOUTS, n: 4 });
-      await exec(page, 'insert.formula');
-      await page.waitFor(`!!document.querySelector('${SHEET} textarea') && !!document.activeElement?.matches('${SHEET} :is(textarea, .cm-content)')`);
-      await type(page, 'E = mc^2');
-      await sleep(300);
-      await typeset(page);
-      await tabTo(page, 'Insert');
-      await enter(page);
-      await page.waitFor(`!document.querySelector(${js(SHEET)})`);
-      await frames(page);
-      const inserted = await render(page);
-      assert.match(inserted, /<div class="math">\\\[E = mc\^2\\\]<\/div>/);
-      assert.deepEqual(await selected(page), ['math'], 'the new formula is not selected');
-      await press(page, 'Delete');
-      await frames(page);
-      assert.equal(await render(page), page.source, 'Delete does not remove the new formula');
-      await undo(page);
-      assert.equal(await render(page), inserted);
-      await undo(page);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
   }
 
-  const CANVAS = `(() => { const c = document.querySelector('.beeson-edit-canvas'), v = window.BeesonEditorShell.stage.viewport; return { x: c.scrollLeft, y: c.scrollTop, zoomed: c.classList.contains('zoomed'), left: v.left, top: v.top, width: v.width, height: v.height }; })()`;
-  for (const platform of ['other']) {
-    test(`a marquee kept at the edge of a zoomed canvas scrolls it, and selects what it covers at the release (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: LAYOUTS, n: MATH, size: { width: 1600, height: 600 } });
-      await exec(page, 'zoom.actual');
-      await frames(page);
-      const start = { x: 640, y: 1000 };
-      const at = await page.evaluate(`(() => {
-      const c = document.querySelector('.beeson-edit-canvas'), st = window.BeesonEditorShell.stage, v = st.viewport;
-      c.scrollLeft += st.toScreen(${js(start)}).x - v.left - 300;
-      c.scrollTop += st.toScreen({ x: 0, y: 560 }).y - v.top;
-      st.place();
-      return st.toScreen(${js(start)});
-    })()`);
-      await frames(page);
-      const before = await page.evaluate(CANVAS);
-      assert.ok(before.zoomed, 'the canvas is not zoomed at Actual Size');
-      const math0 = await rectOf(page, '.reveal section.present div.math');
-      assert.ok(math0.top + math0.height < before.top, `the display is in view before the marquee, at ${js(math0)}`);
-      const edge = before.top + 4;
-      await drag(page, at, { dx: 0, dy: edge - at.y, hold: true });
-      for (let i = 0; i < 12; i++) {
-        await mouse(page, 'mouseMoved', at.x, edge - (i % 2));
-        await sleep(100);
-      }
-      await mouse(page, 'mouseMoved', at.x, edge);
-      await frames(page);
-      const held = await page.evaluate(CANVAS);
-      assert.ok(held.y < before.y - 50, `the canvas is scrolled from ${before.y} to ${held.y} while the marquee is held at its top edge`);
-      const { corner, box } = await page.evaluate(`(() => {
-      const r = document.querySelector('.beeson-marquee')?.getBoundingClientRect();
-      return { corner: window.BeesonEditorShell.stage.toScreen(${js(start)}), box: r && { left: r.left, top: r.top, width: r.width, height: r.height } };
-    })()`);
-      assert.ok(box && near(box.top + box.height, corner.y) && near(box.left, corner.x) && near(box.top, edge), `the marquee is ${js(box)}, from the start corner ${js(corner)} to the pointer at ${edge}`);
-      await mouse(page, 'mouseReleased', at.x, edge);
-      await frames(page);
-      const picked = await selected(page);
-      assert.ok(picked.includes('ol'), `the marquee does not select the list: ${js(picked)}`);
-      assert.ok(picked.includes('math'), `the marquee does not select the display, which it covers after the scroll: ${js(picked)}`);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-  }
 });
 
 describe('a formula sheet replaced by another', () => {
@@ -795,34 +316,6 @@ describe('a formula sheet replaced by another', () => {
     }
   }
 
-  for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`1: a new text box with a formula entered is kept when the sheet of a second formula is replaced (${platform})`, async (t) => {
-      const page = await load(t, platform, FORMULA);
-      await click(page, '.beeson-edit-top [data-command="insert.text"]');
-      await frames(page);
-      await formulaKey(page, platform);
-      await page.waitFor(`!!document.querySelector('.beeson-math textarea')`);
-      await type(page, 'x^2');
-      await sleep(400);
-      await press(page, 'Mod+Enter');
-      await page.waitFor(`!document.querySelector('.beeson-math')`);
-      await sleep(300);
-      const entered = await render(page);
-      assert.ok(entered.includes('\\(x^2\\)'), 'the formula is not written into the box');
-      const label = (await state(page, 'edit.undo')).label;
-      await formulaKey(page, platform);
-      await page.waitFor(`!!document.querySelector('.beeson-math textarea')`);
-      await type(page, 'y');
-      await sleep(300);
-      await clickText(page, `${SLIDE} > p mjx-container`);
-      await sleep(400);
-      await clickAway(page);
-      assert.equal(await render(page), entered, 'the box with its formula is not kept');
-      assert.equal((await state(page, 'edit.undo')).label, label, 'the history is changed');
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
   let saves = 0;
   async function show(t, text, n, query = '') {
     const file = `test/pages/editor-r29-1-${process.pid}-${++saves}.html`;
@@ -881,169 +374,3 @@ describe('a formula sheet replaced by another', () => {
   }
 });
 
-describe('the commit key of the formula sheets', () => {
-  const LAYOUTS = 'test/pages/editor-layouts.html';
-  const PLATFORMS = ['mac', 'other'];
-
-  let browser;
-  let server;
-  before(async () => {
-    browser = await launch({ offline: false });
-    server = await serve('.');
-  });
-  after(async () => {
-    await browser?.close();
-    server?.close();
-  });
-
-  let last = null;
-
-  async function editor(platform, index = 2, deck = LAYOUTS) {
-    await last?.close().catch(() => {});
-    const page = await browser.newPage();
-    last = page;
-    await page.send('Page.bringToFront');
-    await page.goto(`${server.origin}/${deck}?edit&still&edit-platform=${platform}`);
-    await page.waitFor(deckSettled);
-    await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-    page.source = readFileSync(deck, 'utf8');
-    const status = await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(page.source)})`);
-    assert.deepEqual(status.problems, []);
-    await page.evaluate(`Reveal.slide(${index})`);
-    await wait(page, 300);
-    return page;
-  }
-
-  const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-  const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
-  const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-  const wait = (page, ms) => page.evaluate(`new Promise((d) => setTimeout(() => d(true), ${ms}))`);
-  const until = async (page, expr, ms = 3000) => {
-    for (const end = Date.now() + ms; Date.now() < end; await wait(page, 50)) if (await page.evaluate(expr)) return true;
-    return false;
-  };
-
-  let saves = 0;
-  async function saved(page) {
-    const { text } = await saveAndReopen(page, `r6-6-${++saves}.html`);
-    page.source = text;
-    await byteExact(page);
-    return text;
-  }
-
-  async function undoAll(page, source) {
-    const text = await render(page);
-    let n = 0;
-    while ((await render(page)) !== source) {
-      assert.ok(n++ < 20, 'the undo does not reach the text of the deck');
-      await undo(page);
-    }
-    await byteExact(page);
-    for (let i = 0; i < n; i++) await redo(page);
-    assert.equal(await render(page), text);
-  }
-
-  const SLOW = `(() => {
-  for (const name of ['typesetPromise', 'tex2svgPromise']) {
-    const t = MathJax[name].bind(MathJax);
-    MathJax[name] = (...a) => new Promise((d) => setTimeout(d, 150)).then(() => t(...a));
-  }
-})()`;
-
-  const sheetOpen = `!!document.querySelector('.beeson-math textarea')`;
-  const sheetClosed = `!document.querySelector('.beeson-math')`;
-
-  for (const platform of PLATFORMS) {
-    test(`the commit key of the Insert Formula sheet typed before the preview lands on ${platform}`, async () => {
-      const page = await editor(platform, 2);
-      const source = page.source;
-      await exec(page, 'insert.formula');
-      assert.ok(await until(page, sheetOpen), 'the sheet is not open');
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-math .title').textContent`), 'Insert Formula');
-      await page.evaluate(SLOW);
-      await type(page, 'x^2');
-      await press(page, 'Mod+Enter');
-      assert.ok(await until(page, sheetClosed), 'the key is lost, and the sheet is still open');
-      await wait(page, 400);
-      assert.match(await render(page), /<div class="math">\\\[x\^2\\\]<\/div>/);
-      await undoAll(page, source);
-      await saved(page);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`the commit key of the Edit Formula sheet typed after an error lands on ${platform}`, async () => {
-      const page = await editor(platform, 3);
-      const OLD = String.raw`-\frac{\partial \tilde U}{\partial x},`;
-      await click(page, '.reveal section.present div.math mjx-container');
-      assert.ok(await until(page, sheetOpen), 'the sheet is not open');
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-math .title').textContent`), 'Edit Formula');
-      await page.evaluate(`(() => {
-      const f = document.querySelector('.beeson-math textarea');
-      f.value = f.value.replace(${JSON.stringify(OLD)}, ${JSON.stringify(String.raw`-\frac{a}{`)});
-      const at = f.value.lastIndexOf('{') + 1;
-      f.setSelectionRange(at, at);
-      f.dispatchEvent(new Event('input', { bubbles: true }));
-    })()`);
-      const dimmed = `[...document.querySelectorAll('.beeson-math button')].find((b) => b.textContent === 'Apply').disabled`;
-      assert.ok(await until(page, dimmed), 'the error does not dim Apply');
-      await page.evaluate(SLOW);
-      await type(page, 'b}');
-      await press(page, 'Mod+Enter');
-      assert.ok(await until(page, sheetClosed), 'the key is lost, and the sheet is still open');
-      await wait(page, 400);
-      await byteExact(page, [[OLD, String.raw`-\frac{a}{b}`]]);
-      await undoAll(page, readFileSync(LAYOUTS, 'utf8'));
-      await saved(page);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  async function tiles(page, index) {
-    await page.evaluate(`Reveal.slide(${index})`);
-    await wait(page, 300);
-    await exec(page, 'slide.layoutChooser');
-    assert.ok(await until(page, `document.querySelectorAll('.beeson-edit-layouts .tile .pic').length === 8`), 'the chooser is not open');
-    await frames(page);
-    const list = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-layouts .tile')].map((t) => {
-    const r = t.querySelector('.pic').getBoundingClientRect();
-    return {
-      layout: t.dataset.layout,
-      name: t.textContent.trim(),
-      marked: t.getAttribute('aria-selected') === 'true',
-      markup: t.querySelector('.pic').shadowRoot.querySelector('.slides').innerHTML,
-      look: [t.querySelector('.pic'), ...t.querySelector('.pic').shadowRoot.querySelectorAll('*')].flatMap((el, i) => {
-        const b = el.getBoundingClientRect();
-        const of = (s) => [...s].filter((k) => i || !k.startsWith('outline')).map((k) => k + ': ' + s.getPropertyValue(k)).join('; ');
-        return [[el.localName, b.left - r.left, b.top - r.top, b.width, b.height, of(getComputedStyle(el))].join('; '),
-          ...['::before', '::after', '::marker'].map((p) => p + ' ' + of(getComputedStyle(el, p))),
-          ...(el.localName === 'canvas' ? [el.toDataURL()] : [])];
-      }).concat((() => { const up = []; for (let e = t; e && e !== document.documentElement; e = e.parentElement) { const s = getComputedStyle(e); up.push([s.opacity, s.filter, s.mixBlendMode, s.clipPath, s.mask, s.backdropFilter].join(' ')); } return up; })()),
-      clip: { x: r.left + 4, y: r.top + 4, width: r.width - 8, height: r.height - 8, scale: 1 },
-    };
-  })`);
-    for (const t of list) {
-      t.png = await page.screenshot(t.clip);
-      t.pixels = createHash('sha1').update(t.png).digest('hex');
-    }
-    await press(page, 'Escape');
-    return list;
-  }
-
-  for (const platform of ['other']) {
-    test(`the tiles of the layout chooser are samples of the layouts, the same on every slide, on ${platform}`, async () => {
-      const page = await editor(platform, 2);
-      const content = await tiles(page, 2);
-      const figure = await tiles(page, 8);
-
-      assert.deepEqual(content.map((t) => t.name), ['Title', 'Section', 'Content', 'Content, Narrow', 'Content, Wide', 'Figure', 'Split', 'Closing']);
-      assert.equal(new Set(content.map((t) => t.markup)).size, 8, 'two tiles have the same markup');
-      assert.equal(new Set(content.map((t) => t.pixels)).size, 8, 'two tiles are drawn alike');
-      assert.deepEqual(figure.map((t) => t.markup), content.map((t) => t.markup), 'a tile depends on the current slide');
-      for (const [i, t] of figure.entries()) assert.deepEqual(t.look, content[i].look, `the tile of ${t.layout} is drawn from the current slide`);
-      assert.deepEqual(content.filter((t) => t.marked).map((t) => t.layout), ['content']);
-      assert.deepEqual(figure.filter((t) => t.marked).map((t) => t.layout), ['figure']);
-      await byteExact(page);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-});

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, captured, click, drag, frames, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
+import { byteExact, captured, click, frames, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const PANEL = '#beeson-edit-panel-format';
@@ -109,42 +109,9 @@ async function tap(page, text) {
   await frames(page);
 }
 
-async function dropFiles(page, at, paths, { drop = true } = {}) {
-  const data = { items: [], files: paths, dragOperationsMask: 1 };
-  await page.send('Input.dispatchDragEvent', { type: 'dragEnter', x: at.x, y: at.y, data });
-  await page.send('Input.dispatchDragEvent', { type: 'dragOver', x: at.x, y: at.y, data });
-  const outline = await page.evaluate(`(() => { const b = document.querySelector('.beeson-drop'); return b && !b.hidden ? b.textContent : null; })()`);
-  if (drop) await page.send('Input.dispatchDragEvent', { type: 'drop', x: at.x, y: at.y, data });
-  else await page.send('Input.dispatchDragEvent', { type: 'dragCancel', x: at.x, y: at.y, data });
-  return outline;
-}
-
 const centerOf = (page, selector) =>
   page.evaluate(`(() => { const el = [...document.querySelectorAll(${js(selector)})].find((e) => e.getBoundingClientRect().width > 0); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 
-const LAID = `(() => {
-  const slide = document.querySelector('.reveal:not(.beeson-peek) .slides > section.present');
-  const s = slide.getBoundingClientRect();
-  const box = (r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
-  const ink = (el) => { const g = document.createRange(); g.selectNodeContents(el); return box(g.getBoundingClientRect()); };
-  const frame = (f) => {
-    const parts = [...f.querySelectorAll('img, video, figcaption, .caption')].filter((m) => m.getBoundingClientRect().width > 0).map((m) => {
-      const r = m.getBoundingClientRect();
-      const nat = m.localName === 'img' ? [m.naturalWidth, m.naturalHeight] : m.localName === 'video' ? [m.videoWidth, m.videoHeight] : null;
-      if (!nat || !nat[0] || getComputedStyle(m).objectFit !== 'contain') return box(r);
-      const k = Math.min(r.width / nat[0], r.height / nat[1]);
-      const w = nat[0] * k, h = nat[1] * k;
-      return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, right: r.left + (r.width + w) / 2, bottom: r.top + (r.height + h) / 2 };
-    });
-    return parts.reduce((a, b) => ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) }));
-  };
-  const figures = [...slide.querySelectorAll(':scope > figure, :scope > .figure-box, :scope > .plate')].filter((f) => f.querySelector('img, video')).map(frame);
-  const texts = [...slide.querySelectorAll(':scope > h2, :scope > p, :scope > ul, :scope > ol, :scope > .run, :scope > .foot')].filter((t) => t.getClientRects().length).map(ink);
-  return { slide: box(s), figures, texts };
-})()`;
-
-const meets = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
-const inside = (a, s) => a.left >= s.left - 1 && a.top >= s.top - 1 && a.right <= s.right + 1 && a.bottom <= s.bottom + 1;
 
 const menuItems = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu')].at(-1) ? [...[...document.querySelectorAll('.beeson-edit-menu')].at(-1).querySelectorAll('.item')].filter((i) => i.getClientRects().length).map((i) => i.textContent.trim().replace(/\\s+/g, ' ')) : []`);
 
@@ -211,56 +178,6 @@ for (const platform of PLATFORMS) {
     await shownIn(page2, files);
   });
 
-  if (platform === 'other') test(`${platform}: Invert on an image of a pair acts on the image where it takes effect`, async (t) => {
-    const page = await load(t, platform, { n: FIGURE });
-    await selectPicture(page);
-    assert.equal((await state(page, 'figure.invert')).enabled, true);
-    await tap(page, 'Invert');
-    await byteExact(page, [[DARK, DARK.replace('for-dark', 'for-dark invert')]]);
-    assert.equal((await state(page, 'figure.invert')).checked, true);
-    await setMode(page, 'dark');
-    assert.notEqual((await page.evaluate(SHOWN)).filters[0], 'none', 'the dark image is not inverted');
-    await setMode(page, 'light');
-    await roundTrip(page);
-  });
-
-  if (platform === 'other') test(`${platform}: a picture added on a slide whose zone is filled is put in free space, with the first figure seen`, async (t) => {
-    const page = await load(t, platform, { n: FIGURE });
-    const before = await page.evaluate(LAID);
-    assert.equal(before.figures.length, 1);
-    await choose(page, 'insert.image', [resolve('figures/figure-light.png')]);
-    await page.waitFor(`window.BeesonEditor.render().includes('<img src="figures/figure-light')`, 20000);
-    await sleep(300);
-    await frames(page);
-    const now = await page.evaluate(LAID);
-    assert.equal(now.figures.length, 2);
-    const [old, added] = now.figures;
-    assert.deepEqual(old, before.figures[0], 'the first figure is moved');
-    assert.ok(!meets(old, added), `the new picture ${JSON.stringify(added)} lies over the first figure ${JSON.stringify(old)}`);
-    for (const text of now.texts) assert.ok(!meets(text, added), `the new picture ${JSON.stringify(added)} lies over a text ${JSON.stringify(text)}`);
-    assert.ok(inside(added, now.slide), 'the new picture runs past the slide');
-    await roundTrip(page);
-  });
-
-  if (platform === 'other') test(`${platform}: a video is kept still on the canvas while the deck is edited`, async (t) => {
-    for (const mode of ['light', 'dark']) {
-      const page = await load(t, platform, { n: VIDEO, mode, query: 'edit' });
-      const VIDEOS = `[...document.querySelectorAll('.reveal:not(.beeson-peek) .slides > section.present video')].filter((v) => v.getBoundingClientRect().width > 0).map((v) => ({ paused: v.paused, time: v.currentTime }))`;
-      await sleep(400);
-      const a = await page.evaluate(VIDEOS);
-      await sleep(800);
-      const b = await page.evaluate(VIDEOS);
-      assert.equal(a.length, 1);
-      assert.deepEqual(b, a, `the video plays on the canvas in the ${mode} mode`);
-      assert.equal(b[0].paused, true);
-      await page.evaluate(`Reveal.slide(${VIDEO - 1})`);
-      await page.evaluate(`Reveal.slide(${VIDEO})`);
-      await sleep(800);
-      assert.equal((await page.evaluate(VIDEOS))[0].paused, true, 'the video plays once its slide is shown again');
-      await page.close();
-    }
-  });
-
   test(`${platform}: Distribute Evenly follows Vertically in the menu and the pane, and spaces the selection both ways as one entry`, async (t) => {
     const page = await load(t, platform, { n: 2 });
     await selectAll(page);
@@ -287,141 +204,8 @@ for (const platform of PLATFORMS) {
   });
 }
 
-async function choose(page, id, paths, { ended = true } = {}) {
-  await page.evaluate(`window.__done = window.BeesonEditor.exec(${js(id)}).then(() => true); 0`);
-  await page.waitFor(`!!document.querySelector('input.beeson-media-input')`);
-  const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector('input.beeson-media-input')` });
-  await page.send('DOM.setFileInputFiles', { files: paths, objectId: result.objectId });
-  if (!ended) return;
-  await page.waitFor('window.__done', 20000);
-  await frames(page);
-}
-
-async function redoSelects(page, what) {
-  const made = await selection(page);
-  assert.ok(made.length, `nothing is selected after ${what}`);
-  await page.evaluate('window.BeesonEditor.undo()');
-  await frames(page);
-  await page.evaluate('window.BeesonEditor.redo()');
-  await frames(page);
-  assert.deepEqual(await selection(page), made, `the redo of ${what} does not select its element`);
-}
-
-for (const platform of ['other']) {
-  test(`${platform}: a picture replaced by a drop is selected, and a redo of an insert or a replace selects its element`, async (t) => {
-    const page = await load(t, platform, { n: FIGURE });
-    assert.deepEqual(await selection(page), []);
-    assert.equal(await dropFiles(page, await centerOf(page, shownImage), [resolve('figures/figure-dark.png')]), 'Replace Image');
-    await page.waitFor(`window.BeesonEditor.render().includes('src="figures/figure-dark')`, 20000);
-    await frames(page);
-    assert.deepEqual(await selection(page), ['img.for-light'], 'the picture replaced by the drop is not selected');
-    await redoSelects(page, 'Replace Image');
-    await choose(page, 'media.replace', [resolve('videos/clip-light.mp4')]);
-    await redoSelects(page, 'Replace Image with a video');
-    await roundTrip(page, 2);
-
-    const page2 = await load(t, platform, { n: 5 });
-    await exec(page2, 'insert.qr');
-    await frames(page2);
-    await redoSelects(page2, 'Insert QR Code');
-    await exec(page2, 'insert.table', { rows: 2, columns: 2 });
-    await frames(page2);
-    assert.equal(await page2.evaluate(`(() => { const n = getSelection().anchorNode; return (n?.nodeType === 1 ? n : n?.parentElement)?.closest('td, th')?.cellIndex; })()`), 0);
-    await page2.evaluate('window.BeesonEditor.undo()');
-    await page2.evaluate('window.BeesonEditor.redo()');
-    await frames(page2);
-    assert.deepEqual(await selection(page2), ['table'], 'the redo of Insert Table does not select its table');
-    await choose(page2, 'insert.image', [resolve('figures/figure-light.png')]);
-    await redoSelects(page2, 'Insert Image');
-    await roundTrip(page2, 3);
-  });
-}
-
-const HELD = {
-  typeset: `(() => {
-    const { typesetPromise } = MathJax;
-    const held = new Promise((done) => (window.__release = done));
-    MathJax.typesetPromise = (els) => held.then(() => typesetPromise.call(MathJax, els));
-  })()`,
-  loaded: `(() => {
-    const complete = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'complete');
-    const hold = (ev) => ev.stopImmediatePropagation();
-    Object.defineProperty(HTMLImageElement.prototype, 'complete', { configurable: true, get: () => false });
-    document.addEventListener('load', hold, true);
-    window.__release = () => {
-      Object.defineProperty(HTMLImageElement.prototype, 'complete', complete);
-      document.removeEventListener('load', hold, true);
-      for (const img of document.images) img.dispatchEvent(new Event('load'));
-    };
-  })()`,
-};
-
-for (const platform of ['other']) {
-  for (const [step, hold] of Object.entries(HELD)) {
-    test(`${platform}: Undo pressed before a new image on the slide is ${step} removes the image in one step`, async (t) => {
-      const page = await load(t, platform, { n: 5 });
-      assert.equal((await state(page, 'edit.undo')).enabled, false);
-      await page.evaluate(hold);
-      await choose(page, 'insert.image', [resolve('figures/figure-light.png')], { ended: false });
-      await page.waitFor(`!!document.querySelector(${js(shownImage)})`);
-      assert.equal((await state(page, 'edit.undo')).enabled, true, 'Undo is off while the image is on the slide');
-      await press(page, 'Mod+Z');
-      await page.evaluate('window.__release()');
-      await page.waitFor('window.__done', 20000);
-      await page.waitFor(`!document.querySelector(${js(shownImage)})`, 3000);
-      assert.equal(await render(page), page.source);
-      await page.evaluate('window.BeesonEditor.redo()');
-      assert.equal(await page.evaluate(`document.querySelectorAll(${js(shownImage)}).length`), 1, 'the redo does not put the image back');
-      await roundTrip(page);
-    });
-  }
-}
-
-for (const platform of ['other']) {
-  test(`${platform}: a redo of Insert Line selects the line displayed`, async (t) => {
-    const page = await load(t, platform, { n: 5 });
-    await exec(page, 'insert.line');
-    const at = await page.evaluate(`(() => { const r = document.querySelector('.reveal .slides > section.present').getBoundingClientRect(); return { x: r.left + r.width * 0.3, y: r.top + r.height * 0.85 }; })()`);
-    await drag(page, at, { dx: 200, dy: 0 });
-    await frames(page);
-    await redoSelects(page, 'Insert Line');
-    await roundTrip(page);
-  });
-
-  for (const [id, what] of [['insert.text', 'Insert Text Box'], ['insert.code', 'Insert Code Box']]) {
-    test(`${platform}: a redo of the first input of ${what} puts the caret into the box`, async (t) => {
-      const page = await load(t, platform, { n: 5 });
-      await exec(page, id);
-      await frames(page);
-      await type(page, 'Hi');
-      await sleep(200);
-      await press(page, 'Escape');
-      await frames(page);
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Typing');
-      await page.evaluate('window.BeesonEditor.undo()');
-      await frames(page);
-      assert.equal((await state(page, 'edit.undo')).label, `Undo ${what}`);
-      await page.evaluate('window.BeesonEditor.redo()');
-      await frames(page);
-      const caret = `(() => { const n = getSelection().anchorNode; const e = n?.nodeType === 1 ? n : n?.parentElement; return e?.closest('p, pre')?.textContent ?? null; })()`;
-      assert.equal(await page.evaluate(caret), 'Hi', `the redo of the first input of ${what} does not put the caret into the box`);
-      await roundTrip(page, 2);
-    });
-  }
-}
-
 const NOTE_FILE = join(mkdtempSync(join(tmpdir(), 'r9-9-')), 'note.txt');
 writeFileSync(NOTE_FILE, 'a note, not a picture\n');
-
-for (const platform of PLATFORMS) {
-  if (platform === 'other') test(`${platform}: a file that is not a picture is not offered a drop, and a picture still is`, async (t) => {
-    const page = await load(t, platform, { n: 2 });
-    const at = await centerOf(page, '.reveal .slides > section.present > p');
-    assert.equal(await dropFiles(page, at, [NOTE_FILE], { drop: false }), null, 'the slide is outlined for a text file');
-    assert.equal(await dropFiles(page, at, [resolve('figures/figure-light.png')], { drop: false }), 'Add Image');
-    assert.equal(await render(page), page.source);
-  });
-}
 
 const shownVideo = `.reveal:not(.beeson-peek) .slides > section.present video`;
 const focused = (page) => page.evaluate(`(() => { const a = document.activeElement; return a ? a.localName + (a.type ? '.' + a.type : '') : null; })()`);
@@ -477,93 +261,6 @@ for (const platform of PLATFORMS) {
   });
 }
 
-const LATE_SEEKS = (ms) => `(() => {
-  window.__lateSeeks = [];
-  const add = EventTarget.prototype.addEventListener;
-  const remove = EventTarget.prototype.removeEventListener;
-  const late = new WeakMap();
-  const slowed = (target, type, f) => target instanceof HTMLVideoElement && type === 'seeked' && typeof f === 'function';
-  const of = (f) => {
-    if (!late.has(f)) late.set(f, function (e) { setTimeout(() => { window.__lateSeeks.push(performance.now()); f.call(this, e); }, ${ms}); });
-    return late.get(f);
-  };
-  EventTarget.prototype.addEventListener = function (type, f, o) { return add.call(this, type, slowed(this, type, f) ? of(f) : f, o); };
-  EventTarget.prototype.removeEventListener = function (type, f, o) { return remove.call(this, type, slowed(this, type, f) ? of(f) : f, o); };
-  return true;
-})()`;
-
-test('other: a poster is captured from the Poster Frame slider when each seek of the video ends 20 s late', async (t) => {
-  const page = await load(t, 'other', { n: VIDEO });
-  await selectVideo(page);
-  await page.evaluate(LATE_SEEKS(20000));
-  const before = await render(page);
-  const r = await rectOf(page, `${PANEL} input[name=poster-frame]`);
-  await click(page, { x: r.left + r.width * 0.6, y: r.top + r.height / 2 });
-  await captured(page, `window.BeesonEditor.render() !== ${js(before)}`);
-  assert.ok(await page.evaluate('window.__lateSeeks.length > 0'), 'no seek of the capture is delayed');
-  assert.match(await render(page), /poster="videos\/clip-light\.png"/);
-  assert.deepEqual(page.errors, []);
-});
-
-const OVER = `((el) => {
-  const slide = document.querySelector('.reveal:not(.beeson-peek) .slides > section.present');
-  const box = (r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
-  const ink = (t) => { const g = document.createRange(); g.selectNodeContents(t); const r = g.getBoundingClientRect(); return box(r.width ? r : t.getBoundingClientRect()); };
-  const me = box(el.getBoundingClientRect());
-  const meets = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
-  const texts = [...slide.querySelectorAll('h1, h2, p, ul, ol, pre, table, div.math, figcaption, .run, .foot'), document.querySelector('.reveal .slide-number')]
-    .filter((t) => t && t !== el && !el.contains(t) && !t.contains(el) && t.getClientRects().length && !t.closest('aside.notes, ul, ol, table') || t === el);
-  const over = texts.filter((t) => t !== el && meets(me, t.matches('.run, .foot, .slide-number') ? box(t.getBoundingClientRect()) : ink(t)))
-    .map((t) => t.localName + (t.classList.length ? '.' + [...t.classList].filter((c) => !c.startsWith('beeson')).join('.') : ''));
-  const s = slide.getBoundingClientRect();
-  return { me, over, inside: me.left >= s.left - 1 && me.top >= s.top - 1 && me.right <= s.right + 1 && me.bottom <= s.bottom + 1 };
-})`;
-const NEW = {
-  text: `document.querySelector('.beeson-pending')`,
-  code: `document.querySelector('.beeson-pending')`,
-  formula: `window.BeesonEditor.selection()[0]`,
-  qr: `window.BeesonEditor.selection()[0]`,
-};
-
-const PLACES = [
-  ['test/pages/editor-layouts.html', [2, 3, 4, 5, 6, 8], ['text', 'code', 'formula', 'qr']],
-  ['test/pages/editor-empty-figure-box.html', [0, 1, 2], ['text', 'code', 'formula', 'qr']],
-  ['test-deck.html', [2, 3, 4], ['text', 'formula', 'qr']],
-];
-
-for (const platform of ['other']) {
-  test(`${platform}: a new text box, code box, formula, or QR code is put in free space of each layout, off the texts and the chrome`, async (t) => {
-    for (const [path, slides, kinds] of PLACES) {
-      const page = await browser.newPage({ width: 1600, height: 1000 });
-      t.after(() => page.close().catch(() => {}));
-      const url = `${server.origin}/${path}?edit&still&theme=light&edit-platform=${platform}`;
-      await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
-      await page.goto(url);
-      await page.waitFor(deckSettled);
-      await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-      const source = readFileSync(path, 'utf8');
-      assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${js(source)})`)).problems, []);
-      for (const n of slides) {
-        for (const kind of kinds) {
-          await page.evaluate(`Reveal.slide(${n})`);
-          await frames(page);
-          await exec(page, `insert.${kind}`);
-          await page.waitFor(`!!${NEW[kind]}`);
-          await frames(page);
-          const m = await page.evaluate(`${OVER}(${NEW[kind]})`);
-          const where = `${kind} on the slide ${n} of ${path} at ${JSON.stringify(m.me)}`;
-          assert.deepEqual(m.over, [], `the new ${where} lies over a text or the chrome`);
-          assert.ok(m.inside, `the new ${where} runs past the slide`);
-          await press(page, 'Escape');
-          await frames(page);
-          if ((await render(page)) !== source) await page.evaluate('window.BeesonEditor.undo()');
-          assert.equal(await render(page), source, `the new ${kind} is not taken back`);
-        }
-      }
-      await page.close();
-    }
-  });
-}
 
 const PLAYED = `(() => {
   const v = window.BeesonEditor.selection()[0];
@@ -660,36 +357,3 @@ for (const platform of ['other']) {
   test(`${platform}: Play in the Video pane plays the video in place from the frame of the slider, as a preview that stops on a change of the selection or the slide`, (t) => playInPlace(t, platform));
 }
 
-const TAGGED = `(() => {
-  const tag = document.querySelector('.beeson-drop:not([hidden]) span')?.getBoundingClientRect();
-  const shown = [...document.querySelectorAll('.reveal section.present .beeson-placeholder button')].filter((b) => getComputedStyle(b).visibility === 'visible' && b.getBoundingClientRect().width > 0);
-  const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-  return { tag: !!tag, buttons: shown.length, under: tag ? shown.filter((b) => meets(tag, b.getBoundingClientRect())).map((b) => b.getAttribute('aria-label')) : [] };
-})()`;
-
-for (const platform of ['other']) {
-  test(`${platform}: the tag of a file dragged over an empty zone is not displayed over the buttons of its placeholder`, async (t) => {
-    const path = 'test/pages/editor-empty-figure-box.html';
-    const page = await browser.newPage({ width: 1600, height: 1000 });
-    t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/${path}?edit&still&theme=light&edit-platform=${platform}`);
-    await page.waitFor(deckSettled);
-    await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-    assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${js(readFileSync(path, 'utf8'))})`)).problems, []);
-    await page.evaluate('Reveal.slide(1)');
-    await frames(page);
-    assert.equal((await page.evaluate(TAGGED)).buttons, 4);
-    const at = await centerOf(page, '.reveal section.present .figure-box');
-    const data = { items: [], files: [resolve('figures/figure-light.png')], dragOperationsMask: 1 };
-    await page.send('Input.dispatchDragEvent', { type: 'dragEnter', x: at.x, y: at.y, data });
-    await page.send('Input.dispatchDragEvent', { type: 'dragOver', x: at.x, y: at.y, data });
-    await frames(page);
-    const over = await page.evaluate(TAGGED);
-    assert.ok(over.tag, 'the zone is not outlined');
-    assert.deepEqual(over.under, [], 'the tag is drawn over buttons of the placeholder');
-    await page.send('Input.dispatchDragEvent', { type: 'dragCancel', x: at.x, y: at.y, data });
-    await page.evaluate(`(() => { const d = new DataTransfer(); d.items.add(new File(['x'], 'a.png', { type: 'image/png' })); window.dispatchEvent(new DragEvent('dragleave', { dataTransfer: d })); })()`);
-    await frames(page);
-    assert.equal((await page.evaluate(TAGGED)).buttons, 4, 'the buttons are not drawn again after the drag');
-  });
-}

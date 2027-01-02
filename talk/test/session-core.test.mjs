@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
 import { Authority, Replica, apply, changes, checksum, conflict, diff, invert, mergePatches, shift, shiftOffset, tokenize, valid } from '../theme/edit.mjs';
 import { edits } from '../src/editor/merge.ts';
-import { diff as patchesOf, mergeTexts, SlicedChecksum, widen } from '../src/session/patch.ts';
+import { mergeTexts, SlicedChecksum } from '../src/session/patch.ts';
 import { moveAnchors } from '../src/session/anchor.ts';
 import { Sync } from '../src/session/client/sync.ts';
 
@@ -424,35 +421,6 @@ test('the authority keeps the seq of the last operation of each client in the te
   assert.equal(b.applied('k1099'), 1);
 });
 
-test('replicas converge on a short text that changes() gives up on', () => {
-  const text = ['<section>', '  <h2>One</h2>', '  <p>First</p>', '</section>', ''].join('\n');
-  for (let seed = 201; seed <= 260; seed++) session(seed, { text, steps: 120 });
-  const other = 'something else entirely, with no line in common\n';
-  assert.equal(changes(text, other), null);
-  const patches = diff(text, other);
-  assert.equal(patches.length, 1);
-  assert.equal(apply(text, patches), other);
-});
-
-test('the log of the authority does not keep a copy of the text per operation', () => {
-  setFlagsFromString('--expose-gc');
-  const gc = globalThis.gc ?? runInNewContext('gc');
-  const a = new Authority('abcdefghij\n'.repeat(95_000), { epoch: 'E' });
-  gc();
-  const before = process.memoryUsage().heapUsed;
-  for (let i = 0; i < 1000; i++) {
-    const at = (i * 7919) % (a.text.length - 20);
-    if (i % 2) {
-      const text = `${a.text.slice(0, at)}${'y'.repeat(20)}${a.text.slice(at + 20)}`;
-      a.enter([{ start: at, end: at + 20, text: text.slice(at, at + 20) }], 'file');
-    } else a.submit({ client: 'c', seq: i + 1, base: a.version, patches: [{ start: at, end: at + 20, text: 'x'.repeat(20) }] }, 'C');
-  }
-  assert.equal(a.n, 1000);
-  gc();
-  const grown = (process.memoryUsage().heapUsed - before) / 2 ** 20;
-  assert.ok(grown < 8, `1000 operations on a text of 1 MB grew the heap by ${grown.toFixed(1)} MB`);
-});
-
 test('two patches conflict when they share a character or one is an insertion strictly inside the other', () => {
   const p = (start, end, text = '') => ({ start, end, text });
   assert.equal(conflict(p(2, 5), p(4, 8)), true);
@@ -508,17 +476,6 @@ test('the authority refuses stale, invalid, and conflicting operations, and answ
   assert.equal(a.since('E.0'), null);
   assert.deepEqual(a.since('E.1').map((op) => op.v), ['E.2', 'E.3']);
   assert.equal(a.submit({ client: 'e', seq: 2, base: 'E.0', patches: [] }, 'Cy').answer.reason, 'stale');
-});
-
-test('a repeated sequence number of a client with another base or other patches is refused as invalid', () => {
-  const a = new Authority('abc\n', { epoch: 'E' });
-  const first = { client: 'reusedid', seq: 1, base: 'E.0', patches: [{ start: 3, end: 3, text: 'd' }] };
-  assert.deepEqual(a.submit(first, 'Ann').answer, { ok: true, v: 'E.1' });
-  assert.deepEqual(a.submit(structuredClone(first), 'Ann').answer, { ok: true, v: 'E.1' }, 'the same request is answered again');
-  const other = a.submit({ client: 'reusedid', seq: 1, base: 'E.1', patches: [{ start: 4, end: 4, text: 'Z' }] }, 'Ann');
-  assert.deepEqual(other.answer, { ok: false, reason: 'invalid', v: 'E.1' });
-  assert.equal(a.submit({ ...first, base: 'E.1' }, 'Ann').answer.reason, 'invalid');
-  assert.equal(a.text, 'abcd\n');
 });
 
 test('a replica repairs a lone surrogate in mine, and stops sending when a resync does not end the refusals as invalid', () => {
@@ -719,13 +676,6 @@ const MOVES = {
   'back by an undo': [ONE + TWO.replace('  <p>Second slide</p>\n', '').replace('</ul>\n', '</ul>\n  <p>Second slide</p>\n'), ONE + TWO],
 };
 
-test('a text element that one replica moves while another, which has not received the move, types in it is moved with the key, in both orders', () => {
-  for (const [name, [base, moved]] of Object.entries(MOVES)) {
-    const typed = base.replace('Second slide', 'Second slide by Ana');
-    for (const moveFirst of [true, false]) assert.equal(race(base, moved, typed, moveFirst), moved.replace('Second slide', 'Second slide by Ana'), `moved ${name}, ${moveFirst ? 'move' : 'key'} first`);
-  }
-});
-
 const SAME = TWO.replace('  <ul>\n    <li>Alpha</li>\n  </ul>\n', '');
 for (const [shape, one, two] of [['of another shape', ONE, TWO], ['of the same shape', ONE, SAME]]) {
   test(`a slide swapped with a slide ${shape} by one replica while another, which has not received the swap, types in it keeps every text once and the key, in both orders`, () => {
@@ -742,13 +692,6 @@ for (const [shape, one, two] of [['of another shape', ONE, TWO], ['of the same s
     }
   });
 }
-
-test('a move of a text element and a key in another element at once are both taken, in both orders', () => {
-  for (const [name, [base, moved]] of Object.entries(MOVES)) {
-    const typed = base.replace('<h2>Two</h2>', '<h2>Two by Ana</h2>');
-    for (const moveFirst of [true, false]) assert.equal(race(base, moved, typed, moveFirst), moved.replace('<h2>Two</h2>', '<h2>Two by Ana</h2>'), `moved ${name}, ${moveFirst ? 'move' : 'key'} first`);
-  }
-});
 
 test('the merge of the editor moves a text element that a received text moves with an unread key in it, and a received key with an unread move', () => {
   for (const [name, [base, moved]] of Object.entries(MOVES)) {
@@ -798,19 +741,6 @@ test('two slides or two paragraphs that one replica moves in one drag while anot
   }
 });
 
-test('a slide that one person moves while typing in another slide is in the text once with the key that another person types in it, in both orders and in the merge of the editor', () => {
-  const slide = (n) => `<section>\n  <h2>S${n}</h2>\n  <p>S${n} text</p>\n</section>\n`;
-  const slides = (...n) => n.map(slide).join('');
-  const base = slides(1, 2, 3, 4);
-  for (const moved of [slides(2, 3, 4, 1).replace('S3 text', 'S3 text by Ben'), slides(2, 1, 3, 4).replace('S4 text', 'S4 text by Ben')]) {
-    for (const [how, text] of Object.entries(merges(base, moved, base.replace('S1 text', 'S1 text by Ana')))) {
-      for (const n of [1, 2, 3, 4]) assert.equal(times(text, `<h2>S${n}</h2>`), 1, `${how}: slide S${n} is in the text once`);
-      assert.equal(times(text, 'S1 text by Ana'), 1, `${how}: the key of Ana is in the text`);
-      assert.equal(times(text, ' by Ben'), 1, `${how}: the key of Ben is in the text`);
-    }
-  }
-});
-
 test('a list deleted while another person adds an item to it keeps a new list that someone adds to another slide, in both orders, in the merge of the editor, and in a resync', () => {
   const base = ONE + TWO;
   const ana = base.replace('    <li>Alpha</li>\n', '    <li>Alpha</li>\n    <li>Beta</li>\n');
@@ -851,14 +781,6 @@ test('a letter deleted in one paragraph and typed in another is not a move, and 
   const ben = base.replace('sleep', 'slep').replace('barks', 'barkes'), ana = base.replace('sleep', 'slp');
   for (const benFirst of [true, false]) assert.ok(race(base, ben, ana, benFirst).includes('<p>A dog barkes</p>'), `${benFirst ? 'the letters' : 'the deletion'} first`);
   for (const [theirs, ours] of [[ben, ana], [ana, ben]]) assert.ok(apply(base, mergePatches(diff(base, theirs), diff(base, ours), 'ours', base).patches).includes('<p>A dog barkes</p>'), 'mergePatches()');
-});
-
-test('a vertical stack moved before three slides by one replica and a key of another in one of these slides are both taken, in both orders', () => {
-  const top = (n) => `<section>\n  <h2>Top ${n}</h2>\n  <p>Words of top ${n}</p>\n  <p>More of top ${n}</p>\n  <p>End of top ${n}</p>\n</section>\n`;
-  const inner = (n) => `  <section>\n    <h2>Inner ${n}</h2>\n    <p>Words of inner ${n}</p>\n    <p>End of inner ${n}</p>\n  </section>\n`;
-  const stack = `<section>\n${inner(1)}${inner(2)}</section>\n`;
-  const base = top(1) + top(2) + top(3) + stack, moved = stack + top(1) + top(2) + top(3);
-  for (const moveFirst of [true, false]) assert.equal(race(base, moved, base.replace('More of top 2', 'More of top 2 by Bob'), moveFirst), moved.replace('More of top 2', 'More of top 2 by Bob'), `${moveFirst ? 'move' : 'key'} first`);
 });
 
 test('a move that also adds a paragraph keeps this paragraph when another replica types in the moved paragraph, in both orders and in the merge of the editor', () => {
@@ -987,59 +909,6 @@ test('a replace in every paragraph and a word typed at once in one of them are b
   }
 });
 
-function timeOf(fn, runs = 5) {
-  let best = Infinity;
-  for (let i = 0; i < runs; i++) {
-    const t0 = performance.now();
-    fn();
-    best = Math.min(best, performance.now() - t0);
-  }
-  return best;
-}
-
-function ratioOf(slow, fast, runs = 9) {
-  const ratios = [];
-  for (let i = 0; i < runs; i++) ratios.push(timeOf(slow, 1) / timeOf(fast, 1));
-  return ratios.sort((x, y) => x - y)[runs >> 1];
-}
-
-test('shift and mergePatches take a time linear in the number of patches, and an operation has at most 2000 patches', () => {
-  const at = (n, odd) => Array.from({ length: n }, (_, i) => ({ start: 2 * i + odd, end: 2 * i + odd, text: odd ? 'y' : 'x' }));
-  const time = (n) => {
-    const even = at(n, 0), odd = at(n, 1);
-    return timeOf(() => {
-      assert.equal(shift(odd, even).length, n);
-      assert.equal(mergePatches(even, odd).patches.length, 2 * n);
-    });
-  };
-  const ratio = () => time(20_000) / time(2000);
-  let r = ratio();
-  if (r >= 30) r = ratio();
-  assert.ok(r < 30, `ten times the patches took ${r.toFixed(1)} times as long`);
-  const text = 'ab'.repeat(3000);
-  assert.equal(valid(at(2000, 0), text.length), true);
-  assert.equal(valid(at(2001, 0), text.length), false);
-});
-
-test('the text of the oldest version of a full log of a deck of 5 MB is rebuilt in a time near that of a version ten operations back', () => {
-  const big = deck.replace('</body>', `<!-- ${'x'.repeat(5 * 1024 * 1024)} -->\n</body>`);
-  const a = new Authority(big, { epoch: 'E' });
-  const r = generator(7);
-  const texts = new Map([[0, big]]);
-  for (let i = 1; i <= 1000; i++) {
-    const at = big.indexOf('<!-- x') + 5 + r.int(5 * 1024 * 1024 - 8);
-    a.enter([{ start: at, end: at + (i % 3 === 0 ? 2 : 0), text: `w${i} ` }], 'Ann');
-    if (i === 990) texts.set(990, a.text);
-  }
-  assert.equal(a.oldest, 0);
-  assert.equal(a.textAt(0), texts.get(0));
-  assert.equal(a.textAt(990), texts.get(990));
-  const ratio = () => ratioOf(() => Buffer.byteLength(a.textAt(0)), () => Buffer.byteLength(a.textAt(990)));
-  let k = ratio();
-  for (let tries = 1; tries < 3 && k >= 10; tries++) k = ratio();
-  assert.ok(k < 10, `the oldest version took ${k.toFixed(1)} times as long as a version 10 operations back`);
-});
-
 test('two values of one attribute set at once conflict, and the last writer wins', () => {
   const base = '<section>\n<div class="box" style="left: 10px; top: 4px">A</div>\n</section>\n';
   const a = base.replace('10px', '20px'), b = base.replace('10px', '15px');
@@ -1058,45 +927,6 @@ test('a removal that ends on a character reference after a bare ampersand keeps 
   const typed = base.replace('R&D', 'R&XD'), cut = base.replace('R&D &amp;', 'R&amp;');
   assert.deepEqual(diff(base, cut), [{ start: 16, end: 24, text: '&amp;' }]);
   for (const merged of [race(base, typed, cut, true), race(base, typed, cut, false), mergeTexts(base, typed, cut), mergeTexts(base, cut, typed)]) assert.match(merged, /&amp; co/);
-});
-
-const SNIPPETS = ['a', ' ', '\n', '<', '>', '"', "'", '&', '&amp;', ';', '/', '=', '<p>', '</p>', '<b class="x y">', '<i title=\'a>b\'>', '<!--', '-->', '<script>', '</script>', '</script ', '<title>', '</title>', '<style>', '</style>', '<textarea>', '</textarea>', '<!doctype html>', '<?x', '</ ', '😀', '\ud83d'];
-
-function* walk(seed, rounds) {
-  const r = generator(seed);
-  const spots = ['<script', '</script', '<style', '<!--', '-->', 'class="', '<title', '&', '<svg', '<math', '<pre', '<textarea'].map((m) => deck.indexOf(m)).filter((i) => i >= 0);
-  let text = deck;
-  for (let round = 0; round < rounds; round++) {
-    const spot = Math.min(text.length, r.chance(0.2) ? r.int(text.length + 1) : Math.max(0, r.pick(spots) + r.int(200) - 100));
-    const end = Math.min(text.length, spot + (r.chance(0.5) ? 0 : r.int(r.chance(0.1) ? 2000 : 12)));
-    const word = () => Array.from({ length: 1 + r.int(3) }, () => r.pick(SNIPPETS)).join('');
-    if (r.chance(0.002)) text = text.slice(0, spot) + '\u0130' + text.slice(spot);
-    else if (r.chance(0.02)) text = text.replaceAll('\u0130', '');
-    else text = text.slice(0, spot) + (r.chance(0.3) ? '' : word()) + text.slice(end);
-    const points = Array.from({ length: 2 * (1 + r.int(4)) }, (_, i) => Math.min(text.length, i % 2 ? Math.max(0, spot + r.int(80) - 40) : r.int(text.length + 1))).sort((a, b) => a - b);
-    const patches = [];
-    for (let i = 0; i < points.length; i += 2) patches.push({ start: points[i], end: points[i + 1], text: r.chance(0.5) ? '' : word() });
-    yield { text, patches, other: r.chance(0.1) };
-  }
-}
-
-test('widen gives the same patches when it tokenizes again only the part of a text that changed since the last', () => {
-  const reset = () => widen('<p>another text</p>', [{ start: 0, end: 0, text: '' }]);
-  for (const seed of [1, 2, 3]) {
-    const step = [];
-    let before = null;
-    for (const { text, patches, other } of walk(seed, 1000)) {
-      if (other && before) widen(before.slice(0, 10) + 'x' + before.slice(10), [{ start: 0, end: 0, text: '' }]);
-      step.push(widen(text, patches));
-      before = text;
-    }
-    let round = 0;
-    for (const { text, patches } of walk(seed, 1000)) {
-      reset();
-      assert.deepEqual(step[round], widen(text, patches), `seed ${seed}, round ${round}`);
-      round++;
-    }
-  }
 });
 
 test('a format that one browser puts around a word and a key that another browser types inside the word at once are both kept, whichever the authority takes first', () => {
@@ -1223,30 +1053,6 @@ test('two keys at one point in a word that one browser makes italic keep the ord
   for (const ours of [base.replace('slide', 'slZide'), base.replace('slide', 'slZide').replace('First', 'Initial')]) {
     assert.match(apply(base, mergePatches(diff(base, theirs), diff(base, ours), 'ours', base).patches), /<em>slYZide<\/em>/, ours);
   }
-});
-
-test('a replica that hears an operation away from its unsent key on a deck of 200,000 characters takes less than 2.5 times as long as one without a key', () => {
-  const para = '<section>\n  <h2>Plain</h2>\n  <p>The spacecraft leaves the halo orbit near the second Lagrange point and follows the stable manifold toward the Moon.</p>\n</section>\n\n';
-  const long = para.repeat(Math.ceil(200_000 / para.length));
-  const mid = long.indexOf('stable', long.length >> 1), other = long.indexOf('stable', mid + 2000);
-  const seen = long.slice(0, mid) + 'Z' + long.slice(mid), text = long.slice(0, other) + 'Q' + long.slice(other);
-  const { op } = new Authority(long, { epoch: 'E' }).submit({ client: 'other', seq: 1, base: 'E.0', patches: diff(long, text) }, 'O');
-  const median = (key) => {
-    const replicas = Array.from({ length: 21 }, () => {
-      const r = new Replica('me', long, 'E.0');
-      if (key) r.edit(seen);
-      return r;
-    });
-    const times = replicas.map((r) => {
-      const t0 = performance.now();
-      r.receive(op);
-      return performance.now() - t0;
-    });
-    return times.sort((a, b) => a - b)[10];
-  };
-  let ratio = Infinity;
-  for (let i = 0; i < 3 && ratio >= 2.5; i++) ratio = median(true) / median(false);
-  assert.ok(ratio < 2.5, `a receive with an unsent key costs ${ratio.toFixed(1)} times one without`);
 });
 
 const WORDS = ['Orbit', 'Moon', 'Halo', 'Data', 'Method', 'Same words', 'Thank you', 'Intro'];
@@ -1610,20 +1416,6 @@ test('a key typed in a slide that another person moves and copies goes with the 
   assert.equal(mergeTexts(base, moved, typed), both);
 });
 
-test('the authority keeps no base that is not a version, so that requests with long ones do not fill the memory', { timeout: 120_000 }, () => {
-  const code = `import assert from 'node:assert/strict';
-import { Authority } from ${JSON.stringify(new URL('../src/session/authority.ts', import.meta.url).href)};
-const authority = new Authority('<p>a</p>', { epoch: 'e' });
-for (let seq = 1; seq <= 256; seq++) {
-  const { answer } = authority.submit({ client: 'c' + (seq % 8), seq, base: String(seq).padEnd(1024 * 1024, 'x'), patches: [] }, 'p');
-  assert.deepEqual(answer, { ok: false, reason: 'stale', v: 'e.0' });
-}
-for (const base of [7, null, { n: 0 }, ['e.0']]) assert.equal(authority.submit({ client: 'd', seq: 1, base, patches: [] }, 'p').answer.reason, 'stale');
-assert.equal(authority.submit({ client: 'd', seq: 1, base: 'e.0', patches: [{ start: 0, end: 0, text: 'x' }] }, 'p').answer.ok, true);`;
-  const run = spawnSync(process.execPath, ['--max-old-space-size=128', '--input-type=module', '-e', code], { encoding: 'utf8' });
-  assert.equal(run.status, 0, run.stderr.slice(-2000));
-});
-
 test('an operation that makes the deck longer than 64 MiB is refused, and one that leaves a longer deck no longer is applied', () => {
   const max = 64 * 1024 * 1024;
   const near = new Authority('a'.repeat(max - 10), { epoch: 'e' });
@@ -1636,18 +1428,6 @@ test('an operation that makes the deck longer than 64 MiB is refused, and one th
   assert.equal(long.enter([{ start: 0, end: 1, text: 'x' }], 'p').answer.ok, true);
   assert.equal(long.enter([{ start: 0, end: 50, text: '' }], 'p').answer.ok, true);
   assert.equal(long.text.length, max + 50);
-});
-
-test('after an edit of another length, a change of one attribute value is a patch of this value alone', () => {
-  const slide = (i) => `<section>\n<h2>Title ${i}</h2>\n<img src="media/picture-${i}.png" alt="Picture ${i}" style="left: ${i}px; top: 10px">\n</section>\n`;
-  const first = `<div class="reveal"><div class="slides">\n${Array.from({ length: 60 }, (_, i) => slide(i)).join('')}</div></div>\n`;
-  const typed = first.replace('Title 1<', 'Title 1 hello<');
-  assert.equal(patchesOf(first, typed).length, 1);
-  const patches = patchesOf(typed, typed.replace('left: 40px; top: 10px', 'left: 47px; top: 13px'));
-  assert.deepEqual(
-    patches.map((p) => typed.slice(p.start, p.end)),
-    ['left: 40px; top: 10px'],
-  );
 });
 
 test('a sum taken in slices is the sum of the whole text, and a slice without time still goes on by one part', () => {

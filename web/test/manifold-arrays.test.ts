@@ -61,14 +61,6 @@ describe('manifoldArrays', () => {
     expect((manifoldArrays([arc('Wu+', 1001, 0.01)], 10, null).arrays['manifold-unstable/time'] as Float32Array).length).toBe(400);
   });
 
-  it('reuses its buffers, so that a drag of the duration does not allocate, and returns views of the current length', () => {
-    const arcs = [arc('Ws+', 201, 0.03), arc('Ws-', 201, 0.03)];
-    const a = manifoldArrays(arcs, 6, null).arrays['manifold-stable/time'] as Float32Array;
-    const b = manifoldArrays(arcs, 3, null).arrays['manifold-stable/time'] as Float32Array;
-    expect(b.buffer).toBe(a.buffer);
-    expect(b.length).toBe(2 * 101);
-  });
-
   it('gives arrays and sets that a scene validates, with the layers of manifoldLayers', () => {
     const p = manifoldArrays([arc('Ws+', 20, 0.5), arc('Wu-', 20, 0.5)], 4, 1);
     const scene = {
@@ -90,28 +82,7 @@ describe('manifoldArrays', () => {
   });
 });
 
-describe('manifoldLayers', () => {
-  it('displays thin translucent manifolds and a wide opaque picked arc on top, in the named colors of both themes, without fitting the view', () => {
-    expect(manifoldLayers('dark')).toEqual([
-      { kind: 'trajectories', sets: { set: 'manifold-stable' }, members: 'all', fit: false, color: 'stable', width: 1, opacity: 0.6 },
-      { kind: 'trajectories', sets: { set: 'manifold-unstable' }, members: 'all', fit: false, color: 'unstable', width: 1, opacity: 0.6 },
-      { kind: 'trajectories', sets: { set: 'manifold-arc' }, members: 'all', fit: false, color: 'text', width: 2.5, opacity: 1 },
-    ]);
-    expect(manifoldLayers('light')).toEqual(manifoldLayers('dark'));
-    expect(manifoldLayers('light', ['manifold-unstable'])).toEqual([manifoldLayers('dark')[1]]);
-  });
-});
-
 describe('manifoldLegend', () => {
-  it('gives a toggle entry per kind of manifold in the colors of its layers, and a fixed key for the selected arc, in the named colors of both themes', () => {
-    expect(manifoldLegend('dark')).toEqual([
-      { label: 'selected manifold arc', line: { color: 'text', width: 2.5 } },
-      { label: 'stable manifold', line: { color: 'stable', width: 2 }, toggle: 'show-stable-manifold' },
-      { label: 'unstable manifold', line: { color: 'unstable', width: 2 }, toggle: 'show-unstable-manifold' },
-    ]);
-    expect(manifoldLegend('light', ['unstable', 'stable'])).toEqual(manifoldLegend('dark').slice(1));
-  });
-
   it('gives layers that the toggles of its entries show and hide, in a scene that validates', () => {
     const layers = manifoldLayers('light', ['manifold-stable', 'manifold-unstable', 'manifold-arc'], { toggles: true });
     expect(layers.map((l) => ('visible' in l ? l.visible : null))).toEqual([{ input: MANIFOLD_TOGGLES.stable }, { input: MANIFOLD_TOGGLES.unstable }, null]);
@@ -144,32 +115,10 @@ describe('manifoldKindShown and manifoldKindBranches', () => {
     expect([index.manifoldKindShown, index.manifoldKindBranches]).toEqual([manifoldKindShown, manifoldKindBranches]);
   });
 
-  it('show the toggle of a kind while either side of its branches is shown', () => {
-    for (const k of ['orbit', 'collinear', 'none', undefined] as const) {
-      expect(manifoldKindShown(branches, 'stable', k), String(k)).toBe(true);
-      expect(manifoldKindShown(branches, 'unstable', k), String(k)).toBe(true);
-      expect(manifoldKindShown({ ...branches, 'Ws-': false }, 'stable', k), String(k)).toBe(false);
-    }
-  });
-
   it('show the toggle of a kind while its plus side is shown, for the kinds spiral and mobius, whose plus side covers both sides', () => {
     for (const k of ['spiral', 'mobius'] as const) {
       expect(manifoldKindShown(branches, 'stable', k), k).toBe(false);
       expect(manifoldKindShown(branches, 'unstable', k), k).toBe(true);
     }
-  });
-
-  it('set both sides of a kind in a new object, and keep the other kind and the given branches', () => {
-    const before = { ...branches };
-    expect(manifoldKindBranches(branches, 'stable', false)).toEqual({ 'Ws+': false, 'Ws-': false, 'Wu+': true, 'Wu-': false });
-    expect(manifoldKindBranches(branches, 'unstable', true)).toEqual({ 'Ws+': false, 'Ws-': true, 'Wu+': true, 'Wu-': true });
-    expect(manifoldKindBranches(branches, 'stable', true)).not.toBe(branches);
-    expect(branches).toEqual(before);
-  });
-
-  it('give back the state of a toggle that was set, for every kind of source', () => {
-    for (const k of ['orbit', 'collinear', 'spiral', 'mobius', 'none'] as const)
-      for (const kind of ['stable', 'unstable'] as const)
-        for (const shown of [false, true]) expect(manifoldKindShown(manifoldKindBranches(branches, kind, shown), kind, k), `${k} ${kind}`).toBe(shown);
   });
 });

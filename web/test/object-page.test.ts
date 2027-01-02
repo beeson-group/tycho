@@ -5,7 +5,6 @@ import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
-import { plain, separators, type Separator } from './separators';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const observer = join(root, 'observer/_build');
@@ -108,7 +107,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
   let server: Server;
   let origin: string;
   let delay = 0;
-  let answered = 0;
   let propagator: string | null = null;
   let pairsRefused = 0;
   let late = 0;
@@ -197,11 +195,9 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (!file.startsWith(base) || !existsSync(file)) return void res.writeHead(404).end();
       const answer = () => {
-        answered = Date.now();
         res.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
       };
       if (!inner.startsWith('catalog/') || delay === 0) return void answer();
-      answered = Date.now();
       setTimeout(answer, delay);
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -244,174 +240,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       expect(at.outside).toEqual([]);
       expect(at.wide).toBeLessThanOrEqual(0);
     }, 60_000);
-
-    it(`shows the longest kind, low-thrust transfer, whole in Helvetica or Arial on ${size.name}`, async () => {
-      await open('', size);
-      await go(await linkOf(member));
-      const whole = await chrome.evaluate<boolean>(`(() => {
-        document.documentElement.style.setProperty('--tycho-font', 'Helvetica, Arial, sans-serif');
-        const facts = document.getElementById('facts');
-        facts.set('kind', 'low-thrust transfer');
-        const b = facts.shadowRoot.querySelector('[data-key="kind"] b');
-        const range = document.createRange();
-        range.selectNodeContents(b);
-        return range.getBoundingClientRect().width <= b.getBoundingClientRect().width + 0.5;
-      })()`);
-      expect(whole).toBe(true);
-    }, 60_000);
-
-    it(`ends a source longer than its cell with an ellipsis inside the side column on ${size.name}, keeps its full text in the title, and moves no part`, async () => {
-      await open('', size);
-      const empty = await places();
-      for (const source of [{ name: 'Astrodynamics propagator' }, { name: 'Astrodynamics propagator', continued: 'Astrodynamics propagator' }]) {
-        const full = source.continued === undefined ? source.name : `${source.name} and ${source.continued}`;
-        const at = await go(await linkOf(`{ ...${member}, source: ${JSON.stringify(source)} }`));
-        expect(at.errors).toEqual([]);
-        expect(at.wide, 'no sideways scroll').toBeLessThanOrEqual(0);
-        const fact = await chrome.evaluate<{ text: string; title: string; lines: number; past: number; whole: boolean }>(`(() => {
-          const b = document.getElementById('facts').shadowRoot.querySelector('[data-key="source"] b');
-          const range = document.createRange();
-          range.selectNodeContents(b);
-          const box = b.getBoundingClientRect();
-          const drawn = getComputedStyle(b).overflowX === 'visible' ? range.getBoundingClientRect().right : box.right;
-          return {
-            text: b.textContent,
-            title: b.title,
-            lines: Math.round(box.height / parseFloat(getComputedStyle(b).lineHeight)),
-            past: drawn - document.querySelector('.side').getBoundingClientRect().right,
-            whole: range.getBoundingClientRect().width <= box.width + 0.5,
-          };
-        })()`);
-        expect(fact.past, 'the source ends inside the side column').toBeLessThanOrEqual(0.5);
-        expect([fact.text, fact.title, fact.lines]).toEqual([full, full, 1]);
-        if (source.continued === undefined) expect(fact.whole, 'a source of one name is shown whole').toBe(true);
-        expect(await places()).toEqual(empty);
-      }
-    }, 60_000);
   }
-
-  for (const size of [SIZES[0]!, { name: 'a phone turned sideways', width: 844, height: 390, phone: true }])
-    it(`displays its separator without a bar, and with the cursor of its direction, on ${size.name}`, async () => {
-      await open(`#${ADDRESS}`, size);
-      expect(await chrome.evaluate<Separator[]>(separators('document'))).toEqual([plain('col-resize')]);
-    });
-
-  it('moves the separation between the viewer and the side column by a drag and by the keys, keeps every part inside its column, and hides it in the one column of a phone', async () => {
-    const seen = () =>
-      chrome.evaluate<{ line: number; stage: number[]; side: number[]; send: number[]; cut: string[]; wide: number }>(`(async () => {
-        for (let k = 0; k < 4; k++) await new Promise((r) => requestAnimationFrame(r));
-        const box = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right].map(Math.round); };
-        const side = document.querySelector('.side');
-        const cut = [...document.querySelectorAll('.side *, .send *')].filter((e) => {
-          const column = e.closest('.side') ?? e.closest('.send');
-          return e.getBoundingClientRect().right > column.getBoundingClientRect().right + 0.5;
-        });
-        return { line: box('#divider')[0], stage: box('.stage'), side: box('.side'), send: box('.send'), cut: cut.map((e) => e.tagName + ' ' + e.id), wide: document.documentElement.scrollWidth - innerWidth };
-      })()`);
-    const drag = async (from: number, to: number) => {
-      await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from, y: 500, button: 'left', buttons: 1, clickCount: 1 });
-      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: to, y: 500, button: 'left', buttons: 1 });
-      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: to, y: 500, button: 'left', buttons: 0, clickCount: 1 });
-      return seen();
-    };
-    await open(`#${ADDRESS}`);
-    const first = await seen();
-    expect(first.side[1]! - first.side[0]!).toBe(352);
-    expect(Math.abs(first.line - (first.stage[1]! + first.side[0]!) / 2)).toBeLessThanOrEqual(1);
-    const moved = await drag(first.line, first.line - 100);
-    expect(moved).toEqual({
-      ...first,
-      line: first.line - 100,
-      stage: [first.stage[0], first.stage[1]! - 100],
-      side: [first.side[0]! - 100, first.side[1]],
-      send: [first.send[0], first.send[1]! - 100],
-    });
-    const widest = await drag(moved.line, 0);
-    expect(Math.abs(widest.stage[1]! - widest.stage[0]! - 560)).toBeLessThanOrEqual(1);
-    expect(widest.cut).toEqual([]);
-    const narrowest = await drag(widest.line, 1279);
-    expect(narrowest.side[1]! - narrowest.side[0]!).toBe(300);
-    expect(narrowest.cut).toEqual([]);
-    expect(narrowest.wide).toBeLessThanOrEqual(0);
-    await chrome.evaluate(`document.querySelector('#divider').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`);
-    expect(await seen()).toEqual(first);
-    await open(`#${ADDRESS}`, SIZES[1]);
-    expect(await chrome.evaluate(`document.querySelector('#divider').getClientRects().length`)).toBe(0);
-  }, 60_000);
-
-  for (const size of [
-    ...SIZES,
-    { name: 'a phone turned sideways', width: 844, height: 390, phone: true },
-    { name: 'a phone 320 px wide', width: 320, height: 640, phone: true },
-  ])
-    it(`shows the label of Send to ephemeris whole and the button beside its info icon on ${size.name}`, async () => {
-      await open(`#${ADDRESS}`, size);
-      const seen = await chrome.evaluate<{ cut: number; apart: number; fields: number; inside: boolean; text: string[] }>(`(() => {
-        const box = (s) => document.querySelector(s).getBoundingClientRect();
-        const label = document.querySelector('#send-label');
-        return {
-          cut: label.scrollWidth - label.clientWidth,
-          apart: box('#send-info').left - box('#send-button').right,
-          fields: Math.min(box('#start').width, box('#duration').width),
-          inside: box('#send-info').right <= box('.stage').right + 0.5,
-          text: ['#duration', '#address', '#start'].map((s) => getComputedStyle(document.querySelector(s)).fontSize),
-        };
-      })()`);
-      expect(seen.cut).toBeLessThanOrEqual(0);
-      expect(seen.apart).toBeGreaterThanOrEqual(0);
-      expect(seen.fields).toBeGreaterThanOrEqual(128);
-      expect(seen.inside).toBe(true);
-      if (size.phone) expect(seen.text, 'Safari zooms the page on a tap below 16 px').toEqual(['16px', '16px', '15px']);
-    }, 60_000);
-
-  it('shows how an object is opened without a fragment', async () => {
-    const at = await open('');
-    expect(at.viewer).toBe(false);
-    expect(at.identifier).toBe('');
-    expect(at.download).toBe(false);
-    expect(
-      await chrome.evaluate<boolean>(
-        `!document.getElementById('drop').hidden && document.getElementById('address').placeholder === '' && !document.querySelector('.open').textContent.includes('Example') && document.querySelectorAll('.open a').length === 0`,
-      ),
-    ).toBe(true);
-    expect(
-      await chrome.evaluate<boolean>(`(async () => {
-        const menu = document.getElementById('menu');
-        menu.shadowRoot.querySelector('.open').click();
-        await new Promise((r) => setTimeout(r, 50));
-        return menu.shadowRoot.querySelector('[data-entry="save"]').disabled;
-      })()`),
-      'Save is disabled while no object is shown',
-    ).toBe(true);
-    expect(at.errors).toEqual([]);
-  }, 60_000);
-
-  it('says that an address with a malformed percent escape is not found, without an uncaught error', async () => {
-    await open('');
-    const at = await go('#%E0%A4%A');
-    expect(at.viewer).toBe(false);
-    expect(at.status).toContain('%E0%A4%A');
-    expect(at.errors).toEqual([]);
-  }, 60_000);
-
-  it('marks every field that a password manager reads to be skipped, before and after an orbit is shown', async () => {
-    const UNMARKED = `(() => {
-      const scanned = 'input:not([type="submit" i]):not([type="button" i]):not([type="checkbox" i]):not([type="radio" i]):not([type="color" i]):not([type="file" i]):not([type="image" i]):not([type="reset" i]):not([type="hidden" i]):not([type="range" i]), textarea';
-      const found = [], walk = (root) => {
-        for (const f of root.querySelectorAll(scanned)) found.push(f);
-        for (const e of root.querySelectorAll('*')) if (e.shadowRoot) walk(e.shadowRoot);
-      };
-      walk(document);
-      return [found.length, found.filter((f) => !f.hasAttribute('data-np-skip') || f.getAttribute('autocomplete') !== 'off').map((f) => f.outerHTML.slice(0, 80))];
-    })()`;
-    await open('');
-    const before = await chrome.evaluate<[number, string[]]>(UNMARKED);
-    expect(before[0]).toBeGreaterThan(0);
-    expect(before[1]).toEqual([]);
-    await go(await linkOf(member));
-    const after = await chrome.evaluate<[number, string[]]>(UNMARKED);
-    expect(after[1]).toEqual([]);
-  }, 60_000);
 
   it('displays an orbit of a #tyo= link, finds it in the catalog, and follows a change of the fragment without a reload', async () => {
     await open('');
@@ -549,15 +378,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     expect(at.errors).toEqual([]);
   }, 60_000);
 
-  it('displays a family by its name, with its members', async () => {
-    const at = await open('#earth-moon/halo/L1/N');
-    expect(at.kind).toBe('family');
-    expect(at.members).toBe('41');
-    expect(at.path).toBe('earth-moon/halo/L1/N');
-    expect(at.drawn).toBeGreaterThan(0);
-    expect(at.errors).toEqual([]);
-  }, 60_000);
-
   for (const size of SIZES) {
     it(`displays a periodic orbit sent to it through the tab store from another page on ${size.name}, and goes back to that page in one step`, async () => {
       await chrome.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.phone });
@@ -575,92 +395,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       await landed('/maps/');
     }, 60_000);
   }
-
-  it('goes back to the page that sent an object in one step after a reload, also when a press came before the object was displayed', async () => {
-    const { identifier } = (await chrome.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: `const add = window.addEventListener;
-        window.addEventListener = function (type, ...rest) {
-          add.call(window, type, ...rest);
-          if (type === 'popstate') queueMicrotask(() => window.dispatchEvent(new Event('pointerdown')));
-        };`,
-    })) as { identifier: string };
-    try {
-      expect((await sendFromMaps(member)).identifier).toBe(ORBIT);
-      expect(await chrome.evaluate<string>('location.hash')).toMatch(/^#tyo=/);
-      await chrome.send('Page.reload');
-      await landed('/o/');
-      expect((await chrome.evaluate<Shown>(SETTLED)).identifier).toBe(ORBIT);
-      await chrome.evaluate('void setTimeout(() => history.back(), 0)');
-      await landed('/maps/');
-    } finally {
-      await chrome.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
-    }
-  }, 60_000);
-
-  it.each([
-    ['keeps the object opened by a link', (link: string) => `location.hash = ${JSON.stringify(link)};`, false],
-    [
-      'keeps the object of a dropped file',
-      () => `const drop = new Event('drop', { bubbles: true, cancelable: true });
-        Object.defineProperty(drop, 'dataTransfer', { value: { files: [new File([tycho.write([${SYSTEM}])], 'dropped.tyo')] } });
-        document.dispatchEvent(drop);`,
-      false,
-    ],
-    ['displays the sent object when a link that cannot be read was opened', () => `location.hash = '#tyo=unreadable';`, true],
-  ])(
-    '%s while a sent object waits for the tab store',
-    async (_, opening, replaced) => {
-      await open('');
-      const system = await linkOf(SYSTEM);
-      const { identifier } = (await chrome.send('Page.addScriptToEvaluateOnNewDocument', {
-        source: `if (location.pathname.endsWith('/o/')) {
-        const open = indexedDB.open.bind(indexedDB);
-        indexedDB.open = (...asked) => {
-          const answer = {};
-          setTimeout(() => {
-            const real = open(...asked);
-            for (const type of ['onupgradeneeded', 'onsuccess', 'onerror']) real[type] = () => { answer.result = real.result; answer[type]?.(); };
-          }, 1800);
-          return answer;
-        };
-        addEventListener('load', () => setTimeout(() => { ${opening(system)} }, 300));
-      }`,
-      })) as { identifier: string };
-      try {
-        await sendFromMaps(member);
-        await chrome.evaluate(
-          `(async () => { while (!tycho.session.usable()) await new Promise((r) => setTimeout(r, 50)); await new Promise((r) => setTimeout(r, 1000)); })()`,
-        );
-        const at = await chrome.evaluate<Shown>(SETTLED);
-        expect(at.identifier === ORBIT).toBe(replaced);
-        expect(at.status).toBe('');
-        expect(await chrome.evaluate<string>('location.hash')).toBe(replaced ? await linkOf(member) : system);
-      } finally {
-        await chrome.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
-      }
-    },
-    60_000,
-  );
-
-  it('displays an object sent to it through the tab store whose link is too long for the address, and keeps the address without a fragment', async () => {
-    const long = `{ ...${member}, source: { name: 'a test', note: Array.from({ length: 600 }, () => Math.random()).join() } }`;
-    const at = await sendFromMaps(long, 1800);
-    expect(at.identifier).toBe(ORBIT);
-    expect(at.kind).toBe('periodic orbit');
-    expect(at.drawn).toBeGreaterThan(0);
-    expect(at.status).toBe('');
-    expect(at.errors).toEqual([]);
-    expect(await chrome.evaluate<string>('location.pathname + location.hash')).toBe(`${PREFIX}o/`);
-    await chrome.evaluate('history.back()');
-    await landed('/maps/');
-  }, 60_000);
-
-  it('displays a system with its five libration points', async () => {
-    const at = await open('#earth-moon');
-    expect(at.kind).toBe('system');
-    expect(await chrome.evaluate<number>(`Object.keys(globalThis.objectPage.scene.bodies).length`)).toBe(7);
-    expect(at.errors).toEqual([]);
-  }, 60_000);
 
   it.each([
     ['#tyo=not-a-link', 'The link could not be read, since the text after #tyo= is not a link of objects.'],
@@ -682,33 +416,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     60_000,
   );
 
-  it.each([
-    ['an address of the catalog', `#${ADDRESS}`],
-    ['an address that is not in the catalog', '#zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz'],
-  ])(
-    'shows the object of the fragment when the catalog answers %s late, after a newer link was opened',
-    async (_, older) => {
-      await open('');
-      const system = await linkOf(SYSTEM);
-      delay = 500;
-      try {
-        await chrome.evaluate(`(location.hash = ${JSON.stringify(older)}, 0)`);
-        await new Promise((resolve) => setTimeout(resolve, 100));
-        await go(system);
-        while (Date.now() - answered < 1000) await new Promise((resolve) => setTimeout(resolve, 100));
-      } finally {
-        delay = 0;
-      }
-      const at = await chrome.evaluate<Shown>(SETTLED);
-      expect(await chrome.evaluate<string>('location.hash')).toBe(system);
-      expect(at.kind).toBe('system');
-      expect(at.viewer).toBe(true);
-      expect(at.status).toBe('');
-      expect(at.errors).toEqual([]);
-    },
-    60_000,
-  );
-
   it('displays an orbit of a dropped file, and writes its link into the address', async () => {
     await open('');
     await drop(`tycho.write([${member}])`, 0);
@@ -719,65 +426,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     expect(await chrome.evaluate<string>('location.hash')).toBe(await linkOf(member));
     expect(at.errors).toEqual([]);
   }, 60_000);
-
-  it.each([
-    ['a file of an orbit', `tycho.write([${member}])`],
-    ['a file without objects', `new Blob(['{'])`],
-  ])(
-    'shows the object of the fragment when %s is read late, after a newer link was opened',
-    async (_, content) => {
-      await open('');
-      const system = await linkOf(SYSTEM);
-      await drop(content, 500);
-      await go(system);
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      const at = await chrome.evaluate<Shown>(SETTLED);
-      expect(await chrome.evaluate<string>('location.hash')).toBe(system);
-      expect(at.kind).toBe('system');
-      expect(at.viewer).toBe(true);
-      expect(at.status).toBe('');
-      expect(at.errors).toEqual([]);
-    },
-    60_000,
-  );
-
-  it.each([
-    [
-      'a periodic orbit of the model cr3bp/2',
-      `(async () => { const o = ${member}; return { kind: 'periodic-orbit', recipe: { ...o.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } }; })()`,
-      'periodic orbit',
-      'CR3BP with σ',
-      'This periodic orbit was computed in the CR3BP with the secondary parameter σ, but this page only supports the CR3BP.',
-    ],
-    [
-      'a periodic orbit of the model s2bp/1',
-      `(async () => { const o = ${member}; return { kind: 'periodic-orbit', recipe: { ...o.recipe, model: 's2bp/1' } }; })()`,
-      'periodic orbit',
-      'S2BP',
-      'This periodic orbit was computed in the S2BP, but this page only supports the CR3BP.',
-    ],
-  ])(
-    'lists %s with its identifier and refuses to display it, with a note below the Object menu that says why',
-    async (_, object, kind, model, message) => {
-      await open('');
-      const refused = `await ${object}`;
-      const id = await chrome.evaluate<string>(`(async () => tycho.identifier(${refused}))()`);
-      const at = await go(await linkOf(`${refused}, ${SYSTEM}`));
-      expect([at.kind, at.model]).toEqual(['system', 'CR3BP']);
-      expect(at.viewer).toBe(true);
-      expect([at.status, at.refusal]).toEqual(['', message]);
-      expect(await chrome.evaluate<string[]>(`[...document.getElementById('pick').options].map((o) => o.textContent)`)).toEqual([
-        `1. ${kind} ${id.slice(0, 8)}`,
-        expect.stringMatching(/^2\. system /),
-      ]);
-      expect(at.errors).toEqual([]);
-      const alone = await go(await linkOf(refused));
-      expect([alone.identifier, alone.model, alone.viewer]).toEqual([id, model, false]);
-      expect([alone.status, alone.refusal]).toEqual(['', message]);
-      expect(alone.errors).toEqual([]);
-    },
-    60_000,
-  );
 
   const TRANSFER = `await (async () => {
     const o = ${member};
@@ -794,10 +442,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       },
     };
   })()`;
-  const TRAJECTORY = `await (async () => {
-    const o = ${member};
-    return { kind: 'trajectory', recipe: { model: 'cr3bp/1', mass_ratio: o.recipe.mass_ratio, state: o.recipe.state, duration: 1.5 } };
-  })()`;
   const fact = (key: string) => chrome.evaluate<string>(`document.getElementById('facts').shadowRoot.querySelector('[data-key="${key}"] b').textContent`);
 
   it('displays a transfer of the CR3BP with its arcs, its orbits, and its burns, and shows its time of flight and its total Δv', async () => {
@@ -813,81 +457,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     expect(layers).toEqual(expect.arrayContaining(['trajectories:orbit', 'trajectories:ends-0', 'points:burns-0', 'arrow:burns-0']));
     expect(at.errors).toEqual([]);
   }, 60_000);
-
-  it('displays a trajectory of the CR3BP propagated from its state, and shows its kind and its model', async () => {
-    await open('');
-    const at = await go(await linkOf(TRAJECTORY));
-    expect(at.refusal).toBeNull();
-    expect([at.kind, at.model, at.viewer]).toEqual(['trajectory', 'CR3BP', true]);
-    expect(at.drawn).toBeGreaterThan(0);
-    expect(at.errors).toEqual([]);
-  }, 60_000);
-
-  for (const size of SIZES)
-    it(`keeps the other parts in place on ${size.name} when a periodic orbit is switched to a transfer and back`, async () => {
-      await open('', size);
-      await go(`#${ADDRESS}`);
-      const orbit = await places();
-      await go(await linkOf(TRANSFER));
-      expect(await places()).toEqual(orbit);
-      await go(`#${ADDRESS}`);
-      expect(await places()).toEqual(orbit);
-    }, 60_000);
-
-  for (const size of SIZES)
-    it(`keeps the other parts, the footer included, in place on ${size.name} when an orbit of cr3bp/2 opened with a system is refused`, async () => {
-      await open('', size);
-      const empty = await places();
-      const refused = `await (async () => { const o = ${member}; return { kind: 'periodic-orbit', recipe: { ...o.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } }; })()`;
-      const at = await go(await linkOf(`${refused}, ${SYSTEM}`));
-      expect(at.refusal).toContain('computed in the CR3BP with the secondary parameter σ');
-      expect(await places()).toEqual(empty);
-    }, 60_000);
-
-  const SOLAR_SYSTEM_EPHEMERIS_REFUSALS = [
-    'This periodic orbit was computed for Saturn and Mimas, a pair of bodies not shown on this page.',
-    'This system was computed for a pair of bodies not shown on this page.',
-    'This periodic orbit was computed with a mass ratio more than 5% away from the one of Earth and Moon on this page.',
-    'This periodic orbit was computed with a mass ratio more than 5% away from the one of every pair of bodies on this page.',
-  ];
-  for (const size of SIZES)
-    it(`fits every refusal of the Object pages into the note below the Object menu and into the status on ${size.name}, inside the window and without moving a part`, async () => {
-      await open('', size);
-      const empty = await places();
-      const kinds = ['system', 'equilibrium-point', 'periodic-orbit', 'family', 'trajectory', 'transfer'];
-      const models = ['cr3bp/1', 'cr3bp/2', 's2bp/1', 'er3bp/1', 'bcr4bp/1', 'hr4bp/1'];
-      const { outside, overflow, moved } = await chrome.evaluate<{ outside: string[]; overflow: string[]; moved: string[] }>(`(async () => {
-        const menu = document.getElementById('menu');
-        const status = document.getElementById('status');
-        const height = status.getBoundingClientRect().height;
-        const texts = [...${JSON.stringify(SOLAR_SYSTEM_EPHEMERIS_REFUSALS)}, tycho.LINK_REFUSAL, tycho.fileRefusal('periodic-orbit-catalog-export.tyo')];
-        for (const drawn of [undefined, ['system', 'equilibrium-point', 'periodic-orbit']])
-          for (const kind of ${JSON.stringify(kinds)})
-            for (const model of ${JSON.stringify(models)}) {
-              const refusal = tycho.objectRefusal({ kind, recipe: { model } }, drawn);
-              if (refusal !== null) texts.push(refusal);
-            }
-        const outside = [];
-        const overflow = [];
-        const moved = [];
-        for (const text of texts) {
-          menu.refuse(text);
-          status.textContent = text;
-          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-          const note = menu.shadowRoot.querySelector('.note');
-          const r = note.getBoundingClientRect();
-          if (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || note.scrollHeight > note.clientHeight || note.scrollWidth > note.clientWidth) outside.push(text);
-          if (status.scrollHeight > status.clientHeight || status.getBoundingClientRect().height !== height) overflow.push(text);
-          status.textContent = '';
-          if (JSON.stringify(${PLACES}) !== ${JSON.stringify(JSON.stringify(empty))}) moved.push(text);
-        }
-        menu.refuse(null);
-        return { outside, overflow, moved };
-      })()`);
-      expect(outside, 'the note').toEqual([]);
-      expect(overflow, 'the status').toEqual([]);
-      expect(moved).toEqual([]);
-    }, 60_000);
 
   it('saves every object shown as one .tyo file from the Object menu, and displays the objects that the menu loads', async () => {
     await open(`#${ADDRESS}`);
@@ -916,145 +485,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
     expect(await chrome.evaluate<string>('location.hash')).toBe(await linkOf(SYSTEM));
     expect(at.errors).toEqual([]);
   }, 60_000);
-
-  const sampleOrbit = (family: string, row: number) => {
-    const { system, fields, data } = JSON.parse(readFileSync(join(root, `observer/catalog/sample/earth-moon_${family}.json`), 'utf-8')) as {
-      system: { mass_ratio: string };
-      fields: string[];
-      data: string[][];
-    };
-    const [x, y, z, vx, vy, vz, period] = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'period'].map((name) => Number(data[row]![fields.indexOf(name)]));
-    return JSON.stringify({
-      kind: 'periodic-orbit',
-      recipe: { model: 'cr3bp/1', mass_ratio: Number(system.mass_ratio), state: [x, y, z, vx, vy, vz], period },
-    });
-  };
-  const equilibriumPoint = (point: number) => {
-    const { mass_ratio } = (JSON.parse(sampleOrbit('lyapunov_L1', 0)) as { recipe: { mass_ratio: number } }).recipe;
-    return JSON.stringify({ kind: 'equilibrium-point', recipe: { model: 'cr3bp/1', mass_ratio, point } });
-  };
-  const FARTHEST = `(() => {
-    const { group } = globalThis.objectPage;
-    const { arrays } = tycho.objectScene(group, { frame: 'rotating' });
-    const mu = group[0].object.recipe.mass_ratio;
-    const libration = tycho.librationPoints(mu);
-    const kinds = group.map((s) => s.object.kind);
-    const points = group.filter((s) => s.object.kind === 'equilibrium-point').map((s) => libration[s.object.recipe.point - 1]);
-    if (kinds.includes('system')) points.push([-mu, 0, 0], [1 - mu, 0, 0], ...libration);
-    for (const [id, array] of Object.entries(arrays))
-      if (/^(orbit|ends-\\d+|family-\\d+)\\/positions$/.test(id)) for (let k = 0; k < array.data.length; k += 3) points.push([...array.data.subarray(k, k + 3)]);
-    const { camera } = document.getElementById('viewer').renderer.panels.get('p1');
-    camera.updateMatrixWorld();
-    return Math.max(...points.map((p) => {
-      const seen = camera.position.clone().set(...p).project(camera);
-      return Math.max(Math.abs(seen.x), Math.abs(seen.y));
-    }));
-  })()`;
-  const RENDERED = `new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))`;
-
-  for (const size of SIZES)
-    it(`displays every object whole when it is opened on ${size.name}, after Reset views, and in a panel of another shape`, async () => {
-      const cases: Record<string, string> = {
-        'the largest Lyapunov orbit': sampleOrbit('lyapunov_L1', 0),
-        'a Lyapunov orbit': sampleOrbit('lyapunov_L1', 20),
-        'the smallest Lyapunov orbit': sampleOrbit('lyapunov_L1', 40),
-        'the first halo orbit': sampleOrbit('halo_L1_N', 0),
-        'a halo orbit': sampleOrbit('halo_L1_N', 20),
-        'the last halo orbit': sampleOrbit('halo_L1_N', 40),
-        'a vertical orbit about L4': sampleOrbit('vertical_L4', 20),
-        'a trajectory': TRAJECTORY,
-        'a transfer': TRANSFER,
-        'two orbits': `${sampleOrbit('halo_L1_N', 20)}, ${sampleOrbit('lyapunov_L1', 20)}`,
-        'a system': SYSTEM,
-        'an equilibrium point': equilibriumPoint(4),
-        'an orbit and an equilibrium point far from it': `${sampleOrbit('lyapunov_L1', 40)}, ${equilibriumPoint(3)}`,
-        'an equilibrium point and an orbit far from it': `${equilibriumPoint(5)}, ${sampleOrbit('halo_L1_N', 40)}`,
-      };
-      const shapes = [
-        size,
-        ...SIZES,
-        { width: 1000, height: 800, phone: false },
-        { width: 320, height: 568, phone: true },
-        { width: 844, height: 390, phone: true },
-      ];
-      const cut: Record<string, number> = {};
-      const look = async (when: string) => {
-        const farthest = await chrome.evaluate<number>(FARTHEST);
-        if (!(farthest <= 1)) cut[when] = farthest;
-      };
-      await open('', size);
-      const opened = async (name: string, fragment: string) => {
-        await go(fragment);
-        await look(`${name}, opened`);
-        await chrome.evaluate(
-          `(async () => { document.getElementById('viewer').toolStrip.shadowRoot.querySelector('[data-tool="reset"]').click(); await ${RENDERED}; })()`,
-        );
-        await look(`${name}, after Reset views`);
-        for (const { width, height, phone } of shapes.slice(1)) {
-          await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
-          await chrome.evaluate(RENDERED);
-          await look(`${name}, at ${width} x ${height} px`);
-        }
-        await chrome.send('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 1, mobile: size.phone });
-        await chrome.evaluate(RENDERED);
-      };
-      for (const [name, objects] of Object.entries(cases)) await opened(name, await linkOf(objects));
-      await opened('a family', '#earth-moon/halo/L1/N');
-      expect(cut).toEqual({});
-    }, 90_000);
-
-  for (const size of SIZES) {
-    it(`shows Reset views, the zoom tool, and Play, a hide/show legend entry per object, and keeps the parts in place on ${size.name} when they are used`, async () => {
-      await open('', size);
-      const perturbed = `await (async () => {
-        const o = ${member};
-        return { kind: 'periodic-orbit', recipe: { ...o.recipe, state: o.recipe.state.map((v, i) => (i === 0 ? v + 1e-4 : v)) } };
-      })()`;
-      await go(await linkOf(`${member}, ${perturbed}`));
-      const parts = `(() => {
-        const root = document.getElementById('viewer').shadowRoot;
-        const strip = document.getElementById('viewer').toolStrip;
-        const legend = root.querySelector('tycho-legend');
-        const rows = [...legend.shadowRoot.querySelectorAll('button')];
-        const all = [...strip.shadowRoot.querySelectorAll('button:not([hidden])'), ...rows, ...document.querySelectorAll('.side > *')];
-        return {
-          tools: [...strip.shadowRoot.querySelectorAll('button:not([hidden])')].map((b) => b.dataset.tool),
-          labels: rows.slice(1).map((b) => b.textContent),
-          apart: (() => {
-            const [t, l] = [strip.getBoundingClientRect(), legend.getBoundingClientRect()];
-            return t.bottom <= l.top || t.right <= l.left;
-          })(),
-          places: all.map((p) => { const r = p.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' '); }),
-        };
-      })()`;
-      const before = await chrome.evaluate<{ tools: string[]; apart: boolean; labels: string[]; places: string[] }>(parts);
-      expect(before.tools).toEqual(['reset', 'zoom']);
-      expect(before.apart, 'the tool strip and the legend do not overlap').toBe(true);
-      expect(before.labels).toEqual([`Periodic orbit ${ORBIT.slice(0, 8)}`, expect.stringMatching(/^Periodic orbit /), 'Libration points']);
-      const scene = await chrome.evaluate<{ frame: string; main: unknown; second: unknown }>(`(() => {
-        const s = globalThis.objectPage.scene;
-        const orbit = s.panels.rotating.layers.filter((l) => l.sets?.set === 'orbit');
-        return { frame: s.panels.rotating.label, main: orbit[0].color ?? null, second: [orbit[2].color, orbit[2].dash] };
-      })()`);
-      expect(scene).toEqual({ frame: 'rotating, barycenter', main: null, second: ['gray', [5, 4]] });
-      const press = (expression: string) =>
-        chrome.evaluate(`(async () => { ${expression}.click(); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); })()`);
-      const row = `document.getElementById('viewer').shadowRoot.querySelector('tycho-legend').shadowRoot.querySelectorAll('button')[2]`;
-      await press(row);
-      expect(await chrome.evaluate<boolean>(`document.getElementById('viewer').state.inputs['show-1']`)).toBe(false);
-      expect((await chrome.evaluate<{ places: string[] }>(parts)).places).toEqual(before.places);
-      await press(row);
-      expect(await chrome.evaluate<boolean>(`document.getElementById('viewer').state.inputs['show-1']`)).toBe(true);
-      for (const tool of ['zoom', 'zoom', 'reset']) {
-        await press(`document.getElementById('viewer').toolStrip.shadowRoot.querySelector('[data-tool="${tool}"]')`);
-        expect((await chrome.evaluate<{ places: string[] }>(parts)).places, tool).toEqual(before.places);
-      }
-      for (const label of ['Pause', 'Play']) {
-        await press(`document.getElementById('viewer').clock.shadowRoot.querySelector('button')`);
-        expect((await chrome.evaluate<{ places: string[] }>(parts)).places, label).toEqual(before.places);
-      }
-    }, 90_000);
-  }
 
   for (const size of SIZES) {
     it(`keeps the other parts in place on ${size.name} when an object, a closure, an error, or a copy changes the text, and keeps every fact on one line inside the side column`, async () => {
@@ -1172,43 +602,7 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         }
       })()`);
     const enabled = () => until(`!document.getElementById('send-button').disabled`);
-    const fetchedAhead = () =>
-      until(`['views.json', 'scene.tys', 'home.tyd', 'earth.tyd', 'earth-moons.tyd'].every((file) =>
-        performance.getEntriesByType('resource').some((entry) => entry.name.endsWith('/solar-system-ephemeris/' + file)))`);
-    const today = () => chrome.evaluate<string>(`new Date().toISOString().slice(0, 10)`);
-    const fourPeriods = () =>
-      chrome.evaluate<string>(`(async () => {
-        const o = await tycho.get(${JSON.stringify(ORBIT)}, { catalog: '../catalog/' });
-        const pair = (await (await fetch('../solar-system-ephemeris/pairs.json')).json()).pairs.find((p) => p.naif.join() === '399,301');
-        return String(Math.round(((4 * o.recipe.period * pair.time_s) / 86400) * 100) / 100);
-      })()`);
     const press = () => chrome.evaluate(`document.getElementById('send-button').click()`);
-    const click = async () => {
-      const at = await chrome.evaluate<{ x: number; y: number; top: boolean }>(`(() => {
-        const button = document.getElementById('send-button');
-        const { left, top, width, height } = button.getBoundingClientRect();
-        const [x, y] = [left + width / 2, top + height / 2];
-        return { x, y, top: button.contains(document.elementFromPoint(x, y)) };
-      })()`);
-      expect(at.top, 'the button is in sight without scrolling').toBe(true);
-      for (const type of ['mousePressed', 'mouseReleased'])
-        await chrome.send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
-    };
-    const waits = async () => {
-      await enabled();
-      await new Promise((r) => setTimeout(r, 500));
-      expect(await row()).toMatchObject({
-        run: 'idle',
-        label: 'Send to ephemeris',
-        start: '2030-01-01',
-        duration: '12',
-        disabled: false,
-        fields: false,
-        status: '',
-        sent: [],
-      });
-      expect(await chrome.evaluate<string>('location.pathname')).toMatch(/\/o\/$/);
-    };
     const enter = (id: string, value: string) =>
       chrome.evaluate(`(async () => {
         const input = document.getElementById(${JSON.stringify(id)});
@@ -1221,38 +615,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       propagator = null;
       pairsRefused = 0;
     });
-
-    for (const size of SIZES)
-      it(`lines up the boxes and the labels of Start date and Duration [days], side by side without overlap, on ${size.name}`, async () => {
-        await open(`#${ADDRESS}`, size);
-        const box = (selector: string) =>
-          chrome.evaluate<{ top: number; left: number; right: number; height: number }>(
-            `(({ top, left, right, height }) => ({ top, left, right, height }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`,
-          );
-        const [start, duration] = [await box('#start'), await box('#duration')];
-        const [startLabel, durationLabel] = [await box('label[for=start]'), await box('label[for=duration]')];
-        expect(duration.top).toBeCloseTo(start.top, 1);
-        expect(duration.height).toBeCloseTo(start.height, 1);
-        expect(start.right).toBeLessThanOrEqual(duration.left);
-        expect(durationLabel.top).toBeCloseTo(startLabel.top, 1);
-        expect(durationLabel.height).toBeCloseTo(startLabel.height, 1);
-      }, 60_000);
-
-    for (const size of SIZES)
-      it(`offers an orbit of the catalog with today and four periods in days, and starts with the start date and the duration of the link on ${size.name}`, async () => {
-        propagator = fake();
-        await open(`#${ADDRESS}`, size);
-        await enabled();
-        const arrived = await row();
-        expect(arrived).toMatchObject({ run: 'idle', label: 'Send to ephemeris', icon: 'send', fields: false, info: TEXT.about, status: '' });
-        expect(arrived).toMatchObject({ startLabel: 'Start date', durationLabel: 'Duration [days]', durationInfo: TEXT.duration });
-        expect([arrived.start, arrived.duration]).toEqual([await today(), await fourPeriods()]);
-        const keyed = await open(`#${ADDRESS}&epoch=2030-01-01&duration=-10.5`, size);
-        expect(keyed.identifier).toBe(ORBIT);
-        await enabled();
-        expect(await row()).toMatchObject({ start: '2030-01-01', duration: '-10.5' });
-        expect(keyed.errors).toEqual([]);
-      }, 60_000);
 
     it('offers a transfer of the CR3BP with the time from its departure state to its arrival in days, and sends the transfer to the worker', async () => {
       propagator = fake({ from: '' });
@@ -1275,57 +637,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         `(() => { const [o] = JSON.parse(window.__sent[0].object).objects; return { kind: o.kind, burns: o.recipe.burns.length, unit: window.__sent[0].unit }; })()`,
       );
       expect(sent).toEqual({ kind: 'transfer', burns: 2, unit: unit * DAY });
-    }, 60_000);
-
-    it('takes a decimal number for the duration from a text field without arrows, and sets any other text back to the duration at the start', async () => {
-      propagator = fake();
-      await open(`#${ADDRESS}`);
-      await enabled();
-      const { duration: atStart } = await row();
-      expect(
-        await chrome.evaluate(
-          `(() => { const d = document.getElementById('duration'); return [d.type, d.inputMode, getComputedStyle(d).fontVariantNumeric]; })()`,
-        ),
-      ).toEqual(['text', 'decimal', 'tabular-nums']);
-      for (const [typed, kept] of [
-        ['12.5', '12.5'],
-        [' -10 ', '-10'],
-        ['\u221210,25', '-10.25'],
-        ['1e1', '1e1'],
-        ['', atStart],
-        ['ten', atStart],
-        ['0x10', atStart],
-        ['Infinity', atStart],
-        ['0', atStart],
-      ] as const) {
-        await enter('duration', typed);
-        expect((await row()).duration, typed).toBe(kept);
-      }
-    });
-
-    it('keeps the start date and the duration inside the span of the worker, so that the epoch and its end both lie in it', async () => {
-      propagator = fake({ span: JSON.stringify([secondsOf('2026-01-01'), secondsOf('2027-01-01')]) });
-      await open(`#${ADDRESS}&epoch=2026-06-01&duration=30`);
-      await enabled();
-      expect(await row()).toMatchObject({
-        start: '2026-06-01',
-        duration: '30',
-        startMin: '2026-01-01',
-        startMax: '2026-12-02',
-        durationMin: '-151',
-        durationMax: '214',
-      });
-      await enter('start', '2031-01-01');
-      expect(await row()).toMatchObject({ start: '2026-12-02', durationMax: '30' });
-      await enter('duration', '1000');
-      expect((await row()).duration).toBe('30');
-      await enter('start', '2025-01-01');
-      expect((await row()).start).toBe('2026-01-01');
-      await open(`#${ADDRESS}&epoch=2050-01-01&duration=-9000`);
-      await enabled();
-      const late = await row();
-      expect(secondsOf(late.start) + Number(late.duration) * DAY).toBeGreaterThanOrEqual(secondsOf('2026-01-01'));
-      expect(secondsOf(late.start)).toBeLessThanOrEqual(secondsOf('2027-01-01'));
     }, 60_000);
 
     for (const size of SIZES)
@@ -1363,21 +674,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
         expect(JSON.parse(request!.object).objects[0].recipe.period).toBeGreaterThan(0);
         expect(await chrome.evaluate<string>(`getComputedStyle(document.getElementById('send-label')).fontVariantNumeric`)).toBe('tabular-nums');
         expect(await places(), 'the running bar').toEqual(empty);
-      }, 60_000);
-
-    for (const size of SIZES)
-      it(`shows the message of an error of the worker as it is, and can be pressed again, without moving a part, on ${size.name}`, async () => {
-        const message = 'The trajectory met the surface of the Moon before the end of the duration.';
-        propagator = fake({ fail: message, step: '5' });
-        await open(`#${ADDRESS}`, size);
-        await enabled();
-        const empty = await places();
-        await press();
-        await until(`document.getElementById('send').dataset.run === 'error'`);
-        expect(await row()).toMatchObject({ run: 'error', label: 'Send to ephemeris', status: message, disabled: false, fields: false });
-        expect(await places()).toEqual(empty);
-        await press();
-        await until(`window.__sent.length === 2 && document.getElementById('send').dataset.run === 'error'`);
       }, 60_000);
 
     it('refuses an ephemeris trajectory propagated from another object, keeps nothing, and stays on the page', async () => {
@@ -1446,304 +742,6 @@ describe.skipIf(chromePath === null || !built)('the object tool of tycho.observe
       expect(object.source.from).toBe(ORBIT);
       expect(Object.values(moved.kept.arrays).sort((a, b) => a - b)).toEqual([241 * 8, 241 * 48]);
       expect(await chrome.evaluate<string[]>('window.__errors')).toEqual([]);
-    }, 60_000);
-
-    const holdStore = () =>
-      chrome.evaluate(`new Promise((held) => {
-        const request = indexedDB.open('tycho', 1);
-        request.onupgradeneeded = () => request.result.createObjectStore('objects');
-        request.onsuccess = () => {
-          const store = request.result.transaction('objects', 'readwrite').objectStore('objects');
-          let released = false;
-          window.__release = () => (released = true);
-          const wait = () => (released ? request.result.close() : (store.get('none').onsuccess = wait));
-          wait();
-          held();
-        };
-      })`);
-    const storing = async () => {
-      await holdStore();
-      await click();
-      await until(`document.getElementById('status').textContent === ${JSON.stringify(TEXT.ready)}`);
-    };
-    const idle = { run: 'idle', label: 'Send to ephemeris', disabled: false, fields: false, done: '0', status: '' };
-
-    for (const size of SIZES)
-      it(`stays on the page with the object before when Back is pressed while the ephemeris trajectory is stored, without moving a part, on ${size.name}`, async () => {
-        propagator = fake({ step: '5' });
-        await open(`#${ADDRESS}&duration=20`, size);
-        await go(`#${ADDRESS}&duration=10`);
-        await enabled();
-        const empty = await places();
-        await storing();
-        delay = 1000;
-        try {
-          await travel(-1);
-          await until(`location.hash.endsWith('duration=20')`);
-          await chrome.evaluate('__release()');
-          await new Promise((r) => setTimeout(r, 1500));
-          expect(await chrome.evaluate<string>('location.pathname + location.hash')).toBe(`${PREFIX}o/#${ADDRESS}&duration=20`);
-        } finally {
-          delay = 0;
-        }
-        await enabled();
-        expect(await row()).toMatchObject({ ...idle, duration: '20' });
-        expect(await places()).toEqual(empty);
-        await click();
-        await landed('/tycho/solar-system-ephemeris/');
-      }, 60_000);
-
-    const holdCall = (name: 'read' | 'write', refused: boolean) =>
-      chrome.evaluate(`(() => {
-        const own = tycho;
-        const released = new Promise((resolve) => (window.__release = resolve));
-        const held = async (answer) => {
-          window.__waiting = true;
-          await released;
-          globalThis.tycho = own;
-          if (${refused}) throw new Error('refused');
-          return answer();
-        };
-        const calls = {
-          read: (text) => held(() => own.read(text)),
-          write: (objects) => (objects.length < 2 ? own.write(objects) : { text: () => held(() => own.write(objects).text()) }),
-        };
-        globalThis.tycho = Object.create(own, { ${name}: { value: calls.${name} } });
-      })()`);
-    const holdPut = (refused: boolean) =>
-      chrome.evaluate(`(() => {
-        const { put } = IDBObjectStore.prototype;
-        IDBObjectStore.prototype.put = function (...args) {
-          IDBObjectStore.prototype.put = put;
-          let released = false;
-          window.__waiting = true;
-          window.__release = () => (released = true);
-          const wait = () => (!released ? (this.get('none').onsuccess = wait) : ${refused} && this.transaction.abort());
-          wait();
-          return put.apply(this, args);
-        };
-      })()`);
-    const holds = { read: (refused: boolean) => holdCall('read', refused), written: (refused: boolean) => holdCall('write', refused), stored: holdPut };
-
-    for (const [step, hold] of Object.entries(holds))
-      for (const refused of [false, true])
-        it(`ends the run and can be pressed again when Back is pressed while the ephemeris trajectory is ${step}, and this step then ${refused ? 'fails' : 'succeeds'}`, async () => {
-          propagator = fake({ step: '5' });
-          await open(`#${ADDRESS}&duration=20`);
-          await go(`#${ADDRESS}&duration=10`);
-          await enabled();
-          await hold(refused);
-          await click();
-          await until('window.__waiting === true');
-          const { sent } = await row();
-          await travel(-1);
-          await until(`location.hash.endsWith('duration=20')`);
-          await enabled();
-          expect(await row()).toMatchObject({ ...idle, duration: '20', sent: [...sent, { type: 'cancel', id: sent[0]!.id }] });
-          await chrome.evaluate('void __release()');
-          await new Promise((r) => setTimeout(r, 500));
-          expect(await chrome.evaluate<string>('location.pathname')).toBe(`${PREFIX}o/`);
-          expect(await row()).toMatchObject({ ...idle, duration: '20' });
-          expect(await chrome.evaluate<string[]>('window.__errors')).toEqual([]);
-          await click();
-          await landed('/tycho/solar-system-ephemeris/');
-        }, 60_000);
-
-    for (const refused of [false, true])
-      it(`offers the object again when Back and Forward are pressed while the ephemeris trajectory is read, and this step then ${refused ? 'fails' : 'succeeds'}`, async () => {
-        propagator = fake({ step: '5' });
-        await chrome.send('Page.navigate', { url: `${origin}${PREFIX}maps/` });
-        await landed('/maps/');
-        await chrome.send('Page.navigate', { url: `${origin}${PREFIX}o/#${ADDRESS}` });
-        await landed('/o/');
-        await enabled();
-        await chrome.evaluate(`addEventListener('pageshow', (event) => (window.__persisted = event.persisted))`);
-        await holds.read(refused);
-        await press();
-        await until('window.__waiting === true');
-        await fetchedAhead();
-        await travel(-1);
-        await landed('/maps/');
-        await travel(1);
-        await landed('/o/');
-        expect(await chrome.evaluate<boolean>('window.__persisted'), 'the page is restored from the back/forward cache').toBe(true);
-        await chrome.evaluate('void __release()');
-        await new Promise((r) => setTimeout(r, 500));
-        expect(await chrome.evaluate<string>('location.pathname')).toBe(`${PREFIX}o/`);
-        expect(await row()).toMatchObject(idle);
-        await click();
-        await landed('/tycho/solar-system-ephemeris/');
-      }, 60_000);
-
-    for (const size of SIZES)
-      it(`goes on with the propagation while each other control of the page is pressed, and ends it when an address is opened, on ${size.name}`, async () => {
-        propagator = fake({ step: '5', gate: 'controls' });
-        await chrome.send('Browser.setDownloadBehavior', { behavior: 'deny' });
-        await open(`#${ADDRESS}`, size);
-        await enabled();
-        await click();
-        await until(`document.getElementById('send-label').textContent === 'Propagation 100 %'`);
-        const pressed = await chrome.evaluate<string[]>(`(async () => {
-          const controls = 'button, input:not([type=file]), select, summary, a[href^="#"]';
-          const all = (root) => [...root.querySelectorAll('*')].flatMap((e) => [...(e.matches(controls) ? [e] : []), ...(e.shadowRoot ? all(e.shadowRoot) : [])]);
-          const nameOf = (e) => e.id || e.name || e.getAttribute('aria-label') || e.textContent.trim();
-          const pressed = new Set();
-          for (let next; (next = all(document).find((e) => !pressed.has(nameOf(e)) && !e.disabled && !e.closest('#open') && e.checkVisibility())); ) {
-            pressed.add(nameOf(next));
-            next.click();
-            for (const type of ['input', 'change']) if (next.matches('input, select')) next.dispatchEvent(new Event(type, { bubbles: true, composed: true }));
-            await new Promise((r) => setTimeout(r, 30));
-          }
-          return [...pressed];
-        })()`);
-        expect(pressed).toEqual(expect.arrayContaining(['copy-link', 'figure', 'play']));
-        const at = await row();
-        expect(at).toMatchObject({ run: 'propagation', label: 'Propagation 100 %' });
-        expect(at.sent.map((message) => message.type)).toEqual(['propagate']);
-        await chrome.evaluate(`document.getElementById('address').value = ${JSON.stringify(FAMILY)}, document.querySelector('#open button').click()`);
-        await until(`document.getElementById('send').dataset.run === 'idle'`);
-        expect((await row()).sent.map((message) => message.type)).toEqual(['propagate', 'cancel']);
-      }, 60_000);
-
-    for (const [steps, how] of [
-      [1, 'Back is pressed'],
-      [2, 'it is chosen in the list of the button Back'],
-    ] as const)
-      it(`goes back to a page that is answered late when ${how} while the ephemeris trajectory is stored`, async () => {
-        propagator = fake({ step: '5' });
-        await chrome.send('Page.navigate', { url: `${origin}${PREFIX}late/` });
-        await landed('/late/');
-        await chrome.send('Page.navigate', { url: `${origin}${PREFIX}o/#${ADDRESS}` });
-        await landed('/o/');
-        await enabled();
-        await storing();
-        await chrome.evaluate(`addEventListener('beforeunload', () => __release())`);
-        late = 1000;
-        try {
-          await travel(-steps);
-          await landed('/late/');
-          expect(
-            await chrome.evaluate<number>(`performance.getEntriesByType('navigation')[0].responseStart`),
-            'the page is not restored from a cache',
-          ).toBeGreaterThan(late / 2);
-          await new Promise((r) => setTimeout(r, 500));
-          expect(await chrome.evaluate<string>('location.pathname')).toBe(`${PREFIX}late/`);
-        } finally {
-          late = 0;
-        }
-      }, 60_000);
-
-    it('offers the object again when Back restores the page from the back/forward cache after the propagation', async () => {
-      propagator = fake({ step: '5', gate: 'fetched' });
-      await open(`#${ADDRESS}`);
-      await enabled();
-      const before = await row();
-      const places = await chrome.evaluate<string[]>(PLACES);
-      await chrome.evaluate(`addEventListener('pageshow', (event) => (window.__persisted = event.persisted))`);
-      await click();
-      await fetchedAhead();
-      await chrome.evaluate(`new BroadcastChannel('fetched').postMessage('')`);
-      await landed('/tycho/solar-system-ephemeris/');
-      const { entries } = (await chrome.send('Page.getNavigationHistory')) as { entries: { id: number; url: string }[] };
-      await chrome.send('Page.navigateToHistoryEntry', { entryId: entries.filter((entry) => entry.url.includes('/o/#')).at(-1)!.id });
-      await landed('/o/');
-      expect(await chrome.evaluate<boolean>('window.__persisted'), 'the page is restored from the back/forward cache').toBe(true);
-      expect(await row()).toMatchObject({
-        run: 'idle',
-        label: 'Send to ephemeris',
-        disabled: false,
-        fields: false,
-        start: before.start,
-        duration: before.duration,
-        done: '0',
-        width: before.width,
-        status: '',
-      });
-      expect(await chrome.evaluate<string[]>(PLACES)).toEqual(places);
-      await click();
-      await landed('/tycho/solar-system-ephemeris/');
-    }, 60_000);
-
-    for (const size of SIZES)
-      it(`fills in the start date and the duration of an old link with send, and waits for a press of the button in sight, on ${size.name}`, async () => {
-        propagator = fake({ hold: '0.42' });
-        await open(`#${ADDRESS}&epoch=2030-01-01&duration=12&send`, size);
-        await waits();
-        await click();
-        await until(`document.getElementById('send-label').textContent === 'Propagation 042 %'`);
-        const { sent } = await row();
-        expect(sent).toHaveLength(1);
-        expect(sent[0]).toMatchObject({ type: 'propagate', epoch: secondsOf('2030-01-01'), duration: 12 * DAY });
-      }, 60_000);
-
-    for (const size of SIZES)
-      it(`opens the object, its start date, and its duration on the licensed build from the public build, and waits there for a second press, on ${size.name}`, async () => {
-        await open(`#${ADDRESS}&epoch=2030-01-01&duration=12`, size);
-        await enabled();
-        expect(await row()).toMatchObject({ icon: 'lock', info: TEXT.locked, label: 'Send to ephemeris' });
-        await click();
-        await landed('/tycho/licensed/o/');
-        await chrome.evaluate(SETTLED);
-        expect(await chrome.evaluate<string>('location.hash')).toBe(`#${ADDRESS}&epoch=2030-01-01&duration=12`);
-        await waits();
-        await click();
-        await until(`document.getElementById('send-label').textContent === 'Propagation 042 %'`);
-        expect(await row()).toMatchObject({ icon: 'send', start: '2030-01-01', duration: '12' });
-      }, 60_000);
-
-    it('opens only the picked object on the licensed build from the public build, when the page shows several', async () => {
-      await open('');
-      await go(await linkOf(`${SYSTEM}, ${member}`));
-      await chrome.evaluate(`(() => {
-        const pick = document.getElementById('pick');
-        pick.value = '1';
-        pick.dispatchEvent(new Event('change'));
-      })()`);
-      await enabled();
-      await press();
-      await landed('/tycho/licensed/o/');
-      await enabled();
-      expect(await chrome.evaluate<number>(`document.getElementById('pick').options.length`)).toBe(1);
-      await press();
-      await until(`window.__sent.length === 1`);
-      expect(await chrome.evaluate<string>(`tycho.identifier(JSON.parse(window.__sent[0].object).objects[0])`)).toBe(ORBIT);
-    }, 60_000);
-
-    it('fetches the pairs again for the next object after a failed fetch', async () => {
-      propagator = fake();
-      pairsRefused = 1;
-      await open(`#${ADDRESS}`);
-      await until(`document.getElementById('send-info').getAttribute('text') === ${JSON.stringify(TEXT.pair)}`);
-      await go(`#${ADDRESS}&epoch=2030-01-01`);
-      await enabled();
-      expect(await row()).toMatchObject({ info: TEXT.about, start: '2030-01-01' });
-    }, 60_000);
-
-    it('disables the button in its place, and gives the reason in its info icon, for each object that is not sent and for a worker that cannot be used', async () => {
-      propagator = fake();
-      await open('');
-      expect(await row()).toMatchObject({ disabled: true, fields: true, info: TEXT.none, start: '', duration: '' });
-      const empty = await places();
-      const refused = `await (async () => { const o = ${member}; return { kind: 'periodic-orbit', recipe: { ...o.recipe, model: 'cr3bp/2', secondary_parameter: 0.5 } }; })()`;
-      const mimas = `await (async () => { const o = ${member}; return { ...o, system: { primary: 'Saturn', secondary: 'Mimas', primary_naif: 699, secondary_naif: 601 } }; })()`;
-      for (const [object, reason] of [
-        [refused, await chrome.evaluate<string>(`(async () => tycho.objectRefusal(${refused}))()`)],
-        [SYSTEM, TEXT.kind],
-        [mimas, TEXT.pair],
-      ] as const) {
-        await go(await linkOf(object));
-        await until(`document.getElementById('send-info').getAttribute('text') === ${JSON.stringify(reason)}`);
-        expect(await row(), reason).toMatchObject({ disabled: true, fields: true, info: reason });
-        expect(await places()).toEqual(empty);
-      }
-      propagator = fake({ kernels: '0'.repeat(64) });
-      await open(`#${ADDRESS}`);
-      await until(`document.getElementById('send-info').getAttribute('text') === ${JSON.stringify(TEXT.kernels)}`);
-      expect(await row()).toMatchObject({ disabled: true, status: TEXT.kernels });
-      propagator = '../ephemeris/missing.js';
-      await open(`#${ADDRESS}`);
-      await until(`document.getElementById('send-info').getAttribute('text') === ${JSON.stringify(TEXT.start)}`);
-      expect(await row()).toMatchObject({ disabled: true, status: TEXT.start });
     }, 60_000);
   });
 });

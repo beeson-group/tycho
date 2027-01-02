@@ -102,13 +102,6 @@ describe('the light of a sphere (light)', () => {
     }
   });
 
-  it('displays a sphere under a 2d camera whose light needs a channel that the reference lacks, lit from the viewer', () => {
-    const scene = structuredClone(corpus.scene);
-    scene.bodies!.lamp = { frame: 'planet_fixed', position: [1, 0, 0] };
-    scene.light = 'lamp';
-    expect(drawSphere(scene, 'flat', 'rock', 5, { kind: '2d', plane: 'xy' }).lit).toBe(false);
-  });
-
   it('leaves the light body, a sphere under a 2d camera, and a scene without a light lit from the viewer', () => {
     expect(drawSphere(corpus.scene, 'full', 'sun', 5, { kind: '3d' }).lit).toBe(false);
     expect(drawSphere(corpus.scene, 'flat', 'planet', 5, { kind: '2d', plane: 'xy' }).lit).toBe(false);

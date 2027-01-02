@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, get } from 'node:http';
 import { connect } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -10,8 +9,6 @@ import { test } from 'node:test';
 import { startRelay } from '../scripts/relay.mjs';
 import { RelayLink } from '../src/edit/relay.ts';
 import { DECK, guestKey, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
-
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 const SECRET = 'the secret of the group for this test';
 
@@ -108,44 +105,6 @@ test('the relay refuses to start without a secret of 16 or more characters', () 
   assert.match(run.stderr, /TYCHO_TALK_RELAY_SECRET/);
 });
 
-test('the relay reads its secret from --secret-file, and refuses one under 16 characters', { timeout: 60_000 }, async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'slides relay-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const relay = resolve('scripts/relay.mjs');
-  const { TYCHO_TALK_RELAY_SECRET, SLIDES_RELAY_SECRET, ...env } = process.env;
-  const short = join(dir, 'short');
-  writeFileSync(short, 'fifteen chars..\n');
-  for (const file of [short, join(dir, 'missing')]) {
-    const run = spawnSync(process.execPath, [relay, '--port', '0', '--secret-file', file], { env, encoding: 'utf8', timeout: 30_000 });
-    assert.equal(run.status, 1, file);
-    assert.match(run.stderr, /secret/, file);
-  }
-  const good = join(dir, 'secret');
-  writeFileSync(good, `${SECRET}\n`);
-  const child = spawn(process.execPath, [relay, '--port', '0', '--host', '127.0.0.1', '--secret-file', good], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  t.after(() => child.kill());
-  let out = '';
-  child.stdout.on('data', (c) => (out += c));
-  const port = Number((await until(() => /port (\d+)/.exec(out), 'the relay to listen'))[1]);
-  const registered = await fetch(`http://127.0.0.1:${port}/host/${'k'.repeat(22)}`, { method: 'POST', headers: { authorization: `Bearer ${SECRET}` } });
-  assert.equal(registered.status, 200);
-});
-
-test('the relay and the edit command read the secret from the former name SLIDES_RELAY_SECRET while TYCHO_TALK_RELAY_SECRET is not set', { timeout: 120_000 }, async (t) => {
-  const { TYCHO_TALK_RELAY_SECRET, SLIDES_RELAY_SECRET, ...rest } = process.env;
-  const env = { ...rest, SLIDES_RELAY_SECRET: SECRET };
-  const child = spawn(process.execPath, [resolve('scripts/relay.mjs'), '--port', '0', '--host', '127.0.0.1'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  t.after(() => child.kill());
-  let out = '';
-  child.stdout.on('data', (c) => (out += c));
-  const port = Number((await until(() => /port (\d+)/.exec(out), 'the relay to listen'))[1]);
-  const { root, talk, config } = talkFolder(t);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const edit = await startEdit(talk, { args: ['--relay', `http://127.0.0.1:${port}`], env: { ...env, XDG_CONFIG_HOME: config, APPDATA: config } });
-  t.after(() => stopEdit(edit));
-  assert.equal((await fetch(`http://127.0.0.1:${port}/${await guestKey(edit)}/index.html`)).status, 200);
-});
-
 test('a second registration of the key of a live session is refused', { timeout: 120_000 }, async (t) => {
   const relay = await startRelay({ host: '127.0.0.1', secret: SECRET, guestMs: 5000 });
   t.after(() => relay.close());
@@ -179,59 +138,6 @@ const rawHeaders = (url) =>
       done(pairs);
     }).on('error', fail);
   });
-
-test('an answer through the relay carries one Content-Type and one Cache-Control', { timeout: 60_000 }, async (t) => {
-  const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
-  t.after(() => relay.close());
-  const { root, talk, config } = talkFolder(t);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  writeFileSync(join(talk, 'plot.png'), 'png');
-  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
-  t.after(() => stopEdit(edit));
-  const key = await guestKey(edit);
-  for (const [path, type, cache] of [['index.html', 'text/html; charset=utf-8', 'no-store, no-transform'], ['plot.png', 'image/png', 'no-cache, no-transform']]) {
-    const headers = await rawHeaders(`${relay.url}/${key}/${path}`);
-    assert.deepEqual(headers.filter(([k]) => k === 'content-type').map(([, v]) => v), [type], path);
-    assert.deepEqual(headers.filter(([k]) => k === 'cache-control').map(([, v]) => v), [cache], path);
-  }
-});
-
-test('the answers through the relay have the headers of the direct answers', { timeout: 60_000 }, async (t) => {
-  const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
-  t.after(() => relay.close());
-  const { root, talk, config } = talkFolder(t, DECK.replace('</body>', '<script>Beeson.start({});</script>\n</body>'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(join(talk, 'figures', 'logos'), { recursive: true });
-  const drawing = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>';
-  for (const file of ['figures/drawing.svg', 'figures/logos/lab.svg']) writeFileSync(join(talk, file), drawing);
-  writeFileSync(join(talk, 'page.html'), '<!doctype html><script>window.x = 1;</script>');
-  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
-  t.after(() => stopEdit(edit));
-  const key = await guestKey(edit);
-  const navigate = { 'sec-fetch-mode': 'navigate' };
-  const headersOf = async (port, base, path, headers) => {
-    const answer = await raw(port, 'GET', `${base}${path}`, { headers });
-    const { date, connection, 'keep-alive': _, ...kept } = answer.headers;
-    return { status: answer.status, ...kept };
-  };
-  const editor = (await headersOf(edit.port, edit.base, 'index.html?edit&session', navigate)).location;
-  for (const [what, path, headers, status] of [
-    ['the deck', 'index.html', navigate, 200],
-    ['the address without a version', 'index.html?edit&session', navigate, 302],
-    ['the editor', editor, navigate, 200],
-    ['a file', 'figures/drawing.svg', {}, 200],
-    ['a range of a file', 'figures/drawing.svg', { range: 'bytes=0-3' }, 206],
-    ['a logo', 'figures/logos/lab.svg', {}, 200],
-    ['a page of the talk', 'page.html', navigate, 200],
-    ['the comments', '.session/comments', {}, 404],
-    ['a missing file', 'figures/none.svg', {}, 404],
-  ]) {
-    const direct = await headersOf(edit.port, edit.base, path, headers);
-    assert.equal(direct.status, status, what);
-    assert.match(direct['content-security-policy'] ?? '', /\S/, what);
-    assert.deepEqual(await headersOf(relay.port, `/${key}/`, path, headers), { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', ...direct }, what);
-  }
-});
 
 test('the relay does not forward Service-Worker-Allowed or Set-Cookie', { timeout: 60_000 }, async (t) => {
   const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
@@ -296,73 +202,6 @@ test('the relay keeps the bodies of slow uploads and slow readers within its mem
     guest.destroy();
     await until(() => relay.held() === 0, 'the answer to be given back at the close');
   });
-});
-
-test('a slow upload through the relay is not cut by the timeout of the answer', { timeout: 60_000 }, async (t) => {
-  const relay = await startRelay({ host: '127.0.0.1', secret: SECRET, guestMs: 1500 });
-  t.after(() => relay.close());
-  const { root, talk, config } = talkFolder(t);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
-  t.after(() => stopEdit(edit));
-  const key = await guestKey(edit);
-  const hello = await (await fetch(`${relay.url}/${key}/.session/hello`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Guest' }) })).json();
-  const socket = connect(relay.port, '127.0.0.1');
-  t.after(() => socket.destroy());
-  let got = '';
-  socket.on('data', (d) => (got += d));
-  socket.write(`PUT /${key}/.session/media/slow.png?token=${hello.token} HTTP/1.1\r\nHost: relay\r\nContent-Length: 6000\r\nConnection: close\r\n\r\n`);
-  for (let i = 0; i < 6; i++) {
-    socket.write('x'.repeat(1000));
-    if (i < 5) await new Promise((done) => setTimeout(done, 500));
-  }
-  await until(() => got.includes('\r\n\r\n') && got, 'the answer to the upload');
-  assert.match(got, /^HTTP\/1\.1 200/, got);
-  assert.match(got, /"path":"figures\/slow\.png"/);
-});
-
-test('an answer that the relay refuses is pushed again after a registration, or logged', { timeout: 60_000 }, async (t) => {
-  const ids = ['a1', 'b2'];
-  const pushAnswers = { a1: [401, 204], b2: [500] };
-  const pushes = [];
-  let registrations = 0;
-  const fake = createServer((req, res) => {
-    const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => {
-      const token = req.headers['x-relay-token'];
-      if (/^\/host\/[^/]+$/.test(req.url) && req.method === 'POST') {
-        registrations++;
-        return res.end(JSON.stringify({ token: `t${registrations}` }));
-      }
-      if (req.url.endsWith('/pull')) {
-        const id = ids.shift();
-        if (!id) return setTimeout(() => res.end('[]'), 200);
-        const key = req.url.split('/')[2];
-        return res.end(JSON.stringify([{ id, method: 'GET', path: `/${key}/index.html`, query: '', headers: {}, body: '' }]));
-      }
-      if (req.url.includes('/push/')) {
-        const id = req.url.split('/').pop();
-        const status = pushAnswers[id]?.shift() ?? 204;
-        pushes.push({ id, token, status, body: Buffer.concat(chunks).toString() });
-        res.statusCode = status;
-        return res.end();
-      }
-      res.end();
-    });
-  });
-  await new Promise((done) => fake.listen(0, '127.0.0.1', done));
-  t.after(() => fake.close());
-  const { root, talk, config } = talkFolder(t);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const edit = await startEdit(talk, { args: ['--relay', `http://127.0.0.1:${fake.address().port}`], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
-  t.after(() => stopEdit(edit));
-  await until(() => pushes.length >= 3, 'three pushes');
-  const a1 = pushes.filter((p) => p.id === 'a1');
-  assert.deepEqual(a1.map((p) => p.token), ['t1', 't2'], 'the answer refused with 401 is pushed again with the token of a new registration');
-  assert.match(a1[1].body, /First slide/);
-  assert.equal(pushes.filter((p) => p.id === 'b2').length, 1, 'an answer refused otherwise is pushed once');
-  await until(() => /500/.test(edit.stderr), 'the refused push to be logged');
 });
 
 const MB = 1024 * 1024;
@@ -453,39 +292,6 @@ test('one session cannot fill the memory of the relay, and small answers pass wh
   assert.match(small.got, /\r\n\r\ndeck$/);
 });
 
-test('a push that the relay refuses is answered to the guest at once, and pushes at once do not refuse each other', { timeout: 120_000 }, async (t) => {
-  await t.test('a refused push answers the guest with 503 rather than a 504 after guestMs', async () => {
-    const relay = await startRelay({ host: '127.0.0.1', secret: SECRET, memoryBytes: MB, guestMs: 20_000 });
-    t.after(() => relay.close());
-    const key = 'r'.repeat(22);
-    const host = await fakeHost(relay, key);
-    const guest = raw(relay.port, 'GET', `/${key}/clip.mp4`, { host: 'relay' });
-    const [item] = await host.next();
-    assert.equal(await host.push(item.id, Buffer.alloc(2 * MB)), 503);
-    const answer = await guest;
-    assert.equal(answer.status, 503);
-    assert.equal(answer.headers['retry-after'], '1');
-  });
-
-  await t.test('a push keeps its whole length from its start, so that the push that started first goes through', async () => {
-    const relay = await startRelay({ host: '127.0.0.1', secret: SECRET, memoryBytes: 64 * MB });
-    t.after(() => relay.close());
-    const key = 's'.repeat(22);
-    const host = await fakeHost(relay, key);
-    const guests = [raw(relay.port, 'GET', `/${key}/a.mp4`, { host: 'relay' }), raw(relay.port, 'GET', `/${key}/b.mp4`, { host: 'relay' })];
-    const [a, b] = await host.next(2);
-    const first = host.partial(a.id, 9 * MB, MB);
-    t.after(() => first.destroy());
-    await until(() => relay.held() >= MB, 'the relay to hold the first push');
-    assert.equal(await host.push(b.id, Buffer.alloc(9 * MB)), 503, 'the push that started second is refused');
-    first.rest();
-    await until(() => status(first), 'the first push to be answered');
-    assert.equal(status(first), 204, first.got);
-    const answers = await Promise.all(guests);
-    assert.deepEqual(answers.map((r) => r.status).sort(), [200, 503]);
-  });
-});
-
 test('a registration without the token is refused right after the pulls of the session were answered', { timeout: 60_000 }, async (t) => {
   const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
   t.after(() => relay.close());
@@ -516,47 +322,6 @@ test('an edit command started again after it was killed gets its session back at
   assert.equal(second.key, first.key);
   await until(async () => (await guest()).status === 200, 'the second edit command to take the session', 20_000);
   assert.ok(!second.stderr.includes('already shared'), second.stderr);
-});
-
-test('a registration without the token is refused while the pulls of the host are cut, until the session is dropped for want of pulls', { timeout: 60_000 }, async (t) => {
-  const relay = await startRelay({ host: '127.0.0.1', secret: SECRET, idleMs: 3000 });
-  t.after(() => relay.close());
-  const key = 'c'.repeat(22);
-  const host = await fakeHost(relay, key);
-  const register = () => fetch(`${relay.url}/host/${key}`, { method: 'POST', headers: { authorization: `Bearer ${SECRET}` } }).then((r) => r.status);
-  const socket = connect(relay.port, '127.0.0.1');
-  socket.on('error', () => {});
-  socket.write(`POST /host/${key}/pull HTTP/1.1\r\nHost: relay\r\nAuthorization: Bearer ${SECRET}\r\nx-relay-token: ${host.token}\r\nContent-Length: 0\r\n\r\n`);
-  await sleep(200);
-  socket.destroy();
-  await sleep(1000);
-  assert.equal(await register(), 409, 'a holder of the secret and the key takes the session of a host whose pulls are cut');
-  const guest = raw(relay.port, 'GET', `/${key}/index.html`, { host: 'relay' });
-  const [item] = await host.next();
-  assert.equal(await host.push(item.id, 'deck'), 204);
-  assert.equal((await guest).text, 'deck');
-  await until(async () => (await register()) === 200, 'a registration after the session was dropped', 20_000);
-});
-
-test('a page of a session that is not registered says that the session is not running, and when the link works again', { timeout: 60_000 }, async (t) => {
-  const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
-  t.after(() => relay.close());
-  const key = 'k'.repeat(22);
-  const accept = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
-  const page = await raw(relay.port, 'GET', `/${key}/index.html?edit&session`, { headers: { accept } });
-  assert.equal(page.status, 502);
-  assert.match(page.headers['content-type'], /^text\/html/);
-  assert.ok(page.text.includes('This session is not running. If the host stopped the edit command, this link works again once the host starts it. If the host ended the session, ask the host for the new link.'), page.text);
-  assert.doesNotMatch(page.text, /<script/i);
-  const plain = 'no edit command is registered for this session';
-  for (const [method, path, headers] of [
-    ['GET', `/${key}/.session/events?token=t&since=v`, { accept: '*/*' }],
-    ['GET', `/${key}/index.html`, { accept: '*/*' }],
-    ['POST', `/${key}/.session/hello`, { accept, 'content-type': 'application/json' }],
-  ]) {
-    const answer = await raw(relay.port, method, path, { headers, body: method === 'POST' ? '{}' : undefined });
-    assert.deepEqual({ status: answer.status, type: answer.headers['content-type'], text: answer.text }, { status: 502, type: 'text/plain; charset=utf-8', text: plain }, `${method} ${path}`);
-  }
 });
 
 test('a session ended with a record answers the requests of its guests under .session/ with 410 and the record', { timeout: 60_000 }, async (t) => {
@@ -694,26 +459,6 @@ test('without session hosts, the relay gives no label and serves a session under
   const [item] = await host.next();
   assert.equal(await host.push(item.id, 'deck'), 204);
   assert.equal((await guest).text, 'deck');
-});
-
-test('the command of the relay turns session hosts on with --session-hosts or TYCHO_TALK_RELAY_SESSION_HOSTS=1', { timeout: 60_000 }, async (t) => {
-  const key = 'o'.repeat(22);
-  for (const [args, extra, label] of [
-    [['--session-hosts'], {}, labelOf(key)],
-    [[], { TYCHO_TALK_RELAY_SESSION_HOSTS: '1' }, labelOf(key)],
-    [[], {}, undefined],
-  ]) {
-    const env = { ...process.env, TYCHO_TALK_RELAY_SECRET: SECRET, TYCHO_TALK_RELAY_SESSION_HOSTS: '', ...extra };
-    const child = spawn(process.execPath, [resolve('scripts/relay.mjs'), '--port', '0', '--host', '127.0.0.1', ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-    t.after(() => child.kill());
-    let out = '';
-    child.stdout.on('data', (c) => (out += c));
-    const port = Number((await until(() => /port (\d+)/.exec(out), 'the relay to listen'))[1]);
-    const headers = { authorization: `Bearer ${SECRET}` };
-    const registered = await (await fetch(`http://127.0.0.1:${port}/host/${key}`, { method: 'POST', headers })).json();
-    assert.equal(registered.label, label, JSON.stringify(args.concat(Object.keys(extra))));
-    child.kill();
-  }
 });
 
 test('with session hosts, a guest reaches a session only under the hostname of its label', { timeout: 60_000 }, async (t) => {

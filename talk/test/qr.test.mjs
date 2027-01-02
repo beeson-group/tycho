@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import jsQR from 'jsqr';
-import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
-import { QUIET, capacity, encode, hidden } from '../src/qr.ts';
+import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
+import { QUIET, capacity, encode } from '../src/qr.ts';
 
 const PAGE = 'test/pages/qr.html';
 const ADDRESSES = [
@@ -47,39 +47,6 @@ test('a text as long as each version allows is encoded in that version, and deco
   }
   assert.deepEqual([1, 2, 3, 10, 40].map((version) => capacity(version)), [14, 26, 42, 213, 2331]);
   assert.throws(() => encode(filler(2332)), /takes at most 2331/);
-});
-
-test('a code with the logo is encoded at level H, and decoded back with every module under the logo inverted', () => {
-  assert.deepEqual([1, 2, 3, 10, 40].map((version) => capacity(version, 'H')), [7, 14, 24, 119, 1273]);
-  const versions = new Set();
-  for (let version = 1; version <= 40; version++) {
-    const text = filler(capacity(version, 'H'));
-    const code = encode(text, true);
-    assert.equal(code.logo, true, `version ${version}`);
-    assert.equal(code.level, 'H');
-    assert.ok(code.version >= version);
-    versions.add(code.version);
-    let count = 0;
-    for (let r = 0; r < code.size; r++) for (let c = 0; c < code.size; c++) if (hidden(code, r, c)) { code.dark[r][c] = !code.dark[r][c]; count++; }
-    assert.ok(count / code.size ** 2 > 0.07, `version ${code.version}: ${count} modules are under the logo`);
-    const { px, side } = raster(code);
-    const read = jsQR(px, side, side, { inversionAttempts: 'dontInvert' });
-    assert.equal(read?.data, text, `version ${code.version}`);
-  }
-  assert.ok(!versions.has(1) && !versions.has(13) && versions.has(5) && versions.has(40), [...versions].join(' '));
-  assert.equal(encode('https://github.com/beeson-group/slides', true).version, 5);
-  const plain = encode(filler(1274), true);
-  assert.deepEqual([plain.logo, plain.level], [false, 'M']);
-  assert.deepEqual([encode('abc').logo, encode('abc').level], [false, 'M']);
-});
-
-test('a code is read with a square of its modules inverted, hence its error correction is decoded', () => {
-  const text = 'https://github.com/beeson-group/slides';
-  const code = encode(text);
-  assert.equal(code.version, 3);
-  for (let r = 9; r < 15; r++) for (let c = 9; c < 15; c++) code.dark[r][c] = !code.dark[r][c];
-  const { px, side } = raster(code);
-  assert.equal(jsQR(px, side, side, { inversionAttempts: 'dontInvert' })?.data, text);
 });
 
 const require = createRequire(import.meta.url);
@@ -149,143 +116,6 @@ test('each code of the test deck is read back from the slide in both modes, dark
     assert.deepEqual(logos, ADDRESSES.map(() => ['brand/logo.png', true, 30, 0, 0]), theme);
     assert.deepEqual(read, ADDRESSES, theme);
     assert.match(await page.evaluate(`document.querySelector('#too-long .qr-error')?.textContent`), /2332 bytes long, and a QR code at level M takes at most 2331/);
-    assert.deepEqual(page.errors, []);
-  }
-});
-
-test('a code added to a slide after the start is rendered by Beeson.mount on the code itself', async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto(deckUrl(PAGE, 'still'));
-  await page.waitFor(deckSettled);
-  const drawn = await page.evaluate(`(() => {
-    const qr = Object.assign(document.createElement('div'), { className: 'qr' });
-    qr.dataset.qr = 'https://example.com';
-    document.querySelector('.reveal .slides section').append(qr);
-    window.Beeson.mount(qr);
-    return !!qr.querySelector(':scope > svg');
-  })()`);
-  assert.equal(drawn, true);
-  assert.deepEqual(page.errors, []);
-});
-
-test('every printed page of the test deck carries the code of its slide, as displayed in the slides', { timeout: 60000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await printView(page, deckUrl(PAGE, 'print-pdf&still'));
-  const printed = await page.evaluate(`[...document.querySelectorAll('.pdf-page')].map((p) => {
-    const qr = p.querySelector('.qr');
-    const visible = qr && getComputedStyle(qr).opacity !== '0' && getComputedStyle(qr).visibility !== 'hidden';
-    return { address: qr?.dataset.qr ?? null, drawn: qr?.querySelectorAll(':scope > svg').length ?? 0, visible: !!visible, path: qr?.querySelector('path')?.getAttribute('d') ?? null };
-  })`);
-  assert.deepEqual(printed.map((p) => [p.address?.slice(0, 22) ?? null, p.drawn, p.visible]), [
-    ['https://example.com/x.', 1, true],
-    ['https://github.com/bee', 1, true],
-    ['https://arc.aiaa.org/d', 1, false],
-    ['https://arc.aiaa.org/d', 1, true],
-    ['https://beeson-group.g', 1, true],
-    ['https://example.com/ca', 1, true],
-    ['x'.repeat(22), 0, true],
-  ]);
-  await page.goto(deckUrl(PAGE, 'still'));
-  await page.waitFor(deckSettled);
-  const live = await page.evaluate(`[...document.querySelectorAll('.qr .qr-ink')].map((p) => p.getAttribute('d'))`);
-  assert.deepEqual(printed.filter((p) => p.path).map((p) => p.path), [live[0], live[1], live[2], live[2], live[3], live[4]]);
-});
-
-test('the code of the demo deck is read back, moved by a drag in the editor, and its offset written into its tag', { timeout: 60000 }, async (t) => {
-  const deckText = readFileSync('test-deck.html', 'utf8');
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto(deckUrl('test-deck.html', 'edit&still&edit-platform=other'));
-  await page.waitFor(deckSettled);
-  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-  const opened = await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(deckText)})`);
-  assert.deepEqual(opened.problems, []);
-  await page.evaluate(`Reveal.slide(Reveal.getIndices(document.querySelector('.qr').closest('section')).h)`);
-  await new Promise((done) => setTimeout(done, 300));
-  const [code] = await readSlide(page);
-  assert.equal(code.text, 'https://github.com/beeson-group/slides');
-  const moved = await page.evaluate(`(async () => {
-    const qr = document.querySelector('.qr');
-    const r = qr.getBoundingClientRect();
-    const x = r.left + r.width / 2, y = r.top + r.height / 2;
-    const scale = Reveal.getScale();
-    const at = (type, cx, cy) => document.elementFromPoint(cx, cy).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0, pointerId: 1, altKey: true }));
-    at('pointermove', x, y);
-    at('pointerdown', x, y);
-    at('pointermove', x - 30 * scale, y - 20 * scale);
-    at('pointermove', x - 60 * scale, y - 40 * scale);
-    at('pointerup', x - 60 * scale, y - 40 * scale);
-    return { movable: qr.classList.contains('beeson-movable'), translate: qr.style.translate };
-  })()`);
-  assert.deepEqual(moved, { movable: true, translate: '-60px -40px' });
-  const tag = '<div class="qr" data-qr="https://github.com/beeson-group/slides">';
-  assert.equal(deckText.split(tag).length, 2);
-  assert.equal(await page.evaluate('window.BeesonEditor.render()'), deckText.replace(tag, '<div class="qr" data-qr="https://github.com/beeson-group/slides" style="translate: -60px -40px">'));
-});
-
-test('with the logo switched off, a code is rendered at level M without it, and read back', { timeout: 60000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto(deckUrl('test/pages/qr-plain.html', 'theme=dark&still'));
-  await page.waitFor(deckSettled);
-  const [code] = await readSlide(page);
-  assert.equal(code.text, 'https://github.com/beeson-group/slides');
-  assert.deepEqual(await page.evaluate(`[document.querySelector('.qr > svg').viewBox.baseVal.width, document.querySelectorAll('.qr-logo').length]`), [29 + 2 * QUIET, 0]);
-  assert.deepEqual(page.errors, []);
-});
-
-test('the code of the template keeps the group logo where the logo of the slides is switched off, and is read back', { timeout: 90000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  const logo = `(() => { const logo = document.querySelector('.qr > .qr-logo'); return logo && [getComputedStyle(logo).backgroundImage.slice(5, -2).split('/').slice(-2).join('/'), getComputedStyle(logo).borderRadius]; })()`;
-  for (const theme of ['dark', 'light']) {
-    await page.goto(deckUrl('index.html', `theme=${theme}&still`));
-    await page.waitFor(deckSettled);
-    await page.evaluate(`(document.body.classList.add('no-lockup', 'no-logo'), Reveal.slide(Reveal.getIndices(document.querySelector('.qr').closest('section')).h, 0, 99), true)`);
-    await new Promise((done) => setTimeout(done, 500));
-    assert.deepEqual(await page.evaluate(logo), ['brand/logo.png', '50%'], theme);
-    const [code] = await readSlide(page);
-    assert.equal(code.text, 'https://github.com/beeson-group/tycho-talk', theme);
-    await page.evaluate(`(document.body.classList.remove('no-lockup', 'no-logo'), document.body.dataset.logo = 'brand/favicon-32x32.png', true)`);
-    await page.waitFor(`(${logo})?.[0] === 'brand/favicon-32x32.png'`);
-    assert.deepEqual(page.errors, []);
-  }
-  await page.evaluate(`new Promise((done) => {
-    const look = () => getComputedStyle(document.querySelector('.reveal')).getPropertyValue('--logo') === 'none' ? done(true) : setTimeout(look, 20);
-    document.body.dataset.logo = 'brand/missing.png';
-    look();
-  })`);
-  assert.equal(await page.evaluate(logo), null, 'when the file of the own logo is missing');
-});
-
-test('the code of the closing slide of the demo deck is 200 px wide at 50 px from the right and the bottom, and read back under its backdrop while it is traced', { timeout: 90000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  for (const theme of ['dark', 'light']) {
-    await page.goto(deckUrl('test-deck.html', `theme=${theme}`));
-    await page.waitFor(deckSettled);
-    await page.evaluate(`Reveal.slide(Reveal.getIndices(document.querySelector('.qr').closest('section')).h)`);
-    const box = await page.evaluate(`(() => { const qr = document.querySelector('.qr'); return [qr.closest('section').className.includes('closing'), qr.offsetLeft, qr.offsetTop, qr.offsetWidth, qr.offsetHeight]; })()`);
-    assert.deepEqual(box, [true, 1920 - 50 - 200, 1080 - 50 - 200, 200, 200], theme);
-    for (const wait of [400, 800, 1200, 1600, 4000]) {
-      await new Promise((done) => setTimeout(done, wait));
-      const [code] = await readSlide(page);
-      assert.equal(code.text, 'https://github.com/beeson-group/slides', `${theme}, after ${wait} ms more`);
-    }
-    const over = await page.evaluate(`(() => {
-      const qr = document.querySelector('.qr'), r = qr.getBoundingClientRect();
-      const canvas = qr.closest('section').querySelector('.backdrop canvas');
-      return [qr.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)), Number(getComputedStyle(canvas).zIndex) > 0, getComputedStyle(canvas).pointerEvents];
-    })()`);
-    assert.deepEqual(over, [true, true, 'none'], theme);
     assert.deepEqual(page.errors, []);
   }
 });

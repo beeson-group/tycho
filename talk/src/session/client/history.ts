@@ -7,9 +7,10 @@ import { personOf, whenOf } from './labels.ts';
 import { disc } from './people.ts';
 import { presenceOf } from './presence.ts';
 import { mountToasts, toast } from './toast.ts';
+import { undoable } from './undoable.ts';
 
 export type GitCalls = <T>(op: string, args?: object) => Promise<T>;
-export type HistoryHost = { toast: typeof toast; stopFollowing: typeof stopFollowing; presenceOf: typeof presenceOf; disc: typeof disc; logo: typeof logo; git(): GitCalls | null; onGit(fn: () => void): void };
+export type HistoryHost = { toast: typeof toast; stopFollowing: typeof stopFollowing; presenceOf: typeof presenceOf; disc: typeof disc; logo: typeof logo; undoable: typeof undoable; git(): GitCalls | null; onGit(fn: () => void): void };
 export type HistoryPane = { open(aside?: string): void; close(): void; defer(): Promise<void> | null };
 export type HistoryEntry = { install(client: Client, host: HistoryHost): HistoryPane };
 
@@ -54,7 +55,7 @@ export function install(client: Client): void {
     (loading ??= shell.load().then(() => {
       const entry = (window as { BeesonHistory?: HistoryEntry }).BeesonHistory;
       if (!entry) throw new Error('theme/session-history.js did not start');
-      return (pane = entry.install(client, { toast, stopFollowing, presenceOf, disc, logo, git: () => git, onGit: (fn) => void (onGit = fn) }));
+      return (pane = entry.install(client, { toast, stopFollowing, presenceOf, disc, logo, undoable, git: () => git, onGit: (fn) => void (onGit = fn) }));
     }).catch((e: unknown) => {
       loading = null;
       throw e;

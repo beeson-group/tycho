@@ -15,7 +15,7 @@ import { coldLoader, coldRun, coldScript, coldTail, warmTheme } from './cold.ts'
 import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } from './comments.ts';
 import { AUTHOR, Disk, readOwnFile, readText, renameRetried } from './disk.ts';
 import { Files, Shared, toFull, toShort } from './embedded.ts';
-import { UNCONFINED } from '../../scripts/figures.mjs';
+import { deckFigures, UNCONFINED } from '../../scripts/figures.mjs';
 import { FigureWatcher, type Box } from './figures.ts';
 import { assertSafeProjectPath, deleteProjectFile, deleteProjectSubfolder, editablePath, listProjectTree, makeProjectFolder, normalizeRelPath, ProjectPathError, writeProjectFile, writtenFile } from './files.ts';
 import { MoveWatcher } from './moves.ts';
@@ -32,6 +32,7 @@ import { engineIn, FigureOffers } from './figure-offers.ts';
 import { RELAY_BODY } from './relay.ts';
 import { externalOf, Single, singleOf, SingleTooLarge } from './single.ts';
 import { deriveTex, TexWriter } from './tex.ts';
+import { copyFigure, figureFiles, figureSource, namesIn, revert, undoLog } from './transfer.ts';
 import { Changed, MOST_FILES, TooLarge, zipOf, type Zip } from './zip.ts';
 
 export const MEDIA_MAX = 64 * 1024 * 1024;
@@ -965,8 +966,39 @@ export function openProject(options: ProjectOptions): ProjectSession {
       .finally(() => (looking = false));
   }
 
+  async function transferFigure(body: Record<string, unknown>, guest: boolean): Promise<Response> {
+    const { name, files } = body;
+    if (typeof name !== 'string' || !FIGURE_NAME.test(name) || typeof body.tag !== 'string' || !files || typeof files !== 'object') return error(400, 'name, tag, or files is not valid');
+    const box: Box = deckFigures(body.tag)[0]?.box ?? { width: null, height: null };
+    const given = new Map(Object.entries(files).map(([path, bytes]) => [path, typeof bytes === 'string' ? Buffer.from(bytes, 'base64') : null]));
+    const read = async (rel: string) => given.get(rel) ?? null;
+    const undo = undoLog();
+    try {
+      const needs = (await figureFiles(read, name)).filter((rel) => !given.has(rel));
+      if (needs.length) return json(200, { needs });
+      return await oneAtATime(async () => {
+        const source = await figureSource(read, name);
+        if (!source) return json(200, { name: null });
+        const sizes = [...given.values()].flatMap((bytes) => bytes?.length ?? []);
+        const size = sizes.reduce((sum, bytes) => sum + bytes, 0);
+        const full = guest ? uploadsFull(size, sizes.length) : null;
+        if (full) return full;
+        if (guest) figures.lock();
+        const copied = await copyFigure(read, root, name, source, box, namesIn(authority.text), undo);
+        if (undo.created.length) {
+          if (guest) uploaded(size, undo.created.length);
+          figures.changed();
+        }
+        return json(200, { name: copied.name });
+      });
+    } catch (e) {
+      await revert(root, undo);
+      return error(409, (e as Error).message);
+    }
+  }
+
   async function figuresApi(route: string, request: Request, caller?: Caller): Promise<Response> {
-    if (!['preview', 'source', 'data', 'job', 'answer'].includes(route)) return error(404, 'not found');
+    if (!['preview', 'source', 'data', 'transfer', 'job', 'answer'].includes(route)) return error(404, 'not found');
     if (request.method !== 'POST') return error(405, 'POST');
     if (closed) return error(503, 'the edit command is stopping');
     const denied = requireEditor(caller);
@@ -989,6 +1021,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (compiler === 'unsupported') return error(503, UNCONFINED);
       return json(200, await figures.preview(client, body.name, body.source, box, guest));
     }
+    if (route === 'transfer') return transferFigure(body, guest);
     const textBody = route === 'data' ? body.text : body.source;
     if (typeof textBody !== 'string') return error(400, `${route === 'data' ? 'text' : 'source'} is missing`);
     if (Buffer.byteLength(textBody) > limits.sourceMax) return error(413, 'the file is larger than 16 MB');
@@ -1029,8 +1062,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
         const full = guest ? uploadsFull(Buffer.byteLength(textBody)) : null;
         if (full) return full;
         if (guest) figures.lock();
+        const named = namesIn(authority.text);
         for (let i = 1; i < 1000; i++) {
           const name = i === 1 ? stem : `${stem}-${i}`;
+          if (named.has(name) && (await stat(join(real, `${name}.tex`)).catch(() => null)) === null) continue;
           if ((await stat(join(real, `${name}.js`)).catch(() => null)) !== null) continue;
           try {
             await writeFile(join(real, `${name}.tex`), textBody, { flag: 'wx' });

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { compiled, put } from '../../test/helpers/copied-figures.mjs';
 import { figureScript, parseFigure } from '../../scripts/figures.mjs';
 import { transferSlideAssets } from '../server/transfer.ts';
 
@@ -102,4 +103,18 @@ test('a paste writes each carried file into the folder of its role, and rewrites
     { from: 'tikz/cr3bp.tex', to: 'tikz/cr3bp.tex' },
     { from: 'tikz/cr3bp.js', to: 'tikz/cr3bp.js' },
   ]);
+});
+
+test('two figures of one name that are imported from two talks do not share the ids of their drawings', async (t) => {
+  const { root, into } = talks(t, { 'index.html': '<!doctype html><html><body></body></html>' });
+  const slide = '<section><div class="tikz" data-figure="figure"></div></section>';
+  const ids = [];
+  for (const talk of ['one', 'two', 'three']) {
+    const from = join(root, talk);
+    put(from, { 'tikz/figure.tex': `% ${talk}\n` });
+    compiled(from, 'figure', talk);
+    const name = /data-figure="([^"]+)"/.exec((await transferSlideAssets(from, into, slide)).slideHtml)[1];
+    ids.push(/id='([^']+)'/.exec(parseFigure(readFileSync(join(into, 'tikz', `${name}.js`), 'utf8'), name).dark)[1]);
+  }
+  assert.deepEqual(ids, ['tikz-figure-dark-g0', 'tikz-figure-2-dark-g0', 'tikz-figure-3-dark-g0']);
 });

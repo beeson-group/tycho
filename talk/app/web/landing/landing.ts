@@ -1,13 +1,20 @@
 import { icon } from '../../../../web/src/runtime/icons.ts';
 import { defineSlider, type TychoSliderElement } from '../../../../web/src/runtime/slider.ts';
 import { ThemeToggle, storedTheme, type Themed } from '../../../../web/src/runtime/theme-toggle.ts';
-import { Orbit, clamp, ease, mix, type Place } from './kepler.ts';
+import { Bodies, type Body as Icon, type Kind } from './bodies.ts';
+import { Editor } from './editor.ts';
+import type { Body } from './globe.ts';
+import { Orbit, RADIUS, clamp, ease, mix, type Place } from './kepler.ts';
 import { Lens, type Seat } from './lens.ts';
-import { MOON, REST, orange, orbits, violet, type Sprite } from './orbits.ts';
+import { Objects, preloadMedia } from './objects.ts';
+import { HOME, MOON, REST, SLOTS, orange, orbits, violet, type Sprite } from './orbits.ts';
 import { Source, closed, html, tex } from './source.ts';
-import { Steps, rhythm, type Run } from './steps.ts';
+import { Run, Steps } from './steps.ts';
+import { apart, between, facing } from './turn.ts';
 import luna from './luna.webp';
 import terrain from './relief.webp';
+import earthDay from './earth-day.webp';
+import earthRelief from './earth-relief.webp';
 
 declare global {
   interface Window {
@@ -26,22 +33,28 @@ type Deck = {
   getCurrentSlide(): HTMLElement | undefined;
   on(event: string, listener: () => void): void;
 };
-type DeckWindow = Window & { Reveal: Deck; Beeson: { theme: { set(theme: string): void } } };
+type Backdrop = { el: HTMLElement; reset(): void; start(): void };
+type DeckWindow = Window & { Reveal: Deck; Beeson: { theme: { set(theme: string): void }; backdrops: Backdrop[] } };
 
 const KEY = 'beeson-theme';
 const TEMPLATE = `${import.meta.env.BASE_URL}template/`;
 const HTML = 1,
   LATEX = 2,
   AGENTS = 3,
-  LAST = 4;
-const GROUP = [0, 1, 1, 2, 3];
+  YOU = 4,
+  LAST = 5;
+const GROUP = [0, 1, 1, 2, 3, 4];
 const PUSH = 800,
   FLIGHT = 950,
   SNAP = 8,
-  ARRIVAL = 1400;
+  ARRIVAL = 1400,
+  QUIET = 400;
+const CONIC = 'r = \\frac{a \\left(1 - e^2\\right)}{1 + e \\cos\\theta}';
 const FORMULA = '\\frac{\\mathrm{d}A}{\\mathrm{d}t}\n  = \\frac{1}{2} r^2 \\dot{\\theta}';
 const STOP = 1 / 3;
 const SENTENCE = ['Collaborate with other people', ', and agents,', ' in real time.'];
+const PACE = 32,
+  EDIT = 74;
 const root = document.documentElement;
 const query = new URLSearchParams(location.search);
 const $ = <T extends Element = HTMLElement>(q: string): T => document.querySelector<T>(q)!;
@@ -54,10 +67,12 @@ const main = $('main'),
   plate = $<HTMLCanvasElement>('#engraving'),
   gpu = orbits(plate),
   moon = new Image(),
-  lamp = { ...REST, power: 0 },
-  aim = { ...REST, power: 0 },
-  groups = ['#cover', '#sources', '#agents', '#template'].map((q) => $(q)),
+  lamp = { ...REST.moon, power: 0 },
+  aim = { ...REST.moon, power: 0 },
+  groups = ['#cover', '#sources', '#agents', '#you', '#template'].map((q) => $(q)),
   areas = new Orbit($('#areas'), () => wake()),
+  layer = $('#bodies'),
+  bodies = new Bodies(layer, areas, () => wake()),
   lens = new Lens($('#lens'), () => wake()),
   equation = $('#equation'),
   formula = new Source('LaTeX', tex),
@@ -68,7 +83,8 @@ const main = $('main'),
   back = $<HTMLButtonElement>('#back'),
   forward = $<HTMLButtonElement>('#forward'),
   thumbnails = [...document.querySelectorAll<HTMLButtonElement>('nav button')],
-  still = matchMedia('(prefers-reduced-motion: reduce)');
+  still = matchMedia('(prefers-reduced-motion: reduce)'),
+  editor = new Editor(YOU, areas, still, () => desk());
 let w = 0,
   h = 0,
   dpr = 1,
@@ -81,23 +97,65 @@ let w = 0,
   dirty = true,
   raf = 0,
   play = !still.matches,
-  relief = false,
+  earth = 0,
   arrived = 0,
   sent = -1,
   place = home(),
+  ring = areas.extent,
+  reached = 0,
   pointer: { x: number; y: number } | null = null;
 
+type Maps = 'none' | 'asked' | 'here';
+const maps: Record<Body, Maps> = { moon: 'none', earth: 'none' },
+  held: Record<Body, [number, number]> = { moon: [...HOME.moon], earth: [...HOME.earth] },
+  drift = { x: 0, y: 0, at: 0 };
+const POLE = 1.48;
+async function dress(body: Body) {
+  maps[body] = 'asked';
+  const { uAlbedo, uEast, uNorth, uHeight } = SLOTS.moon,
+    { uDay, uLights, uEast: east, uNorth: north, uWater } = SLOTS.earth,
+    sheets: [string, number[]][] =
+      body === 'moon'
+        ? [[terrain, [uAlbedo, uEast, uNorth, uHeight]]]
+        : [
+            [earthDay, [uDay]],
+            [earthRelief, [uLights, east, north, uWater]],
+          ];
+  const tile = document.createElement('canvas'),
+    pen = tile.getContext('2d', { alpha: false, willReadFrequently: true })!;
+  for (const [url, slots] of sheets) {
+    const sheet = await createImageBitmap(await (await fetch(url)).blob(), { colorSpaceConversion: 'none' });
+    tile.width = tile.height = sheet.height / 6;
+    for (const [column, slot] of slots.entries())
+      for (let side = 0; side < 6; side++) {
+        pen.drawImage(sheet, -column * tile.width, -side * tile.height);
+        gpu!.face(slot, side, tile);
+        await new Promise((done) => setTimeout(done));
+      }
+    sheet.close();
+  }
+  maps[body] = 'here';
+  wake(true);
+}
+const ask = async (body: Body) => {
+  if (gpu && maps[body] === 'none') await dress(body).catch(() => (maps[body] = 'none'));
+};
 moon.onload = async () => {
   gpu?.moon(await createImageBitmap(moon));
   wake(true);
-  if (!gpu) return;
-  const map = new Image();
-  map.src = terrain;
-  await map.decode();
-  gpu.relief(await createImageBitmap(map, { colorSpaceConversion: 'none' }));
-  relief = true;
+  ask('moon');
 };
 moon.src = luna;
+plate.addEventListener('webglcontextrestored', () => {
+  maps.moon = maps.earth = 'none';
+  ask('moon');
+  chores.push(() => ask('earth'));
+  wake(true);
+});
+const shown = (): Body => (maps.earth === 'here' ? areas.body : 'moon');
+function turned(body: Body) {
+  return maps[body] === 'here' ? between(facing(held[body]), areas.facing, clamp(progress / 0.6)) : facing(HOME[body]);
+}
 
 function home(): Place {
   return compact
@@ -107,6 +165,47 @@ function home(): Place {
 const plot = (): Place =>
   compact ? { unit: Math.min(w / 830, h / 1690), x: w * 0.5, y: h * 0.695 } : { unit: Math.min(w / 1520, h / 977), x: w * 0.715, y: h * 0.48 };
 
+function desk(): Place {
+  const { frame: f, inset, page } = editor,
+    [left, top, right, bottom] = ring,
+    about = 2 * bodies.radius,
+    at = plot();
+  if (compact) {
+    const [wide, tall] = [f.w - 20, 0.4 * f.h],
+      lift = 20,
+      unit = Math.min(at.unit, (wide - about) / (right - left), (tall - about) / (bottom - top)),
+      x = f.x + f.w / 2 - ((left + right) / 2) * unit,
+      y = f.y + f.h - lift - about / 2 - bottom * unit;
+    return { x: at.x + Math.round(x - at.x), y: at.y + Math.round(y - at.y), unit };
+  }
+  const u = measure(),
+    under = $('#deserve').offsetTop + page.y + line.offsetHeight + 0.45 * u + 22,
+    room = f.y + f.h - 18 - under,
+    wide = f.w - 2 * inset,
+    pad = about + 12,
+    unit = Math.min(1.12 * at.unit, (wide - pad) / (right - left), (room - pad) / (bottom - top)),
+    x = f.x + f.w / 2 - ((left + right) / 2) * unit,
+    y = under + room / 2 - ((top + bottom) / 2) * unit;
+  return { x: at.x + Math.round(x - at.x), y: at.y + Math.round(y - at.y), unit };
+}
+function unfold(now: boolean) {
+  if (!editor.share) ring = areas.extent;
+  editor.open(now);
+}
+function passing(): Place {
+  const { share } = editor;
+  if (!share) return plot();
+  const from = plot(),
+    to = desk();
+  return { x: mix(from.x, to.x, share), y: mix(from.y, to.y, share), unit: mix(from.unit, to.unit, share) };
+}
+function redrawn() {
+  const at = editor.share ? desk() : plot();
+  if (Math.abs(at.unit / areas.seat.unit - 1) <= 0.001) return;
+  areas.place(at, w, h);
+  wake(true);
+}
+
 function size() {
   w = main.clientWidth;
   h = main.clientHeight;
@@ -114,10 +213,14 @@ function size() {
   dpr = Math.min(devicePixelRatio, 2);
   plate.width = Math.round(w * dpr);
   plate.height = Math.round(h * dpr);
-  areas.place(plot(), w, h);
+  bodies.size(measure());
+  editor.layout(w, h, compact, measure());
+  areas.place(editor.share ? desk() : plot(), w, h);
   seats();
   formula.fit();
   lens.layout(w, h, compact);
+  framing();
+  objects.layout();
   emboss();
   wake(true);
 }
@@ -141,9 +244,9 @@ areas.onchange = () => {
 
 function paint() {
   const from = home(),
-    to = areas.at,
-    { globe, view } = areas,
-    center = plot(),
+    { focus, seat, now, globe, view } = areas,
+    grown = now.unit / seat.unit,
+    to = { x: now.x + grown * (focus.x - seat.x), y: now.y + grown * (focus.y - seat.y), unit: now.unit },
     x = mix(from.x, to.x, progress),
     y = mix(from.y, to.y, progress),
     unit = mix(from.unit, to.unit, progress),
@@ -156,6 +259,7 @@ function paint() {
     gpu.globe(globe.canvas);
   }
   plate.style.visibility = away ? 'inherit' : 'hidden';
+  const turns = { moon: turned('moon'), earth: turned('earth') };
   if (gpu && away)
     gpu.draw({
       ...{
@@ -167,21 +271,35 @@ function paint() {
         dark,
         lamp,
         view,
-        center: { x: (center.x - to.x) / to.unit, y: (center.y - to.y) / to.unit },
+        center: { x: (seat.x - focus.x) / seat.unit, y: (seat.y - focus.y) / seat.unit },
       },
       word: { x: dx * dpr, y: dy * dpr, scale },
+      earth: ease(earth),
+      turns,
+      spun: clamp(apart(facing(HOME.moon), turns.moon) / 0.05),
       lift: flight && lamp.power ? groups[0].getBoundingClientRect().top * dpr : 0,
     });
   else if (!gpu) {
     plate.style.background = `var(--orbits) ${x - 620 * unit}px ${y - 620 * unit}px / ${1240 * unit}px no-repeat`;
     plate.style.opacity = String(1 - progress);
   }
-  style.transformOrigin = `${to.x}px ${to.y}px`;
-  style.transform = `translate(${x - to.x}px, ${y - to.y}px) scale(${unit / to.unit})`;
+  style.transformOrigin = `${focus.x}px ${focus.y}px`;
+  style.transform = `translate(${x - focus.x}px, ${y - focus.y}px) scale(${unit / seat.unit})`;
   style.opacity = String(level);
 }
 
+const chores: (() => Promise<unknown>)[] = [files, mathjax, async () => frame.src || openDeck()];
+let working = false,
+  resting: ReturnType<typeof setTimeout> | undefined;
+async function chore() {
+  if (slide || working || !chores.length) return;
+  working = true;
+  await chores.shift()!().catch(() => {});
+  working = false;
+  wake();
+}
 function wake(full = false) {
+  clearTimeout(resting);
   dirty ||= full;
   if (!raf) raf = requestAnimationFrame(tick);
 }
@@ -203,17 +321,54 @@ function tick(now: number) {
     follow(dt);
     dirty = busy = true;
   }
-  if (areas.bare !== progress < 1) {
-    areas.bare = progress < 1;
+  const whole = Number(shown() === 'earth');
+  if (earth !== whole) {
+    if (!aim.power) Object.assign(aim, rest());
+    earth = progress === 1 || still.matches ? whole : clamp(earth + Math.sign(whole - earth) * (dt / 0.7));
+    dirty = busy = true;
+  }
+  if (!turning && (drift.x || drift.y)) {
+    spin(held[shown()], drift.x * dt, drift.y * dt);
+    const slower = Math.hypot(drift.x, drift.y) < 0.02 ? 0 : Math.exp(-2.4 * dt);
+    drift.x *= slower;
+    drift.y *= slower;
+    dirty = busy = true;
+  }
+  const bare = gpu !== null && progress < 1;
+  if (progress <= 0.6) areas.fan = Number(still.matches);
+  if (areas.bare !== bare || (bare && dirty && progress > 0.6)) {
+    areas.bare = bare;
     areas.redraw();
   }
+  areas.girth = mix(MOON / areas.view.near, RADIUS, gpu ? progress : 1);
+  if (editor.moving) {
+    const first = !editor.share;
+    editor.tick(dt);
+    if (first || !editor.share) redrawn();
+    dirty = busy = true;
+  } else busy = editor.tick(dt) || busy;
+  const next = passing();
+  if (next.x !== areas.now.x || next.y !== areas.now.y || next.unit !== areas.now.unit) {
+    areas.now = next;
+    dirty = true;
+    bodies.redraw();
+    if (!editor.moving) redrawn();
+  }
   areas.playing = play && progress > 0.6 && sky.classList.contains('shown');
+  const drawnAreas = areas.version;
   busy = areas.frame(dt, dark) || busy;
+  if (areas.version !== drawnAreas) {
+    bodies.redraw();
+    if (slide === YOU) mirrored(120);
+  }
   if (dirty) paint();
   dirty = false;
+  bodies.playing = play;
+  busy = bodies.frame(dt) || busy;
   busy = lens.frame(dt) || busy;
-  if (busy) wake();
-  else last = 0;
+  if (busy) return wake();
+  last = 0;
+  resting = setTimeout(chore, QUIET);
 }
 
 function follow(dt: number) {
@@ -228,13 +383,14 @@ const reach = (ev: { clientX: number; clientY: number }) => ({
   y: (ev.clientY - place.y) / (MOON * place.unit),
 });
 function shine(ev: PointerEvent) {
-  if (slide || flight || still.matches || drag || !relief) return;
+  if (slide || flight || still.matches || drag || turning || maps.moon !== 'here') return;
   Object.assign(aim, reach(ev), { power: 1 });
   wake();
 }
+const rest = () => REST[shown()];
 function dim() {
   if (drag || !aim.power) return;
-  Object.assign(aim, REST, { power: 0 });
+  Object.assign(aim, rest(), { power: 0 });
   wake();
 }
 addEventListener('pointermove', (ev) => ev.pointerType !== 'touch' && shine(ev), { passive: true });
@@ -243,15 +399,7 @@ root.addEventListener('pointerleave', (ev) => ev.pointerType !== 'touch' && dim(
 const stages: (Steps | undefined)[] = [
   undefined,
   new Steps($('#html'), [
-    async (run) => {
-      areas.sweep = 0;
-      areas.redraw();
-      await run.wait(FLIGHT + 50);
-      await run.tween(900, (t) => {
-        areas.sweep = ease(t);
-        areas.redraw();
-      });
-    },
+    (run) => run.wait(FLIGHT + 950),
     async (run, show) => {
       show($('#html p'));
       await run.wait(1900);
@@ -265,37 +413,33 @@ const stages: (Steps | undefined)[] = [
   new Steps($('#latex'), [
     async (run, show) => {
       await run.wait(1100);
-      await run.until(mathjax().catch(() => {}));
+      if (!run.done) await run.until(mathjax().catch(() => {}));
       show(equation, $('#tex'));
       await run.wait(450);
       await type(run, formula, FORMULA);
-      formula.show(FORMULA);
-      render();
-      if (!frame.src) openDeck();
     },
   ]),
   new Steps(groups[2], [
     async (run, show) => {
       const p = $('#together p'),
-        text = SENTENCE[0] + SENTENCE[2],
-        typed = rhythm(text);
+        text = SENTENCE[0] + SENTENCE[2];
       await run.wait(PUSH + 100);
+      p.replaceChildren(caret());
       show(p);
       author('coauthor');
       await run.wait(300);
-      await run.tween(2200, (t) => p.replaceChildren(text.slice(0, typed(t)), caret()));
+      await run.type(text.length, PACE, (n) => p.replaceChildren(text.slice(0, n), caret(), unseen(text.slice(n))));
       await run.wait(500);
       p.replaceChildren(text);
       author('');
       await run.wait(1400);
     },
     async (run) => {
-      const p = $('#together p'),
-        typed = rhythm(SENTENCE[1]);
+      const p = $('#together p');
       author('claude');
       p.replaceChildren(SENTENCE[0], caret(), SENTENCE[2]);
       await run.wait(700);
-      await run.tween(1000, (t) => p.replaceChildren(SENTENCE[0] + SENTENCE[1].slice(0, typed(t)), caret(), SENTENCE[2]));
+      await run.type(SENTENCE[1].length, PACE, (n) => p.replaceChildren(SENTENCE[0] + SENTENCE[1].slice(0, n), caret(), SENTENCE[2]));
       await run.wait(600);
       p.replaceChildren(SENTENCE.join(''));
       author('');
@@ -321,9 +465,198 @@ const stages: (Steps | undefined)[] = [
       lens.open('you', pointer ?? lens.center);
     },
   ]),
+  new Steps(groups[3], [
+    async (run) => {
+      if (!run.done) void part(run);
+      await run.wait(950);
+      if (slide === YOU) {
+        unfold(run.done);
+        wake(true);
+      }
+      await run.wait(1750);
+      editor.ready();
+    },
+    async (run, show) => {
+      await carry(run, 'text', () => middle(line));
+      show(line);
+      if (!run.done) {
+        box.dataset.on = '';
+        editor.light('index.html');
+      }
+      const words = [...line.childNodes],
+        { length } = line.textContent!,
+        from = tip,
+        edge = box.getBoundingClientRect();
+      if (!run.done) void run.tween(650, (t) => point({ x: mix(from.x, edge.right + 16, ease(t)), y: mix(from.y, edge.bottom + 12, ease(t)) }));
+      await run.type(length, PACE, (n) => line.replaceChildren(...cut(words, 0, n), caret(), unseen(...cut(words, n, length))));
+      line.replaceChildren(...words);
+      bodies.take(bodies.of('text'));
+      await run.wait(250);
+      delete box.dataset.on;
+      editor.mirror();
+    },
+    async (run, show) => {
+      show(line, cue);
+      if (run.done) delete hand.dataset.on;
+      else void handed();
+      await run.wait(500);
+      void conic().catch(() => {});
+    },
+  ]),
   undefined,
 ];
 
+const line = $('#deserve p'),
+  enter = $<HTMLAnchorElement>('#enter'),
+  cue = $('#cue'),
+  hand = $('#hand'),
+  box = $('#deserve .frame'),
+  guests = [...document.querySelectorAll<HTMLElement>('.hand.coauthor, .hand.claude')];
+const inked = (el: Element) => {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  return range.getBoundingClientRect();
+};
+function cut(words: Node[], from: number, to: number) {
+  let at = 0;
+  return words.flatMap((word) => {
+    const text = word.textContent!,
+      start = at;
+    at += text.length;
+    const shown = text.slice(Math.max(0, from - start), Math.max(0, to - start));
+    if (!shown || !(word instanceof Element)) return shown;
+    const part = word.cloneNode() as Element;
+    part.textContent = shown;
+    return part;
+  });
+}
+const middle = (el: Element): Point => {
+  const { left, top, width, height } = inked(el);
+  return { x: left + width / 2, y: top + height / 2 };
+};
+function framing() {
+  const home = $('#deserve').getBoundingClientRect(),
+    pad = 0.75 * measure(),
+    { left, top, width, height } = inked(line);
+  Object.assign(box.style, {
+    left: `${left - home.left - pad}px`,
+    top: `${top - home.top - 0.6 * pad}px`,
+    width: `${width + 2 * pad}px`,
+    height: `${height + 1.2 * pad}px`,
+  });
+}
+async function part(run: Run) {
+  const at = plot(),
+    from = [
+      { x: at.x - 0.11 * w * (compact ? 2 : 1), y: at.y - 0.05 * h },
+      { x: at.x + 0.09 * w * (compact ? 2 : 1), y: at.y + 0.06 * h },
+    ];
+  guests.forEach((guest, i) => {
+    guest.style.transform = `translate(${from[i].x}px, ${from[i].y}px)`;
+    guest.dataset.on = '';
+  });
+  await run.wait(900);
+  await run.tween(1000, (t) =>
+    guests.forEach((guest, i) => {
+      const s = clamp((t * 1000 - i * 140) / 800),
+        gone = s * s * (2.2 * s - 1.2);
+      guest.style.transform = `translate(${mix(from[i].x, w + 60, gone)}px, ${mix(from[i].y, h * (i ? 0.5 : 0.2), gone)}px)`;
+    }),
+  );
+  for (const guest of guests) delete guest.dataset.on;
+}
+let tip: Point = { x: 0, y: 0 };
+function point(at: Point) {
+  tip = at;
+  hand.style.transform = `translate(${at.x}px, ${at.y}px)`;
+}
+async function carry(run: Run, kind: Kind, goal: () => Point) {
+  if (run.done || slide !== YOU) return;
+  const body = bodies.of(kind),
+    fresh = hand.dataset.on === undefined;
+  if (fresh) point({ x: body.at.x + 0.13 * w, y: body.at.y + 0.3 * h });
+  hand.dataset.on = '';
+  const from = tip;
+  await run.tween(fresh ? 750 : 650, (t) => point({ x: mix(from.x, body.at.x, ease(t)), y: mix(from.y, body.at.y, ease(t)) }));
+  if (run.done || body.state !== 'orbit') return;
+  hand.dataset.pressed = '';
+  const start = { ...body.at },
+    to = goal();
+  await run.tween(850, (t) => {
+    const at = { x: mix(start.x, to.x, ease(t)), y: mix(start.y, to.y, ease(t)) - 0.05 * h * Math.sin(Math.PI * ease(t)) };
+    bodies.carry(body, at.x, at.y);
+    point(at);
+  });
+  bodies.spend(body);
+  delete hand.dataset.pressed;
+}
+async function handed() {
+  const from = tip,
+    to = pointer ?? { x: from.x + 0.05 * w, y: from.y + 0.06 * h };
+  delete hand.dataset.pressed;
+  await new Run(false).tween(600, (t) => point({ x: mix(from.x, to.x, ease(t)), y: mix(from.y, to.y, ease(t)) }));
+  delete hand.dataset.on;
+}
+
+const square = ({ x, y }: Point, half: number) => new DOMRect(x - half, y - half, 2 * half, 2 * half);
+const parts = () => [inked($('#you h2')), inked(line)];
+const mirrored = (ms: number) => {
+  clearTimeout(copying);
+  copying = setTimeout(() => slide === YOU && editor.mirror(), ms);
+};
+let copying: ReturnType<typeof setTimeout> | undefined;
+const objects = new Objects($('#objects'), [$('#line-x'), $('#line-y')], $('#panel'), {
+  snapped: (...pairs) => snapped(...pairs),
+  frame: () => editor.frame,
+  parts,
+  changed: () => mirrored(120),
+  edited: () => {
+    editor.light('index.html');
+    mirrored(240);
+  },
+  removed: (kind) => bodies.restore(bodies.of(kind)),
+  focus: () => areas.at,
+  eccentricity: () => areas.eccentricity,
+  defaultTex: CONIC,
+  formula: (text) => (text === CONIC ? conic().then((node) => node.cloneNode(true) as HTMLElement) : typeset(text)),
+});
+function put(body: Icon, x: number, y: number) {
+  const keyed = body.el.matches(':focus-visible');
+  bodies.spend(body);
+  const el = objects.add(body.kind, x, y, still.matches);
+  if (keyed || body.kind !== 'text') el.focus({ preventScroll: true });
+  editor.light(body.kind === 'media' ? 'figures' : 'index.html');
+}
+bodies.onhold = () => stages[YOU]!.settle();
+bodies.ondrop = (body, x, y) => {
+  if (slide === YOU) put(body, x, y);
+  else bodies.release(body);
+};
+let flights = Promise.resolve();
+bodies.onpick = (body) => (flights = flights.then(() => fly(body)));
+async function fly(body: Icon) {
+  const from = { ...body.at },
+    center = desk(),
+    half = 1.05 * 326 * center.unit,
+    orbits = bodies.list.filter((each) => each !== body).map((each) => square(each.at, bodies.radius + 4)),
+    ring = new DOMRect(
+      center.x - half,
+      Math.min(...orbits.map(({ top }) => top)),
+      2 * half,
+      Math.max(...orbits.map(({ bottom }) => bottom)) - Math.min(...orbits.map(({ top }) => top)),
+    ),
+    to = objects.room(body.kind, from, [...parts(), square(areas.at, 50 * center.unit)], ring);
+  bodies.carry(body, from.x, from.y);
+  if (!still.matches)
+    await new Run(false).tween(560, (t) => {
+      if (body.state === 'held') bodies.carry(body, mix(from.x, to.x, ease(t)), mix(from.y, to.y, ease(t)) - 0.04 * h * Math.sin(Math.PI * ease(t)));
+    });
+  if (body.state === 'held') bodies.ondrop(body, to.x, to.y);
+}
+let drawn: Promise<HTMLElement> | undefined;
+const conic = () => (drawn ??= typeset(CONIC));
+
+cue.onclick = () => go(LAST);
 let taken = false;
 function eccentricity(e: number) {
   areas.host.dataset.eccentricity = e.toFixed(4);
@@ -353,19 +686,19 @@ $('#play').onclick = () => {
 };
 
 async function type(run: Run, source: Source, text: string) {
-  const typed = rhythm(text);
-  let shown = -1;
-  await run.tween(2600, (t) => {
-    const length = typed(t);
-    if (length === shown) return;
-    shown = length;
-    source.show(text.slice(0, length));
-    source.mark(t < 1 ? length : null);
-    render();
+  await run.type(text.length, PACE, (n) => {
+    source.show(text.slice(0, n));
+    source.mark(n < text.length ? n : null);
+    if (slide === LATEX || jax) render();
   });
 }
 
 const caret = () => Object.assign(document.createElement('s'), { ariaHidden: 'true' });
+const unseen = (...parts: (Node | string)[]) => {
+  const rest = document.createElement('span');
+  rest.append(...parts);
+  return rest;
+};
 function author(name: '' | 'coauthor' | 'claude') {
   $('#together').dataset.by = name;
 }
@@ -410,13 +743,14 @@ function source(label: string, tag: string, text: string, seat: () => Seat, appl
 }
 const title = $('#agents h2'),
   sentence = $('#together p');
-const upon = (el: HTMLElement, size: number) => (): Seat => {
-  const box = el.getBoundingClientRect();
-  return { box, x: box.left, y: box.top, row: parseFloat(getComputedStyle(el).lineHeight), font: size * measure() };
-};
 const measure = () => (compact ? Math.min(0.0205 * w, 0.0102 * h) : Math.min(0.01 * w, 0.016 * h));
-source('HTML of the title', 'h2', '<h2>Designed around<br>\n  agents</h2>', upon(title, 2.3), (now) => title.replaceChildren(...now.childNodes));
-source('HTML of the text', 'p', '<p>Collaborate with other people,\n  and agents, in real time.</p>', upon(sentence, 1.75), (now) =>
+const letters = () => ({ font: 1.6 * measure(), row: 3.1 * measure() });
+const upon = (el: HTMLElement) => (): Seat => {
+  const box = el.getBoundingClientRect();
+  return { box, x: box.left, y: box.top, ...letters() };
+};
+source('HTML of the title', 'h2', '<h2>Designed around<br>\n  agents</h2>', upon(title), (now) => title.replaceChildren(...now.childNodes));
+source('HTML of the text', 'p', '<p>Collaborate with other people,\n  and agents, in real time.</p>', upon(sentence), (now) =>
   sentence.replaceChildren(...now.childNodes),
 );
 const figure = source(
@@ -428,9 +762,9 @@ const figure = source(
       { left, top } = groups[2].getBoundingClientRect(),
       half = Math.min(410 * center.unit, compact ? w / 2 - 4 : w - center.x),
       from = Math.max(center.y - half, compact ? 0 : h * 0.118),
-      box = new DOMRect(left + center.x - half, top + from, 2 * half, center.y + half - from),
-      font = Math.min((2 * half) / 34, (compact ? 1.6 : 1.25) * measure());
-    return { box, x: box.x + 0.6 * font, y: box.y + 0.5 * font, row: 2.1 * font, font };
+      start = Math.max(center.x - half, compact ? 0 : title.offsetLeft + 42 * measure()),
+      box = new DOMRect(left + start, top + from, center.x + half - start, center.y + half - from);
+    return { box, x: box.x + measure(), y: box.y + 0.6 * measure(), ...letters() };
   },
   (now) => {
     const { orbit = '', view = '', eccentricity: e = '' } = now.dataset;
@@ -438,6 +772,7 @@ const figure = source(
     areas.host.querySelectorAll('i').forEach((label) => label.remove());
     areas.host.append(...now.querySelectorAll('i'));
     areas.read();
+    ring = areas.extent;
     dial();
     if (still.matches) areas.settle();
   },
@@ -446,25 +781,22 @@ function watch() {
   const at = lens.spot(figure.area, figure.value.indexOf('\n'));
   if (!at) return;
   const right = innerWidth - 12 - $('#lens .flag').offsetWidth - 0.84 * lens.radius;
-  lens.to(Math.min(at.x - (compact ? 0.1 : 0.35) * lens.radius, right), at.y + (compact ? -0.05 : 0.5) * lens.radius);
+  lens.to(Math.min(at.x - (compact ? 0.1 : 0.55) * lens.radius, right), at.y + (compact ? -0.05 : 0.5) * lens.radius);
 }
 
 async function edit(run: Run, after: string, was: string, now: string) {
   const at = figure.value.indexOf(after + was) + after.length;
   if (at < after.length) return;
-  figure.mark(at + was.length);
+  let end = at + was.length;
+  const write = (text: string) => {
+    figure.replace(at, end, text);
+    figure.mark((end = at + text.length));
+  };
+  figure.mark(end);
   await run.wait(700);
-  for (let n = was.length; n; n--) {
-    figure.replace(at + n - 1, at + n, '');
-    figure.mark(at + n - 1);
-    await run.wait(90);
-  }
+  await run.type(was.length, EDIT, (n) => write(was.slice(0, -n)));
   await run.wait(200);
-  for (let n = 0; n < now.length; n++) {
-    figure.replace(at + n, at + n, now[n]);
-    figure.mark(at + n + 1);
-    await run.wait(120);
-  }
+  await run.type(now.length, EDIT, (n) => write(now.slice(0, n)));
 }
 let leaving: ReturnType<typeof setTimeout> | undefined;
 function go(to: number) {
@@ -476,8 +808,16 @@ function go(to: number) {
     above = Math.min(group, 1);
   if (group === was) stages[from]?.settle();
   slide = to;
+  reached = Math.max(reached, to);
   arrived = performance.now();
   if (to) dim();
+  else
+    chores.push(
+      () => ask('moon'),
+      () => ask('earth'),
+    );
+  drift.x = drift.y = 0;
+  if (from === LAST) rouse(false);
   thumbnails.forEach((button, i) => button.setAttribute('aria-current', String(i === to)));
   main.dataset.slide = String(to);
   groups.forEach((el, i) => {
@@ -485,17 +825,32 @@ function go(to: number) {
     el.classList.toggle('shown', i === group || i === was);
     el.inert = i !== group;
   });
-  sky.dataset.at = group > 2 ? '-1' : '0';
-  sky.classList.toggle('shown', group < 3 || was < 3);
+  sky.dataset.at = layer.dataset.at = group > 3 ? '-1' : '0';
+  sky.classList.toggle('shown', group < 4 || was < 4);
+  layer.classList.toggle('shown', group < 4 || was < 4);
+  layer.inert = to !== YOU;
+  bodies.seen = true;
+  areas.crewed = to < YOU;
+  if (to === YOU) void preloadMedia();
+  bodies.set(to >= YOU, still.matches || from < 0 || from === LAST);
+  if (to < YOU) editor.close(false, still.matches || from === LAST);
+  else if (to === LAST) editor.close(true, still.matches);
+  else if (editor.opened) unfold(from === LAST);
+  if (from === LAST) redrawn();
   if (to === HTML || to === LATEX) groups[1].dataset.face = to === LATEX ? 'latex' : 'html';
   if (to && to !== LAST) areas.docked = to === LATEX;
   law.classList.toggle('docked', to === LATEX);
-  if (to === AGENTS && Number(/data-eccentricity="([^"]*)/.exec(figure.value)?.[1]) !== ecc.value)
+  if (to !== YOU) {
+    for (const pointer of [...guests, hand]) delete pointer.dataset.on;
+    objects.select(null);
+  }
+  if (to === LATEX && !equation.children.length) void render();
+  if (to >= AGENTS && Number(/data-eccentricity="([^"]*)/.exec(figure.value)?.[1]) !== ecc.value)
     figure.show(figure.value.replace(/(data-eccentricity=")[^"]*/, `$1${Number(ecc.value.toFixed(4))}`));
   $('#html').inert = to !== HTML;
   $('#latex').inert = to !== LATEX;
-  if (group < 3) {
-    if (from < 0 || was > 2 || still.matches) {
+  if (group < 4) {
+    if (from < 0 || was > 3 || still.matches) {
       progress = above;
       flight = null;
       areas.land();
@@ -512,10 +867,14 @@ function go(to: number) {
   leaving = setTimeout(
     () => {
       groups.forEach((el, i) => el.classList.toggle('shown', i === group));
-      sky.classList.toggle('shown', group < 3);
+      sky.classList.toggle('shown', group < 4);
+      layer.classList.toggle('shown', group < 4);
+      bodies.seen = group < 4;
       wake();
-      stages.forEach((stage, i) => i !== slide && i <= Math.max(from, slide) && stage?.settle());
-      if (slide >= AGENTS && !frame.src) openDeck();
+      stages.forEach((stage, i) => i !== slide && i <= reached && stage?.settle());
+      if (slide !== LAST) return;
+      if (!frame.src) void openDeck();
+      rouse(true);
     },
     still.matches ? 0 : PUSH + 60,
   );
@@ -523,7 +882,7 @@ function go(to: number) {
 }
 
 const showing = () => slide === AGENTS && !stages[AGENTS]!.complete;
-const typing = (target: EventTarget | null) => target instanceof Element && target.matches('textarea, input');
+const typing = (target: EventTarget | null) => target instanceof Element && (target.matches('textarea, input') || (target as HTMLElement).isContentEditable);
 function next() {
   if (slide === LAST) return step('next');
   if (!stages[slide]?.press()) go(slide + 1);
@@ -590,13 +949,10 @@ const begin = (ev: PointerEvent) => {
   swipe = ev.pointerType === 'mouse' || typing(ev.target) || word.contains(ev.target as Node) || !ev.isPrimary ? null : { x: ev.clientX, y: ev.clientY };
   holding = swipe !== null && holdable(ev);
   if (!swipe || slide) return;
-  const { x, y } = reach(ev);
-  lighting = Math.hypot(x, y) < 1.2;
-  if (lighting) shine(ev);
-  else dim();
+  lighting = onball(ev, 1.2);
+  if (!lighting) dim();
 };
 const swiped = (ev: PointerEvent) => {
-  if (lighting && ev.pointerType !== 'mouse') shine(ev);
   if (!swipe) return;
   const mx = ev.clientX - swipe.x,
     my = ev.clientY - swipe.y;
@@ -617,23 +973,50 @@ const swiped = (ev: PointerEvent) => {
 main.addEventListener('pointerdown', begin);
 main.addEventListener('pointermove', swiped);
 for (const name of ['pointerup', 'pointercancel'] as const)
-  main.addEventListener(name, () => {
+  main.addEventListener(name, (ev) => {
+    if (lighting && swipe && name === 'pointerup') shine(ev);
     swipe = null;
+    lighting = false;
   });
 
 type Hold = { x: number; y: number; angles: [number, number] };
 let steering = false,
   turning: Hold | null = null;
-const steered = () => (slide === HTML || slide === LATEX) && !flight;
-const holdable = (ev: PointerEvent) => steered() && areas.steerable && areas.within(ev.clientX, ev.clientY);
+const steered = () => (slide === HTML || slide === LATEX || slide === YOU) && !flight;
+const onball = (ev: PointerEvent, share = 1) => {
+  const { x, y } = reach(ev);
+  return Math.hypot(x, y) < share;
+};
+const holdable = (ev: PointerEvent) =>
+  slide ? steered() && areas.steerable && areas.within(ev.clientX, ev.clientY) : !flight && maps[shown()] === 'here' && onball(ev);
 const grip = (ev: PointerEvent, from: Point = { x: ev.clientX, y: ev.clientY }) => {
-  turning = { ...from, angles: areas.angles };
+  turning = { ...from, angles: slide ? areas.angles : [...held[shown()]] };
+  Object.assign(drift, { x: 0, y: 0, at: ev.timeStamp });
+  sky.style.cursor = 'grabbing';
   sky.setPointerCapture(ev.pointerId);
 };
+function spin(globe: [number, number], x: number, y: number) {
+  globe[0] -= x;
+  globe[1] = clamp(globe[1] + y, -POLE, POLE);
+}
+function roll({ x, y, angles }: Hold, ev: PointerEvent) {
+  const globe = held[shown()],
+    radius = MOON * place.unit,
+    [longitude, latitude] = globe,
+    since = Math.max(1, ev.timeStamp - drift.at) / 1000,
+    share = 1 - Math.exp(-since / 0.04);
+  globe.splice(0, 2, ...angles);
+  spin(globe, (ev.clientX - x) / (radius * Math.max(0.5, Math.cos(angles[1]))), (ev.clientY - y) / radius);
+  drift.x = mix(drift.x, (longitude - globe[0]) / since, share);
+  drift.y = mix(drift.y, (globe[1] - latitude) / since, share);
+  drift.at = ev.timeStamp;
+  wake(true);
+}
 sky.onpointerdown = (ev) => {
+  if (!slide && ev.pointerType === 'mouse' && ev.button === 0 && holdable(ev)) grip(ev);
   if (!steered()) return;
   const mouse = ev.pointerType === 'mouse';
-  steering = areas.distance(ev.clientX, ev.clientY) < (mouse ? 40 : 56) * Math.max(0.6, areas.at.unit);
+  steering = slide !== YOU && areas.distance(ev.clientX, ev.clientY) < (mouse ? 40 : 56) * Math.max(0.6, areas.at.unit);
   if (!steering && !(mouse && holdable(ev))) return;
   ev.stopPropagation();
   if (steering) {
@@ -643,12 +1026,15 @@ sky.onpointerdown = (ev) => {
 };
 sky.onpointermove = (ev) => {
   if (steering) areas.take(ev.clientX, ev.clientY);
+  else if (turning && !slide) roll(turning, ev);
   else if (turning) areas.orbit(turning.angles, ev.clientX - turning.x, ev.clientY - turning.y);
-  else if (steered()) sky.style.cursor = holdable(ev) || areas.distance(ev.clientX, ev.clientY) < 40 * areas.at.unit ? 'grab' : '';
+  else sky.style.cursor = holdable(ev) || (steered() && slide !== YOU && areas.distance(ev.clientX, ev.clientY) < 40 * areas.at.unit) ? 'grab' : '';
 };
-sky.onlostpointercapture = () => {
+sky.onlostpointercapture = (ev) => {
   steering = areas.held = false;
   turning = null;
+  sky.style.cursor = '';
+  if (still.matches || ev.timeStamp - drift.at > 60) drift.x = drift.y = 0;
   wake();
 };
 
@@ -729,19 +1115,21 @@ function snapped(...pairs: [number[], number[]][]) {
   return best;
 }
 let seated = true,
-  felt = true;
+  felt = true,
+  dragged = false;
 function arrive(now: boolean) {
   if (now && !seated) felt = navigator.vibrate?.(10) ?? true;
   seated = now;
 }
 function move(resize = false, snap = false) {
-  const left = intro.offsetLeft + word.offsetLeft,
-    top = intro.getBoundingClientRect().top + word.offsetTop,
+  const cover = groups[0].getBoundingClientRect().top,
+    left = intro.offsetLeft + word.offsetLeft,
+    top = intro.getBoundingClientRect().top - cover + word.offsetTop,
     wide = word.offsetWidth,
     tall = word.offsetHeight,
     cx = left + wide / 2,
     cy = top + tall / 2,
-    room = actions.getBoundingClientRect().top - top - 10;
+    room = actions.getBoundingClientRect().top - cover - top - 10;
   scale = clamp(scale, 0.6, Math.min(1.47, (w - 28) / wide, room / tall));
   if (resize) dy = clamp(dy, ((scale - 1) * tall) / 2, room - ((1 + scale) * tall) / 2);
   const shown = [false, false];
@@ -869,6 +1257,7 @@ word.onpointermove = (ev) => {
     dx = drag.dx + mx;
     dy = drag.dy + ev.clientY - drag.y;
   }
+  dragged = !drag.resize;
   move(drag.resize, !drag.resize && !ev.metaKey && !ev.ctrlKey);
 };
 word.onlostpointercapture = () => {
@@ -880,6 +1269,7 @@ word.onlostpointercapture = () => {
 word.ondblclick = () => {
   dx = dy = 0;
   scale = 1;
+  dragged = false;
   move();
 };
 word.onkeydown = (ev) => {
@@ -887,6 +1277,7 @@ word.onkeydown = (ev) => {
   ev.preventDefault();
   dx += ev.key === 'ArrowRight' ? 8 : ev.key === 'ArrowLeft' ? -8 : 0;
   dy += ev.key === 'ArrowDown' ? 8 : ev.key === 'ArrowUp' ? -8 : 0;
+  dragged = !'+-='.includes(ev.key);
   if ('+-='.includes(ev.key)) scale += ev.key === '-' ? -0.05 : 0.05;
   move('+-='.includes(ev.key));
 };
@@ -912,22 +1303,25 @@ function mathjax() {
     });
   return jax;
 }
+async function typeset(text: string): Promise<HTMLElement> {
+  await mathjax();
+  window.MathJax.texReset();
+  const node = await window.MathJax.tex2svgPromise(closed(text), { display: true });
+  node.removeAttribute('tabindex');
+  node.inert = true;
+  if (text.trim() === '\\' || node.querySelector('[data-mjx-error], [data-mml-node="mtext"][fill="red"], [data-mml-node="merror"]')) throw Error();
+  const svg = node.querySelector('svg')!;
+  svg.setAttribute('preserveAspectRatio', 'xMinYMid meet');
+  svg.style.width = svg.getAttribute('width')!;
+  svg.style.height = svg.getAttribute('height')!;
+  return node;
+}
 async function render() {
   const id = ++version,
     text = formula.value;
   try {
-    await mathjax();
+    const node = await typeset(text);
     if (id !== version) return;
-    window.MathJax.texReset();
-    const node = await window.MathJax.tex2svgPromise(closed(text), { display: true });
-    if (id !== version) return;
-    node.removeAttribute('tabindex');
-    node.inert = true;
-    if (text.trim() === '\\' || node.querySelector('[data-mjx-error], [data-mml-node="mtext"][fill="red"], [data-mml-node="merror"]')) throw Error();
-    const svg = node.querySelector('svg')!;
-    svg.setAttribute('preserveAspectRatio', 'xMinYMid meet');
-    svg.style.width = svg.getAttribute('width')!;
-    svg.style.height = svg.getAttribute('height')!;
     equation.replaceChildren(node);
     formula.area.removeAttribute('aria-invalid');
   } catch {
@@ -940,8 +1334,52 @@ $('#tex').append(formula.box);
 
 const deckWindow = () => frame.contentWindow as DeckWindow;
 const step = (method: 'next' | 'prev') => frame.src && deckWindow().postMessage(JSON.stringify({ method }), '*');
+const waiting = new Map<number, FrameRequestCallback>();
+let awake = false,
+  gated = false,
+  traced = false,
+  ticket = 0;
+function gate(view: Window) {
+  const ask = view.requestAnimationFrame.bind(view),
+    cancel = view.cancelAnimationFrame.bind(view);
+  waiting.clear();
+  view.requestAnimationFrame = (callback) => {
+    if (awake) return ask(callback);
+    waiting.set(--ticket, callback);
+    return ticket;
+  };
+  view.cancelAnimationFrame = (id) => (id < 0 ? void waiting.delete(id) : cancel(id));
+  gated = true;
+  if (awake) rouse(true);
+  else if (!traced) for (const backdrop of backdrops()) backdrop.reset();
+}
+function backdrops() {
+  const { Reveal, Beeson } = deckWindow();
+  return Beeson.backdrops.filter(({ el }) => Reveal.getCurrentSlide()?.contains(el));
+}
+function rouse(now: boolean) {
+  awake = now;
+  if (!now || !gated) return;
+  for (const [id, callback] of waiting)
+    deckWindow().requestAnimationFrame((time) => {
+      if (waiting.delete(id)) callback(time);
+    });
+  if (traced) return;
+  traced = true;
+  for (const backdrop of backdrops()) {
+    backdrop.reset();
+    backdrop.start();
+  }
+}
+async function files() {
+  const html = await (await fetch(`${TEMPLATE}index.html`)).text(),
+    parts = [...new Set(html.match(/[\w./-]+\.(?:js|png)(?=")/g))].map((name) => TEMPLATE + name);
+  await Promise.all([...parts, earthDay, earthRelief].map(async (url) => (await fetch(url)).blob()));
+}
 function openDeck() {
+  gated = false;
   frame.src = `${TEMPLATE}index.html?theme=${root.dataset.theme}`;
+  return new Promise((done) => frame.addEventListener('load', done, { once: true }));
 }
 frame.onload = () => {
   const deck = deckWindow().Reveal;
@@ -950,13 +1388,13 @@ frame.onload = () => {
     back.disabled = deck.isFirstSlide() && !fragments.prev;
     forward.disabled = deck.isLastSlide() && !fragments.next;
   }
-  for (const event of ['ready', 'slidechanged', 'fragmentshown', 'fragmenthidden']) deck.on(event, boundaries);
-  if (deck.isReady()) boundaries();
-  deck.on('slidechanged', () => {
-    const scene = deck.getCurrentSlide()?.querySelector<HTMLElement & { seek(t: number): void; play(): void }>('tycho-viewer');
-    scene?.seek?.(0);
-    scene?.play?.();
-  });
+  for (const event of ['slidechanged', 'fragmentshown', 'fragmenthidden']) deck.on(event, boundaries);
+  const ready = () => {
+    boundaries();
+    gate(deckWindow());
+  };
+  if (deck.isReady()) ready();
+  else deck.on('ready', ready);
   deckWindow().addEventListener('wheel', onwheel, { passive: false });
   frame.classList.add('ready');
 };
@@ -969,12 +1407,13 @@ function theme() {
     try {
       deckWindow().Beeson.theme.set(root.dataset.theme!);
     } catch {
-      openDeck();
+      void openDeck();
     }
   const shades = [0, 0.5, 1];
   ecc.colormap = { name: [...shades.map((t) => violet(t, dark)), ...shades.map((t) => orange(t, dark))].map(hex) };
   paint();
   areas.redraw();
+  bodies.redraw();
 }
 const hex = (color: number[]) =>
   `#${color
@@ -1004,14 +1443,14 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', (ev) => {
 document.addEventListener('visibilitychange', () => wake(true));
 addEventListener('resize', () => {
   size();
-  move(true);
+  move(!dragged);
 });
 
 const message = $<HTMLOutputElement>('#message');
 const invite = query.get('invite')?.trim();
 if (invite) {
   message.value = 'You are invited. Sign in with GitHub to accept.';
-  $<HTMLAnchorElement>('#login').search = `?invite=${encodeURIComponent(invite)}`;
+  enter.search = $<HTMLAnchorElement>('#login').search = `?invite=${encodeURIComponent(invite)}`;
 }
 const failure = query.get('error');
 if (failure) message.value = failure;
@@ -1025,12 +1464,17 @@ size();
 theme();
 go(0);
 player();
-document.fonts.ready.then(size);
+document.fonts.ready.then(() => {
+  if (editor.moving) framing();
+  else size();
+});
 still.onchange = () => {
   play = !still.matches;
   if (still.matches) {
     dim();
     areas.settle();
+    bodies.set(slide >= YOU, true);
   }
+  wake(true);
   player();
 };

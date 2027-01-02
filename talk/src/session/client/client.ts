@@ -4,7 +4,7 @@ import { apply, diff, mergePatches, SlicedChecksum } from '../patch.ts';
 import { dropped, early, keeps } from './copy.ts';
 import { NAME, store } from './join.ts';
 import { canEdit, FULL, type AppliedOp, type CommentsEvent, type Ended, type EventsAnswer, type FigureState, type HelloAnswer, type HelloRequest, type KnownPerson, type OpPost, type Patch, type Person, type Presence, type Restored, type Role, type Taken, type Token, type Version } from '../protocol.ts';
-import type { Side } from '../replica.ts';
+import type { Sent, Side } from '../replica.ts';
 import type { Handover } from './handover.ts';
 import type { Resolved } from './presence.ts';
 import { Sync, type Whole } from './sync.ts';
@@ -191,9 +191,10 @@ export class Client {
     }
   }
 
-  begin(answer: HelloAnswer, text: string, v: Version): void {
+  begin(answer: HelloAnswer, text: string, v: Version, sent?: Sent): void {
     this.accept(answer);
-    this.sync = new Sync(answer.client, text, v);
+    const accepted = sent && (answer.ops ? answer.ops.some((op) => op.client === sent.client && op.seq === sent.seq) : answer.applied === sent.seq);
+    this.sync = new Sync(answer.client, text, v, accepted ? sent : undefined);
     this.handed = text;
     this.catchUp(answer);
     this.since = answer.v;
@@ -263,8 +264,8 @@ export class Client {
     void this.drive();
   }
 
-  snapshot(): { base: string; v: Version; mine: string } | null {
-    return this.sync && { base: this.sync.base, v: this.sync.version, mine: this.sync.mine };
+  snapshot(): { base: string; v: Version; mine: string; sent?: Sent } | null {
+    return this.sync && { base: this.sync.base, v: this.sync.version, mine: this.sync.mine, sent: this.sync.sent };
   }
 
   loadAgain(): void {

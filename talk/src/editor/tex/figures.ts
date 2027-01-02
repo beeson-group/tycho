@@ -57,7 +57,9 @@ export const rewritten = new Map<string, number>();
 export async function applied(host: TexHost, name: string, before: string, after: string): Promise<void> {
   const { history } = host.app;
   const write = (from: string, to: string) => async () => {
-    const answer = await post(host.link()!, 'source', { name, source: to, base: from });
+    const link = host.link();
+    if (!link) throw new Error('The session has ended');
+    const answer = await post(link, 'source', { name, source: to, base: from });
     if (answer.status === 409) throw history.refusal;
     if (answer.status !== 200) throw failure(answer);
     rewritten.set(name, (rewritten.get(name) ?? 0) + 1);

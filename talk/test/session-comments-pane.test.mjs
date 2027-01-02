@@ -1258,7 +1258,7 @@ test('the field counts the text as it is sent, with each mention as the id of it
   clean(a);
 });
 
-test('while a version is open in History, the badges and the button Comments are out of reach, and a toast of a comment waits for its end', { timeout: 300_000 }, async (t) => {
+test('while a version is open in History, the badges are out of reach, and a toast of a comment waits for its end', { timeout: 300_000 }, async (t) => {
   const { pages: [a, b] } = await pair(t);
   await show(a, 'One');
   await click(a, '.reveal .slides > section:nth-child(1) p');
@@ -1273,9 +1273,6 @@ test('while a version is open in History, the badges and the button Comments are
   await click(a, '.beeson-session-history .point.version');
   await a.waitFor(`document.documentElement.classList.contains('beeson-history')`);
   await sees(a, `[...document.querySelectorAll('.beeson-comment-badge')].filter((b) => b.getClientRects().length).length`, 0, 'the badges shown in the mode');
-  assert.equal(await a.evaluate(`!!document.querySelector('.beeson-session-comments').closest('[inert]')`), true, 'the button Comments is inert');
-  await a.evaluate(`document.querySelector('.beeson-session-comments').click()`);
-  assert.equal(await a.evaluate(`document.documentElement.classList.contains('beeson-comments')`), false, 'the panel Comments is not opened');
   await recordToasts(a);
   await post(b, 0, 'Look, @Ann');
   await sees(a, COUNT, 'Comments, 1 unread');
@@ -1285,7 +1282,6 @@ test('while a version is open in History, the badges and the button Comments are
   await a.waitFor(`!document.documentElement.classList.contains('beeson-history')`);
   await sees(a, TOASTS, ['Ben mentioned you on slide 1']);
   await sees(a, `[...document.querySelectorAll('.beeson-comment-badge')].filter((b) => b.getClientRects().length).length`, 2);
-  assert.equal(await a.evaluate(`!!document.querySelector('.beeson-session-comments').closest('[inert]')`), false);
   clean(a);
   clean(b);
 });

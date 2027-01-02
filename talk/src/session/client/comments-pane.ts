@@ -1013,36 +1013,39 @@ const nameOf = (client: Client, person: string): string =>
 
 const TOASTED = `beeson-session-comment-toasted:${pageKey()}`;
 
-const BUTTON_CSS = `
-.beeson-session-comments[inert] { opacity: 0.45; }
-`;
-
 export function install(client: Client): void {
   const shell = client.shell.comments;
   const comments = new Comments(client);
   const pane = new Pane(client, comments);
-  shell.tab.title.append(pane.add);
+  shell.tab.tools.append(pane.add);
   shell.tab.panel.append(pane.root);
   const badges = new Badges(comments, (target) => pane.openAt(target));
-  style('comments-button', BUTTON_CSS);
-  const button = make('button', 'beeson-session-comments');
-  button.type = 'button';
+  const { button } = shell.tab;
+  button.classList.add('beeson-session-comments');
   const mark = commentMark(client);
-  button.append(mark.el);
-  client.shell.bar.append(button);
-  button.addEventListener('click', () => !inHistory() && shell.tab.set(!shell.tab.shown()));
+  button.replaceChildren(mark.el);
+  button.addEventListener('click', () => shell.tab.set(true));
+  const news = make('button', 'beeson-session-unread');
+  news.type = 'button';
+  const newsMark = commentMark(client);
+  news.append(newsMark.el);
+  news.hidden = true;
+  news.addEventListener('click', () => shell.tab.set(true));
+  document.querySelector('.beeson-edit-bottom .gap')?.after(news);
   mountToasts();
 
   let frame = 0;
   const draw = () => {
     const n = comments.unreadCount();
     const others = !n && comments.anyUnread();
-    mark.set(n, !!n || others);
+    for (const m of [mark, newsMark]) m.set(n, !!n || others);
     const label = n ? `Comments, ${n} unread` : others ? 'Comments, unread threads' : 'Comments';
-    button.setAttribute('aria-label', label);
-    button.title = label;
-    button.setAttribute('aria-pressed', String(shell.tab.shown()));
-    button.hidden = client.connection === 'ended';
+    for (const b of [button, news]) {
+      b.setAttribute('aria-label', label);
+      b.title = label;
+    }
+    news.hidden = !(n || others) || client.connection === 'ended';
+    button.hidden = client.connection === 'ended' && !shell.tab.shown();
     if (shell.tab.shown()) pane.render();
   };
   const schedule = () => {
@@ -1058,11 +1061,9 @@ export function install(client: Client): void {
   new MutationObserver(() => {
     if (history === inHistory()) return;
     history = !history;
-    button.toggleAttribute('inert', history);
     badges.schedule();
     if (!history) for (const show of held.splice(0)) show();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-  button.toggleAttribute('inert', history);
 
   let received: Set<string> | null = null;
   const toasted = new Set<string>();

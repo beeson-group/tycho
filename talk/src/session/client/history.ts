@@ -1,7 +1,7 @@
 import type { AsideInfo, Restored } from '../protocol.ts';
 import { logo } from './agents.ts';
 import type { Client } from './client.ts';
-import { bdi, make, style } from './dom.ts';
+import { bdi } from './dom.ts';
 import { stopFollowing } from './follow.ts';
 import { personOf, whenOf } from './labels.ts';
 import { disc } from './people.ts';
@@ -15,10 +15,6 @@ export type HistoryPane = { open(aside?: string): void; close(): void; defer(): 
 export type HistoryEntry = { install(client: Client, host: HistoryHost): HistoryPane };
 
 const PRELOAD_AFTER_JOIN = 3000;
-
-const CSS = `
-@media (max-width: 599.98px) { .beeson-edit-titlebar .right button.beeson-session-clock { display: none; } }
-`;
 
 let current: Client | null = null;
 let opener: ((aside?: string) => void) | null = null;
@@ -68,20 +64,11 @@ export function install(client: Client): void {
   }
 
   mountToasts();
-  style('clock', CSS);
-  const button = make('button', 'beeson-session-clock');
-  button.type = 'button';
-  button.title = 'History';
-  button.setAttribute('aria-label', 'History');
-  button.append(client.shell.icon('clock'));
-  client.shell.bar.append(button);
-  const toggle = () => (shell.tab.shown() ? pane?.close() : open());
-  button.addEventListener('click', toggle);
-  const press = () => button.setAttribute('aria-pressed', String(shell.tab.shown()));
-  shell.tab.onShown(press);
-  press();
-  client.on('ended', () => button.remove());
-  shell.onCommand(toggle);
+  const { button } = shell.tab;
+  button.classList.add('beeson-session-clock');
+  button.addEventListener('click', () => shell.tab.shown() || open());
+  client.on('ended', () => (button.hidden = true));
+  shell.onCommand(() => (shell.tab.shown() ? pane?.close() : open()));
   opener = open;
   client.hooks.defer = () => pane?.defer() ?? null;
   client.on('hello', () => void setTimeout(() => void loadPane().catch(() => {}), PRELOAD_AFTER_JOIN));

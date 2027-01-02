@@ -105,7 +105,7 @@ test('one button has the names Commit and Sync, Sync, Resolve, and Tag Version, 
   const line = await at.run(PLACES, [LINE]);
 
   talk.peerCommit('Ben', 'Edits of Ben', (s) => s.replace('The text of slide 9', 'Text of Ben'));
-  await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
+  await at.run(`${Q('.beeson-edit-bottom .dock.right')}.click(); ${Q('.beeson-edit-bottom .dock.right')}.click()`);
   await at.shows('Sync', '', 'No changes');
   assert.equal(await at.run(PLACES, [...BOX, '.beeson-session-history .timeline h3']), places, 'a part was moved by the name Sync');
   await at.run(`${Q(GO)}.click()`);
@@ -118,7 +118,7 @@ test('one button has the names Commit and Sync, Sync, Resolve, and Tag Version, 
   await at.page.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   await at.shows('Sync', 'Offline', null, 60_000);
   await at.page.evaluate('performance.clearResourceTimings()');
-  await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
+  await at.run(`${Q('.beeson-edit-bottom .dock.right')}.click(); ${Q('.beeson-edit-bottom .dock.right')}.click()`);
   await at.page.waitFor(`performance.getEntriesByType('resource').some((e) => e.name.includes('/git/status'))`);
   await at.shows('Sync', 'Offline');
   assert.equal(await at.run(PLACES, [...BOX, '.beeson-session-history .timeline h3']), places, 'a part was moved by the line Offline');
@@ -131,7 +131,7 @@ test('one button has the names Commit and Sync, Sync, Resolve, and Tag Version, 
   appendFileSync(join(talk.dir, 'project.json'), '\n');
   edit(talk, slide(3), slide(3, 'Another Orbit'));
   await at.shows('Commit and Sync', '', 'Slides 3 and 11');
-  await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
+  await at.run(`${Q('.beeson-edit-bottom .dock.right')}.click(); ${Q('.beeson-edit-bottom .dock.right')}.click()`);
   await at.until(`document.querySelectorAll('.beeson-session-history .change').length === 3`);
   assert.deepEqual(await at.run(CHANGES), [['Slide 3', 'Another Orbit', 'M'], ['Slide 11', 'Outlook', 'M'], ['notes.txt', null, 'A']]);
   await at.until(`[...document.querySelectorAll('.beeson-session-history .change .pic')].every((p) => !!p.shadowRoot?.querySelector('section, .beeson-picture'))`);
@@ -157,12 +157,12 @@ test('a picture that was not drawn before History is closed is drawn when Histor
     if (!pic) return;
     seen.disconnect();
     window.drawnAtClose = !!pic.shadowRoot;
-    ${Q('.beeson-session-clock')}.click();
+    ${Q('.beeson-edit-bottom .dock.right')}.click();
   }).observe(${Q('.beeson-session-history')}, { childList: true, subtree: true })`);
   edit(talk, 'The text of slide 11', 'Text 11');
   await at.until('window.drawnAtClose !== undefined');
   assert.equal(await at.run('drawnAtClose'), false);
-  await at.run(`${Q('.beeson-session-clock')}.click()`);
+  await at.run(`${Q('.beeson-edit-bottom .dock.right')}.click()`);
   await at.shows('Commit and Sync', '', 'Slide 11');
   await at.until(`!!${Q('.beeson-session-history .change .pic')}.shadowRoot?.querySelector('section, .beeson-picture')`);
   await at.page.close();
@@ -209,7 +209,7 @@ test('commits and versions are on one rail by day, automatic versions are folded
   const at = await opened(talk);
   await settled(at, 'Text 5');
   gitAs('Pia', talk.dir, ['commit', '-qam', 'Rehearsal with the group'], day(1, 18, 18).toISOString());
-  await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
+  await at.run(`${Q('.beeson-edit-bottom .dock.right')}.click(); ${Q('.beeson-edit-bottom .dock.right')}.click()`);
   await at.until(`!!pointOf('Rehearsal') && !${Q('.beeson-session-history .change')}`);
   const ROWS = `[...document.querySelectorAll('.beeson-session-history .timeline > *')].map((e) => e.matches('h3') ? '# ' + e.textContent : [...e.querySelectorAll('.what, .sub, .right')].map((x) => x.textContent || (x.querySelector('svg') ? '^' : '')).filter(Boolean).join(' | '))`;
   const rows = await at.run(ROWS);
@@ -237,7 +237,7 @@ test('commits and versions are on one rail by day, automatic versions are folded
   await at.until(`!!pointOf('Rehearsal') && !pointOf('Rehearsal').querySelector('.right svg')`);
   assert.equal(await at.run(commit), placed, 'the row of a commit was moved when its arrow was removed');
   gitAs('Pia', talk.dir, ['commit', '-q', '--allow-empty', '-m', 'Automatic backup', `--author=${BOT_NAME} <${BOT_EMAIL}>`], day(1, 18, 30).toISOString());
-  await at.run(`${Q('.beeson-session-clock')}.click(); ${Q('.beeson-session-clock')}.click()`);
+  await at.run(`${Q('.beeson-edit-bottom .dock.right')}.click(); ${Q('.beeson-edit-bottom .dock.right')}.click()`);
   await at.until(`!!pointOf('6:30 PM')`);
   await at.run(`pointOf('6:30 PM').click()`);
   await at.until(`!!${Q('.beeson-session-history .point.version[data-key^="commit:"]')}`);
@@ -1048,10 +1048,10 @@ test('the name of a merge is used once, also when the panel is closed before the
   await at.page.evaluate(`window.holdAnswer('/git/commit')`);
   await at.run(`(window.button = ${Q(GO)}).click()`);
   await at.page.waitFor(`window.answersHeld('/git/commit') === 1`, 15_000);
-  await at.run(`${Q('.beeson-session-clock')}.click()`);
+  await at.run(`${Q('.beeson-edit-bottom .dock.right')}.click()`);
   await at.page.evaluate(`window.releaseAnswer('/git/commit')`);
   await at.until(`!window.button.hasAttribute('aria-busy')`);
-  await at.run(`${Q('.beeson-session-clock')}.click()`);
+  await at.run(`${Q('.beeson-edit-bottom .dock.right')}.click()`);
   await at.shows('Commit and Sync', '', 'No changes');
   assert.equal(await at.run(`${Q(MESSAGE)}.value`), '');
   edit(talk, 'The text of slide 5', 'Text 5');

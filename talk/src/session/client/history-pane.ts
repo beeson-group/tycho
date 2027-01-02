@@ -88,7 +88,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
     const git = host.git();
     if (!git || github) return;
     github = true;
-    installGithub({ client, git, title: shell.tab.title, view: () => view, reload: () => load(false), fail });
+    installGithub({ client, git, tools: shell.tab.tools, view: () => view, reload: () => load(false), fail });
     if (on) void load(true);
   }
 

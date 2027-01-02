@@ -6,6 +6,7 @@ import { isHidden, showPlaces } from '../navigator/navigator.ts';
 const CSS = `
 .beeson-edit-bottom { grid-area: status; position: relative; z-index: 60; display: flex; align-items: center; gap: 6px; height: var(--ed-status-row); padding: 0 6px; box-sizing: border-box; background: var(--ed-bg); border-top: 1px solid var(--ed-line); color: var(--ed-muted); font: 12px/1 var(--ed-font); user-select: none; -webkit-user-select: none; }
 .beeson-edit-bottom button { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 24px; height: 24px; padding: 0 7px; box-sizing: border-box; border: 0; border-radius: 6px; background: transparent; color: var(--ed-text); font: inherit; cursor: default; white-space: nowrap; }
+.beeson-edit-bottom button[hidden] { display: none; }
 .beeson-edit-bottom button:not(:disabled):hover { background: var(--ed-hover); }
 .beeson-edit-bottom button:is(.on, [aria-pressed="true"]) { background: var(--ed-pressed); }
 .beeson-edit-bottom button:disabled { color: var(--ed-faint); }

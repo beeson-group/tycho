@@ -9,8 +9,6 @@ const QR_SIZE = 160;
 const QUIET = 4;
 
 const CSS = `
-.beeson-edit-titlebar .right button.beeson-session-share { padding: 0 10px; }
-@media (max-width: 599.98px) { .beeson-edit-titlebar .right button.beeson-session-share { display: none; } }
 dialog.beeson-session-share-dialog label { display: block; margin: 0 0 4px; color: var(--ed-text); }
 dialog.beeson-session-share-dialog .field { display: flex; gap: 8px; margin: 0 0 4px; }
 dialog.beeson-session-share-dialog input { flex: 1; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 8px; font: inherit; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); }
@@ -350,8 +348,10 @@ function openShare(client: Client): void {
 
 export function install(client: Client): void {
   style('share', CSS);
-  const button = make('button', 'beeson-session-share', 'Share');
+  const button = make('button', 'beeson-session-share');
   button.type = 'button';
+  button.setAttribute('aria-label', 'Share');
+  button.append(client.shell.icon('people'));
   button.setAttribute('aria-haspopup', 'dialog');
   button.title = 'Share the link of the session';
   if (client.managed && window.parent === window) button.hidden = true;

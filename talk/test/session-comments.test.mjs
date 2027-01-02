@@ -15,7 +15,7 @@ const TAB_KEY = (n) => (process.platform === 'darwin' ? `Ctrl+Mod+${n}` : `Ctrl+
 const PANE = '.beeson-edit-inspector .panel.comments';
 const OTHERS = `.beeson-edit-titlebar, .reveal .slides, .beeson-edit-bottom, ${PANE}, ${PANE} article, ${PANE} article .text`;
 const KEPT = `${C}.transport.comments(${C}.token).then((a) => a.comments.map((t) => [t.text, t.replies.length]))`;
-const ADD = '.beeson-edit-inspector .title .add';
+const ADD = '.beeson-edit-inspector .tabs .tools .add';
 const OFFLINE = 'Comments can be sent once you are back online';
 const ENDED = 'The session has ended';
 
@@ -41,8 +41,8 @@ const FOLD = `(() => { const f = document.querySelector('${PANE} .fold'); return
 const EMPTY = `document.querySelector('${PANE} .empty')?.textContent ?? null`;
 const COUNT = `document.querySelector('.beeson-session-comments').getAttribute('aria-label')`;
 const TOASTS = `[...document.querySelectorAll('.beeson-session-toast > span')].map((s) => s.textContent)`;
-const TABS = `[...document.querySelectorAll('.beeson-edit-inspector .tabs button')].filter((b) => !b.hidden).map((b) => b.textContent)`;
-const TAB = `(document.querySelector('.beeson-edit-inspector > .title:not([hidden]) h2') ?? document.querySelector('.beeson-edit-inspector .tabs:not([hidden]) button[aria-selected="true"]'))?.textContent ?? null`;
+const TABS = `[...document.querySelectorAll('.beeson-edit-inspector [role="tab"]')].filter((b) => !b.hidden).map((b) => b.id.slice('beeson-edit-tab-'.length))`;
+const TAB = `(document.querySelector('.beeson-edit-inspector [role="tab"][aria-selected="true"]') ? document.querySelector('.beeson-edit-inspector > h2').textContent : null)`;
 const REFUSED = [/ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_SOCKET_NOT_CONNECTED/, /status of 502/, /status of 404 .*\/\.session\/events\?/];
 
 const HITS = (selector) => `[...document.querySelectorAll(${JSON.stringify(selector)})].filter((b) => b.getClientRects().length).map((b) => {
@@ -84,6 +84,11 @@ async function sees(page, expression, want, what = expression) {
 async function badge(page, heading, selector, want) {
   await show(page, heading);
   await sees(page, badgeOf(on(heading, selector), !selector), want, `the badge on ${selector ?? 'the slide'} of ${heading}`);
+}
+
+async function closePane(page) {
+  if (await page.evaluate(TAB)) await click(page, '.beeson-edit-bottom .dock.right');
+  await sees(page, TAB, null);
 }
 
 async function openPane(page) {
@@ -558,19 +563,19 @@ test('the panels of the inspector and the keys of the pane, text that looks like
   const { browser, server, pages: [a, b] } = await pair(t, ['<b>Ann</b>', 'Ben']);
   const RAW = '<img src=x onerror="window.__html = 1"><b>bold</b> & <script>window.__html = 2</script>';
 
-  await t.test('Format, Steps, and Comments take their keys, and the two tabs take the arrow keys', async () => {
+  await t.test('Format, Steps, and Comments take their keys, and the tabs take the arrow keys', async () => {
     await front(a);
-    assert.deepEqual(await a.evaluate(TABS), ['Format', 'Steps']);
+    assert.deepEqual(await a.evaluate(TABS), ['format', 'steps', 'comments', 'history']);
     await click(a, '.reveal .slides > section:nth-child(1)');
-    for (const [n, tab] of [[4, 'Comments'], [1, 'Format'], [2, 'Steps'], [4, 'Comments'], [4, 'Steps']]) {
+    for (const [n, tab] of [[4, 'Comments'], [1, 'Format'], [2, 'Steps'], [4, 'Comments'], [4, null]]) {
       await press(a, TAB_KEY(n));
       await sees(a, TAB, tab, `the tab after ${TAB_KEY(n)}`);
     }
     await press(a, TAB_KEY(1));
     await a.evaluate(`document.querySelector('#beeson-edit-tab-format').focus()`);
-    for (const [key, tab] of [['ArrowRight', 'Steps'], ['ArrowRight', 'Format'], ['ArrowLeft', 'Steps']]) {
+    for (const [key, tab] of [['ArrowRight', 'Steps'], ['ArrowRight', 'Comments'], ['ArrowLeft', 'Steps'], ['ArrowLeft', 'Format'], ['ArrowLeft', 'History'], ['ArrowRight', 'Format']]) {
       await press(a, key);
-      await sees(a, `[${TAB}, document.activeElement.textContent]`, [tab, tab], `the tab after ${key}`);
+      await sees(a, `[${TAB}, document.activeElement.id]`, [tab, `beeson-edit-tab-${tab.toLowerCase()}`], `the tab after ${key}`);
     }
     await press(a, TAB_KEY(4));
     assert.equal(await a.evaluate(`window.BeesonEditor.state('view.comments').checked`), true, 'the command Comments checked');
@@ -624,21 +629,24 @@ test('the panels of the inspector and the keys of the pane, text that looks like
     await badge(a, 'One', 'p', '1');
   });
 
-  await t.test('on a phone, the button Comments, the pane, and a badge take a tap, with 32 px or more', async () => {
+  await t.test('on a phone, the icon of the unread comments, the pane, and a badge take a tap, with 32 px or more', async () => {
     const c = await open(browser, sessionUrl(server.edit), { name: 'Cy', width: 390, height: 844, mobile: true });
     await front(c);
     assert.deepEqual(await c.evaluate(`(() => {
-      const b = document.querySelector('.beeson-session-comments');
+      const b = document.querySelector('.beeson-session-unread');
       const r = b.getBoundingClientRect();
       return { inside: r.left >= 0 && r.right <= innerWidth, hit: b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) };
     })()`), { inside: true, hit: true });
-    await sees(c, HITS('.beeson-session-comments'), []);
+    await sees(c, HITS('.beeson-session-unread'), []);
     await sees(c, `(() => {
-      const b = document.querySelector('.beeson-session-comments');
+      const b = document.querySelector('.beeson-session-unread');
       const r = b.querySelector('.beeson-comment-mark.unread .bubble').getBoundingClientRect();
       const o = b.getBoundingClientRect();
       return [b.getAttribute('aria-label'), r.width > 0 && r.width < 24 && r.left >= o.left && r.right <= o.right && r.right <= innerWidth];
     })()`, ['Comments, unread threads', true]);
+    await touch(c, '.beeson-session-unread');
+    await sees(c, TAB, 'Comments');
+    await sees(c, `document.querySelector('.beeson-session-unread').getClientRects().length`, 0);
     await show(c, 'One');
     await sees(c, `${badgeOf(el(0, 'p'))}`, '1*');
     await sees(c, HITS('.beeson-comment-badge'), []);
@@ -653,7 +661,7 @@ test('the panels of the inspector and the keys of the pane, text that looks like
     await sees(a, `document.querySelector('${PANE} article .replies')?.textContent ?? null`, '1 reply');
     await click(a, `${PANE} article .text`);
     await sees(a, THREADS, [{ anchor: 'On Paragraph: First slide', texts: [RAW, 'From a phone'] }]);
-    await touch(c, '.beeson-session-comments');
+    await touch(c, '.beeson-edit-bottom .dock.right');
     await sees(c, TAB, null);
     clean(c);
   });
@@ -663,20 +671,22 @@ test('the panels of the inspector and the keys of the pane, text that looks like
   clean(b);
 });
 
-test('the comment icon is the same in the header, on the slide, in the filmstrip, and in the Insert menu, and the header stays in place when comments arrive', { timeout: 300_000 }, async (t) => {
+test('the comment icon is the same in the selector of the right pane, in the status bar, on the slide, in the filmstrip, and in the Insert menu, and the other parts stay in place when comments arrive', { timeout: 300_000 }, async (t) => {
   const { pages: [a, b] } = await pair(t);
-  const HEADER = `[...document.querySelectorAll('.beeson-edit-titlebar button')].filter((n) => n.getClientRects().length).map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })`;
-  const before = await b.evaluate(HEADER);
+  const PARTS = `[...document.querySelectorAll('.beeson-edit-titlebar button, .beeson-edit-bottom > :not(.gap, .beeson-session-unread), .beeson-edit-nav, .beeson-edit-canvas')].filter((n) => n.getClientRects().length).map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })`;
+  await closePane(b);
+  const before = await b.evaluate(PARTS);
   await show(a, 'One');
   await click(a, '.reveal .slides > section:nth-child(1) p');
   await comment(a, 'The first thread, @Ben');
   await badge(b, 'One', 'p', '1*');
   await sees(b, `document.querySelector('.beeson-session-comments .beeson-comment-mark').classList.contains('unread')`, true);
-  assert.deepEqual(await b.evaluate(HEADER), before);
+  assert.equal(await b.evaluate(`document.querySelector('.beeson-session-unread').getClientRects().length`), 1);
+  assert.deepEqual(await b.evaluate(PARTS), before);
   await b.evaluate(`document.querySelector('.beeson-edit-top button.insert').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`);
-  const shapes = await b.evaluate(`['.beeson-session-comments', '.beeson-comment-badge', '.beeson-edit-nav .row'].map((q) => document.querySelector(q + ' .bubble').getAttribute('d'))
+  const shapes = await b.evaluate(`['.beeson-session-comments', '.beeson-session-unread', '.beeson-comment-badge', '.beeson-edit-nav .row'].map((q) => document.querySelector(q + ' .bubble').getAttribute('d'))
     .concat([...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === 'Comment').querySelector('path').getAttribute('d'))`);
-  assert.equal(shapes.length, 4);
+  assert.equal(shapes.length, 5);
   assert.equal(new Set(shapes).size, 1, shapes.join('\n'));
   clean(a);
   clean(b);

@@ -87,7 +87,7 @@ test('the panel of a page offline reads the versions once the page is online aga
   await openPane(ann);
   await ann.waitFor(`${LIST}[1] === 'Kept'`);
   await press(ann, 'Escape');
-  await tapOn(ann, `document.querySelector('.beeson-session-clock')`);
+  await tapOn(ann, `document.querySelector('.beeson-edit-bottom .dock.right')`);
   await ann.waitFor(`!(${SHOWN})`);
   server.edit.child.kill('SIGKILL');
   await server.edit.exited;
@@ -386,7 +386,7 @@ test('the panel is closed with the session, and a read of the versions that fail
   await ann.waitFor(`!(${FAILED})`);
   server.edit.child.kill('SIGTERM');
   await ann.waitFor(`${C}.connection === 'ended' && !(${SHOWN})`, 20_000);
-  assert.deepEqual(await ann.evaluate(`[${INERT}, document.querySelectorAll('.beeson-session-clock').length]`), [inert, 0]);
+  assert.deepEqual(await ann.evaluate(`[${INERT}, document.querySelector('.beeson-session-clock').hidden]`), [inert, true]);
   clean(ann, [/status of 500/, REFUSED]);
 });
 

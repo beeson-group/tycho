@@ -43,6 +43,7 @@ html.beeson-resizing .beeson-cursor-shield { display: block; cursor: ew-resize; 
 html.beeson-editor body > .beeson-edit-pane { grid-area: notes; position: relative; inset: auto; height: auto; min-height: 0; z-index: 0; background: var(--ed-panel); border-top: 1px solid var(--ed-line); color: var(--ed-faint); font: 11px/1.4 var(--ed-font); padding: 6px 12px; }
 html.beeson-editor body > .beeson-edit-inspector { grid-area: insp; position: relative; z-index: 54; min-width: 0; min-height: 0; display: none; flex-direction: column; background: var(--ed-panel); border-left: 1px solid var(--ed-line); color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
 html.beeson-editor${PANES} body > .beeson-edit-inspector { display: flex; }
+html.beeson-editor${PANES} .beeson-session-unread { display: none; }
 @media ${SOLO} {
   html.beeson-editor.beeson-files${PANES} body > :is(.beeson-edit-files, .beeson-edit-edge.left) { display: none; }
 }
@@ -51,21 +52,18 @@ html.beeson-editor${PANES} body > .beeson-edit-inspector { display: flex; }
   html.beeson-editor:is(.beeson-files, :root) body > :is(.beeson-edit-files, .beeson-edit-edge) { display: none; }
   html.beeson-editor body > .beeson-edit-inspector { border-left: 0; border-top: 1px solid var(--ed-line); }
 }
-.beeson-edit-inspector .tabs { flex: none; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 42px; padding: 0 12px 0 8px; }
-.beeson-edit-inspector :is(.tabs, .title)[hidden] { display: none; }
-.beeson-edit-inspector .tabs button { position: relative; flex: none; height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ed-muted); font: 600 14px/1.3 var(--ed-font); cursor: default; }
-.beeson-edit-inspector .tabs button::after { content: ''; position: absolute; inset: -6px 0; }
-.beeson-edit-inspector .tabs button:is(:hover, [aria-selected="true"]) { color: var(--ed-text); }
-.beeson-edit-inspector .tabs button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
-.beeson-edit-inspector .title .tools { display: contents; }
-.beeson-edit-inspector .title { flex: none; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 40px; margin-top: 2px; padding: 0 8px 0 14px; }
-.beeson-edit-inspector .title button { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); cursor: default; }
-.beeson-edit-inspector .title button::after { content: ''; position: absolute; inset: -6px -4px; }
-.beeson-edit-inspector .title button:not(:disabled):hover { background: var(--ed-hover); }
-.beeson-edit-inspector .title button:is([aria-expanded="true"], .on) { background: var(--ed-pressed); color: var(--ed-text); }
-.beeson-edit-inspector .title button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
-.beeson-edit-inspector .title button:disabled { color: var(--ed-faint); }
-.beeson-edit-inspector .title h2 { flex: 1; min-width: 0; margin: 0; font: 600 14px/1.3 var(--ed-font); }
+.beeson-edit-inspector .tabs { flex: none; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 44px; padding: 0 8px; }
+.beeson-edit-inspector .tabs [role="tablist"] { flex: 1; min-width: 0; display: flex; gap: 2px; }
+.beeson-edit-inspector .tabs .tools { display: contents; }
+.beeson-edit-inspector .tabs .tools[hidden], .beeson-edit-inspector .tabs button[hidden] { display: none; }
+.beeson-edit-inspector .tabs button { position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ed-muted); cursor: default; }
+.beeson-edit-inspector .tabs [role="tab"] { width: 38px; }
+.beeson-edit-inspector .tabs button::after { content: ''; position: absolute; inset: -6px -1px; }
+.beeson-edit-inspector .tabs button:not(:disabled):hover { background: var(--ed-hover); color: var(--ed-text); }
+.beeson-edit-inspector .tabs button:is([aria-selected="true"], [aria-expanded="true"], .on) { background: var(--ed-pressed); color: var(--ed-text); }
+.beeson-edit-inspector .tabs button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
+.beeson-edit-inspector .tabs button:disabled { color: var(--ed-faint); }
+.beeson-edit-inspector > h2 { flex: none; margin: 0; padding: 4px 16px 6px; font: 600 14px/20px var(--ed-font); }
 .beeson-edit-inspector > .panel { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .beeson-edit-inspector > .panel[hidden] { display: none; }
 html.beeson-editor .beeson-edit-inspector .beeson-edit-side { position: static; inset: auto; width: auto; flex: 1; min-height: 0; border: 0; background: transparent; color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
@@ -77,15 +75,19 @@ declare global {
   }
 }
 
-export type SidePanel = { panel: HTMLElement; title: HTMLElement; shown(): boolean; set(on: boolean): void; onShown(fn: () => void): void };
+export type SidePanel = { button: HTMLButtonElement; panel: HTMLElement; tools: HTMLElement; shown(): boolean; set(on: boolean): void; onShown(fn: () => void): void };
 export const sidePanels: { comments: SidePanel | null; history: SidePanel | null; files: Dock | null } = { comments: null, history: null, files: null };
 
 export type Dock = { el: HTMLElement; shown(): boolean; set(on: boolean): void; enable(on: boolean): void; onChange(fn: () => void): void };
 
-type Tab = 'format' | 'steps';
-type Side = 'comments' | 'history';
-type Pane = Tab | Side;
-const isSide = (p: Pane | null): p is Side => p === 'comments' || p === 'history';
+type Pane = 'format' | 'steps' | 'comments' | 'history';
+type View = { name: string; button: HTMLButtonElement; panel: HTMLElement; tools: HTMLElement; onShown: (() => void)[] };
+const VIEWS: Record<Pane, { name: string; glyph: string; side: boolean }> = {
+  format: { name: 'Format', glyph: 'format', side: false },
+  steps: { name: 'Steps', glyph: 'steps', side: false },
+  comments: { name: 'Comments', glyph: 'comment', side: true },
+  history: { name: 'History', glyph: 'clock', side: true },
+};
 
 const PAST_MIN = 36;
 const KEY_STEP = 10;
@@ -98,52 +100,40 @@ export function install(app: App): void {
   const inspector = make('div', 'beeson-edit-inspector beeson-edit-region');
   inspector.setAttribute('role', 'complementary');
   inspector.setAttribute('aria-label', 'Inspector');
-  const tabs = make('div', 'tabs');
+  const bar = make('div', 'tabs');
+  const tabs = make('div');
   tabs.setAttribute('role', 'tablist');
   tabs.setAttribute('aria-label', 'Inspector');
-  const formatTab = make('button', '', 'Format');
-  const stepsTab = make('button', '', 'Steps');
-  const formatPanel = make('div', 'panel format');
-  const stepsPanel = make('div', 'panel steps');
-  const ids: Tab[] = ['format', 'steps'];
-  const buttons = [formatTab, stepsTab];
-  const panels = [formatPanel, stepsPanel];
-  for (const [tab, panel, id] of ids.map((id, i) => [buttons[i], panels[i], id] as const)) {
-    tab.type = 'button';
-    tab.id = `beeson-edit-tab-${id}`;
-    tab.setAttribute('role', 'tab');
-    tab.setAttribute('aria-controls', `beeson-edit-panel-${id}`);
-    panel.id = `beeson-edit-panel-${id}`;
-    panel.setAttribute('role', 'tabpanel');
-    panel.setAttribute('aria-labelledby', tab.id);
-  }
-  tabs.append(...buttons);
-  const sides = (['comments', 'history'] as const).map((id) => {
-    const title = make('div', 'title');
-    const h = make('h2', '', id === 'history' ? 'History' : 'Comments');
-    h.id = `beeson-edit-title-${id}`;
-    const tools = make('div', 'tools');
-    const shut = make('button', 'close');
-    shut.type = 'button';
-    shut.title = 'Close';
-    shut.setAttribute('aria-label', 'Close');
-    shut.append(icon('close', 16));
-    shut.addEventListener('click', () => closePane(id));
-    title.append(h, tools, shut);
+  const heading = make('h2');
+  const viewOf = (id: Pane): View => {
+    const { name, glyph, side } = VIEWS[id];
+    const button = make('button');
+    button.type = 'button';
+    button.id = `beeson-edit-tab-${id}`;
+    button.title = name;
+    button.hidden = side && !inSession();
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-label', name);
+    button.setAttribute('aria-controls', `beeson-edit-panel-${id}`);
+    button.append(icon(glyph));
     const panel = make('div', `panel ${id}`);
     panel.id = `beeson-edit-panel-${id}`;
-    panel.setAttribute('role', 'region');
-    panel.setAttribute('aria-labelledby', h.id);
-    return { id, title, tools, panel, onShown: [] as (() => void)[] };
-  });
-  inspector.append(tabs, ...sides.map((side) => side.title), ...panels, ...sides.map((side) => side.panel));
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', button.id);
+    return { name, button, panel, tools: make('div', 'tools'), onShown: [] };
+  };
+  const views: Record<Pane, View> = { format: viewOf('format'), steps: viewOf('steps'), comments: viewOf('comments'), history: viewOf('history') };
+  const all = Object.values(views);
+  const buttons = all.map((v) => v.button);
+  tabs.append(...buttons);
+  bar.append(tabs, ...all.map((v) => v.tools));
+  inspector.append(bar, heading, ...all.map((v) => v.panel));
 
   const fail = (e: unknown) => app.fail(e);
   const narrow = () => matchMedia(SOLO).matches;
-  let pane: 'format' | Side | null = null;
+  let pane: Exclude<Pane, 'steps'> | null = null;
   let tab: Pane | null = null;
   let last: Pane = 'format';
-  let back: Pane[] = [];
   let started = false;
 
   const tree = make('div', 'beeson-edit-files beeson-edit-region');
@@ -168,7 +158,7 @@ export function install(app: App): void {
     return { el: b, show };
   };
   const treeButton = dockButton('left', 'File Tree', () => setTree(!treeShown()));
-  const paneButton = dockButton('right', 'Inspector', () => (tab ? collapse() : openPane(last)));
+  const paneButton = dockButton('right', 'Inspector', () => (tab ? collapse() : show(last)));
 
   function setTree(on: boolean): void {
     if (on === treeOn && on === treeShown()) return;
@@ -250,28 +240,14 @@ export function install(app: App): void {
   };
   const edges = [
     resizer('left', LEFT, 'Width of the File Tree', tree, treeShown, setTree),
-    resizer('right', RIGHT, 'Width of the Inspector', inspector, () => !!tab, (on) => (on ? openPane(last) : collapse())),
+    resizer('right', RIGHT, 'Width of the Inspector', inspector, () => !!tab, (on) => (on ? show(last) : collapse())),
   ];
 
-  const commandOf = (p: Tab) => (p === 'steps' ? 'view.steps' : 'shell.format');
-  const usable = (p: Pane) => isSide(p) || !buttons[ids.indexOf(p)].disabled;
   const show = (next: Pane | null) => {
     pane = next === 'steps' ? null : next;
     if (app.steps.shown !== (next === 'steps')) app.steps.toggle();
     syncInspector();
     app.stage.place();
-  };
-  const openPane = (next: Pane) => {
-    if (!isSide(next)) back = [];
-    else if (tab && tab !== next) back = [...back.filter((p) => p !== next && p !== tab), tab];
-    else if (!tab && last !== next) back = [];
-    show(next);
-  };
-  const closePane = (side: Side) => {
-    if (tab !== side) return;
-    back = back.filter(usable);
-    show(back.pop() ?? null);
-    if (!tab && last === side) last = 'format';
   };
   const collapse = () => {
     if (tab) last = tab;
@@ -281,18 +257,17 @@ export function install(app: App): void {
     const was = tab;
     if (app.steps.shown) pane = null;
     tab = app.steps.shown ? 'steps' : pane;
-    if (!isSide(tab) && tab) back = [];
     if (tab) last = tab;
     html.classList.toggle('beeson-format', tab === 'format');
     html.classList.toggle('beeson-comments', tab === 'comments');
     html.classList.toggle('beeson-history-panel', tab === 'history');
-    ids.forEach((id, i) => {
-      buttons[i].setAttribute('aria-selected', String(tab === id));
-      buttons[i].tabIndex = tab === id ? 0 : -1;
-      panels[i].hidden = tab !== id;
-    });
-    tabs.hidden = isSide(tab);
-    for (const side of sides) side.title.hidden = side.panel.hidden = tab !== side.id;
+    for (const [id, v] of Object.entries(views)) {
+      const on = tab === id;
+      v.button.setAttribute('aria-selected', String(on));
+      v.button.tabIndex = on ? 0 : -1;
+      v.panel.hidden = v.tools.hidden = !on;
+      if (on) heading.textContent = v.name;
+    }
     if (tab === 'format') fillFormat();
     paneButton.show(!!tab);
     if (was === tab) return;
@@ -300,25 +275,23 @@ export function install(app: App): void {
       sessionStorage.setItem(COMMENTS_KEY, tab === 'comments' ? '1' : '0');
     } catch {}
     if (started && !app.readOnly && !phone()) store(INSPECTOR_KEY, tab ? '1' : '0');
-    for (const side of sides) if (was === side.id || tab === side.id) for (const fn of side.onShown) fn();
+    for (const id of [was, tab]) if (id) for (const fn of views[id].onShown) fn();
     syncTree();
   }
-  formatTab.addEventListener('click', () => {
-    if (tab !== 'format') openPane('format');
-  });
-  stepsTab.addEventListener('click', () => {
-    if (!app.steps.shown) void app.commands.run('view.steps').catch(fail);
-  });
+  for (const id of ['format', 'steps'] as const) views[id].button.addEventListener('click', () => tab === id || show(id));
   tabs.addEventListener('keydown', (ev) => {
     if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
     ev.preventDefault();
     ev.stopPropagation();
-    const next = buttons[(buttons.indexOf(document.activeElement as HTMLButtonElement) + 1) % buttons.length];
+    const usable = buttons.filter((b) => !b.disabled && !b.hidden);
+    const next = usable.at((usable.indexOf(document.activeElement as HTMLButtonElement) + (ev.key === 'ArrowRight' ? 1 : -1)) % usable.length)!;
     next.click();
     next.focus();
   });
-  for (const { id, panel, tools, onShown } of sides)
-    sidePanels[id] = { panel, title: tools, shown: () => tab === id, set: (on) => (on ? openPane(id) : closePane(id)), onShown: (fn) => void onShown.push(fn) };
+  for (const id of ['comments', 'history'] as const) {
+    const { button, panel, tools, onShown } = views[id];
+    sidePanels[id] = { button, panel, tools, shown: () => tab === id, set: (on) => (on ? show(id) : tab === id && collapse()), onShown: (fn) => void onShown.push(fn) };
+  }
   sidePanels.files = {
     el: tree,
     shown: treeShown,
@@ -336,7 +309,7 @@ export function install(app: App): void {
   };
 
   function fillFormat(): void {
-    fillPanes(app, formatPanel);
+    fillPanes(app, views.format.panel);
   }
 
   app.commands.define({
@@ -344,7 +317,7 @@ export function install(app: App): void {
     label: 'Format',
     checked: () => tab === 'format',
     ...PANE_KEYS(1),
-    run: () => (tab === 'format' ? collapse() : openPane('format')),
+    run: () => (tab === 'format' ? collapse() : show('format')),
     menu: { bar: 'View', group: 'panes', order: 11 },
   });
 
@@ -364,14 +337,14 @@ export function install(app: App): void {
   function arrange(): void {
     const reveal = document.querySelector('.reveal:not(.beeson-peek)');
     if (!reveal) return;
-    stepsPanel.append(app.steps.pane);
+    views.steps.panel.append(app.steps.pane);
     const canvas = document.querySelector('.beeson-edit-canvas');
     reveal.before(...[header, tree, edges[0], canvas].filter((el): el is Element => !!el));
     const after = [document.querySelector('.beeson-edit-pane'), document.querySelector('.beeson-edit-resize'), app.nav.pane, edges[1], inspector, document.querySelector('.beeson-edit-bottom')];
     reveal.after(...after.filter((el): el is Element => !!el));
     const peek = document.querySelector('.beeson-edit-peek');
     if (peek) document.body.append(peek);
-    if (!app.steps.shown && (commentsShown() || formatShown())) openPane(commentsShown() ? 'comments' : 'format');
+    if (!app.steps.shown && (commentsShown() || formatShown())) show(commentsShown() ? 'comments' : 'format');
     syncInspector();
     syncTree();
     started = true;
@@ -388,13 +361,13 @@ export function install(app: App): void {
   matchMedia(SOLO).addEventListener('change', syncTree);
   app.listen('report', () => {
     if (tab === 'comments' && !app.session && !inSession() && !sidePanels.comments!.panel.hasChildNodes()) show(formatShown() ? 'format' : null);
-    ids.forEach((id, i) => {
-      const s = app.commands.get(commandOf(id)) ? app.commands.state(commandOf(id)) : null;
-      buttons[i].disabled = !!s && !s.enabled;
-      buttons[i].title = s?.why ?? '';
-    });
-    if (tab === 'format' && formatTab.disabled) show(null);
-    if (app.steps.shown && stepsTab.disabled) app.steps.toggle();
+    for (const [id, command] of [['format', 'shell.format'], ['steps', 'view.steps']] as const) {
+      const { name, button } = views[id];
+      const s = app.commands.get(command) ? app.commands.state(command) : null;
+      button.disabled = !!s && !s.enabled;
+      button.title = s?.why ?? name;
+    }
+    if (tab && views[tab].button.disabled) show(null);
   });
   app.onRefresh(['selection', 'content', 'structure', 'slide', 'live'], () => tab === 'format' && fillFormat());
   new MutationObserver(() => tab === 'format' && fillFormat()).observe(html, { attributes: true, attributeFilter: ['data-theme'] });

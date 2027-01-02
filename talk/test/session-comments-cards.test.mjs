@@ -8,7 +8,7 @@ import { until } from './helpers/session.mjs';
 
 const COMMENT_KEY = process.platform === 'darwin' ? 'Mod+Alt+M' : 'Shift+F2';
 const PANE = '.beeson-edit-inspector .panel.comments';
-const ADD = '.beeson-edit-inspector .title .add';
+const ADD = '.beeson-edit-inspector .tabs .tools .add';
 const DRAFT = `${PANE} .draft textarea`;
 const ARTICLE = (id) => `${PANE} article[data-id="${id}"]`;
 const CARDS = `[...document.querySelectorAll('${PANE} .group')].map((c) => ({ title: c.querySelector('h3').textContent, texts: [...c.querySelectorAll('article .text')].map((p) => p.textContent) }))`;

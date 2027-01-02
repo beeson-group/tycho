@@ -5,6 +5,7 @@ const MOST = 99;
 
 const CSS = `
 .beeson-comment-mark { position: relative; flex: none; display: block; width: 22px; height: 22px; margin: -1px; color: var(--ed-text); }
+[role="tab"] > .beeson-comment-mark:not(.unread) { color: inherit; }
 .beeson-comment-mark svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .beeson-comment-mark.counted .lines { display: none; }
 .beeson-comment-mark:is(.pin, .unread) .bubble { fill: var(--ed-panel); }

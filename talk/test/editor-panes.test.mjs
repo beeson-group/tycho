@@ -8,13 +8,13 @@ const FRESH = `for (const k of ['beeson-nav', 'beeson-files', 'beeson-files-w', 
 const LEFT = '.beeson-edit-bottom .dock.left';
 const RIGHT = '.beeson-edit-bottom .dock.right';
 const TREE = '.beeson-file-tree .row';
-const COMMENTS = '.beeson-session-comments';
 const FIXED = `JSON.stringify([...document.querySelectorAll('.beeson-edit-titlebar, .beeson-edit-titlebar button, .beeson-edit-titlebar .file, .beeson-edit-bottom, .beeson-edit-bottom button, .beeson-edit-bottom .count')].map((e) => { const r = e.getBoundingClientRect(); return [e.className, r.x, r.y, r.width, r.height].join(' '); }))`;
 const LAYOUT = `(() => {
   const box = (q) => { const r = document.querySelector(q)?.getBoundingClientRect(); return r?.width ? [r.left, r.top, r.right, r.bottom].map(Math.round) : null; };
   return { tree: box('.beeson-edit-files'), canvas: box('.beeson-edit-canvas'), nav: box('.beeson-edit-nav'), inspector: box('.beeson-edit-inspector'), slide: box('.reveal:not(.beeson-peek)'), status: box('.beeson-edit-bottom'), window: [innerWidth, innerHeight] };
 })()`;
-const PANE = `document.querySelector('.beeson-edit-inspector [role=tab][aria-selected=true]')?.textContent ?? [...document.querySelectorAll('.beeson-edit-inspector .title:not([hidden]) h2')].map((h) => h.textContent)[0] ?? null`;
+const PANE = `(document.querySelector('.beeson-edit-inspector [role="tab"][aria-selected="true"]') ? document.querySelector('.beeson-edit-inspector > h2').textContent : null)`;
+const PARTS = `JSON.stringify([...document.querySelectorAll('.beeson-edit-inspector, .beeson-edit-inspector [role="tab"], .beeson-edit-inspector > h2, .beeson-edit-canvas')].map((e) => { const r = e.getBoundingClientRect(); return [e.id || e.localName, r.x, r.y, e.localName === 'h2' ? 0 : r.width, r.height].join(' '); }))`;
 const expanded = (page, icon) => page.evaluate(`document.querySelector('${icon}').getAttribute('aria-expanded') === 'true'`);
 const arrows = (page, icon) => page.evaluate(`document.querySelectorAll('${icon} svg path').length`);
 const width = (page, pane) => page.evaluate(`Math.round(document.querySelector('${pane}').getBoundingClientRect().width)`);
@@ -129,31 +129,29 @@ test('each pane is widened by a drag of its edge within its limits, is closed 36
   assert.deepEqual(page.errors, []);
 });
 
-test('Format, Steps, Comments, and History share one width, and the closed one gives back the pane before it', { timeout: 120_000 }, async (t) => {
+test('Format, Steps, Comments, and History are four tabs of one selector, with one width, and no part moves between them', { timeout: 120_000 }, async (t) => {
   const page = await load(t);
   if (!(await expanded(page, RIGHT))) await click(page, RIGHT);
   await drag(page, await center(page, '.beeson-edit-edge.right'), { dx: -50 });
-  await exec(page, 'view.steps');
   await frames(page);
-  for (const [open, name] of [[() => click(page, COMMENTS), 'Comments'], [() => exec(page, 'file.history'), 'History']]) {
-    await open();
+  let before = null;
+  for (const name of ['Format', 'Steps', 'Comments', 'History', 'Format', 'History', 'Steps', 'Comments']) {
+    const tab = `#beeson-edit-tab-${name.toLowerCase()}`;
+    await click(page, tab);
+    await page.waitFor(`${PANE} === ${JSON.stringify(name)}`, 10_000);
     await frames(page);
-    assert.equal(await page.evaluate(PANE), name);
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector > .panel')].filter((p) => p.getClientRects().length).map((p) => p.id)`), [`beeson-edit-panel-${name.toLowerCase()}`]);
+    assert.equal(await page.evaluate(`document.querySelector('${tab}').title`), name);
     assert.equal(await width(page, '.beeson-edit-inspector'), 350, name);
-    await open();
-    await frames(page);
-    assert.equal(await page.evaluate(PANE), 'Steps', `${name} closed does not give back Steps`);
+    before ??= await page.evaluate(PARTS);
+    assert.equal(await page.evaluate(PARTS), before, name);
   }
-  await click(page, COMMENTS);
   await click(page, RIGHT);
   await frames(page);
   assert.equal(await expanded(page, RIGHT), false);
   await click(page, RIGHT);
   await frames(page);
   assert.equal(await page.evaluate(PANE), 'Comments', 'the icon does not open the pane that it closed');
-  await click(page, COMMENTS);
-  await frames(page);
-  assert.equal(await page.evaluate(PANE), 'Steps');
   assert.deepEqual(page.errors, []);
 });
 

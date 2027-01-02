@@ -275,7 +275,7 @@ export function install(client: Client): void {
   const box = make('span', 'beeson-session-people');
   box.setAttribute('role', 'group');
   box.setAttribute('aria-label', 'People in this session');
-  bar.insertBefore(box, bar.querySelector('.beeson-session-clock'));
+  bar.append(box);
   const region = () => {
     const el = make('div', 'beeson-session-live');
     el.setAttribute('role', 'status');

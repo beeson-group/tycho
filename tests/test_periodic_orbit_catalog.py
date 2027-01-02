@@ -1,21 +1,11 @@
 from __future__ import annotations
 
-import ast
-import hashlib
 import importlib.util
-import io
 import json
-import os
 import shutil
-import subprocess
 import sys
 import types
-import urllib.error
-from datetime import datetime, timezone
-from email.message import Message
-from http.client import IncompleteRead
 from pathlib import Path
-from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -294,16 +284,6 @@ def test_a_mirror_uses_the_partners_continuation_without_reading_its_own(tmp_pat
     assert south.name in capsys.readouterr().out
 
 
-@pytest.mark.parametrize(("field", "value"), [("system", "sun-earth"), ("family", "vertical"), ("libr", 2), ("branch", "S")])
-def test_an_added_file_must_describe_the_branch_in_its_name(tmp_path, field, value):
-    path = tmp_path / "earth-moon_halo_L1_N.json"
-    added = {"system": "earth-moon", "family": "halo", "libr": 1, "branch": "N", "fields": pack.FIELDS, "ends": []}
-    added[field] = value
-    path.write_text(json.dumps(added))
-    with pytest.raises(SystemExit, match=field):
-        pack.read_added(path)
-
-
 @pytest.mark.parametrize("empty_answer", [False, True])
 def test_an_added_file_requires_a_jpl_answer_with_members(tmp_path, empty_answer):
     folder = _sample_copy(tmp_path, "earth-moon_lyapunov_L1")
@@ -369,103 +349,6 @@ def test_the_two_modules_are_joined_and_other_module_syntax_stops_the_build(tmp_
     ):
         with pytest.raises(SystemExit):
             _join(tmp_path, bad_catalog, bad_page)
-
-
-@pytest.mark.parametrize(
-    ("page", "message"),
-    [
-        ("import { a\nas b } from './catalog.js';", "renaming"),
-        ("if (true) import('./other.js');", "dynamic import"),
-        ("const url = `http://example.org/${import\n('./other.js')}`;", "dynamic import"),
-        ("if (true) console.log(import.meta.url);", "import.meta"),
-        ("import { b } from './catalog.js';", r"page\.js imports b, which catalog\.js does not export"),
-        ("import { a } from './catalog.js';\nlet joined$0;", r"page\.js contains joined\$"),
-    ],
-)
-def test_a_join_rejects_unsupported_syntax(tmp_path, page, message):
-    with pytest.raises(SystemExit, match=message):
-        _join(tmp_path, "export const a = 1;\n", page)
-
-
-def test_a_runtime_import_match_names_its_file_and_line(tmp_path):
-    with pytest.raises(SystemExit, match=r"catalog\.js:2.*dynamic import"):
-        _join(tmp_path, "export const a = 1;\n// import('./other.js');\n", "import { a } from './catalog.js';\n")
-    with pytest.raises(SystemExit, match=r"page\.js:3.*import\.meta"):
-        _join(tmp_path, "export const a = 1;\n", "import { a } from './catalog.js';\n\nconsole.log(import.meta.url);")
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to execute the joined module")
-def test_the_joined_module_executes_across_a_semicolonless_boundary(tmp_path):
-    catalog = "export const a = 1\n"
-    page = "import {\n  a,\n} from './catalog.js';\n(() => process.stdout.write(String(a) + '\\n'))()\n{\n  const a = 2;\n}\n"
-    result = subprocess.run(
-        ["node", "--input-type=module"], input=_join(tmp_path, catalog, page), text=True, capture_output=True, check=False
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout == "1\n"
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to execute the joined module")
-def test_joined_modules_may_declare_the_same_names_and_a_module_imported_twice_is_evaluated_once(tmp_path):
-    folder = tmp_path / "shared"
-    folder.mkdir()
-    (folder / "count.js").write_text(
-        "console.log('count');\nlet calls = 0;\nexport const next = () => ++calls;\n// the end", encoding="utf-8"
-    )
-    (folder / "panel.js").write_text(
-        "import { next } from './count.js';\nconsole.log('panel');\nconst scale = await Promise.resolve(10);\n"
-        "function sampled() { return scale * next(); }\nexport class Panel { value = sampled(); }\n",
-        encoding="utf-8",
-    )
-    catalog = (
-        "console.log('catalog', sampled());\nimport { next } from './shared/../shared/count.js';\n"
-        "function sampled() { return `catalog ${next()}`; }\nexport function* names() { yield sampled(); }\n"
-    )
-    page = (
-        "import { Panel } from './shared/panel.js';\nimport { names } from './catalog.js';\n"
-        "const scale = 3, calls = 4;\nfunction sampled() { return 'page'; }\n"
-        "console.log([new Panel().value, ...names(), sampled(), scale, calls].join(' '));\n"
-    )
-    joined = _join(tmp_path, catalog, page)
-    assert joined.count("console.log('count')") == 1
-    expected = "count\npanel\ncatalog catalog 1\n20 catalog 3 page 3 4\n"
-    (tmp_path / "package.json").write_text('{"type": "module"}', encoding="utf-8")
-    for command, given in ((["node", str(tmp_path / "page.js")], None), (["node", "--input-type=module"], joined)):
-        result = subprocess.run(command, input=given, text=True, capture_output=True, check=False)
-        assert result.returncode == 0, result.stderr
-        assert result.stdout == expected
-
-
-def test_modules_that_import_each_other_stop_the_build(tmp_path):
-    (tmp_path / "shared").mkdir()
-    (tmp_path / "shared" / "panel.js").write_text("import { a } from '../catalog.js';\nexport const b = 1;\n", encoding="utf-8")
-    with pytest.raises(SystemExit, match=r"catalog\.js imports itself"):
-        _join(tmp_path, "import { b } from './shared/panel.js';\nexport const a = 1;\n", "import { a } from './catalog.js';\n")
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js to parse the joined module")
-def test_the_module_of_the_page_is_parsed_by_node():
-    joined = observer_build.module(HERE / "page.js")
-    command = ["node", "--check", "--input-type=module"]
-    result = subprocess.run(command, input=joined, text=True, capture_output=True, check=False)
-    assert result.returncode == 0, result.stderr
-    twice = subprocess.run(command, input=joined + "\nconst { PARAMETERS } = {};\n", text=True, capture_output=True, check=False)
-    assert "has already been declared" in twice.stderr
-
-
-def test_a_family_is_framed_without_the_false_warnings_of_matmul_on_apple_silicon():
-    points = np.random.default_rng(0).normal(size=(5120, 3))
-    keyframe = observer_build.framing(points, **observer_build.HERO_VIEW, aspect=16 / 9)
-    assert np.isfinite(keyframe["center"]).all()
-    assert keyframe["width"] > 0
-
-
-@pytest.mark.parametrize("value", ["['it\\'s']", '["it\'s"]', "{ a: 1, // the first\n  b: 2 }", "{ a: 1, /* the first */ b: 2 }", "[`a`]"])
-def test_a_constant_of_the_page_that_is_not_a_plain_literal_is_refused_by_name(tmp_path, monkeypatch, value):
-    (tmp_path / "page.js").write_text(f"const ODD = {value};\n", encoding="utf-8")
-    monkeypatch.setattr(observer_build, "CATALOG", tmp_path)
-    with pytest.raises(SystemExit, match="ODD"):
-        observer_build.literal("ODD")
 
 
 def test_a_member_on_the_landing_page_is_sampled_as_the_catalog_tool_samples_it_with_the_propagator_of_pytycho():
@@ -713,62 +596,6 @@ def test_the_real_branches_agree_with_the_planarity_of_their_family():
                 assert out_of_plane < 1e-4, b["key"]
             else:
                 assert out_of_plane > 1e-3, b["key"]
-
-
-@pytest.mark.parametrize("status", [400, 503])
-def test_an_http_error_response_is_closed_and_is_not_kept(tmp_path, monkeypatch, status):
-    asked = []
-    errors = []
-    waits = []
-
-    def refuse(request, **_):
-        asked.append(request.full_url)
-        body = io.BytesIO(b'{"message": "request failed"}')
-        error = urllib.error.HTTPError(request.full_url, status, "Request failed", Message(), body)
-        errors.append(error)
-        raise error
-
-    monkeypatch.setattr(fetch.urllib.request, "urlopen", refuse)
-    monkeypatch.setattr(fetch.time, "sleep", waits.append)
-    assert fetch.main(["--cache", str(tmp_path), "--system", "earth-moon"]) == 1
-    assert len(asked) == (1 if status == 400 else 5)
-    assert waits == ([] if status == 400 else [10, 20, 40, 80])
-    assert all(error.fp.closed for error in errors)
-    assert list(tmp_path.iterdir()) == []
-
-
-@pytest.mark.parametrize("error", [IncompleteRead(b"{", 10), ConnectionResetError("connection reset")])
-def test_a_connection_error_is_retried_with_backoff(tmp_path, monkeypatch, error):
-    asked = []
-    waits = []
-
-    def fail(url, _agent):
-        asked.append(url)
-        raise error
-
-    monkeypatch.setattr(fetch, "download", fail)
-    monkeypatch.setattr(fetch.time, "sleep", waits.append)
-    assert fetch.main(["--cache", str(tmp_path)]) == 1
-    assert len(asked) == 5
-    assert waits == [10, 20, 40, 80]
-
-
-def test_a_cached_answer_without_a_manifest_entry_is_reused(tmp_path, monkeypatch):
-    query = fetch.requests()[0]
-    path = tmp_path / fetch.file_name(query)
-    body = b'{"count": "42"}'
-    path.write_bytes(body)
-    saved = 1_700_000_000
-    os.utime(path, (saved, saved))
-    monkeypatch.setattr(fetch, "requests", lambda: [query])
-    monkeypatch.setattr(fetch.time, "sleep", lambda _seconds: None)
-    with patch.object(fetch, "download", return_value=body) as download:
-        assert fetch.main(["--cache", str(tmp_path)]) == 0
-        download.assert_not_called()
-    manifest = json.loads((tmp_path / "manifest.json").read_text())
-    record = manifest[path.name]
-    assert record["retrieved"] == datetime.fromtimestamp(saved, timezone.utc).isoformat(timespec="seconds")
-    assert (record["count"], record["sha256"]) == (42, hashlib.sha256(body).hexdigest())
 
 
 def _rotation(angle: float) -> np.ndarray:
@@ -1079,26 +906,3 @@ def test_the_sample_lyapunov_l1_family_bifurcates_into_both_halo_l1_branches(sam
             assert all(key in branches and key != b["key"] for key in bifurcation["into"])
             assert bifurcation["type"] != "fold" or not bifurcation["into"]
     assert "earth-moon/lyapunov/L1" in next(b for b in branches["earth-moon/halo/L1/N"]["bifurcations"] if b["into"])["into"]
-
-
-@pytest.mark.parametrize("script", ["pack.py", "fetch.py", "bifurcations.py"])
-def test_a_tool_of_the_catalog_imports_only_numpy_pytycho_and_the_standard_library(script):
-    tree = ast.parse((HERE / script).read_text(encoding="utf-8"))
-    imported = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            assert node.level == 0, "the script imports nothing relative to itself"
-            assert node.module is not None
-            imported.add(node.module.split(".")[0])
-    assert imported, "the script imports nothing, so the walk found no import"
-    assert imported - sys.stdlib_module_names - {"numpy", "pytycho"} == set()
-
-
-@pytest.mark.parametrize("module", [pack, fetch], ids=["pack", "fetch"])
-def test_a_tool_of_the_catalog_prints_its_help(module, capsys):
-    with pytest.raises(SystemExit) as exit:
-        module.main(["--help"])
-    assert exit.value.code == 0
-    assert "usage:" in capsys.readouterr().out

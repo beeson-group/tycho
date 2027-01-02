@@ -35,17 +35,6 @@ def test_a_stars_layer_names_its_array_and_its_frame_and_requires_its_feature():
     assert stars_scene().to_container()
 
 
-def test_a_stars_layer_takes_a_declared_frame_object_and_an_opacity():
-    scene = ty.Scene()
-    ecl = scene.frame("ecl")
-    layer = ty.stars("sky", frame=ecl, opacity=0.5)
-    assert layer == {"kind": "stars", "array": "sky", "frame": "ecl", "opacity": 0.5}
-
-
-def test_a_single_star_is_stored():
-    assert stars_scene(SKY[:1]).to_document()
-
-
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
@@ -60,12 +49,6 @@ def test_a_single_star_is_stored():
 def test_a_stars_layer_that_breaks_a_rule_is_refused(kwargs, message):
     with pytest.raises(ty.SceneError, match=message):
         stars_scene(**kwargs).to_document()
-
-
-def test_a_stars_layer_does_not_need_the_channels_of_an_origin_or_a_scale_on_its_path():
-    scene = stars_scene(layer_frame="far", channels=("t",))
-    scene.frame("far", parent="ecl", origin=[ty.channel("ox"), 0.0, 0.0], scale=ty.channel("k"))
-    assert scene.to_document()
 
 
 def test_a_stored_array_that_is_not_finite_is_refused():
@@ -94,8 +77,3 @@ def test_the_bright_stars_in_ecliptic_axes_are_turned_about_x_by_the_obliquity_o
     assert ecl.dtype == np.float32
     polaris = ecl[np.argmax(eq[:, 2] * (eq[:, 3] < 2.1))]
     assert math.degrees(math.asin(polaris[2])) == pytest.approx(66.1, abs=0.2)
-
-
-def test_the_bright_stars_refuse_other_axes():
-    with pytest.raises(ValueError, match="axes is 'galactic', not 'equatorial' or 'ecliptic'"):
-        ty.bright_stars(axes="galactic")

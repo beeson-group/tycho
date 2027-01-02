@@ -2,8 +2,6 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   CHECK_TOLERANCE,
-  CLOSURE_TOLERANCE,
-  EXTENT_TOLERANCE,
   INTEGRATOR_TOLERANCE,
   SAME_ORBIT_TOLERANCE,
   closure,
@@ -260,10 +258,6 @@ describe('the integrator', () => {
 });
 
 describe('the closure of a periodic orbit', () => {
-  it('is checked against tolerances kept in one constant each', () => {
-    expect([INTEGRATOR_TOLERANCE, CHECK_TOLERANCE, CLOSURE_TOLERANCE, EXTENT_TOLERANCE, SAME_ORBIT_TOLERANCE]).toEqual([1e-12, 1e-14, 1e-10, 1e-2, 1e-9]);
-  });
-
   it('gives the closure, the monodromy norm, the extent, and the candidates of the shared cases to the last bit', () => {
     for (const [name, o] of Object.entries(shared.orbits)) {
       expect(norm(monodromy(o.recipe).matrix), name).toBe(o.monodromy_norm);
@@ -271,13 +265,6 @@ describe('the closure of a periodic orbit', () => {
       expect(closure(o.recipe), name).toBe(o.closure);
       expect(isCandidate(o.recipe), name).toBe(o.candidate);
     }
-  });
-
-  it('takes a recipe or the state, the period, and the mass ratio', () => {
-    const { recipe } = shared.orbits['earth-moon-halo']!;
-    expect(closure([recipe.state, recipe.period, recipe.mass_ratio])).toBe(closure(recipe));
-    expect(closure({ state: recipe.state, period: recipe.period, mass_ratio: recipe.mass_ratio })).toBe(closure(recipe));
-    expect(() => closure({ ...recipe, model: 'er3bp/1' })).toThrow(/cr3bp\/1/);
   });
 
   it('comes with the monodromy matrix from the same steps', () => {

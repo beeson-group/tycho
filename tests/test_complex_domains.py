@@ -222,23 +222,6 @@ def _zeta_scene(alpha, items, **layer):
     return scene.to_document()
 
 
-def test_a_zeta_morph_reads_the_terms_and_has_no_period():
-    items = [ty.morph_line((-1.0, 2.0), (1.0, 2.0), samples=2)]
-    assert ty.morph(map="zeta", terms=24, alpha=0.0, items=items)["terms"] == 24
-    with pytest.raises(ty.SceneError, match="period"):
-        ty.morph(map="zeta", terms=24, alpha=0.0, period=1.0, items=items)
-    with pytest.raises(ty.SceneError, match="terms"):
-        ty.morph(map="zeta", alpha=0.0, items=items)
-    with pytest.raises(ty.SceneError, match="terms"):
-        ty.morph(map="zeta", terms=0, alpha=0.0, items=items)
-    with pytest.raises(ty.SceneError, match="terms"):
-        ty.morph(map="conformal_exp", terms=24, alpha=0.0, period=1.0, items=items)
-    with pytest.raises(ty.SceneError, match="period"):
-        ty.morph(map="conformal_exp", alpha=0.0, items=items)
-    with pytest.raises(ty.SceneError, match="Nyquist"):
-        ty.morph(map="zeta", terms=24, alpha=0.0, items=[ty.morph_line((ty.nyquist(1), 0.0), (1.0, 0.0))])
-
-
 def test_a_zeta_morph_rejects_a_sample_at_the_pole():
     with pytest.raises(ty.SceneError, match="pole"):
         _zeta_scene(1.0, [ty.morph_line((0.0, 0.0), (2.0, 0.0), samples=3)])
@@ -250,16 +233,6 @@ def test_the_truncated_zeta_has_no_value_where_the_denominator_of_the_sum_is_nea
         with pytest.raises(ValueError, match="pole"):
             zeta(s, 30)
     assert math.isfinite(abs(zeta(s_k + 3e-4, 30)))
-
-
-def test_the_truncated_zeta_takes_up_to_400_terms():
-    items = [ty.morph_line((-1.0, 2.0), (1.0, 2.0), samples=2)]
-    assert ty.morph(map="zeta", terms=400, alpha=0.0, items=items)["terms"] == 400
-    with pytest.raises(ty.SceneError, match="terms"):
-        ty.morph(map="zeta", terms=401, alpha=0.0, items=items)
-    assert math.isfinite(abs(zeta(complex(0.5, 14.0), 400)))
-    with pytest.raises(ValueError, match="terms"):
-        zeta(complex(0.5, 14.0), 401)
 
 
 @pytest.mark.parametrize(

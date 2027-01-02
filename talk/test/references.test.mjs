@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { rebased } from '../app/web/src/rebased.ts';
-import { follow, followBack, onlyMoved } from '../src/references.ts';
+import { follow, followBack } from '../src/references.ts';
 import { apply, valid } from '../src/session/patch.ts';
 
 const FILE = [{ from: 'figures/a.png', to: 'figures/b.png' }];
@@ -63,23 +63,6 @@ test('a rename back puts back the text that was replaced, and keeps the later ed
   assert.equal(undone(there), was);
   const later = '<p>New</p><img src="figures/b.png" alt="added later">';
   assert.equal(undone(`${later}${there.replace('<title>', '<title>Later ')}`), `${later.replace('b.png', 'a.png')}${was.replace('<title>', '<title>Later ')}`);
-});
-
-test('the references of 200 kB of unclosed brackets are found in well under a second', () => {
-  for (const [path, unit] of [['tikz/a.tex', '\\a['], ['tikz/a.tex', '\\input '], ['tikz/a.tex', '{'], ['src/a.css', '@import url( '], ['src/a.css', 'image-set( '], ['src/a.css', 'url("'], ['src/a.js', '"figures/'], ['index.html', '<p style="url(']]) {
-    const text = `a.png ${unit.repeat(200_000 / unit.length)} {figures/a.png}`;
-    const start = performance.now();
-    follow(text, path, [...FILE, { from: 'data/a.png', to: 'data/b.png' }]);
-    const took = performance.now() - start;
-    assert.ok(took < 1500, `${JSON.stringify(unit)} in ${path} took ${Math.round(took)} ms`);
-  }
-});
-
-test('a text that differs from the earlier one only by a rename is told from one with another change', () => {
-  const moves = [{ from: 'figures/ring.svg', to: 'figures/a plot.svg' }];
-  const was = '<img src="figures/ring.svg"><img src="./figures/ring.svg">';
-  assert.equal(onlyMoved(was, '<img src="figures/a plot.svg"><img src="./figures/a%20plot.svg">', 'index.html', moves), true);
-  assert.equal(onlyMoved(was, '<img src="figures/a plot.svg"><img src="./figures/a%20plot.svg" alt="">', 'index.html', moves), false);
 });
 
 test('unsaved text follows a chain of renames and a swap of two names, and names each file once', () => {

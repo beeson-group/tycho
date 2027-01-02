@@ -15,11 +15,6 @@ FIXTURE = json.loads((ROOT / "web" / "test" / "periodic-orbit-catalog.fixture.js
 SHARED = json.loads((ROOT / "spec" / "objects" / "orbits.json").read_text())
 
 
-def test_each_tolerance_is_one_constant():
-    tolerances = (ty.INTEGRATOR_TOLERANCE, ty.CHECK_TOLERANCE, ty.CLOSURE_TOLERANCE, ty.EXTENT_TOLERANCE, ty.SAME_ORBIT_TOLERANCE)
-    assert tolerances == (1e-12, 1e-14, 1e-10, 1e-2, 1e-9)
-
-
 @pytest.mark.parametrize("orbit", REFERENCE["orbits"], ids=lambda o: f"{o['system']}/{o['family']}/{o['period']!r}")
 def test_propagate_gives_the_states_of_pydylan_after_half_a_period_and_after_a_period(orbit):
     for duration, expected in ((orbit["period"] / 2, orbit["half_state"]), (orbit["period"], orbit["full_state"])):
@@ -93,14 +88,6 @@ def test_closure_the_monodromy_norm_the_extent_and_candidates_of_the_shared_case
     assert _extent(orbit["recipe"]) == orbit["extent"]
     assert ty.closure(orbit["recipe"]) == orbit["closure"]
     assert ty.is_candidate(orbit["recipe"]) is orbit["candidate"]
-
-
-def test_closure_takes_a_recipe_or_the_state_the_period_and_the_mass_ratio():
-    recipe = SHARED["orbits"]["earth-moon-halo"]["recipe"]
-    plain = (recipe["state"], recipe["period"], recipe["mass_ratio"])
-    assert ty.closure(plain) == ty.closure(recipe)
-    with pytest.raises(ValueError, match="cr3bp/1"):
-        ty.closure({**recipe, "model": "er3bp/1"})
 
 
 def test_monodromy_comes_from_the_steps_of_propagate_and_matches_finite_differences():

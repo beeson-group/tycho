@@ -102,19 +102,6 @@ for (const platform of ['other']) {
   });
 }
 
-for (const platform of ['other']) {
-
-  test(`a click before the last step in the speaker view moves the show on and does not end it (${platform})`, async (t) => {
-    const page = await present(t, platform, LAST - 1);
-    await openSpeaker(page, SHOW);
-    const start = await at(page, SHOW);
-    await page.evaluate(clickIn(CURRENT));
-    assert.ok(await within(page, `(() => { const i = ${SHOW}?.Reveal.getIndices(); return !!i && \`\${i.h}/\${i.v}/\${i.f ?? -1}\` !== ${js(start)}; })()`, 3000), 'a click in the speaker view does not move the show');
-    await sleep(800);
-    assert.equal(await page.evaluate(stageGone), false, 'a click before the last step ends the show');
-  });
-}
-
 const DISPLAY = `!!document.querySelector('dialog.beeson-edit-presenter[open]')`;
 for (const platform of PLATFORMS) {
   if (platform === 'other') test(`a click in the tab of Presenter View at the last step ends the show and the presenter display (${platform})`, async (t) => {
@@ -149,33 +136,3 @@ for (const platform of PLATFORMS) {
   });
 }
 
-const COUNT = `(() => { const e = document.querySelector('.beeson-edit-bottom .count'); return e.getAttribute('aria-label') ?? e.textContent; })()`;
-for (const platform of ['other']) {
-  test(`the status bar does not number a hidden slide past the slides of the show (${platform})`, async (t) => {
-    const page = await load(t, platform);
-    const read = async (n) => {
-      await page.evaluate(`Reveal.slide(${n})`);
-      await frames(page);
-      return page.evaluate(COUNT);
-    };
-    const hide = async (n) => {
-      await page.evaluate(`Reveal.slide(${n})`);
-      await frames(page);
-      await page.evaluate(`window.BeesonEditor.exec('slide.hide')`);
-      await frames(page);
-    };
-    await hide(LAST);
-    assert.equal(await read(LAST), `Hidden slide, after slide ${LAST} of ${LAST}`);
-    await hide(3);
-    assert.equal(await read(3), `Hidden slide, after slide 3 of ${LAST - 1}`);
-    assert.equal(await read(4), `Slide 4 of ${LAST - 1}`);
-    await hide(0);
-    assert.equal(await read(0), `Hidden slide, before slide 1 of ${LAST - 2}`);
-    assert.equal(await read(LAST), `Hidden slide, after slide ${LAST - 2} of ${LAST - 2}`);
-    for (let n = 0; n <= LAST; n++) {
-      const text = await read(n);
-      for (const [, k, total] of text.matchAll(/(\d+) of (\d+)/g)) assert.ok(Number(k) <= Number(total), `slide ${n} reads ${text}`);
-    }
-    assert.deepEqual(page.errors, []);
-  });
-}

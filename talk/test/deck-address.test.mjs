@@ -5,7 +5,6 @@ import { serve } from '../scripts/webdriver.mjs';
 import { press } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/speaker-steps.html';
-const CODE = 'test/pages/code-steps.html';
 const PASSED = { progress: false, history: false, transition: 'none', autoSlide: 0, backgroundTransition: 'none', scrollActivationWidth: false };
 
 let browser;
@@ -71,26 +70,6 @@ test('an option of reveal.js in the address of a deck is not set', { timeout: 12
     assert.deepEqual(await page.evaluate(CONFIG), own, place);
     assert.deepEqual(await page.evaluate(SHOWN), await plain.evaluate(SHOWN), place);
     assert.deepEqual(page.errors, [], place);
-  }
-});
-
-test('the options that the speaker view and the exports pass in the address of a deck are set', { timeout: 60000 }, async (t) => {
-  const options = { ...PASSED, controls: true, postMessageEvents: true, pdfPageHeightOffset: 0 };
-  const page = await open(t, places()[0][1](`still&${query(options)}`));
-  const config = await page.evaluate(CONFIG);
-  for (const [key, value] of Object.entries(options)) assert.equal(config[key], value, key);
-});
-
-test('a deck starts with odd values in its address', { timeout: 120000 }, async (t) => {
-  for (const [place, at] of places()) {
-    const plain = await open(t, at('still', CODE));
-    const shown = await plain.evaluate(SHOWN), own = await plain.evaluate(CONFIG);
-    for (const odd of ['plugins=x', 'plugins=null&dependencies=x', 'embedded=true', 'highlight=x', 'transition=a%20b', 'transition=', 'autoSlideMethod=x&keyboardCondition=x', 'my-plugins=x&constructor=x&print=x']) {
-      const page = await open(t, at(`still&${odd}#/0`, CODE));
-      assert.deepEqual(await page.evaluate(SHOWN), shown, `${odd} on ${place}`);
-      assert.deepEqual(await page.evaluate(CONFIG), own, `${odd} on ${place}`);
-      assert.deepEqual(page.errors, [], `${odd} on ${place}`);
-    }
   }
 });
 

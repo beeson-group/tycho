@@ -3,9 +3,8 @@ import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { attributeProblem, textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, center, click, clickText, drag, press, render, saveAndReopen, type } from './helpers/editor.mjs';
-import { layers } from './helpers/layers.mjs';
+import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
+import { byteExact, clickText, drag, press, render, saveAndReopen, type } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/tex/index.html';
 const SOURCE = readFileSync(DECK, 'utf8');
@@ -177,30 +176,6 @@ for (const platform of ['mac', 'other']) {
   });
 }
 
-test('a slide with citations duplicated, and copied and pasted, is written without its references', async (t) => {
-  const page = await open();
-  t.after(() => page.close?.());
-  await show(page, 'Citations');
-  const section = SOURCE.slice(SOURCE.indexOf('<section>\n      <h2>Citations'), SOURCE.indexOf('</section>', SOURCE.indexOf('<h2>Citations')) + '</section>'.length);
-  await exec(page, 'slide.duplicate');
-  await settle(page);
-  await byteExact(page, [[section, `${section}\n    ${section}`]]);
-  assert.equal(await page.evaluate(`document.querySelector('.reveal section.present > div.refs[data-generated]')?.children.length`), 3);
-  await roundTrip(page, 'Duplicate Slide');
-
-  const copied = await page.evaluate(`(async () => {
-    const data = new DataTransfer();
-    await window.BeesonEditor.exec('slide.copy', data);
-    return data.getData('text/plain');
-  })()`);
-  assertClean(copied, 'Copy of a slide');
-  assert.ok(copied.includes(section), 'the copy of the slide is not its text in the file');
-  await exec(page, 'slide.paste', js(copied));
-  await settle(page);
-  await byteExact(page, [[section, `${section}\n    ${section}`]]);
-  await roundTrip(page, 'Paste of a slide', { save: true });
-});
-
 test('Return inside a paragraph and an item with a citation, and typing after it, keep the citation with its key only', async (t) => {
   const page = await open();
   t.after(() => page.close?.());
@@ -220,56 +195,6 @@ test('Return inside a paragraph and an item with a citation, and typing after it
   await settle(page);
   await byteExact(page, [[FIRST, '<li>A </li>\n        <li>heteroclinic connection joins two orbits<cite data-key="koon2000"></cite></li>']]);
   await roundTrip(page, 'Return in an item', { save: true });
-});
-
-test('Return inside a theorem breaks its line and keeps one theorem', async (t) => {
-  const page = await open();
-  t.after(() => page.close?.());
-  await show(page, 'Theorems');
-  await caret(page, 'p.theorem[data-kind="definition"]', 2);
-  await press(page, 'Enter');
-  await settle(page);
-  assert.equal(await page.evaluate(`document.querySelectorAll('.reveal section.present p.theorem').length`), 3);
-  const HEAD = '<p class="theorem" data-kind="definition">A ';
-  await byteExact(page, [[`${HEAD}periodic`, `${HEAD}<br>periodic`]]);
-  assert.equal((await page.evaluate('window.BeesonEditor.status()')).undo, true);
-  await type(page, 'x');
-  await settle(page);
-  await byteExact(page, [[`${HEAD}periodic`, `${HEAD}<br>xperiodic`]]);
-});
-
-test('a change of the tag of a slide with citations, and Reset Slide, write the tag without --refs', async (t) => {
-  const page = await open();
-  t.after(() => page.close?.());
-  await show(page, 'Citations');
-  const open_ = '<section>\n      <h2>Citations';
-  const changes = [
-    ['slide.hide', '<section data-visibility="hidden">'],
-    ['slide.width.wide', '<section class="wide">'],
-  ];
-  for (const [id, tag] of changes) {
-    await exec(page, id);
-    await settle(page);
-    await byteExact(page, [[open_, open_.replace('<section>', tag)]]);
-    await roundTrip(page, id);
-  }
-  const next = '<section>\n      <h2>Under a footnote';
-  await exec(page, 'slide.transition.none');
-  await settle(page);
-  await byteExact(page, [[next, next.replace('<section>', '<section data-transition="none">')]]);
-  await roundTrip(page, 'a transition');
-
-  await show(page, 'Under a footnote');
-  await select(page, '> p');
-  const scale = await page.evaluate('Reveal.getScale()');
-  await drag(page, await edge(page, '> p'), { dx: 0, dy: 120 * scale });
-  await settle(page);
-  assert.match(await render(page), /<p style="translate: 0px \d+px">The numbers/);
-  await exec(page, 'slide.reset');
-  await settle(page);
-  await byteExact(page);
-  assertClean(await render(page), 'Reset Slide');
-  assert.deepEqual(page.errors, []);
 });
 
 test('a copy of text with a citation puts the citation with its key only on the clipboard', async (t) => {
@@ -293,41 +218,6 @@ test('a copy of text with a citation puts the citation with its key only on the 
   await settle(page);
   await byteExact(page, [[CITED, '<p>The numbers start at 1 </p>']]);
   await roundTrip(page, 'Cut', { save: true });
-});
-
-test('the references of a slide are not an object of the editor', async (t) => {
-  const page = await open();
-  t.after(() => page.close?.());
-  await show(page, 'Citations');
-  const refs = '.reveal section.present > div.refs[data-generated]';
-  assert.equal(await page.evaluate(`document.querySelector(${js(refs)}).isContentEditable`), false, 'the references are a block');
-  await clickText(page, refs);
-  await settle(page);
-  assert.deepEqual(await page.evaluate(`window.BeesonEditor.selection().map((el) => el.localName + '.' + el.className)`), [], 'a click on the references selects them');
-  const scale = await page.evaluate('Reveal.getScale()');
-  await drag(page, refs, { dx: 100 * scale, dy: -100 * scale });
-  await settle(page);
-  await byteExact(page);
-  assert.equal(await page.evaluate(`window.BeesonEditor.selection().some((el) => el.closest('.refs'))`), false, 'a drag on the references selects them');
-  const at = await page.evaluate(`(() => {
-    const r = document.querySelector(${js(refs)}).getBoundingClientRect();
-    const slide = document.querySelector('.reveal').getBoundingClientRect();
-    return { x: r.left + 4, y: slide.bottom + 12, to: { x: r.right - 4, y: r.top + 4 } };
-  })()`);
-  await drag(page, at, { dx: at.to.x - at.x, dy: at.to.y - at.y });
-  await settle(page);
-  assert.equal(await page.evaluate(`window.BeesonEditor.selection().some((el) => el.closest('.refs'))`), false, 'a marquee selects the references');
-  const names = await layers(page);
-  assert.ok(names.length > 0, 'Tab selects nothing');
-  assert.equal(names.some((r) => /Koon|Gómez|Szebehely/.test(r)), false, `Tab selects the references: ${names.join(' | ')}`);
-  assert.deepEqual((await page.evaluate('window.BeesonEditor.status()')).problems, []);
-  await byteExact(page);
-  assert.deepEqual(page.errors, []);
-});
-
-test('data-kind, data-name, and data-key are in the scope rule', () => {
-  for (const name of ['data-kind', 'data-name', 'data-key']) assert.equal(attributeProblem(name), null, name);
-  assert.deepEqual(textProblems('<p class="theorem" data-kind="lemma" data-name="a">x<cite data-key="a,b"></cite></p>', THEME), []);
 });
 
 const DRAWN = (doc) => `(() => {

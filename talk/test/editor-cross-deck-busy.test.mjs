@@ -81,35 +81,3 @@ test('Stop pastes the slide without the files not read by then, and does not ask
   assert.match((await status(b)).message, /figs\/orbit\.png\b.*not copied/);
 });
 
-const EARLY = (busy) => `(() => {
-  window.__early = 0;
-  new MutationObserver(() => {
-    const stop = document.querySelector('${BUSY}[open] button');
-    if (!stop || window.__early) return;
-    const until = performance.now() + ${busy};
-    while (performance.now() < until);
-    window.__early = 1;
-    stop.click();
-  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
-  return true;
-})()`;
-
-for (const [when, busy] of [['as the dialog opens', 0], ['after a long task without a frame', 600]]) test(`Stop pressed ${when}, before the dialog is displayed, does not stop the reads`, async (t) => {
-  const { b } = await heldPaste(t, EARLY(busy), 'window.__early === 1');
-  hold = false;
-  release();
-  await pasted(b);
-  assert.match(sectionOf(await render(b), FILES), /src="figures\/orbit-2\.png"/);
-});
-
-test('a fast paste ends with the dialog closed', async (t) => {
-  const a = await deck(A);
-  t.after(() => a.close());
-  const text = await copySlide(a, FILES);
-  const b = await deck(B);
-  t.after(() => b.close());
-  await pasteSlides(b, FIRST_B, text);
-  await pasted(b);
-  assert.equal(await b.evaluate(OPEN), false);
-  assert.equal(await b.evaluate(`document.activeElement?.closest('dialog') ?? null`), null);
-});

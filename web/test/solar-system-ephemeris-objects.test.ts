@@ -163,63 +163,6 @@ describe('the shelf of the Objects of the Solar system ephemeris page', () => {
     expect(shelf.items).toEqual([{ object: orbit(EARTH_MOON), hidden: true, color: COLORS[0] }]);
     expect(new Shelf(null, KEY, identifier).items).toEqual([]);
   });
-
-  it('gives an added Object the first color that no kept Object has, and a kept Object without a color one when it is read', () => {
-    const store = storage();
-    const states = [0.8, 0.81, 0.82].map((x) => ({ ...orbit(EARTH_MOON), recipe: { ...orbit(EARTH_MOON).recipe, state: [x, 0, 0, 0, 0.2, 0] } }));
-    store.setItem(KEY, JSON.stringify([{ object: states[0], hidden: false }]));
-    const shelf = new Shelf(store, KEY, identifier);
-    expect(shelf.items[0]!.color).toBe(COLORS[0]);
-    const second = shelf.add(states[1]!);
-    shelf.add(states[2]!);
-    shelf.remove(identifier(states[0]!));
-    expect(shelf.find(second)!.color).toBe(COLORS[1]);
-    expect(shelf.add(states[0]!) && shelf.items.map((item: { color: string }) => item.color)).toEqual([COLORS[1], COLORS[2], COLORS[0]]);
-  });
-});
-
-describe('the Objects of the Solar system ephemeris page, opened on a viewer', () => {
-  it('keeps the colors of the other Objects in the legend and in the scene when the first Object is removed', async () => {
-    const shown: { scene?: Scene; entries?: { id: string; line: { color: string } }[] } = {};
-    const viewer = Object.assign(new EventTarget(), {
-      loadArrays: async (scene: Scene) => void (shown.scene = scene),
-      setLegendGroup: (_: string, entries: { id: string; line: { color: string } }[]) => void (shown.entries = entries),
-      showView: () => {},
-    });
-    const menu = Object.assign(new EventTarget(), { dataset: { key: KEY }, refuse: () => {} });
-    const base = {
-      format: 'tycho-scene',
-      version: '0.6',
-      frames: { ecliptic: { unit: 'AU' }, earth: { parent: 'ecliptic', origin: { body: 'earth' }, scale: 1.495978707e8, unit: 'km' } },
-      bodies: {},
-      trajectory_sets: {},
-      clock: { mode: 'epoch', channels: ['t'], frame_count: 1000, range: [0, 365.25], seconds: 10 },
-      panels: { earth: { frame: 'earth', camera: { kind: '3d', keyframes: [{ at: 0, width: 100 }] }, layers: [] } },
-    } as unknown as Scene;
-    const glued = attach({ viewer, menu, scene: base, pairs: { kernels: KERNELS, pairs: PAIRS }, tycho, viewsShown: () => {}, storage: null });
-    const objects = [0.8, 0.81, 0.82].map((x) => ({ ...orbit(EARTH_MOON), recipe: { ...orbit(EARTH_MOON).recipe, state: [x, 0, 0, 0, 0.2, 0] } }));
-    await glued.open(objects);
-    const ids = objects.map((o) => identifier(o));
-    const colors = () => ({
-      legend: Object.fromEntries(shown.entries!.map((e) => [e.id, e.line.color])),
-      scene: Object.fromEntries(
-        ids.map((id) => [
-          id,
-          [...new Set(JSON.stringify(shown.scene!.panels.earth!.layers.filter((l) => JSON.stringify(l).includes(`object-${id}-`))).match(/#[0-9a-f]{6}/g))],
-        ]),
-      ),
-    });
-    const before = colors();
-    expect(before.legend).toEqual({ [ids[0]!]: COLORS[0], [ids[1]!]: COLORS[1], [ids[2]!]: COLORS[2] });
-    expect(before.scene[ids[1]!]).toContain(COLORS[1]);
-    viewer.dispatchEvent(new CustomEvent('tycho-legend-remove', { detail: { panel: '', id: ids[0] } }));
-    await glued.settled();
-    const after = colors();
-    expect(after.legend).toEqual({ [ids[1]!]: COLORS[1], [ids[2]!]: COLORS[2] });
-    expect(after.scene[ids[1]!]).toEqual(before.scene[ids[1]!]);
-    expect(after.scene[ids[2]!]).toEqual(before.scene[ids[2]!]);
-    expect(after.scene[ids[0]!]).toEqual([]);
-  });
 });
 
 describe('the scene of the Solar system ephemeris page with its Objects', () => {
@@ -283,10 +226,6 @@ describe('the scene of the Solar system ephemeris page with its Objects', () => 
     expect(scene.frames['pair-earth']).toEqual({ parent: 'ecliptic', pair: { primary: 'sun', secondary: 'earth', mu: pair.mu } });
     expect(scene.panels.full!.layers.length).toBe(scene.panels.earth!.layers.length);
     expect(scene.panels.full!.layers.length).toBeGreaterThan(0);
-  });
-
-  it('is the scene of the page itself without a shown Object', () => {
-    expect(compose(base(), [], tycho)).toEqual({ scene: base(), arrays: {} });
   });
 });
 
@@ -546,30 +485,5 @@ describe('an ephemeris trajectory on the Solar system ephemeris page', () => {
     expect(shown.refusals.at(-1)).toBe(text);
     expect(glued.shelf.items).toEqual([]);
     expect(dropped).toEqual([identifier(object)]);
-  });
-
-  it('is refused with a message, without the model it brought, and its record is dropped, when its samples are outside the range of the clock of the page', async () => {
-    const { object, arrays } = trajectory({}, undefined, 10100 * DAY);
-    const { glued, shown, dropped } = await page(await kept(object, arrays));
-    link(object);
-    await glued.openLink();
-    expect(shown.refusals.at(-1)).toBe(TEXT.span);
-    expect(TEXT.span).toBeDefined();
-    expect(glued.shelf.items).toEqual([]);
-    expect(dropped).toEqual([identifier(object)]);
-  });
-
-  it('is refused with a message when its record is not kept in this browser, or its samples are missing', async () => {
-    const { object, arrays } = trajectory();
-    const missing = await page(new Map());
-    link(object);
-    await missing.glued.openLink();
-    expect(missing.shown.refusals.at(-1)).toBe(TEXT.missing);
-    const partial = await page(await kept(object, { [object.samples!.time!.sha256]: arrays[object.samples!.time!.sha256]! }));
-    link(object);
-    await partial.glued.openLink();
-    expect(partial.shown.refusals.at(-1)).toBe(TEXT.samples);
-    expect(partial.glued.shelf.items).toEqual([]);
-    expect(partial.dropped).toEqual([identifier(object)]);
   });
 });

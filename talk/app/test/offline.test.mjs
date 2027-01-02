@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test, { after, before } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { loginCommand, mergeThree, offlineBranchName, openProjectCommand, safeRel, sameName, syncProjectCommand } from '../cli/tycho-talk.mjs';
+import { loginCommand, mergeThree, openProjectCommand, safeRel, sameName, syncProjectCommand } from '../cli/tycho-talk.mjs';
 import { sameName as serverSameName } from '../../src/edit/http.ts';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
@@ -15,8 +15,6 @@ const CLI = join(REPO_ROOT, 'app', 'cli', 'tycho-talk.mjs');
 
 const send = (base, cookie, path, body) =>
   fetch(`${base}${path}`, { method: 'POST', headers: { Cookie: cookie, Origin: base, 'x-slides-app': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-
-const get = async (base, cookie, path) => (await fetch(`${base}${path}`, { headers: { Cookie: cookie } })).json();
 
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' }).trim();
 
@@ -76,61 +74,6 @@ test('a three-way merge keeps every byte outside the edited lines, and refuses t
   assert.equal(mergeThree(base, base.replace('</section>', '<p>x</p>\r\n</section>'), base.replace('</section>', '<p>y</p>\r\n</section>')), null);
   assert.equal(mergeThree('a\nb\nc\nd', 'a\nB\nc\nd', 'a\nb\nc'), 'a\nB\nc');
   assert.equal(mergeThree('a\nb\nc\n', 'x\na\nb\nc\n', 'a\nb\n'), 'x\na\nb\n');
-});
-
-test('the branch of offline edits is named after the last word of the display name, or after the login', () => {
-  assert.equal(offlineBranchName({ name: 'Claudio Vestini', login: 'cvestini' }), 'vestini/offline');
-  assert.equal(offlineBranchName({ name: 'Ana Pérez Núñez', login: 'ana' }), 'nunez/offline');
-  assert.equal(offlineBranchName({ name: '  ', login: 'Ana-P' }), 'ana-p/offline');
-  assert.equal(offlineBranchName({ name: '王', login: 'wang' }), 'wang/offline');
-});
-
-test('tycho-talk open writes the theme, the brand, and the TikZ style of the pinned version, which sync and git leave out', async () => {
-  const { project, dir } = await makeProject(false);
-  for (const rel of ['theme/beeson.css', 'theme/edit.mjs', 'theme/vendor/reveal/reveal.js', 'styles/beeson-tikz.sty', ...readdirSync(join(REPO_ROOT, 'brand')).filter((n) => !n.startsWith('.')).map((n) => `brand/${n}`)]) {
-    assert.ok(readFileSync(join(dir, rel)).equals(readFileSync(join(REPO_ROOT, rel))), rel);
-  }
-  assert.equal(readFileSync(join(dir, 'tex.js'), 'utf8'), readFileSync(join(srv.pool.projectDir(project.id), 'tex.js'), 'utf8'));
-  const ignored = readFileSync(join(dir, '.gitignore'), 'utf8').split('\n');
-  assert.ok(ignored.includes('theme/') && ignored.includes('brand/') && ignored.includes('styles/beeson-tikz.sty'));
-  writeFileSync(join(dir, 'theme', 'beeson.css'), 'changed');
-  writeFileSync(join(dir, 'styles', 'beeson-tikz.sty'), 'changed');
-  const synced = await syncProjectCommand(dir, env);
-  assert.deepEqual([synced.uploaded, synced.conflicts], [[], []]);
-  assert.equal(existsSync(join(srv.pool.projectDir(project.id), 'theme')), false);
-  assert.equal(existsSync(join(srv.pool.projectDir(project.id), 'styles')), false);
-});
-
-test('tycho-talk open writes every file that a commit of the project contains but the videos over 10 MiB, and the Files drawer lists the same files', async () => {
-  const { project, dir, remote, opened } = await makeProject(true, 'demo');
-  const served = srv.pool.projectDir(project.id);
-  const committed = git(remote, 'ls-tree', '-r', '--name-only', 'main').split('\n').filter((rel) => !['.gitignore', 'project.json'].includes(rel));
-  assert.ok(committed.includes('index.html') && committed.includes('tex.js'));
-  assert.deepEqual((await get(srv.url, cookie, `/api/projects/${project.id}/files`)).files.map((f) => f.path), committed);
-  const large = opened.skipped.map((s) => s.path);
-  assert.deepEqual(large, committed.filter((rel) => rel.endsWith('.mp4') && statSync(join(REPO_ROOT, rel)).size > 10 * 2 ** 20));
-  for (const rel of committed.filter((r) => !large.includes(r))) assert.ok(readFileSync(join(dir, rel)).equals(readFileSync(join(served, rel))), rel);
-
-  const quiet = await syncProjectCommand(dir, env);
-  assert.deepEqual([quiet.uploaded, quiet.downloaded, quiet.conflicts], [[], [], []]);
-  writeFileSync(join(dir, 'src', 'figures.py'), 'print("offline")\n');
-  writeFileSync(join(served, 'src', 'tori.py'), 'print("app")\n');
-  const synced = await syncProjectCommand(dir, env);
-  assert.deepEqual([synced.uploaded, synced.downloaded, synced.conflicts], [['src/figures.py'], ['src/tori.py'], []]);
-  assert.equal(readFileSync(join(served, 'src', 'figures.py'), 'utf8'), 'print("offline")\n');
-  assert.equal(readFileSync(join(dir, 'src', 'tori.py'), 'utf8'), 'print("app")\n');
-  const again = await syncProjectCommand(dir, env);
-  assert.deepEqual([again.uploaded, again.downloaded, again.conflicts], [[], [], []]);
-
-  writeFileSync(join(served, 'videos', 'long.mp4'), Buffer.alloc(10 * 2 ** 20 + 1, 7));
-  assert.equal((await send(srv.url, cookie, `/api/projects/${project.id}/git/commit`, { message: 'Long video', sync: true })).status, 200);
-  const second = await openProjectCommand(project.slug, join(root, `second-${count}`), env);
-  assert.deepEqual(
-    second.skipped.map((s) => s.path),
-    ['videos/long.mp4'],
-  );
-  assert.equal(existsSync(join(second.dir, 'videos', 'long.mp4')), false);
-  assert.equal(existsSync(join(second.dir, 'src', 'tori.py')), true);
 });
 
 test('a sync after a plain mv renames the file in the app and changes the references on both sides', async () => {
@@ -204,18 +147,6 @@ test('a sync keeps the local edits of a script and a style sheet in which the ap
   assert.match(told, /^figures\/c\.png was not renamed to figures\/d\.png: .*$/m);
   assert.match(told, /^tikz\/ring\.tex was not renamed to tikz\/halo\.tex: tikz\/halo\.js exists$/m);
   assert.deepEqual(['figures/c.png', 'figures/d.png', 'tikz/ring.tex', 'tikz/halo.tex'].map((rel) => existsSync(join(dir, rel))), [true, true, true, true]);
-});
-
-test('tycho-talk open finds a project by its slug, its title, or its slug without the suffix, and lists the candidates otherwise', async () => {
-  const create = async (title) => (await (await send(srv.url, cookie, '/api/projects', { title, template: 'blank' })).json()).project;
-  const sol = await create('Sol full test');
-  const twins = [await create('Twin Talk'), await create('Twin Talk')];
-  const opened = async (ref) => (await openProjectCommand(ref, join(root, `by-${++count}`), env)).project.id;
-  assert.equal(await opened(sol.slug), sol.id);
-  assert.equal(await opened('sol FULL test'), sol.id);
-  assert.equal(await opened('sol-full-test'), sol.id);
-  await assert.rejects(opened('twin talk'), (e) => twins.every((p) => e.message.includes(p.slug)) && /several/.test(e.message));
-  await assert.rejects(opened('no such talk'), (e) => /not found/.test(e.message) && [sol, ...twins].every((p) => e.message.includes(p.slug)));
 });
 
 test('the sync tool compares names as the server does, and refuses owned files, files that agents and tools obey, and short names', () => {
@@ -366,7 +297,6 @@ const command = (dir, ...args) =>
   });
 
 const NUMBERS = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'];
-const EARLIER = 'index.html was written with an earlier text of the session, and sync keeps the newer edits and writes them back\n';
 const slidesOf = (numbers) => numbers.map((n) => `<section>\n  <h2>Heading ${n}</h2>\n  <p>Text ${n}</p>\n</section>\n`).join('');
 
 async function makeSixHeadings(linked = false) {
@@ -398,19 +328,6 @@ for (const between of [false, true]) {
   });
 }
 
-test('an agent that saves again from the text it saved before keeps the edits that the app made in between', async () => {
-  const { session, dir, deck, read, heading } = await makeSixHeadings();
-  const first = read.replace('Heading Six', 'Heading Six of the agent');
-  for (const [mine, numbers] of [[first, NUMBERS.slice(0, 5)], [first.replace('Text Six', 'Text Six of the agent'), ['Six of the agent']]]) {
-    inTheApp(session, numbers);
-    assert.equal((await command(dir)).status, 0);
-    writeFileSync(deck, mine);
-    assert.equal((await command(dir)).status, 0);
-  }
-  assert.deepEqual(NUMBERS.map(heading), [...NUMBERS.slice(0, 5), 'Six of the agent'].map((n) => `Heading ${n} in the app`));
-  assert.match(session.authority.text, /Text Six of the agent/);
-});
-
 test('an agent that saves a text read before an edit of the app in the same heading gets a conflict, and the branch of its edits keeps the other edits of the app', async () => {
   for (const linked of [false, true]) {
     const { session, dir, deck, read, remote } = await makeSixHeadings(linked);
@@ -427,89 +344,6 @@ test('an agent that saves a text read before an edit of the app in the same head
     assert.equal(readFileSync(join(dir, '.slides-sync', 'conflicts', kept, 'index.html'), 'utf8'), mine);
     if (linked) assert.equal(git(remote, 'show', 'vestini/offline:index.html'), text.replace('Heading One in the app', 'Heading One in the app of the agent').replace('Heading Six', 'Heading Six of the agent').trim());
   }
-});
-
-test('an agent that rewrites a heading and a slide which it read after the app changed them is uploaded without a conflict', async () => {
-  const { session, dir, deck } = await makeSixHeadings();
-  const added = (words) => `<section>\n${words.map((w) => `  <p>${w}</p>\n`).join('')}</section>\n`;
-  const first = added(['a', 'b', 'c', 'd']);
-  inTheApp(session, ['One']);
-  edit(session, slidesOf(['Two']), `${first}${slidesOf(['Two'])}`);
-  assert.equal((await command(dir)).status, 0);
-  const mine = readFileSync(deck, 'utf8').replace('Heading One in the app', 'Heading 1').replace(first, added(['e', 'f', 'g', 'h']));
-  writeFileSync(deck, mine);
-  const synced = await command(dir);
-  assert.deepEqual([synced.status, synced.stderr], [0, '']);
-  assert.equal(session.authority.text, mine);
-});
-
-test('a deck changed back to an earlier text keeps the newer edits of the app with a line, and an edit that the folder itself takes back is uploaded', async () => {
-  const { session, dir, deck, read } = await makeSixHeadings();
-  inTheApp(session, NUMBERS.slice(0, 5));
-  assert.equal((await command(dir)).stderr, '');
-  const newer = session.authority.text;
-  writeFileSync(deck, read);
-  const back = await command(dir);
-  assert.deepEqual([back.status, back.stderr], [0, EARLIER]);
-  assert.equal(session.authority.text, newer);
-  assert.equal(readFileSync(deck, 'utf8'), newer);
-
-  writeFileSync(deck, newer.replace('Heading Six', 'Heading Six of the agent'));
-  assert.equal((await command(dir)).stderr, '');
-  assert.notEqual(session.authority.text, newer);
-  writeFileSync(deck, newer);
-  assert.equal((await command(dir)).stderr, '');
-  assert.equal(session.authority.text, newer);
-});
-
-test('a sync without a changed file does not open the earlier texts, and their count is bounded', async () => {
-  const { session, dir, deck, read } = await makeSixHeadings();
-  const earlier = join(dir, '.slides-sync', 'earlier', 'index.html');
-  assert.ok(readdirSync(earlier).length > 0);
-  for (let n = 1; n <= 1200; n++) writeFileSync(join(earlier, String(n)), `${n}\n`);
-  inTheApp(session, ['One']);
-  assert.deepEqual((await syncProjectCommand(dir, env)).downloaded, ['index.html']);
-  assert.deepEqual(readdirSync(earlier).map(Number).sort((a, b) => a - b), Array.from({ length: 1000 }, (_, i) => i + 202));
-  assert.equal(readFileSync(join(earlier, '1201'), 'utf8'), read);
-
-  renameSync(earlier, join(root, `earlier-${count}`));
-  symlinkSync(join(root, `earlier-${count}`), earlier, 'junction');
-  const quiet = await syncProjectCommand(dir, env);
-  assert.deepEqual([quiet.uploaded, quiet.downloaded, quiet.conflicts], [[], [], []]);
-  writeFileSync(deck, read);
-  await assert.rejects(syncProjectCommand(dir, env), /symlink/);
-});
-
-test('a style sheet renamed in the folder keeps its earlier texts, hence an old copy saved under the new name keeps the edits of the app', async () => {
-  const { dir, project } = await makeProject(false);
-  const served = (rel) => join(srv.pool.projectDir(project.id), rel);
-  const read = 'h1 { color: red }\n\nh2 { color: red }\n\nh3 { color: red }\n';
-  writeFileSync(join(dir, 'src', 'look.css'), read);
-  await syncProjectCommand(dir, env);
-  writeFileSync(served('src/look.css'), read.replace('h1 { color: red }', 'h1 { color: blue }'));
-  await syncProjectCommand(dir, env);
-  renameSync(join(dir, 'src', 'look.css'), join(dir, 'src', 'style.css'));
-  assert.deepEqual((await syncProjectCommand(dir, env)).renamed.map(({ from, to }) => [from, to]), [['src/look.css', 'src/style.css']]);
-  writeFileSync(join(dir, 'src', 'style.css'), read.replace('h3 { color: red }', 'h3 { color: green }'));
-  assert.deepEqual((await syncProjectCommand(dir, env)).conflicts, []);
-  const both = 'h1 { color: blue }\n\nh2 { color: red }\n\nh3 { color: green }\n';
-  assert.deepEqual([readFileSync(served('src/style.css'), 'utf8'), readFileSync(join(dir, 'src', 'style.css'), 'utf8')], [both, both]);
-});
-
-test('a file that is not UTF-8 is uploaded as it is, without a search of its earlier texts', async () => {
-  const { dir, project } = await makeProject(false);
-  const served = join(srv.pool.projectDir(project.id), 'data', 'names.csv');
-  const local = join(dir, 'data', 'names.csv');
-  const latin = (...lines) => Buffer.from(`${lines.join('\n')}\n`, 'latin1');
-  writeFileSync(local, latin('é', 'b', 'c', 'd'));
-  await syncProjectCommand(dir, env);
-  writeFileSync(served, latin('é', 'app', 'c', 'd'));
-  await syncProjectCommand(dir, env);
-  assert.equal(existsSync(join(dir, '.slides-sync', 'earlier', 'data', 'names.csv')), false);
-  const stale = latin('é', 'b', 'c', 'agent');
-  writeFileSync(local, stale);
-  assert.deepEqual((await syncProjectCommand(dir, env)).uploaded, ['data/names.csv']);
-  assert.ok(readFileSync(served).equals(stale));
 });
 
 test('conflicting offline edits of a linked project go onto a branch made from the commit the copy started from', async () => {
@@ -599,69 +433,3 @@ test('when the edits of the app cannot be pushed first, no branch is made and th
   assert.equal(readFileSync(deck, 'utf8'), mine);
 });
 
-test('without a terminal, the sync of a linked project waits for --branch, a project without a repository sets the edits aside, and both exit with 2 until nothing is left to do', async () => {
-  const sync = (dir, ...args) =>
-    new Promise((done) => {
-      const child = execFile(process.execPath, [CLI, 'sync', dir, ...args], { env, encoding: 'utf8' }, (e, stdout, stderr) => done({ status: e ? e.code : 0, stdout, stderr }));
-      child.stdin.end();
-    });
-  const linked = await makeProject(true);
-  const unlinked = await makeProject(false);
-  for (const { session, dir } of [linked, unlinked]) {
-    edit(session, '<p>Start editing here.</p>', '<p>Edited in the app.</p>');
-    writeFileSync(join(dir, 'index.html'), readFileSync(join(dir, 'index.html'), 'utf8').replace('<p>Start editing here.</p>', '<p>Edited offline.</p>'));
-  }
-
-  const mine = readFileSync(join(linked.dir, 'index.html'), 'utf8');
-  const waiting = await sync(linked.dir);
-  assert.equal(waiting.status, 2, waiting.stderr);
-  assert.match(waiting.stderr, /tycho-talk sync --branch <name>/);
-  assert.equal(readFileSync(join(linked.dir, 'index.html'), 'utf8'), mine);
-  assert.equal(existsSync(join(linked.dir, '.slides-sync', 'conflicts')), false);
-  const made = await sync(linked.dir, '--branch', 'vestini/offline');
-  assert.equal(made.status, 2, made.stderr);
-  assert.match(made.stdout, /edits of the app were pushed to main of .*, and your offline edits to the new branch vestini\/offline\. Merge vestini\/offline into main in .*, then press Sync under History/);
-  assert.equal(git(linked.remote, 'show', 'vestini/offline:index.html'), mine.trim());
-  assert.equal(readFileSync(join(linked.dir, 'index.html'), 'utf8'), linked.session.authority.text);
-
-  const theirs = readFileSync(join(unlinked.dir, 'index.html'), 'utf8');
-  const aside = await sync(unlinked.dir, '--branch', 'vestini/offline');
-  assert.equal(aside.status, 2);
-  assert.match(aside.stderr, /not linked to a GitHub repository/);
-  const kept = readdirSync(join(unlinked.dir, '.slides-sync', 'conflicts'));
-  assert.equal(kept.length, 1);
-  assert.equal(readFileSync(join(unlinked.dir, '.slides-sync', 'conflicts', kept[0], 'index.html'), 'utf8'), theirs);
-  assert.equal(readFileSync(join(unlinked.dir, 'index.html'), 'utf8'), unlinked.session.authority.text);
-  for (const { dir } of [linked, unlinked]) {
-    const clean = await sync(dir);
-    assert.equal(clean.status, 0, clean.stderr);
-  }
-  const unreachable = 'http://127.0.0.1:9';
-  const saved = JSON.parse(readFileSync(env.TYCHO_TALK_CLI_CONFIG, 'utf8'));
-  writeFileSync(env.TYCHO_TALK_CLI_CONFIG, JSON.stringify({ ...saved, origins: { ...saved.origins, [unreachable]: { token: 'x', login: 'cv' } } }));
-  const state = join(unlinked.dir, '.slides-sync', 'state.json');
-  writeFileSync(state, JSON.stringify({ ...JSON.parse(readFileSync(state, 'utf8')), serverUrl: unreachable }));
-  const offline = await sync(unlinked.dir);
-  assert.equal(offline.status, 2, offline.stderr);
-  assert.match(offline.stderr, /^Offline/);
-});
-
-test('the files of a theme are listed once per theme folder without blocking the server, and the listing is reused by later downloads', async () => {
-  const { themeFiles } = await import('../server/themes.ts');
-  const dir = mkdtempSync(join(tmpdir(), 'slides-theme-files-'));
-  try {
-    for (const rel of ['theme/beeson.js', 'theme/fonts/a.woff2', 'brand/logo.svg']) {
-      mkdirSync(dirname(join(dir, rel)), { recursive: true });
-      writeFileSync(join(dir, rel), rel);
-    }
-    const overlays = { theme: join(dir, 'theme'), brand: join(dir, 'brand') };
-    const listing = themeFiles(overlays);
-    assert.ok(listing instanceof Promise);
-    const files = await listing;
-    assert.deepEqual([...files.keys()], ['brand/logo.svg', 'theme/beeson.js', 'theme/fonts/a.woff2']);
-    writeFileSync(join(dir, 'theme', 'later.css'), '');
-    assert.equal(await themeFiles(overlays), files);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});

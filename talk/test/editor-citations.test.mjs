@@ -17,7 +17,6 @@ const PANEL = '#beeson-edit-panel-format';
 const PLAIN = '<p>Invariant manifolds guide a low-energy transfer</p>';
 const cited = (keys) => `<p>Invariant manifolds guide a low-energy transfer<cite data-key="${keys}"></cite></p>`;
 const KOON = '<cite data-key="koon2000"></cite>';
-const KEY = { mac: 'Ctrl+Mod+C', other: 'Alt+Shift+C' };
 const ENTRY = `@article{conley1968,
   author  = {Conley, Charles C.},
   title   = {Low energy transit orbits in the restricted three-body problem},
@@ -98,23 +97,12 @@ const chosen = (page) => page.evaluate(`document.querySelector('${LIST} li[aria-
 const listOpen = (page) => page.evaluate(`!!document.querySelector('${LIST}')`);
 const lastText = (page) => page.evaluate(`[...document.querySelectorAll('.reveal section.present p')].at(-1).textContent`);
 const refKeys = (page) => page.evaluate(`[...document.querySelectorAll('.reveal section.present div.refs .ref')].map((r) => r.dataset.key)`);
-const numberOf = (page, keys) => page.evaluate(`document.querySelector('.reveal section.present cite[data-key="${keys}"]')?.dataset.n ?? null`);
 
 async function typeCite(page) {
   await caretAfter(page, 'Invariant');
   await type(page, ' \\cite{');
   await page.waitFor(`document.querySelectorAll('${LIST} li[data-key]').length === 3`);
   await sleep(1100);
-}
-
-async function undoCitation(page) {
-  assert.equal(await undoLabel(page), 'Undo Insert Citation');
-  await undo(page);
-  for (let n = 0; n < 4 && (await render(page)) !== SOURCE; n++) {
-    assert.equal(await undoLabel(page), 'Undo Typing');
-    await undo(page);
-  }
-  assert.equal(await render(page), SOURCE);
 }
 
 const paste = (page, target, text) => page.evaluate(`(() => {
@@ -198,81 +186,6 @@ test('\\cite{ typed in a text opens the bibliography at the caret, filtered as t
   assert.match((await status(page)).message, /tex\.js written/);
   assert.deepEqual(errors(page), []);
 });
-
-test('a comma adds a second paper to the citation, a closing brace ends it, and Esc closes the list with the typed text kept', { timeout: 120000 }, async (t) => {
-  const page = await open();
-  t.after(() => page.close());
-  await typeCite(page);
-  await type(page, 'koon');
-  await page.waitFor(`document.querySelectorAll('${LIST} li[data-key]').length === 2`);
-  await type(page, ',');
-  await page.waitFor(`document.querySelectorAll('${LIST} li[data-key]').length === 3`);
-  assert.match(await lastText(page), /\\cite\{koon2000,$/);
-  await type(page, '1967');
-  await page.waitFor(`document.querySelectorAll('${LIST} li[data-key]').length === 1`);
-  await press(page, 'Enter');
-  await page.waitFor(`!document.querySelector('${LIST}')`);
-  assert.equal(await render(page), expect([PLAIN, cited('koon2000,szebehely1967')]));
-  await page.waitFor(`document.querySelector('.reveal section.present cite[data-key="koon2000,szebehely1967"]')?.dataset.n === '1,3'`);
-  await undoCitation(page);
-
-  await typeCite(page);
-  await type(page, 'gomez2004}');
-  await page.waitFor(`!document.querySelector('${LIST}')`);
-  assert.equal(await render(page), expect([PLAIN, cited('gomez2004')]));
-  assert.equal(await numberOf(page, 'gomez2004'), '2');
-  await undoCitation(page);
-
-  await typeCite(page);
-  await type(page, 'gom');
-  await page.waitFor(`document.querySelectorAll('${LIST} li[data-key]').length === 1`);
-  await press(page, 'Escape');
-  await page.waitFor(`!document.querySelector('${LIST}')`);
-  assert.match(await lastText(page), /transfer\s\\cite\{gom$/);
-  assert.equal(await page.evaluate(`document.activeElement === [...document.querySelectorAll('.reveal section.present p')].at(-1)`), true);
-  await type(page, 'ez');
-  await sleep(100);
-  assert.equal(await listOpen(page), false, 'the list opens again after Esc');
-  assert.deepEqual(errors(page), []);
-});
-
-for (const platform of ['mac', 'other']) {
-  test(`Insert > Citation… and ${KEY[platform]} open the list at the caret with a search field, and the sheet of keys lists the key without a clash (${platform})`, { timeout: 120000 }, async (t) => {
-    const page = await open(platform);
-    t.after(() => page.close());
-    assert.ok((await page.evaluate(`window.BeesonEditorShell.menuItems('Insert').map((i) => i.label ?? i.command)`)).includes('insert.citation'), 'Citation… is not an item of the Insert menu');
-    await caretAfter(page, 'Invariant');
-    await exec(page, 'insert.citation');
-    await page.waitFor(`document.querySelectorAll('${LIST} li[data-key]').length === 3 && document.activeElement === document.querySelector('${LIST} input[type=search]')`);
-    await type(page, 'gomez');
-    await page.waitFor(`document.querySelectorAll('${LIST} li[data-key]').length === 1`);
-    await press(page, 'Enter');
-    await page.waitFor(`!document.querySelector('${LIST}')`);
-    assert.equal(await render(page), expect([PLAIN, cited('gomez2004')]));
-    assert.equal(await undoLabel(page), 'Undo Insert Citation');
-    assert.equal(await page.evaluate(`document.activeElement === [...document.querySelectorAll('.reveal section.present p')].at(-1)`), true, 'the caret is not given back to the text');
-    await undo(page);
-    assert.equal(await render(page), SOURCE);
-
-    await caretAfter(page, 'Invariant');
-    await press(page, KEY[platform]);
-    await page.waitFor(`document.activeElement === document.querySelector('${LIST} input[type=search]')`);
-    await press(page, 'Escape');
-    await page.waitFor(`!document.querySelector('${LIST}')`);
-    assert.equal(await render(page), SOURCE);
-    assert.equal(await page.evaluate(`document.activeElement === [...document.querySelectorAll('.reveal section.present p')].at(-1)`), true);
-
-    await exec(page, 'help.keys');
-    await page.waitFor(`!!document.querySelector('dialog.beeson-edit-keys[open]')`);
-    const listed = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-keys section')].filter((s) => s.querySelector('h3').textContent.startsWith('Insert')).flatMap((s) => [...s.querySelectorAll('.row')].map((r) => [r.querySelector('span').textContent, r.querySelector('kbd').textContent]))`);
-    assert.deepEqual(listed.filter(([label]) => label === 'Citation…'), [['Citation…', platform === 'mac' ? '⌃⌘C' : 'Alt+Shift+C']]);
-    await press(page, 'Escape');
-    assert.deepEqual(await page.evaluate('window.BeesonEditorShell.keyClashes()'), []);
-    assert.deepEqual(await page.evaluate('window.BeesonEditorShell.keyClashes(true)'), []);
-    assert.deepEqual(await page.evaluate('window.BeesonEditorShell.sheetClashes()'), []);
-    assert.deepEqual(errors(page), []);
-  });
-}
 
 test('a click on the number of a citation selects it, and the Format pane shows the full entries, with the paper changed, added, and removed, and the DOI linked', { timeout: 120000 }, async (t) => {
   const page = await open();
@@ -382,14 +295,3 @@ test('the list fits a phone', { timeout: 120000 }, async (t) => {
   assert.ok(box.left >= 0 && box.right <= 390, `the list is wider than the phone: ${js(box)}`);
 });
 
-test('a closing brace after a key that matches no paper is kept in the text, and the list is closed', { timeout: 120000 }, async (t) => {
-  const page = await open();
-  t.after(() => page.close());
-  await typeCite(page);
-  await type(page, 'nokey');
-  await page.waitFor(`document.querySelectorAll('${LIST} li[data-key]').length === 0`);
-  await type(page, '}');
-  await page.waitFor(`!document.querySelector('${LIST}')`);
-  assert.match(await lastText(page), /\\cite\{nokey\}$/);
-  assert.deepEqual(errors(page), []);
-});

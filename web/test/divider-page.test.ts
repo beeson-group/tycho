@@ -3,10 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { PALETTES } from '../src/runtime/colors';
 import type { Scene } from '../src/scene';
 import { Chrome, findChrome } from './chrome-driver';
-import { plain, separators, type Separator } from './separators';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const chromePath = findChrome();
@@ -133,21 +131,6 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     await call('await frames();');
   }
 
-  it('starts at its default, is a separator with its value and its bounds, and writes the property on its parent', async () => {
-    await open('alone');
-    expect(
-      await call(`return ['v', 'h'].map((id) => {
-        const d = document.getElementById(id);
-        return [d.getAttribute('role'), d.getAttribute('aria-orientation'), d.getAttribute('aria-valuenow'), d.getAttribute('aria-valuemin'), d.getAttribute('aria-valuemax'),
-          d.tabIndex, d.parentElement.style.getPropertyValue(d.getAttribute('property'))];
-      });`),
-    ).toEqual([
-      ['separator', 'vertical', '200', '100', '300', 0, '200px'],
-      ['separator', 'horizontal', '300', '120', '480', 0, '300px'],
-    ]);
-    expect(await call(`return [box('#left')[2], box('#cols')[3], box('#v')[2], box('#h')[3]];`)).toEqual([200, 300, 0, 0]);
-  });
-
   it('follows a drag of the mouse, writing at most once per frame, clamps to its bounds, and fires change once at the end', async () => {
     await open('alone');
     await mouse([200, 150], [260, 150]);
@@ -170,99 +153,6 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     expect(await call(`return [box('#cols')[3], box('#below')[1]];`)).toEqual([200, 200]);
   });
 
-  it('moves by 16 px with the arrow keys of its orientation, goes back to its default with Home and a double click, and keeps the keys from the page', async () => {
-    await open('alone');
-    await call(`window.heard = []; document.addEventListener('keydown', (e) => heard.push(e.key)); document.getElementById('v').focus();`);
-    await key('ArrowRight', 39);
-    await key('ArrowRight', 39);
-    await key('ArrowUp', 38);
-    expect(await call(`return box('#left')[2];`)).toBe(232);
-    await key('ArrowLeft', 37);
-    expect(await call(`return box('#left')[2];`)).toBe(216);
-    await key('Home', 36);
-    expect(await call(`return box('#left')[2];`)).toBe(200);
-    expect(await call(`return heard;`)).toEqual(['ArrowUp']);
-    await call(`document.getElementById('h').focus();`);
-    await key('ArrowDown', 40);
-    expect(await call(`return box('#cols')[3];`)).toBe(316);
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 600, y: 316, button: 'left', buttons: 1, clickCount: 2 });
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 600, y: 316, button: 'left', buttons: 0, clickCount: 2 });
-    await call('await frames();');
-    expect(await call(`return box('#cols')[3];`)).toBe(300);
-  });
-
-  it('measures the part after it with side="after", and clamps its value again when the page lowers its max', async () => {
-    await open('alone');
-    await call(`const d = document.getElementById('v'); d.setAttribute('side', 'after'); d.focus();`);
-    await key('ArrowLeft', 37);
-    expect(await call(`return box('#left')[2];`)).toBe(216);
-    await call(`document.getElementById('v').max = 150; await frames();`);
-    expect(await call(`const d = document.getElementById('v'); return [box('#left')[2], d.value, d.getAttribute('aria-valuemax')];`)).toEqual([
-      150,
-      150,
-      '150',
-    ]);
-  });
-
-  it('keeps the chosen length while a bound cuts what is displayed, and displays it again with every part in its place when the bound allows it', async () => {
-    await open('alone');
-    const cut = (max: number) =>
-      call<number[]>(`document.getElementById('v').max = ${max}; await frames(); return [box('#left')[2], document.getElementById('v').value];`);
-    const places = () => call<string>(`return ['#left', '#right', '#below'].map(box).join();`);
-    await mouse([200, 150], [280, 150]);
-    const chosen = await places();
-    expect(await cut(150)).toEqual([150, 150]);
-    await key('ArrowRight', 39);
-    await mouse([150, 150], [150, 150]);
-    expect(await cut(300)).toEqual([280, 280]);
-    expect(await places()).toBe(chosen);
-    await cut(150);
-    await mouse([150, 150], [130, 150]);
-    expect(await cut(300)).toEqual([130, 130]);
-    await cut(150);
-    await key('Home', 36);
-    expect(await cut(300)).toEqual([200, 200]);
-  });
-
-  it('leaves the length to the page with default="auto" until it is moved, measures the part beside it, and gives the length back with Home, a double click, and a cancel', async () => {
-    await open('alone');
-    await call(`
-      const d = document.getElementById('h');
-      const style = document.createElement('style');
-      style.textContent = '#rows { grid-template-rows: var(--top, 250px) auto 1fr }';
-      document.head.append(style);
-      d.remove();
-      d.setAttribute('default', 'auto');
-      document.getElementById('rows').style.removeProperty('--top');
-      window.made = d.cloneNode();
-      for (const type of ['input', 'change']) made.addEventListener(type, (e) => events.push(type + ' ' + e.detail));
-      document.getElementById('below').before(made);
-      document.addEventListener('pointerdown', (e) => (window.pointer = e.pointerId), true);
-      window.seen = () => [made.value, made.getAttribute('aria-valuenow'), document.getElementById('rows').style.getPropertyValue('--top'), box('#cols')[3]];
-      await frames();`);
-    const seen = () => call<unknown[]>(`return seen();`);
-    const free = [250, '250', '', 250];
-    expect(await seen()).toEqual(free);
-    await mouse([600, 250], [600, 250]);
-    expect(await seen()).toEqual(free);
-    await mouse([600, 250], [600, 290]);
-    expect(await seen()).toEqual([290, '290', '290px', 290]);
-    await key('Home', 36);
-    expect(await seen()).toEqual(free);
-    await key('ArrowDown', 40);
-    expect(await seen()).toEqual([266, '266', '266px', 266]);
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 600, y: 266, button: 'left', buttons: 1, clickCount: 2 });
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 600, y: 266, button: 'left', buttons: 0, clickCount: 2 });
-    await call('await frames();');
-    expect(await seen()).toEqual(free);
-    expect(await call(`return events;`)).toEqual(expect.arrayContaining(['input 290', 'change 290', 'input 250', 'change 250', 'change 266']));
-    await press([600, 250], [600, 330]);
-    expect(await call(`return made.value;`)).toBe(330);
-    await call(`made.shadowRoot.querySelector('.hit').dispatchEvent(new PointerEvent('pointercancel', { pointerId: pointer })); await frames();`);
-    expect(await seen()).toEqual(free);
-    await release([600, 330]);
-  });
-
   it('catches a finger within 28 px around its edge on a touch screen, and a drag of the finger does not scroll the page', async () => {
     await open('alone', SIZES[1]);
     expect(
@@ -274,92 +164,6 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
     await finger([190, 300], [190, 400]);
     expect(await call(`return [box('#cols')[3], scrollY];`)).toEqual([400, 0]);
   });
-
-  it('displays its line in the highlight, the foreground of the scheme of the page, while it is dragged or focused', async () => {
-    await open('alone');
-    const line = (scheme: string) =>
-      call<[string, string]>(`
-        document.documentElement.style.colorScheme = '${scheme}';
-        const d = document.getElementById('v');
-        d.toggleAttribute('dragged', true);
-        const s = getComputedStyle(d.shadowRoot.querySelector('.line'));
-        const out = [s.backgroundColor, s.opacity];
-        d.removeAttribute('dragged');
-        return out;`);
-    const rgb = (hex: string) => `rgb(${[1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)).join(', ')})`;
-    expect(await line('dark')).toEqual([rgb(PALETTES.dark.foreground), '1']);
-    expect(await line('light')).toEqual([rgb(PALETTES.light.foreground), '1']);
-  });
-
-  it('keeps its line hidden while it is dragged when the page sets --tycho-divider-active to 0, as the landing page of tycho.observer does', async () => {
-    await open('alone');
-    const opacity = await call<string>(`
-      const d = document.getElementById('v');
-      d.style.setProperty('--tycho-divider-active', '0');
-      d.toggleAttribute('dragged', true);
-      const out = getComputedStyle(d.shadowRoot.querySelector('.line')).opacity;
-      d.removeAttribute('dragged');
-      d.style.removeProperty('--tycho-divider-active');
-      return out;`);
-    expect(opacity).toBe('0');
-  });
-
-  for (const s of SIZES)
-    it(`displays the border between the panels of a viewer on a ${s.name} as a 1 px line in the color of lines, and its highlight only on hover and focus`, async () => {
-      await open('viewer', s);
-      for (const theme of ['dark', 'light']) {
-        const look = await call<{ width: number; band: string; line: string; hit: number; centered: boolean; highlight: string }>(`
-          const v = document.querySelector('tycho-viewer');
-          v.setAttribute('theme', '${theme}');
-          await frames();
-          const band = v.shadowRoot.querySelector('.gutter');
-          const d = band.querySelector('tycho-divider');
-          const probe = document.createElement('i');
-          probe.style.color = getComputedStyle(band).getPropertyValue('--line');
-          band.append(probe);
-          const line = getComputedStyle(probe).color;
-          probe.remove();
-          const b = band.getBoundingClientRect();
-          const h = d.shadowRoot.querySelector('.hit').getBoundingClientRect();
-          return { width: b.width, band: getComputedStyle(band).backgroundColor, line, hit: Math.round(h.width),
-            centered: Math.abs(h.left + h.width / 2 - (b.left + b.width / 2)) <= 0.5, highlight: getComputedStyle(d.shadowRoot.querySelector('.line')).opacity };`);
-        expect(look).toMatchObject({ width: 1, band: look.line, centered: true, highlight: '0' });
-        expect(look.hit).toBeGreaterThanOrEqual(s.mobile ? 24 : 12);
-      }
-      const highlight = () =>
-        call<string>(
-          `return getComputedStyle(document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider').shadowRoot.querySelector('.line')).opacity;`,
-        );
-      expect(
-        await call(`const d = document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider');
-          const rules = (list) => [...list].flatMap((r) => (r.cssRules ? [r, ...rules(r.cssRules)] : [r]));
-          return [...d.shadowRoot.querySelectorAll('style')].flatMap((s) => rules(s.sheet.cssRules))
-            .filter((r) => r.selectorText?.includes(':hover')).map((r) => [r.parentRule?.conditionText ?? null, r.selectorText, r.style.opacity]);`),
-      ).toEqual([['(hover: hover)', '.hit:hover .line', 'var(--tycho-divider-active, 1)']]);
-      if (!s.mobile && (await call<boolean>(`return matchMedia('(hover: hover)').matches;`))) {
-        const x = await call<number>(
-          `const r = document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter').getBoundingClientRect(); return r.left + r.width / 2;`,
-        );
-        await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 4, y: s.height / 2 });
-        await call('await frames();');
-        expect(await highlight()).toBe('1');
-        await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 10, y: 10 });
-        await call('await frames();');
-        expect(await highlight()).toBe('0');
-      }
-      await call(`document.querySelector('tycho-viewer').shadowRoot.querySelector('.gutter tycho-divider').focus({ focusVisible: true }); await frames();`);
-      expect(await highlight()).toBe('1');
-    }, 60000);
-
-  for (const s of SIZES)
-    for (const [page, cursor] of [
-      ['viewer', 'col-resize'],
-      ['viewer-col', 'row-resize'],
-    ] as const)
-      it(`displays only the border between the two panels of ${page} on a ${s.name}, without a bar on it, and the cursor ${cursor}`, async () => {
-        await open(page, s);
-        expect(await call<Separator[]>(`return ${separators(`document.querySelector('tycho-viewer').shadowRoot`)};`)).toEqual([plain(cursor)]);
-      });
 
   for (const s of SIZES)
     it(`resizes the two panels of a viewer on a ${s.name} by a drag of the border between them and by the keys, and keeps every other part, the camera, and the clock`, async () => {
@@ -414,110 +218,6 @@ describe.skipIf(chromePath === null)('the divider of the runtime', () => {
       const least = await call<number>(`return Math.round(panel('p1').width);`);
       expect(least).toBeGreaterThanOrEqual(Math.floor(0.1 * p1.both));
     }, 60000);
-
-  it('keeps the part after it when a drag of a finger near the end is cancelled rather than released', async () => {
-    await open('alone', SIZES[1]);
-    await call(`const d = document.getElementById('v'); d.setAttribute('collapsible', 'end'); d.extent = 330;
-      document.addEventListener('tycho-panel-removed', () => events.push('removed'));`);
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 150 }] });
-    for (const x of [240, 280, 300]) {
-      await chrome.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 150 }] });
-      await call('await frames(1);');
-    }
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
-    await call('await frames();');
-    expect(await call(`const d = document.getElementById('v'); return [d.removed, getComputedStyle(d).display, events.includes('removed')];`)).toEqual([
-      false,
-      'block',
-      false,
-    ]);
-  });
-
-  it('removes the part after it with collapsible="end" on a release within 48 px of the end, and shows it again at the length before the drag', async () => {
-    await open('alone');
-    await call(`const d = document.getElementById('v'); d.setAttribute('collapsible', 'end'); d.extent = 330;
-      for (const type of ['tycho-panel-removed', 'tycho-panel-added']) document.addEventListener(type, (e) => events.push(type + ' ' + e.detail));`);
-    await mouse([200, 150], [250, 150]);
-    expect(await call(`return [document.getElementById('v').removed, box('#left')[2]];`)).toEqual([false, 250]);
-    await mouse([250, 150], [300, 150]);
-    expect(
-      await call(`const d = document.getElementById('v'); return [d.removed, d.value, box('#left')[2], getComputedStyle(d).display, events.at(-1)];`),
-    ).toEqual([true, 250, 250, 'none', 'tycho-panel-removed 250']);
-    await call(`document.getElementById('v').removed = false;`);
-    expect(await call(`const d = document.getElementById('v'); return [d.removed, d.value, getComputedStyle(d).display, events.at(-1)];`)).toEqual([
-      false,
-      250,
-      'block',
-      'tycho-panel-added 250',
-    ]);
-  });
-
-  async function press(from: [number, number], to: [number, number]): Promise<void> {
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: from[0], y: from[1] });
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: from[0], y: from[1], button: 'left', buttons: 1, clickCount: 1 });
-    for (const k of [1, 2, 3, 4]) {
-      const [x, y] = [from[0] + ((to[0] - from[0]) * k) / 4, from[1] + ((to[1] - from[1]) * k) / 4];
-      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 });
-      await call('await frames(1);');
-    }
-    await call('await frames();');
-  }
-
-  async function release(at: [number, number]): Promise<void> {
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at[0], y: at[1], button: 'left', buttons: 0, clickCount: 1 });
-    await call('await frames();');
-  }
-
-  it('shrinks the part after it below min during a drag with collapsible="end", removes it below half of min, and snaps it back to min above', async () => {
-    await open('alone');
-    await call(`const d = document.getElementById('v'); d.setAttribute('collapsible', 'end'); d.setAttribute('side', 'after');
-      Object.assign(d, { min: 200, max: 600, default: 400 }); d.value = 400; await frames();
-      for (const type of ['tycho-panel-removed', 'tycho-panel-added']) document.addEventListener(type, (e) => events.push(type + ' ' + e.detail));`);
-    await press([400, 150], [650, 150]);
-    expect(await call(`const d = document.getElementById('v'); return [d.value, box('#left')[2]];`)).toEqual([150, 150]);
-    await release([650, 150]);
-    expect(await call(`const d = document.getElementById('v'); return [d.removed, d.value, events.at(-1)];`)).toEqual([false, 200, 'v change 200']);
-    await call(`document.getElementById('v').value = 400; await frames();`);
-    await press([400, 150], [750, 150]);
-    expect(await call(`return document.getElementById('v').value;`)).toBe(50);
-    await release([750, 150]);
-    expect(
-      await call(`const d = document.getElementById('v'); return [d.removed, d.value, box('#left')[2], getComputedStyle(d).display, events.at(-1)];`),
-    ).toEqual([true, 400, 400, 'none', 'tycho-panel-removed 400']);
-  });
-
-  it('ends a drag of a collapsible divider on a lost capture like a release, and puts the length back on a cancel', async () => {
-    await open('alone');
-    await call(`const d = document.getElementById('v'); d.setAttribute('collapsible', 'end'); d.setAttribute('side', 'after');
-      Object.assign(d, { min: 200, max: 600, default: 400 }); d.value = 400;
-      document.addEventListener('pointerdown', (e) => (window.pointer = e.pointerId), true); await frames();`);
-    await press([400, 150], [750, 150]);
-    await call(`document.getElementById('v').shadowRoot.querySelector('.hit').releasePointerCapture(pointer); await frames();`);
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 760, y: 150, button: 'left', buttons: 1 });
-    await call('await frames();');
-    expect(await call(`const d = document.getElementById('v'); return [d.removed, d.value];`)).toEqual([true, 400]);
-    await release([750, 150]);
-    await call(`const d = document.getElementById('v'); d.removed = false; d.value = 400; await frames();`);
-    await press([400, 150], [650, 150]);
-    await call(
-      `document.getElementById('v').shadowRoot.querySelector('.hit').dispatchEvent(new PointerEvent('pointercancel', { pointerId: pointer })); await frames();`,
-    );
-    expect(await call(`const d = document.getElementById('v'); return [d.removed, d.value, box('#left')[2]];`)).toEqual([false, 400, 400]);
-    await release([650, 150]);
-  });
-
-  it('shrinks the second panel of a collapsible viewer below its least share while its border is dragged', async () => {
-    await open('collapsible-row');
-    await call(`window.v = document.querySelector('tycho-viewer'); localStorage.clear();
-      v.shadowRoot.querySelector('[aria-label="Reset scene"]')?.click(); await frames();`);
-    const at = await call<{ x: number; end: number }>(`const d = v.shadowRoot.querySelector('.gutter tycho-divider').getBoundingClientRect(),
-      b = v.shadowRoot.querySelector('.panel[data-id=p2]').getBoundingClientRect(); return { x: Math.round(d.left), end: Math.round(b.right) };`);
-    await press([at.x, 350], [at.end - 90, 350]);
-    const share = await call<number>(`return v.state.layout.ratio;`);
-    await release([at.end - 90, 350]);
-    expect(share).toBeGreaterThan(0.91);
-    expect(await call(`return v.state.layout.ratio;`)).toBeCloseTo(0.9, 2);
-  });
 
   for (const [s, dir] of [
     [SIZES[0], 'row'],

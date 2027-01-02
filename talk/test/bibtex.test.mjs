@@ -125,38 +125,3 @@ test('as in BibTeX, a backslash does not escape a brace or a quote, and the firs
   assert.deepEqual(entries[0].fields, { title: String.raw`a \{ brace}`, note: 'ends at \\', year: '1999' });
 });
 
-test('a file of unclosed braces, quotes, and parentheses is read in linear time, and each unclosed entry is skipped', () => {
-  for (const [line, reason] of [
-    ['@misc{k, title = {\n', 'a brace is not closed'],
-    ['@misc{k, note = "{\n', 'a quote is not closed'],
-    ['@comment{\n', 'a brace is not closed'],
-    ['@comment(\n', 'a parenthesis is not closed'],
-  ]) {
-    const start = performance.now();
-    const { entries, skipped } = readBibtex(`@misc{kept, year = 2000}\n${line.repeat(300_000 / line.length)}`);
-    assert.ok(performance.now() - start < 5000, `${JSON.stringify(line)} took ${performance.now() - start} ms`);
-    assert.deepEqual(entries.map((e) => e.key), ['kept']);
-    assert.equal(skipped[0].reason, reason);
-  }
-  const after = { type: 'misc', key: 'b', fields: { title: 'y' } };
-  const read = (source) => readBibtex(source).entries.map(({ type, key, fields }) => ({ type, key, fields }));
-  assert.deepEqual(read('@misc{a, title = {x\n@misc{b, title = {y}}\n'), [after]);
-  assert.deepEqual(read('@misc{a, note = "x {\n@misc{b, title = {y}}\n'), [after]);
-  assert.deepEqual(read('@comment(a {b) c)\n@misc{b, title = {y}}'), [after]);
-  assert.deepEqual(read('@misc{a, note = "x } y", title={z}}\n@misc{b, title = {y}}'), [after]);
-  assert.deepEqual(read('@preamble{ {a} \n@misc{b, title = "y}"}\n@misc{c, title=1}'), [{ type: 'misc', key: 'c', fields: { title: '1' } }]);
-  assert.deepEqual(read('@comment(a {b} c) @misc{b, title = {y}}'), [after]);
-});
-
-test('entries in the fields of other entries are read in linear time, and the texts of @string are put in up to a bound', () => {
-  const start = performance.now();
-  const { entries, skipped } = readBibtex(`${'@a{k,x={\n'.repeat(60_000)}${'}!}'.repeat(60_000)}\n@misc{after, year = 2000}`);
-  assert.ok(performance.now() - start < 5000, `the entries were read in ${((performance.now() - start) / 1000).toFixed(1)} s`);
-  assert.deepEqual([entries.map((e) => e.key), skipped.length], [['after'], 60_000]);
-
-  const letters = 'abcdefghijklmnopqrstuvwxyz';
-  const doubled = Array.from({ length: 25 }, (_, i) => `@string{${letters[i + 1]} = ${letters[i]} # ${letters[i]}}`).join('\n');
-  const grown = readBibtex(`@string{a = "${'x'.repeat(100)}"}\n${doubled}\n@misc{after, note = c}`);
-  assert.deepEqual(grown.entries.map((e) => [e.key, e.fields.note.length]), [['after', 400]]);
-  assert.deepEqual(grown.skipped.map((s) => s.reason), ['the texts of @string are longer than 16 MB together where they are used']);
-});

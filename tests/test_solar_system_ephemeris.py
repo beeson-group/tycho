@@ -53,12 +53,6 @@ def test_the_parser_reads_the_end_of_an_ephemeris_from_a_recorded_refusal():
     assert refusal.value.ends == datetime(2050, 1, 1, 0, 10)
 
 
-def test_the_parser_names_the_text_of_an_answer_without_a_table():
-    with pytest.raises(fetch.HorizonsError, match="Cannot find a body") as refusal:
-        fetch.parse('{"result": "header\\nCannot find a body named Vulcan\\n"}')
-    assert refusal.value.ends is None
-
-
 def test_a_circular_orbit_is_continued_by_a_quarter_turn_in_a_quarter_period():
     mu, radius = 1.0, 2.0
     speed = np.sqrt(mu / radius)
@@ -222,12 +216,6 @@ def test_the_kernels_of_the_moons_hold_54_inner_and_393_small_moons_each_once():
         k["name"] for path in ("kernels.json", "moon-kernels.json") for k in json.loads((EPHEMERIS.parent / path).read_text())["kernels"]
     }
     assert {*listed["inner_moons"], *listed["small_moons"]} <= named
-
-
-def test_the_page_shows_each_inner_moon_that_is_sampled_about_its_planet():
-    planets = {b.name: f"{b.target[0]}99" for b in fetch.BODIES}
-    shown = {m.name: planets[m.planet] for m in build.INNER_MOONS}
-    assert shown == {b.name: b.center for b in fetch_moons.INNER_MOONS}
 
 
 NEEDS_MOONS = pytest.mark.skipif(

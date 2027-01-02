@@ -947,7 +947,7 @@ export async function startAppServer(
     }
 
     if (path === '/api/auth/me' && method === 'GET') {
-      writeJson(res, 200, { user: auth?.user ?? null });
+      writeJson(res, 200, auth ? { user: auth.user, signedIn: options.account && auth.user.account !== undefined } : { user: null });
       return;
     }
 

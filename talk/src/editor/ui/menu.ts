@@ -5,7 +5,7 @@ import { injectStyle, make } from './dom.ts';
 import { icon } from './icons.ts';
 
 export type MenuItem =
-  | { command: string; arg?: unknown; label?: string; enabled?: boolean; checked?: boolean | null; path?: string[]; icon?: string }
+  | { command: string; arg?: unknown; label?: string; enabled?: boolean; checked?: boolean | null; path?: string[]; icon?: string; picture?: () => Node }
   | { label: string; items: MenuItem[] | (() => MenuItem[]); value?: string; disabled?: boolean }
   | { label: string; run: () => unknown; checked?: boolean | null; disabled?: boolean; keys?: string; danger?: boolean }
   | { note: string }
@@ -23,6 +23,7 @@ export type MenuOptions = {
   asked?: boolean;
   label?: string;
   className?: string;
+  columns?: number;
   onClose?: () => void;
   onSibling?: (step: 1 | -1) => void;
 };
@@ -68,6 +69,10 @@ const CSS = `
 .beeson-edit-menu .search input:focus { border-color: transparent; box-shadow: 0 0 0 3px var(--ed-focus); }
 .beeson-edit-menu .search input::-webkit-search-cancel-button { display: none; }
 .beeson-edit-menu .heading { padding: 4px 8px 2px; color: var(--ed-muted); font-size: 11px; font-weight: 600; }
+.beeson-edit-menu.pictures { display: grid; gap: 2px; min-width: 0; padding: 6px; }
+.beeson-edit-menu.pictures .item { display: grid; grid-template-columns: auto; place-items: center; min-width: 40px; height: 36px; box-sizing: border-box; padding: 0 4px; border-radius: 8px; }
+.beeson-edit-menu.pictures .item[aria-checked="true"] { background: var(--ed-pressed); }
+@media (hover: none) { .beeson-edit-menu.pictures .item { min-width: 44px; height: 44px; } }
 .beeson-edit-split { display: inline-flex; align-items: stretch; }
 `;
 
@@ -227,6 +232,10 @@ class Menu {
     this.el.tabIndex = -1;
     if (options.label) this.el.setAttribute('aria-label', options.label);
     if (options.className) this.el.classList.add(...options.className.split(' '));
+    if (options.columns) {
+      this.el.classList.add('pictures');
+      this.el.style.gridTemplateColumns = `repeat(${options.columns}, auto)`;
+    }
     this.build(items);
     const field = (ev: Event) => ev.target instanceof Element && !!ev.target.closest('.search input');
     this.el.addEventListener('pointerdown', (ev) => field(ev) || ev.preventDefault());
@@ -355,6 +364,12 @@ class Menu {
     if (checked !== null) el.setAttribute('aria-checked', String(checked));
     if (!enabled) el.setAttribute('aria-disabled', 'true');
     if (submenu) el.setAttribute('aria-haspopup', 'menu');
+    if (this.options.columns) {
+      el.title = label;
+      el.setAttribute('aria-label', label);
+      el.append('picture' in item && item.picture ? item.picture() : label);
+      return { el, item, enabled, submenu, text: label.toLowerCase() };
+    }
     const check = make('span', 'check');
     if (checked) check.append(icon('check', 14));
     const arrow = make('span', 'arrow');
@@ -538,8 +553,18 @@ class Menu {
     return -1;
   }
 
+  private across(step: number): number {
+    for (let i = this.hi + step; i >= 0 && i < this.rows.length; i += step) if (this.rows[i].enabled) return i;
+    return this.hi;
+  }
+
   key(ev: KeyboardEvent): boolean | 'field' {
     const row = this.rows[this.hi];
+    const step = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -this.options.columns!, ArrowDown: this.options.columns! } as Record<string, number>)[ev.key];
+    if (this.options.columns && step) {
+      this.highlight(this.hi < 0 ? this.next(-1, 1) : this.across(step));
+      return true;
+    }
     if (this.search && document.activeElement === this.search.input) {
       const empty = !this.search.input.value;
       if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {

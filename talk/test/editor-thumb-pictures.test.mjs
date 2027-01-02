@@ -411,7 +411,8 @@ const BLUE = {
   png: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC', 'base64'),
   svg: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900"><rect width="900" height="900" fill="#00f"/></svg>',
 };
-for (const [kind, alive] of [['png', []], ['svg', [1]]]) {
+const COLOR = `(() => { const canvas = document.createElement('canvas'); [canvas.width, canvas.height] = [1, 1]; const pen = canvas.getContext('2d'); pen.drawImage(document.querySelector('${NAV}').shadowRoot.querySelector('.beeson-picture, .beeson-thumb img'), -20, -20); return [...pen.getImageData(0, 0, 1, 1).data].join(' '); })()`;
+for (const kind of ['png', 'svg']) {
   test(`a displayed ${kind} figure stays in the thumbnail of its slide after an edit when its file is gone, e.g. while another person renames it`, async (t) => {
     const server = await talk(t, { deck: TALK.replace('<p>First slide</p>', `<img src="figures/blue.${kind}" alt="" style="position: absolute; left: 0; top: 0; width: 900px">`) });
     const figure = join(server.talk, `figures/blue.${kind}`);
@@ -420,17 +421,31 @@ for (const [kind, alive] of [['png', []], ['svg', [1]]]) {
     const page = await open(browser, sessionUrl(server.edit), { script: COUNTED });
     t.after(() => page.close().catch(() => {}));
     await settled(page);
-    const color = `(() => { const canvas = document.createElement('canvas'); [canvas.width, canvas.height] = [1, 1]; const pen = canvas.getContext('2d'); pen.drawImage(document.querySelector('${NAV}').shadowRoot.querySelector('.beeson-picture, .beeson-thumb img'), -20, -20); return [...pen.getImageData(0, 0, 1, 1).data].join(' '); })()`;
-    assert.equal(await page.evaluate(color), '0 0 255 255');
+    assert.equal(await page.evaluate(COLOR), '0 0 255 255');
     rmSync(figure);
     await old(page);
     await page.evaluate(`window.BeesonEditor.doc.setTag(${SLIDES}[0].querySelector('h2'), { style: { width: '300px' } }, 'resize')`);
     await page.waitFor(`document.querySelector('${NAV}').shadowRoot.querySelector(':is(.beeson-picture:not([data-old]), .beeson-thumb)')`);
-    await settled(page, alive);
-    assert.equal(await page.evaluate(color), '0 0 255 255');
-    clean(page, kind === 'svg' ? [/404 .*blue\.svg/] : []);
+    await settled(page);
+    assert.equal(await page.evaluate(COLOR), '0 0 255 255');
+    clean(page);
   });
 }
+
+test('an SVG without a width and a height that was just dropped on a slide is in its thumbnail', async (t) => {
+  const page = await load(t);
+  await settled(page);
+  await old(page);
+  await page.evaluate(`((svg) => {
+    const image = Object.assign(new Image(), { src: URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })) });
+    image.style.cssText = 'position: absolute; left: 0; top: 0; width: 900px';
+    ${SLIDES}[0].append(image);
+  })(${js(BLUE.svg.replace('width="900" height="900"', 'viewBox="0 0 900 900"'))})`);
+  await page.waitFor(`document.querySelector('${NAV}').shadowRoot.querySelector('.beeson-picture:not([data-old])')`);
+  await settled(page);
+  assert.equal(await page.evaluate(COLOR), '0 0 255 255');
+  assert.deepEqual(page.errors, []);
+});
 
 test('an edit of another person is in the picture of its slide and of no other', async (t) => {
   const server = await talk(t);
@@ -537,6 +552,10 @@ const MORE = `(() => {
   at(6, '<div style="position: absolute; left: 900px; top: 100px; width: 600px"><img src="theme/vendor/agent-icons/agent.svg"></div>');
   at(8, '<img class="white-figure" src="theme/vendor/agent-icons/agent.svg" style="position: absolute; left: 900px; top: 100px; right: 200px">');
   at(9, '<div class="own-paint" style="--paint: url(figures/figure-light.png)"></div><div class="own-paint" style="--paint: url( &#39;figures/figure-light.png&#39; ); left: 1400px"></div>');
+  for (const [n, file] of [[10, 'figures/figure-light.png'], [11, 'theme/vendor/agent-icons/agent.svg']]) {
+    at(n, '<div class="figure-box" style="position: absolute; left: 900px; top: 100px; width: 300px; height: 800px"><img src="' + file + '"></div>');
+    at(n, '<img src="' + file + '" style="position: absolute; left: 1300px; top: 100px; width: 300px; height: 800px">');
+  }
   return document.fonts.load('90px OwnFace').then(() => true);
 })()`;
 

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { loadConfig } from '../server/config.ts';
 import { Device, folderName, shownPath } from '../server/device.ts';
-import { ask, boot, folder, releases, REPO_ROOT, talkIn } from './helpers/device.mjs';
+import { ask, atEnd, boot, folder, releases, REPO_ROOT, talkIn } from './helpers/device.mjs';
 
 test('the folder of a new talk is named after its title', () => {
   const names = [
@@ -287,7 +287,7 @@ test('a web server has no routes and no fields of the device', { timeout: 60_000
   const { startAppServer } = await import('../server/http.ts');
   const dataDir = folder(t);
   const running = await startAppServer(loadConfig({}, { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, dataDir, devAuth: true, secureCookies: false, idleEvictMs: 0 }), { log: () => {} });
-  t.after(() => running.close());
+  atEnd(t, () => running.close());
   const own = { origin: running.url, 'x-slides-app': '1', 'content-type': 'application/json' };
   const login = await ask(running.port, '/api/auth/dev-login', { method: 'POST', headers: own, body: { login: 'ann', isOrgMember: true } });
   const cookie = login.headers['set-cookie'].find((c) => c.startsWith('slides_session=')).split(';')[0];

@@ -50,11 +50,12 @@ The answer ship in a dev loop, and a night shift that an admin of the repository
 
 ## Pages
 - Show labels and numbers only. Put each explanation in the tooltip of an info icon beside its label, opened by a hover, by keyboard focus, or by a tap, never from the label or the control.
-- Add an info icon only for a fact that cannot be read off the label, the unit, or the value, such as a formula or the reference frame of a speed. Never repeat or define the label in a tooltip. Add a new tooltip only after the person you work for agreed to its text.
+- Add an info icon only for a fact that cannot be read off the label, the unit, or the value, such as a formula or the reference frame of a speed. Never repeat or define the label in a tooltip.
 - Place the cog for display settings at the top right of the page, and take both icons from `tycho.icon('info')` and `tycho.icon('settings')`.
 
 ## Documentation and writing
 - Most changes do not need a change to a Markdown file. Do not append to a README, to this file, or to `docs/`.
+- Before you add or change a label, a readout, a message, or a tooltip, ask the person you work for and show them the exact words. List each new or changed text of the UI in the pull request, with the answer of that person.
 - Write complete sentences with one claim each. Do not use semicolons or em dashes. Use American spelling and the serial comma.
 - Do not write code comments. What is not a name or a test is not written.
 

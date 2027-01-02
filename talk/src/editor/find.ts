@@ -318,6 +318,8 @@ export function createFinder(app: App, keys: Keys): Finder {
   }
 
   function compute(): void {
+    indexed = [];
+    matches = [];
     const re = pattern(search.input.value, options);
     const lookup = re ? mathLookup() : null;
     indexed = re ? textEls().map((b) => index(b, lookup, options.tex)) : [];

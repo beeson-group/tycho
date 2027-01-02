@@ -2,6 +2,7 @@ import type { App } from '../app.ts';
 import { EVERYWHERE, OUTSIDE_DIALOGS, type Command } from '../commands.ts';
 import { canPick, canWrite, fileActions } from '../file/files.ts';
 import { clearRecents, MAX_RECENT, recentLabel, recents } from '../file/recent.ts';
+import { inApp } from './origin.ts';
 import { playTimings, usingTimings } from '../present.ts';
 import { showIndices } from '../show.ts';
 
@@ -118,7 +119,9 @@ export function install(app: App): void {
   c.define({
     id: 'file.export.pptx',
     label: 'PowerPoint…',
-    menu: exportTo(42),
+    get menu() {
+      return inApp() ? undefined : exportTo(42);
+    },
     enabled: (a) => a.state === 'loaded',
     run: () => fileActions().exportPptx(),
   });

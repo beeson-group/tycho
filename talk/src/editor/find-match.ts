@@ -8,7 +8,7 @@ export function pattern(query: string, options: Pick<FindOptions, 'matchCase' | 
   if (!query) return null;
   const body = query
     .split(/\s+/u)
-    .map((part) => part.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&'))
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'))
     .join('\\s+');
   const source = options.wholeWords ? `(?<!${WORD})(?:${body})(?!${WORD})` : body;
   return new RegExp(source, `gu${options.matchCase ? '' : 'i'}`);

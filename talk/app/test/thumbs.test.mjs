@@ -299,6 +299,20 @@ test('a home page is served its cover before the slides of another talk, and the
   ]);
 });
 
+test('a cover that a page still asks for is rendered before the covers that no page asks for any more', async (t) => {
+  const { boot, state, runs, until } = store(t, ['a'], { quietMs: 60_000, askedMs: 200 });
+  const [first, left, asked, late] = ['first', 'left', 'asked', 'late'].map((name) => ({ ...store(t, [name]).talk, id: name }));
+  const thumbs = boot();
+  state.act = async (run) => {
+    if (runs.length > 1) return;
+    await new Promise((done) => setTimeout(done, 300));
+    for (const talk of [late, asked]) thumbs.coverPicture(talk, 'dark', '');
+  };
+  for (const talk of [first, left, asked]) thumbs.coverPicture(talk, talk === left ? 'light' : 'dark', '');
+  await until(() => !thumbs.working && runs.length === 4, 'the covers were not rendered');
+  assert.deepEqual(runs.map(({ slides }) => slides[0]), ['first', 'asked', 'late', 'left']);
+});
+
 test('an edit stops the pictures that are rendered after a save, and they are rendered once the edits pause', async (t) => {
   const { talk, boot, state, write, until, runs, drawn } = store(t, ['a', 'b']);
   const thumbs = boot();

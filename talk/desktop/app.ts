@@ -28,6 +28,7 @@ import { HiddenPages } from './pages.ts';
 import { isOwnUrl, isShowUrl, type ServerMessage, type ServerRequest, type ServerStarted } from './protocol.ts';
 import { TalkMenu } from './talk-menu.ts';
 import { checkRegularly, type Updater } from './update.ts';
+import { Watch } from './watch.ts';
 
 export type System = {
   visible: boolean;
@@ -178,6 +179,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
     });
     contents.on('did-create-window', (child, { url }) => {
       guard(child.webContents);
+      child.webContents.on('render-process-gone', () => child.destroy());
       const display = isShowUrl(url) ? system.secondDisplay(window) : null;
       if (display) fillDisplay(child, display);
     });
@@ -224,6 +226,14 @@ export async function startDesktop(system: System): Promise<Desktop> {
   };
   if (!IS_MAC) nativeTheme.on('updated', placeButtons);
 
+  let unopened: DesktopCommand | null = null;
+  const watch = new Watch({
+    ask: async () => {
+      await talk.mainFrame.executeJavaScript('0');
+      unopened = null;
+    },
+    end: () => talk.forcefullyCrashRenderer(),
+  });
   let next = BLANK;
   let asked = false;
   let loading = false;
@@ -234,6 +244,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
     loading = true;
     clearImmediate(committed);
     talk.loadURL(next).catch(() => {});
+    watch.start();
   };
   const loadEnded = () => {
     loading = false;
@@ -242,10 +253,15 @@ export async function startDesktop(system: System): Promise<Desktop> {
   talk.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
     if (isMainFrame && !isSameDocument) loading = true;
   });
-  talk.on('did-navigate', () => (committed = setImmediate(loadEnded)));
+  talk.on('did-navigate', () => {
+    committed = setImmediate(loadEnded);
+    if (!quitting) watch.stop();
+  });
   talk.on('did-stop-loading', loadEnded);
   talk.on('did-fail-load', (_event, code, _text, _url, isMainFrame) => {
-    if (isMainFrame && code !== ABORTED && !asked) cached.failed();
+    if (!isMainFrame || code === ABORTED || asked) return;
+    if (!quitting) watch.stop();
+    cached.failed();
   });
   let tidying: NodeJS.Timeout | undefined;
   const tidyLater = () => {
@@ -280,7 +296,12 @@ export async function startDesktop(system: System): Promise<Desktop> {
   });
   talk.on('render-process-gone', () => {
     loading = false;
+    if (quitting) return void setImmediate(() => window.destroy());
     cached.reload();
+    if (!unopened) return;
+    cached.home();
+    command(unopened);
+    unopened = null;
   });
   home.webContents.on('render-process-gone', () => void home.webContents.loadURL(`${started.origin}/`).catch(() => {}));
 
@@ -324,6 +345,9 @@ export async function startDesktop(system: System): Promise<Desktop> {
     const before = waiting.get(contents);
     if (before) before.push(given);
     else contents.send('command', given);
+    if (contents !== talk || given.name !== 'open') return;
+    unopened = given;
+    watch.start();
   };
   const command = (given: DesktopCommand) => {
     show();
@@ -433,8 +457,12 @@ export async function startDesktop(system: System): Promise<Desktop> {
   app.on('activate', show);
   app.on('second-instance', show);
   app.on('window-all-closed', () => {});
-  app.on('before-quit', () => (quitting = true));
-  autoUpdater.on('before-quit-for-update', () => (quitting = true));
+  const leave = (): void => {
+    quitting = true;
+    watch.start();
+  };
+  app.on('before-quit', leave);
+  autoUpdater.on('before-quit-for-update', leave);
   app.on('will-quit', (event) => {
     if (stopped) return;
     event.preventDefault();

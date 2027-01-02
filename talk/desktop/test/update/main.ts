@@ -8,6 +8,7 @@ import { isSquirrelEvent } from '../../squirrel.ts';
 
 const releases = process.env.TYCHO_DESKTOP_TEST_RELEASES;
 const EDIT = ' Written right before the install.';
+const SENT_MS = 300;
 const CARET_AT_END = `(() => {
   const text = [...document.querySelectorAll('.reveal .slides p')].find((p) => p.textContent.includes('Start editing here.'));
   const { h, v } = Reveal.getIndices(text.closest('.slides section'));
@@ -20,7 +21,7 @@ const CARET_AT_END = `(() => {
 app.setActivationPolicy?.('accessory');
 
 async function editAtTheEnd(desktop: Desktop) {
-  const { dir, editorOf, inDeck, makeTalk, until } = await import('../stand-in.ts');
+  const { block, dir, editorOf, inDeck, makeTalk, sleep, until } = await import('../stand-in.ts');
   const { window, home, cached } = desktop;
   cached.open(await makeTalk(home, 'Edited'));
   await editorOf(window);
@@ -30,6 +31,9 @@ async function editAtTheEnd(desktop: Desktop) {
     const isTyped = await inDeck(window, `document.execCommand('insertText', false, '${EDIT}')`);
     assert.ok(isTyped && !readFileSync(file, 'utf8').includes(EDIT), 'the edit is not written yet');
     process.stdout.write(`${JSON.stringify({ edited: file, text: EDIT })}\n`);
+    if (!process.env.TYCHO_DESKTOP_TEST_BLOCKED) return;
+    await sleep(SENT_MS);
+    await block(window);
   };
 }
 

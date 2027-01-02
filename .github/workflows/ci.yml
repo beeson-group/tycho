@@ -176,7 +176,7 @@ jobs:
             check: xvfb-run -a -s "-screen 0 1920x1080x24" node web/scripts/check-page.mjs firefox
           - browser: Safari
             runs-on: macos-latest
-            check: sudo safaridriver --enable && node web/scripts/check-page.mjs safari
+            check: sudo safaridriver --enable && SAFARI=1 node web/scripts/check-page.mjs safari
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

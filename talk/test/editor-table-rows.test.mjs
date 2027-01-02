@@ -255,23 +255,23 @@ describe('rows of a new table', () => {
   async function editMask(page) {
     await click(page, IMG, { count: 2 });
     await page.waitFor(`!!document.querySelector('${BAR}[open]')`);
-    assert.deepEqual(await pressed(page), ['Edit Image true', 'Edit Mask false']);
+    assert.deepEqual(await pressed(page), ['Edit Image true', 'Crop false']);
     assert.equal(await handlesShown(page), 0, 'the handles are drawn in Edit Image, where they do not resize');
-    await click(page, `${BAR} button[title="Edit Mask"]`);
-    assert.deepEqual(await pressed(page), ['Edit Image false', 'Edit Mask true']);
+    await click(page, `${BAR} button[title="Crop"]`);
+    assert.deepEqual(await pressed(page), ['Edit Image false', 'Crop true']);
     assert.equal(await handlesShown(page), 8);
   }
 
   const RESIZED = /^scale: [\d.]+; clip-path: inset\([\d.]+%\); object-fit: contain; object-position: -?[\d.]+(%|px) -?[\d.]+(%|px); width: (\d+)px; height: (\d+)px(; translate: -?\d+px -?\d+px)?$/;
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`in Edit Mask a handle resizes the box of an image, and the picture stays in place (${platform})`, async (t) => {
+    if (platform === 'other') test(`in Crop a handle resizes the box of an image, and the picture stays in place (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS, n: 3 });
       await editMask(page);
       await drag(page, await handleAt(page, 'nw'), { dx: 120, dy: 90 });
       await press(page, 'Enter');
       assert.equal(await page.evaluate(`!!document.querySelector('${BAR}[open]')`), false);
-      assert.equal(await undoLabel(page), 'Undo Edit Mask');
+      assert.equal(await undoLabel(page), 'Undo Crop');
       const style = await written(page);
       const m = style?.match(RESIZED);
       assert.ok(m && m[5], `the style ${style} is not a resized mask with a translate`);
@@ -284,7 +284,7 @@ describe('rows of a new table', () => {
       await roundTrip(page, edited);
     });
 
-    if (platform === 'other') test(`in Edit Mask a drag inside the box moves it over the picture, and Esc and Reset leave the image as it was (${platform})`, async (t) => {
+    if (platform === 'other') test(`in Crop a drag inside the box moves it over the picture, and Esc and Reset leave the image as it was (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS, n: 3 });
       await editMask(page);
       await drag(page, await handleAt(page, 'se'), { dx: -150, dy: -150 });
@@ -305,7 +305,7 @@ describe('rows of a new table', () => {
       assert.ok(Math.abs(moved.left - shrunk.left - 60) < 2 && Math.abs(moved.top - shrunk.top - 70) < 2, `the box moved from ${js(shrunk)} to ${js(moved)}`);
       assert.ok(Math.abs(moved.width - shrunk.width) < 1.5 && Math.abs(moved.height - shrunk.height) < 1.5, 'the move changed the size of the box');
       await click(page, `${BAR} button.done`);
-      assert.equal(await undoLabel(page), 'Undo Edit Mask');
+      assert.equal(await undoLabel(page), 'Undo Crop');
       const style = await written(page);
       const m = style?.match(RESIZED);
       assert.ok(m && m[5], `the style ${style} is not a resized mask with a translate`);

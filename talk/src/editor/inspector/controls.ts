@@ -32,13 +32,12 @@ const CSS = `
 .beeson-edit-inspector .ed-row > .ed-num { min-width: max-content; }
 .beeson-edit-inspector .ed-line > .label { flex: none; color: var(--ed-muted); }
 .beeson-edit-inspector .ed-line > .value { flex: 1; min-width: 0; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
-.beeson-edit-inspector .ed-line.off, .beeson-edit-inspector .ed-line.off > .label { color: var(--ed-faint); }
+.beeson-edit-inspector .ed-line:is(.off, :has([data-locked-off])), .beeson-edit-inspector .ed-line:is(.off, :has([data-locked-off])) > :is(.label, .unit) { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-num input { flex: none; width: 52px; height: 28px; margin: 0 -4px 0 auto; box-sizing: border-box; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--ed-text); text-align: right; font: 13px/1 var(--ed-font); font-variant-numeric: tabular-nums; }
 .beeson-edit-inspector .ed-num input:not(:disabled):hover { background: var(--ed-hover); }
 .beeson-edit-inspector .ed-num input:focus { background: var(--ed-pressed); }
 .beeson-edit-inspector .ed-num input:disabled { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-num .unit { margin-left: -4px; color: var(--ed-muted); font-size: 11px; }
-.beeson-edit-inspector .ed-num.off .unit { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-check > .label { flex: 1; }
 .beeson-edit-inspector .ed-check input { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 28px; height: 17px; margin: 0; border-radius: 9px; background: var(--ed-control-line); transition: background 0.12s; }
 .beeson-edit-inspector .ed-check input::before { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--ed-panel); transition: transform 0.12s; }
@@ -62,7 +61,7 @@ const CSS = `
 .beeson-edit-inspector .ed-field > h5 { display: flex; align-items: center; gap: 6px; height: 18px; margin: 0; color: var(--ed-muted); font: 13px/18px var(--ed-font); }
 .beeson-edit-inspector .ed-field :is(input, textarea) { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--ed-line); border-radius: 10px; background: transparent; color: var(--ed-text); font: 13px/18px var(--ed-font); resize: none; }
 .beeson-edit-inspector .ed-field input { height: 36px; }
-.beeson-edit-inspector .ed-field :is(input, textarea):disabled { color: var(--ed-faint); }
+.beeson-edit-inspector .ed-field:has([data-locked-off]) > h5, .beeson-edit-inspector .ed-field :is(input, textarea):disabled, .beeson-edit-inspector .ed-field :is(input, textarea):disabled::placeholder { color: var(--ed-faint); }
 @media (hover: none) { .beeson-edit-inspector :is(.ed-line, .ed-row:has(> :is(.ed-icons, .ed-btn))) { min-height: 44px; } .beeson-edit-inspector .ed-icon { height: 40px; } .beeson-edit-inspector .ed-field input { height: 44px; } .beeson-edit-inspector .ed-warn { width: 40px; height: 40px; } .beeson-edit-inspector .ed-btn { height: 40px; } }
 .beeson-edit-inspector .ed-panes [hidden] { display: none; }
 .beeson-edit-inspector .ed-swatches { display: flex; flex: 1; align-items: center; justify-content: space-between; height: 44px; }
@@ -451,6 +450,7 @@ type NumberOptions = {
   min?: number;
   max?: number;
   step?: number;
+  digits?: number;
   why?(): string;
   refuse?: boolean;
   same?: boolean;
@@ -464,8 +464,9 @@ export function numberField(app: App, o: NumberOptions): Control & { input: HTML
   input.id = `beeson-edit-num-${o.label.toLowerCase().replace(/\s+/g, '-')}`;
   const el = numberLine(o.label, input, o.unit ?? '');
   const step = o.step ?? 1;
-  const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
-  const round = (v: number) => Number((Math.round(v / step) * step).toFixed(digits));
+  const digits = o.digits ?? Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+  const grain = o.digits === undefined ? step : 10 ** -digits;
+  const round = (v: number) => Number((Math.round(v / grain) * grain).toFixed(digits));
   let shown: number | null = null;
   const show = (v: number | null) => {
     shown = v === null ? null : round(v);

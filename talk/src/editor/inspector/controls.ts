@@ -2,6 +2,7 @@ import type { App } from '../app.ts';
 import { keysOf } from '../commands.ts';
 import { matches } from '../keymap.ts';
 import { injectStyle, make } from '../ui/dom.ts';
+import { TONES } from '../text/inline.ts';
 import { icon } from '../ui/icons.ts';
 import { closeMenus, commandKeys, menuOpen, openMenu, type MenuItem } from '../ui/menu.ts';
 import { numberInput, parseNumber } from '../ui/number.ts';
@@ -17,6 +18,8 @@ const CSS = `
 .beeson-edit-inspector .ed-row { display: flex; align-items: flex-start; gap: 8px; }
 .beeson-edit-inspector .ed-sec > * + * { margin-top: 8px; }
 .beeson-edit-inspector .ed-sec > h5 + * { margin-top: 0; }
+.beeson-edit-inspector .ed-rows.ed-rows { padding-top: 8px; border-top: 0; }
+.beeson-edit-inspector .ed-rows > * + * { margin-top: 0; }
 .beeson-edit-inspector .ed-label { flex: 0 0 auto; min-width: 72px; padding-top: 5px; color: var(--ed-text); }
 .beeson-edit-inspector .ed-seg { display: flex; flex: 1; min-width: 0; padding: 2px; border-radius: 7px; background: var(--ed-pressed); }
 .beeson-edit-inspector .ed-seg button { position: relative; flex: 1; min-width: max-content; height: 24px; padding: 0 4px; border: 0; border-radius: 5px; background: transparent; color: var(--ed-text); display: flex; align-items: center; justify-content: center; gap: 4px; font: 12px/1 var(--ed-font); white-space: nowrap; cursor: default; }
@@ -109,6 +112,8 @@ export function section(title: string | null, parts: Control[]): Control {
   if (title) el.append(make('h5', '', title));
   return group(el, parts);
 }
+
+export const rows = (parts: Control[]): Control => group(make('div', 'ed-sec ed-rows'), parts);
 
 export function row(parts: Control[], label?: string): Control {
   const el = make('div', 'ed-row');
@@ -206,7 +211,7 @@ export function button(app: App, run: Run, item: Item): Control {
 
 type SwatchOptions = {
   label: string;
-  tones: readonly [string, string, string][];
+  tones?: string[];
   command(tone: string): string;
   choose?(tone: string): unknown;
   pressed?(): (tone: string) => boolean | 'mixed';
@@ -216,7 +221,7 @@ export function swatches(app: App, run: Run, o: SwatchOptions): Control {
   const el = make('div', 'ed-swatches');
   el.setAttribute('role', 'group');
   el.setAttribute('aria-label', o.label);
-  const buttons = o.tones.map(([tone, label, token]) => {
+  const buttons = Object.entries(TONES).filter(([tone]) => o.tones?.includes(tone) ?? true).map(([tone, label]) => {
     const b = make('button');
     b.type = 'button';
     b.title = label;
@@ -225,15 +230,15 @@ export function swatches(app: App, run: Run, o: SwatchOptions): Control {
     keepFocus(b);
     b.addEventListener('click', () => void (o.choose ? o.choose(tone) : run(o.command(tone))));
     el.append(b);
-    return { b, tone, token };
+    return { b, tone };
   });
   const sync = () => {
     const slide = app.current() ?? document.querySelector('.reveal');
     const style = slide ? getComputedStyle(slide) : null;
     const pressed = o.pressed?.();
-    for (const { b, tone, token } of buttons) {
+    for (const { b, tone } of buttons) {
       const s = stateOf(app, o.command(tone));
-      b.style.setProperty('--swatch', style?.getPropertyValue(token).trim() || 'transparent');
+      b.style.setProperty('--swatch', style?.getPropertyValue(`--${tone}`).trim() || 'transparent');
       b.disabled = !s?.enabled;
       b.setAttribute('aria-pressed', b.disabled ? 'false' : String(pressed ? pressed(tone) : !!s?.checked));
     }
@@ -345,6 +350,8 @@ type DropdownOptions = {
   enabled(): boolean;
   title?(): string;
   warning?(): string;
+  picture?(): Node | undefined;
+  columns?: number;
 };
 
 export function dropdown(app: App, o: DropdownOptions): Control {
@@ -364,7 +371,7 @@ export function dropdown(app: App, o: DropdownOptions): Control {
   let asked = 0;
   const show = (items: MenuItem[], keyboard: boolean) => {
     const line = el.getBoundingClientRect(), value = text.getBoundingClientRect();
-    openMenu(app, items, { anchor: new DOMRect(value.left, line.top, value.width, line.height), placement: 'below', owner: b, keyboard, label: name, className: 'select', onClose: () => sync() });
+    openMenu(app, items, { anchor: new DOMRect(value.left, line.top, value.width, line.height), placement: 'below', owner: b, keyboard, label: name, className: 'select', columns: o.columns, onClose: () => sync() });
   };
   const open = (keyboard: boolean) => {
     const ask = ++asked;
@@ -381,9 +388,10 @@ export function dropdown(app: App, o: DropdownOptions): Control {
     if (ev.detail === 0) open(true);
   });
   const sync = () => {
-    text.textContent = o.value();
+    const picture = o.picture?.();
+    text.replaceChildren(picture ?? o.value());
     b.disabled = !o.enabled();
-    b.title = o.title?.() ?? '';
+    b.title = o.title?.() ?? (picture ? o.value() : '');
     el.classList.toggle('off', b.disabled);
     warn?.sync();
   };
@@ -391,7 +399,25 @@ export function dropdown(app: App, o: DropdownOptions): Control {
   return { el, sync };
 }
 
-function warning(app: App, text: () => string): Control {
+type Choice = { command: string; label?: string; picture?: () => Node };
+
+export function choice(app: App, label: string, options: Choice[], more: { columns?: number; warning?: () => string } = {}): Control {
+  const now = () => options.find((o) => stateOf(app, o.command)?.checked);
+  return dropdown(app, {
+    label,
+    value: () => {
+      const o = now();
+      return o ? o.label ?? app.commands.label(o.command) : 'Mixed';
+    },
+    picture: () => now()?.picture?.(),
+    columns: options.some((o) => o.picture) ? more.columns ?? options.length : undefined,
+    warning: more.warning,
+    items: () => options,
+    enabled: () => options.some((o) => app.commands.enabled(o.command)),
+  });
+}
+
+export function warning(app: App, text: () => string): Control {
   const b = make('button', 'ed-warn');
   b.type = 'button';
   b.append(icon('warning', 16));

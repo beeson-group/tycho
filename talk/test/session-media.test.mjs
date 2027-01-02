@@ -395,7 +395,7 @@ test('two pages that add PDFs of the same name at once each keep their own PDF a
   clean(ben);
 });
 
-test('a PDF dropped by a guest reaches figures/ through the relay, the host sees the figure only once its renders are in figures/, and changes its page and Match the Mode', { timeout: 600_000 }, async (t) => {
+test('a PDF dropped by a guest reaches figures/ through the relay, the host sees the figure only once its renders are in figures/, and changes its page and Dynamic Light/Dark Mode', { timeout: 600_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -455,7 +455,7 @@ test('a guest who drops a PDF over 16 MB is told of the limit, and the deck and 
   clean(gus);
 });
 
-test('the page and Match the Mode of a PDF figure of the deck are changed in a session, and the other page shows the new renders from figures/', { timeout: 780_000 }, async (t) => {
+test('the page and Dynamic Light/Dark Mode of a PDF figure of the deck are changed in a session, and the other page shows the new renders from figures/', { timeout: 780_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -588,7 +588,7 @@ for (const refused of ['dark', 'light']) {
   });
 }
 
-test('a guest who changes Match the Mode of a PDF figure whose PDF is over 16 MB is told of the limit of the relay, and the deck is kept', { timeout: 360_000 }, async (t) => {
+test('a guest who changes Dynamic Light/Dark Mode of a PDF figure whose PDF is over 16 MB is told of the limit of the relay, and the deck is kept', { timeout: 360_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await figureTalk(t, noisePdf());
@@ -605,7 +605,7 @@ test('a guest who changes Match the Mode of a PDF figure whose PDF is over 16 MB
 });
 
 for (const how of ['left the session', 'edits another deck of the talk folder']) {
-  test(`a guest who ${how} and changes Match the Mode of a PDF figure whose PDF is over 16 MB is told of the limit of the relay`, { timeout: 360_000 }, async (t) => {
+  test(`a guest who ${how} and changes Dynamic Light/Dark Mode of a PDF figure whose PDF is over 16 MB is told of the limit of the relay`, { timeout: 360_000 }, async (t) => {
     const browser = await launch({ offline: false });
     t.after(() => browser.close());
     const server = await figureTalk(t, noisePdf());

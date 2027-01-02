@@ -5,6 +5,7 @@ import { deckSettled, deckUrl } from '../../scripts/chrome.mjs';
 const ready = 'window.BeesonEditor && window.BeesonEditor.ready.then(() => true)';
 
 export const LIVE_THUMBS = 'HTMLCanvasElement.prototype.toBlob = (done) => done(null);';
+export const PICTURED = `(() => { const pics = [...document.querySelectorAll('.beeson-edit-nav .row .pic')]; return pics.length > 0 && pics.every((pic) => pic.shadowRoot?.querySelector('.beeson-picture')) && !document.querySelector('.beeson-edit-nav [data-due]'); })()`;
 
 export const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 export const render = (page) => page.evaluate('window.BeesonEditor.render()');
@@ -18,6 +19,12 @@ export const places = (page, changed = '.ed-num') => page.evaluate(`[...document
 export const VALUE = '.ed-drop .value, .ed-drop:not(:has(> .label))';
 
 export const withoutHover = (page) => page.evaluate(`matchMedia('(hover: none)').matches`);
+
+export async function choose(page, name, label) {
+  await click(page, `.beeson-edit-inspector .ed-drop [aria-label="${name}"]`);
+  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => (i.getAttribute('aria-label') ?? i.querySelector('.label').textContent) === ${JSON.stringify(label)}).click()`);
+  await frames(page);
+}
 
 export const panes = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector [data-pane]')].map((el) => el.dataset.pane)`);
 

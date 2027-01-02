@@ -86,6 +86,7 @@ const inTheMenuBar: [string, (desktop: Desktop) => Promise<void>][] = [
       assert.deepEqual(names(), HOME);
       cached.open(hidden);
       await until(() => inFront(desktop) === 'talk', 'the cached talk in front');
+      await inMenu('New Slide');
       assert.deepEqual(names(), TALK);
       cached.home();
       assert.deepEqual(names(), HOME);

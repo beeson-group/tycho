@@ -101,7 +101,7 @@ function penOf(width: number, height: number): CanvasRenderingContext2D {
   return canvas.getContext('2d')!;
 }
 
-type Box = { width: string; height: string };
+type Box = { width: string; height: string; objectFit: string };
 function boxesOf(wrap: HTMLElement, root: ShadowRoot): Map<Element, Box> {
   const shown = [...wrap.querySelectorAll<HTMLElement>('img, video')];
   if (!shown.length) return new Map();
@@ -109,15 +109,26 @@ function boxesOf(wrap: HTMLElement, root: ShadowRoot): Map<Element, Box> {
   host.style.cssText = 'position: fixed; visibility: hidden';
   const inside = host.attachShadow({ mode: 'open' });
   inside.adoptedStyleSheets = root.adoptedStyleSheets;
-  document.body.append(host);
+  document.documentElement.append(host);
   inside.append(wrap);
   try {
-    return new Map(shown.map((el) => [el, getComputedStyle(el)] as const).map(([el, { width, height }]) => [el, { width, height }]));
+    return new Map(shown.map((el) => [el, getComputedStyle(el)] as const).map(([el, { width, height, objectFit }]) => [el, { width, height, objectFit }]));
   } finally {
     root.append(wrap);
     host.remove();
   }
 }
+
+const SQUARE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0h1v1H0"/></svg>')}`;
+let whole: Promise<boolean> | null = null;
+const drawsWhole = (): Promise<boolean> => (whole ??= (async () => {
+  const square = new Image();
+  square.src = SQUARE;
+  await square.decode();
+  const pen = penOf(8, 8);
+  pen.drawImage(square, 0, 0, 8, 8);
+  return pen.getImageData(0, 0, 1, 1).data[3] > 0;
+})());
 
 const inPixels = (length: string): number => (length.endsWith('px') ? parseFloat(length) : 0);
 
@@ -128,13 +139,18 @@ async function loaded(url: string, box: Box, scale: number): Promise<Loaded> {
   await image.decode();
   const { naturalWidth: width, naturalHeight: height } = image;
   if (!width || !height) throw new Error(`${url} has no size`);
-  if (/\.svg\b/i.test(url)) return { data: await figureOf(url), width, height, density: 1 };
-  const across = Math.min(width, Math.max(1, scale * Math.max(inPixels(box.width), (inPixels(box.height) * width) / height)));
+  const [fromWidth, fromHeight] = [inPixels(box.width), (inPixels(box.height) * width) / height];
+  if (/\.svg\b/i.test(url) && box.objectFit === 'fill' && Math.abs(fromWidth - fromHeight) > 1) return { data: await figureOf(url), width, height, density: 1 };
+  const vector = /^blob:|\.svg\b/i.test(url);
+  const across = Math.min(vector ? Infinity : width, Math.max(1, scale * Math.max(fromWidth, fromHeight)));
   const pen = penOf(across, (across * height) / width);
   const { width: resizeWidth, height: resizeHeight } = pen.canvas;
-  const small = await createImageBitmap(image, { resizeWidth, resizeHeight, resizeQuality: 'high' });
-  pen.drawImage(small, 0, 0);
-  small.close();
+  if (vector && await drawsWhole()) pen.drawImage(image, 0, 0, resizeWidth, resizeHeight);
+  else {
+    const small = await createImageBitmap(image, { resizeWidth, resizeHeight, resizeQuality: 'high' });
+    pen.drawImage(small, 0, 0);
+    small.close();
+  }
   return { data: await dataOf(await blobOf(pen.canvas, /\.jpe?g\b/i.test(url) ? 'image/jpeg' : 'image/png')), width, height, density: resizeWidth / width };
 }
 
@@ -198,7 +214,7 @@ async function released(url: string, use: (image: HTMLImageElement) => void): Pr
   const frame = document.createElement('iframe');
   host.hidden = true;
   host.attachShadow({ mode: 'open' }).append(frame);
-  document.body.append(host);
+  document.documentElement.append(host);
   try {
     const image = frame.contentDocument!.createElement('img');
     image.src = url;

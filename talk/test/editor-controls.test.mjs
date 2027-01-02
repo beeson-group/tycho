@@ -10,9 +10,10 @@ const PANES = [
   [null, ['Transition']],
   ['.reveal .theorem', ['Kind', 'Step of the color']],
   ['.reveal pre', ['Language', 'Paragraph Style', 'Step of the color']],
-  ['.reveal .shape.loose', ['Shape', 'Paragraph Style', 'Step of the color']],
-  ['.reveal .figure-box.pdf', []],
-  ['.reveal .figure-box.clip', []],
+  ['.reveal .shape.loose', ['Shape', 'Fill', 'Outline', 'Corners', 'Paragraph Style']],
+  ['.reveal svg.line', ['Line', 'Arrowheads', 'Weight']],
+  ['.reveal .figure-box.pdf', ['Shown in']],
+  ['.reveal .figure-box.clip', ['Shown in']],
   ['.reveal table.tabled', []],
   ['.reveal .surface', []],
 ];
@@ -98,12 +99,11 @@ for (const [name, font] of [['the font of the system', null], ['a wider font', '
 
 test('the pressed part of a segmented control is told apart from the others in both themes', async (t) => {
   const page = await open(t);
-  await select(page, '.reveal .shape.loose');
   for (const theme of ['light', 'dark']) {
     await page.evaluate(`document.documentElement.dataset.theme = '${theme}'`);
     await frames(page);
     const grounds = await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-seg button[aria-pressed="true"]')].map((b) => [b, b.parentElement].map(${GROUND}))`);
-    assert.ok(grounds.length >= 3, `only ${grounds.length} parts are pressed in the ${theme} theme`);
+    assert.equal(grounds.length, 1, `the parts that are pressed in the ${theme} theme`);
     for (const [pressed, others] of grounds) assert.ok(contrast(pressed, others) > 1.25, `${pressed} on ${others} in the ${theme} theme`);
   }
   assert.deepEqual(page.errors, []);
@@ -115,7 +115,7 @@ test('each choice of a dropdown is displayed in its row, and the other parts sta
     [null, 'Transition', ['None', 'Magic Move', 'Push ←', 'Push ↑', 'Fade']],
     ['.reveal .theorem', 'Kind', ['Lemma', 'Proposition', 'Theorem']],
     ['.reveal pre', 'Language', ['Automatic', 'Plain Text', 'Python']],
-    ['.reveal .shape.loose', 'Shape', ['Ellipse', 'Double Block Arrow', 'Rounded Rectangle']],
+    ['.reveal .shape.loose', 'Fill', ['None', 'Translucent', 'Tint']],
   ]) {
     if (selector) await select(page, selector);
     const before = await places(page, VALUE);

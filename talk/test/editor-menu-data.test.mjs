@@ -234,6 +234,16 @@ describe('the menu bar as data', () => {
     assert.deepEqual(page.errors, []);
   });
 
+  test('the host has the mode of the slide also when the slide changes after its command was reported', async (t) => {
+    const page = await hosted(t);
+    await agreed(page, 'load');
+    const { checked } = await entry(page, 'view.slideDark');
+    await page.evaluate(`(Beeson.theme.toggle(), true)`);
+    assert.equal((await entry(page, 'view.slideDark')).checked, !checked);
+    await agreed(page, 'the other mode of the slide');
+    assert.deepEqual(page.errors, []);
+  });
+
   test('a command of the host runs with its argument, and its failure is shown', async (t) => {
     const page = await hosted(t);
     const lemma = (await all(page)).find((e) => e.id === 'insert.theorem' && e.label === 'Lemma');

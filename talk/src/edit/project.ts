@@ -20,7 +20,7 @@ import { FigureWatcher, type Box } from './figures.ts';
 import { assertSafeProjectPath, deleteProjectFile, deleteProjectSubfolder, editablePath, listProjectTree, makeProjectFolder, normalizeRelPath, ProjectPathError, writeProjectFile, writtenFile } from './files.ts';
 import { MoveWatcher } from './moves.ts';
 import { followMoves, renameInProject } from './rename.ts';
-import { isWritten, ROLE_FOLDERS } from '../layout.mjs';
+import { isWritten, ROLE_FOLDERS, writtenRefusal } from '../layout.mjs';
 import { History, operationOf, type HistoryOptions } from './history.ts';
 import { Journal, type EditJournal } from './journal.ts';
 import { isEarlier, Lineage, merged, type Fork } from './lineage.ts';
@@ -1098,7 +1098,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     for (const name of named) {
       const rel = typeof name === 'string' ? normalizeRelPath(name) : null;
       if (rel === null) return error(400, 'invalid file path');
-      if (writtenFile(folder === true ? `${rel}/_` : rel)) return error(403, `${rel} is written by tycho.talk, and is not changed by hand`);
+      if (writtenFile(folder === true ? `${rel}/_` : rel)) return error(403, writtenRefusal(rel));
     }
     return oneAtATime(async () => {
       if (write) {

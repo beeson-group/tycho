@@ -107,7 +107,7 @@ export function install(app: App): void {
     told = null;
     soon();
   });
-  for (const type of ['focusin', 'focusout']) document.addEventListener(type, soon);
+  for (const type of ['focusin', 'focusout', 'beeson:theme']) document.addEventListener(type, soon);
   for (const event of ['report', 'history', 'command', 'session', 'sheet'] as const) app.listen(event, soon);
   app.onRefresh(ALL, soon);
   soon();

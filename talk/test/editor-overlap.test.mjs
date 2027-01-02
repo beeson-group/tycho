@@ -427,22 +427,18 @@ describe('empty captions and the report of a table', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the button of the well names the choice of the twin of a picture hidden by its mode (${platform})`, async (t) => {
+    test(`Replace Image… names the choice of the twin of a picture hidden by its mode (${platform})`, async (t) => {
       const page = await load(t, platform, STEPS, '&theme=light');
       const insert = page.evaluate(`window.BeesonEditor.exec('insert.image').then(() => true)`);
       await choose(page, [DARK_FILE]);
       await insert;
       await page.waitFor(`window.BeesonEditor.render().includes('figures/figure-dark-2.png')`, 30000);
       await frames(page);
-      const label = () => page.evaluate(`(() => { const b = document.querySelector('.beeson-edit-inspector .ed-well .ed-btn'); return b ? { text: b.textContent.trim(), title: b.title } : null; })()`);
-      assert.equal((await label())?.text, 'Replace…');
+      const label = () => page.evaluate(`window.BeesonEditor.state('media.replace').label`);
+      assert.equal(await label(), 'Replace Image…');
       await exec(page, 'figure.mode.dark');
       await frames(page);
-      const state = await page.evaluate(`window.BeesonEditor.state('media.replace')`);
-      assert.equal(state.label, 'Choose Image for Light Mode…');
-      const b = await label();
-      assert.equal(b?.text, 'Choose for Light Mode…', `the button reads ${js(b)}`);
-      assert.equal(b.title, state.label);
+      assert.equal(await label(), 'Choose Image for Light Mode…');
       assert.deepEqual(page.errors, []);
     });
 

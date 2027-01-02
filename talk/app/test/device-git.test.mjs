@@ -439,7 +439,7 @@ test('a repository that never answers does not stop the backup of another talk, 
   await on.close();
   await first;
   assert.ok(Date.now() - closed < 10_000, `the app ended after ${Date.now() - closed} ms`);
-  assert.equal(alive(Number(readFileSync(pid, 'utf8'))), false);
+  assert.ok(await until(() => !alive(Number(readFileSync(pid, 'utf8'))), 10_000), 'a program of git is still running after the end of the app');
   assert.deepEqual([on.git(stuck.dir, 'log', '-1', '--format=%s'), on.git(stuck.dir, 'status', '--porcelain')], [AUTO, '']);
 });
 

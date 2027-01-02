@@ -55,7 +55,7 @@ const idle = (fn: () => void): void => {
   else setTimeout(fn, 50);
 };
 
-export type State = { label: string; line: string; error?: boolean; message?: string; run: ((message: string) => Promise<void>) | null; opens?: boolean; typed: boolean };
+export type State = { label: string; line: string; error?: boolean; message?: string; run: ((message: string) => Promise<boolean | void>) | null; opens?: boolean; typed: boolean };
 
 export class ChangesBox {
   readonly el = make('div', 'changes');
@@ -97,14 +97,14 @@ export class ChangesBox {
 
   private async press(fail: (title: string, e: unknown) => void): Promise<void> {
     const { run, label, message, opens } = this.state;
-    if (run && opens) return run('');
+    if (run && opens) return void run('');
     if (!run || this.busy) return;
     this.busy = true;
     this.go.setAttribute('aria-busy', 'true');
     const typed = this.message.value;
     try {
-      await run(typed.trim() || (this.state.typed ? this.message.placeholder : ''));
-      if (this.message.value === typed && !(message && this.state.message)) this.message.value = '';
+      const unmerged = await run(typed.trim() || (this.state.typed ? this.message.placeholder : ''));
+      if (this.message.value === typed && !(message && unmerged)) this.message.value = '';
     } catch (e) {
       fail(label, e);
     } finally {

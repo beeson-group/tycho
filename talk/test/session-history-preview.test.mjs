@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { callIn, caretAtEnd, front, waitIn } from './helpers/apply.mjs';
 import { C, clean, converge, HISTORY_KEY, ONLINE, open, sessionUrl, show, talk, TALK, TEXT } from './helpers/client.mjs';
-import { drag, press, type, typeKeys } from './helpers/editor.mjs';
+import { drag, PICTURED, press, type, typeKeys } from './helpers/editor.mjs';
 import { CLOSE, closePoint, craft, crafted, FRAMED, FRAMES, HELD, LIST, MIN, named, nameNow, OLD, OPEN, openPane, openPoint, recordToasts, restoreAll, SHOWN, tapOn, versionsOf, VIEW } from './helpers/history.mjs';
 import { managed } from './helpers/managed.mjs';
 import { BUBBLE, HOLDER, select, session } from './helpers/presence.mjs';
@@ -359,9 +359,15 @@ test('a closed version leaves no document and no text behind, and a live edit is
   const { server, pages: [ann, ben] } = await start(t, ['Ann', 'Ben']);
   await nameNow(ann, 'First');
   await write(server, ann, TALK.replace('<p>Second slide</p>', '<p>Second slide changed</p>'), 'Second slide changed');
+  await ann.evaluate(`(() => { const make = DOMImplementation.prototype.createHTMLDocument; window.__made = 0; DOMImplementation.prototype.createHTMLDocument = function (...given) { window.__made++; return make.apply(this, given); }; })()`);
   const documents = async () => {
-    for (let i = 0; i < 3; i++) await ann.send('HeapProfiler.collectGarbage');
-    return (await ann.send('Memory.getDOMCounters')).documents;
+    for (;;) {
+      await ann.waitFor(PICTURED, 30_000);
+      const made = await ann.evaluate('window.__made');
+      for (let i = 0; i < 3; i++) await ann.send('HeapProfiler.collectGarbage');
+      const { documents: count } = await ann.send('Memory.getDOMCounters');
+      if (await ann.evaluate(`window.__made === ${made} && ${PICTURED}`)) return count;
+    }
   };
   await openPane(ann);
   await ann.waitFor(`${LIST}.includes('First')`);

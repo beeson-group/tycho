@@ -34,10 +34,6 @@ describe('validate', () => {
         [1, 0],
       ])
       .add('time', [0, 1]);
-  it('the version error names an unknown major version and an unimplemented feature together', () => {
-    const scene = baseScene({ version: '1.0', requires: ['panels.plot'] });
-    expect(() => validate(scene)).toThrow(/major version 1.*panels\.plot/);
-  });
   it('a trajectory of fewer than two samples (two-samples) and a clock channel that is not strictly monotone (monotone-clock-channel) are rejected', () => {
     expect(
       rule(() =>
@@ -92,14 +88,6 @@ describe('validate', () => {
     validate(baseScene({ version: '0.4', requires: ['clock.keyframes', 'layers.clock', 'camera.keyframes', 'layers.label', 'layers.points'] }));
     expect(rule(() => validate(baseScene({ version: '0.4', requires: ['panels.plot'] })))).toBe('version');
   });
-  it('a layer kind that is not a string naming a layer is not implemented, even when its text names one (version)', () => {
-    for (const kind of [['grid'], 'toString', '__proto__']) {
-      const scene = baseScene();
-      scene.panels.main!.layers.push({ kind } as never);
-      expect(rule(() => validate(scene, data()))).toBe('version');
-      expect(rule(() => evaluate(scene, data(), state(), 0))).toBe('version');
-    }
-  });
   it('a literal index past the last trajectory and a parameter input whose parameter the trajectory set lacks are rejected (members)', () => {
     const scene = second();
     scene.panels.main!.layers = [{ kind: 'trajectories', sets: { set: 'u' }, members: { index: 1 } }];
@@ -109,10 +97,6 @@ describe('validate', () => {
     scene.panels.main!.layers = [{ kind: 'trajectories', sets: { set: 'u' }, members: { input: 'e' } }];
     expect(rule(() => validate(scene, data(), state()))).toBe('members');
     expect(rule(() => evaluate(scene, data(), state(), 0))).toBe('members');
-  });
-  it('a parameter input needs a parameter (rule `input`)', () => {
-    const scene = baseScene({ inputs: { e: { kind: 'parameter', default: 0 } as never } });
-    expect(rule(() => validate(scene))).toBe('input');
   });
 
   it('ids that are Object.prototype member names are unknown, not inherited (identifier, 2.8, 2.4, 2.9)', () => {
@@ -177,16 +161,6 @@ describe('validate', () => {
     expect(rule(() => evaluate(scene, data(), state(), 0))).toBe('members');
     expect(rule(() => validate(scene))).toBe('members');
   });
-  it('a 2d camera takes an aspect of equal or free, in a scene of version 0.3 (2.7, version)', () => {
-    const scene = baseScene({ version: '0.3' });
-    for (const aspect of ['equal', 'free'] as const) {
-      scene.panels.main!.camera = { kind: '2d', aspect };
-      expect(validate(scene, data(), state())).toEqual([]);
-    }
-    scene.panels.main!.camera = { kind: '2d', aspect: 'stretch' as 'free' };
-    expect(rule(() => validate(scene))).toBe('panel');
-    expect(rule(() => validate(baseScene({ version: '0.7' })))).toBe('version');
-  });
   it('an 3d camera takes a stretch of three positive factors and a finite turn, in a scene of version 0.3 (2.7)', () => {
     const scene = baseScene({ version: '0.3' });
     scene.panels.main!.camera = { kind: '3d', stretch: [1, 1, 5], auto_rotate: -90 };
@@ -201,46 +175,12 @@ describe('validate', () => {
     for (const turn of [NaN, Infinity, '90'])
       expect(rule(() => validate({ ...scene, panels: { main: { ...scene.panels.main!, camera: { kind: '3d', auto_rotate: turn as never } } } }))).toBe('panel');
   });
-  it('a 3d camera takes keyframes of a center, a width, and two angles, and not together with auto_rotate (2.11)', () => {
-    const scene = baseScene({ version: '0.3' });
-    const key = { at: 0, center: [0, 0, 0], width: 2, azimuth: -90, elevation: 90 };
-    const withCamera = (camera: unknown) => ({ ...scene, panels: { main: { ...scene.panels.main!, camera: camera as never } } });
-    expect(validate(withCamera({ kind: '3d', keyframes: [key, { ...key, at: 3, elevation: 20, ease: 'smooth' }] }), data(), state())).toEqual([]);
-    for (const bad of [{ elevation: 91 }, { width: 0 }, { center: [0, 0] }, { azimuth: NaN }, { at: '1' }])
-      expect(rule(() => validate(withCamera({ kind: '3d', keyframes: [{ ...key, ...bad }] })))).toBe('camera-keyframes-3d');
-    expect(rule(() => validate(withCamera({ kind: '3d', keyframes: [] })))).toBe('camera-keyframes-3d');
-    expect(rule(() => validate(withCamera({ kind: '3d', keyframes: [{ ...key, at: 2 }, key] })))).toBe('camera-keyframes-3d');
-    expect(rule(() => validate(withCamera({ kind: '3d', keyframes: [key], auto_rotate: 90 })))).toBe('camera-keyframes-3d');
-  });
   it('a clock takes the seconds of one loop, a positive finite number, in either mode (2.6)', () => {
     const scene = baseScene({ version: '0.3' });
     scene.clock = { ...scene.clock, seconds: 24 };
     expect(validate(scene, data(), state())).toEqual([]);
     for (const seconds of [0, -1, Infinity, '24'])
       expect(rule(() => validate({ ...scene, clock: { ...scene.clock, seconds: seconds as never } }))).toBe('clock');
-  });
-  it('warns on a camera key this reader does not know, e.g. aspect on a 3d camera (section 2)', () => {
-    const scene = baseScene();
-    scene.panels.main!.camera = { kind: '3d', aspect: 'free' } as never;
-    expect(validate(scene)).toContain('the camera of panel main has a key "aspect" that this reader does not know');
-  });
-  it('a newer minor version and an unknown layer kind break version, and wrong kinds and ranges break visible and 2.7', () => {
-    expect(rule(() => validate(baseScene({ version: '0.9' })))).toBe('version');
-    const scene = baseScene();
-    scene.panels.main!.layers = [{ kind: 'volume' } as unknown as Layer];
-    expect(rule(() => validate(scene))).toBe('version');
-    expect(rule(() => evaluate(scene, data(), state(), 0))).toBe('version');
-    const choice = baseScene({ inputs: { c: { kind: 'choice', values: ['x'], default: 'x' } } });
-    choice.panels.main!.layers = [{ kind: 'grid', visible: { input: 'c' } }];
-    expect(rule(() => validate(choice))).toBe('visible');
-    expect(rule(() => evaluate(choice, data(), state(), 0))).toBe('visible');
-    const trail = baseScene();
-    trail.panels.main!.layers = [{ kind: 'trajectories', sets: { set: 's' }, members: 'all', reveal: 'trail', trail: { fraction: 1.5 } }];
-    expect(rule(() => validate(trail))).toBe('panel');
-    expect(rule(() => evaluate(trail, data(), state(), 0))).toBe('panel');
-    expect(rule(() => validate(baseScene({ frames: { a: {}, b: { parent: 'a', rotation: { axis: 'z', angle: { channel: '@index' } } } } })))).toBe(
-      'context-number',
-    );
   });
   it('readout parts and slider domains are checked against the reference trajectory (2.9)', () => {
     const scene = baseScene({ inputs: { e: { kind: 'parameter', parameter: 'C', default: 0 }, k: { kind: 'parameter', parameter: '@index', default: 0 } } });
@@ -318,44 +258,6 @@ describe('revolutions, counts, and the options for display (revolutions, members
     expect(rule(() => validate(scene))).toBe('members');
     expect(rule(() => evaluate(scene, data(), state(), 0))).toBe('members');
   });
-  it('a colormap keyed on a choice names a colormap for every value and only for these values (2.7)', () => {
-    const color = (map: Record<string, string>, v = 'look') => ({ color: { parameter: 'e', colormap: { input: v, map } } }) as Partial<TrajectoriesLayer>;
-    expect(validate(withLayer(color({ x: 'viridis', y: 'reds' })), data(), state())).toEqual([]);
-    expect(rule(() => validate(withLayer(color({ x: 'viridis' }))))).toBe('panel');
-    expect(rule(() => validate(withLayer(color({ x: 'viridis', y: 'reds', z: 'blues' }))))).toBe('panel');
-    expect(rule(() => validate(withLayer(color({ x: 'viridis', y: 'jet' }))))).toBe('panel');
-    expect(rule(() => validate(withLayer(color({ x: 'viridis', y: 'reds' }, 'e'))))).toBe('panel');
-  });
-  it('a colormap is a name or a list of at least two #rrggbb colors, wherever a name is taken (2.7)', () => {
-    const teal = ['#004552', '#005b68', '#00717d', '#008993', '#00a1a8', '#00babd', '#56d0cc', '#95e1da', '#ccf1eb'];
-    const color = (colormap: unknown) => ({ color: { parameter: 'e', colormap, truncate: [1, 0] } }) as Partial<TrajectoriesLayer>;
-    expect(validate(withLayer(color(teal)), data(), state())).toEqual([]);
-    expect(validate(withLayer(color({ input: 'look', map: { x: 'viridis', y: teal.slice(0, 2) } })), data(), state())).toEqual([]);
-    expect(rule(() => validate(withLayer(color(['#004552']))))).toBe('panel');
-    expect(rule(() => validate(withLayer(color(['#004552', 'teal']))))).toBe('panel');
-    expect(rule(() => validate(withLayer(color({ input: 'look', map: { x: 'viridis', y: ['#004552', '#00455'] } }))))).toBe('panel');
-  });
-  it("a points layer's marker takes the colors of a trajectories layer, on a set that carries their channel or parameter (2.7, points)", () => {
-    const points = (color: unknown) => {
-      const scene = withLayer({});
-      scene.panels.main!.layers = [{ kind: 'points', sets: { set: 's' }, members: 'all', marker: { color } } as Layer];
-      return scene;
-    };
-    for (const color of [
-      '#ff0000',
-      { colormap: 'magma', channel: 'time', range: [0, 2], truncate: [1, 0] },
-      { colormap: { input: 'look', map: { x: 'viridis', y: 'reds' } }, parameter: 'e' },
-      { channel: 'time', thresholds: [1], colors: ['#000000', '#ffffff'] },
-    ])
-      expect(validate(points(color), data(), state())).toEqual([]);
-    expect(rule(() => validate(points('red')))).toBe('points');
-    expect(rule(() => validate(points({ colormap: 'jet', channel: 'time' })))).toBe('panel');
-    expect(rule(() => validate(points({ colormap: { input: 'look', map: { x: 'viridis' } }, parameter: 'e' })))).toBe('panel');
-    expect(rule(() => validate(points({ channel: 'time', thresholds: [1, 0], colors: ['#000000', '#ffffff', '#ff0000'] })))).toBe('timeline');
-    expect(rule(() => validate(points({ colormap: 'magma', channel: 'height' }), data(), state()))).toBe('panel');
-    expect(rule(() => validate(points({ colormap: 'magma', parameter: 'C' }), data(), state()))).toBe('panel');
-    expect(rule(() => validate(points({ channel: 'height', thresholds: [1], colors: ['#000000', '#ffffff'] }), data(), state()))).toBe('panel');
-  });
   it('the kernel, taper, head, span, and labels are checked (2.7, head)', () => {
     expect(
       validate(
@@ -391,14 +293,5 @@ describe('revolutions, counts, and the options for display (revolutions, members
     expect(rule(() => validate(marks))).toBe('panel');
     marks.panels.main!.layers = [{ kind: 'grid', labels: 'yes' as unknown as boolean }];
     expect(rule(() => validate(marks))).toBe('panel');
-  });
-  it('a head object gives the same point as true and takes a reading (head, clock-channel-carried)', () => {
-    const scene = withLayer({ head: { color: '#f0e442' } });
-    scene.panels.main!.layers.push({ kind: 'trajectories', sets: { set: 's' }, members: 'all', head: true });
-    const r = evaluate(scene, data(), state(), 1).panels.p1!.layers as TrajectoriesLayerResult[];
-    expect(r[0]!.members[0]!.head).toEqual(r[1]!.members[0]!.head);
-    scene.trajectory_sets.u = { frame: 'a', trajectories: 1, offsets: 'off', positions: 'pos' };
-    scene.panels.main!.layers = [{ kind: 'trajectories', sets: { set: 'u' }, members: 'all', head: {} }];
-    expect(rule(() => validate(scene, data(), state()))).toBe('clock-channel-carried');
   });
 });

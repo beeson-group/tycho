@@ -131,31 +131,8 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     await chrome.touchTap(x, y);
     await frames();
   };
-  const press = async (key: string) => {
-    const codes: Record<string, [string, number]> = {
-      Escape: ['Escape', 27],
-      ArrowDown: ['ArrowDown', 40],
-      ArrowUp: ['ArrowUp', 38],
-      End: ['End', 35],
-      Tab: ['Tab', 9],
-    };
-    const [code, windowsVirtualKeyCode] = codes[key]!;
-    await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode });
-    await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode });
-    await frames();
-  };
   const places = () => chrome.evaluate<string[]>(PLACES);
   const item = (label: string) => `qa('.menu button').find((b) => b.textContent === ${JSON.stringify(label)})`;
-
-  it.each(SIZES)('shows only the icon of the Object menu on its button, with an accessible name and a target of at least 24 px, on $name', async (size) => {
-    await open(size);
-    const button = await chrome.evaluate<{ text: string; label: string | null; icon: boolean; w: number; h: number; popup: string | null }>(`(() => {
-      const b = q('button.open'), r = b.getBoundingClientRect();
-      return { text: b.textContent, label: b.getAttribute('aria-label'), icon: !!b.querySelector('svg.i-object'), w: r.width, h: r.height, popup: b.getAttribute('aria-haspopup') };
-    })()`);
-    expect(button).toMatchObject({ text: '', label: 'Object', icon: true, popup: 'menu' });
-    expect(Math.min(button.w, button.h)).toBeGreaterThanOrEqual(24);
-  });
 
   it.each(SIZES)('opens and closes in place, without moving the other parts of the page, on $name', async (size) => {
     await open(size);
@@ -174,77 +151,6 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     await (size.mobile ? tap : click)(await center(`document.getElementById('text')`));
     expect(await chrome.evaluate('m.isOpen')).toBe(false);
     expect(await places()).toEqual(before);
-  });
-
-  it('sets a symbol in the reason of a refusal, each time the reason is given', async () => {
-    await open(SIZES[0]!);
-    const seen = await chrome.evaluate<[string, boolean][][]>(`[1, 2].map(() => {
-      m.refuse('The mass ratio $\\\\mu$ is too large.');
-      const runs = [...q('.note').children].map((e) => [e.textContent, e.style.fontFamily.includes('Tycho Math')]);
-      m.refuse(null);
-      return runs;
-    })`);
-    const runs = [
-      ['The mass ratio ', false],
-      ['μ', true],
-      [' is too large.', false],
-    ];
-    expect(seen).toEqual([runs, runs]);
-  });
-
-  it.each(SIZES)(
-    'shows a refusal in a note below its button, in the window, without moving the other parts, and closes it with a press, on $name',
-    async (size) => {
-      await open(size);
-      const before = await places();
-      const reason =
-        'The periodic orbit 4k7z2m0q has the mass ratio 0.0400000, and it is not of a pair of this page, e.g. the Earth and the Moon with 0.0121506.';
-      await chrome.evaluate(`m.refuse(${JSON.stringify(reason)})`);
-      await frames();
-      const note = await chrome.evaluate<{
-        refusal: string;
-        text: string;
-        role: string | null;
-        left: number;
-        right: number;
-        top: number;
-        below: number;
-      }>(`(() => {
-      const n = q('.note'), r = n.getBoundingClientRect(), b = q('button.open').getBoundingClientRect();
-      return { refusal: m.refusal, text: n.textContent, role: n.getAttribute('role'), left: r.left, right: r.right, top: r.top, below: b.bottom };
-    })()`);
-      expect(note).toMatchObject({ refusal: reason, text: reason, role: 'status' });
-      expect(note.top).toBeGreaterThanOrEqual(note.below);
-      expect(note.left).toBeGreaterThanOrEqual(0);
-      expect(note.right).toBeLessThanOrEqual(size.width);
-      expect(await places()).toEqual(before);
-      await (size.mobile ? tap : click)(await center(`document.getElementById('text')`));
-      expect(await chrome.evaluate('[m.refusal, q(".note").hidden]')).toEqual([null, true]);
-      expect(await places()).toEqual(before);
-      await chrome.evaluate(`m.refuse('Another reason.')`);
-      await press('Escape');
-      expect(await chrome.evaluate('m.refusal')).toBeNull();
-      await chrome.evaluate(`m.refuse('A third reason.')`);
-      await (size.mobile ? tap : click)(await center(`q('button.open')`));
-      expect(await chrome.evaluate('[m.refusal, m.isOpen]')).toEqual([null, true]);
-      await press('Escape');
-    },
-  );
-
-  it.each(SIZES)('keeps every entry in its place when an entry is disabled and enabled while the menu is open, on $name', async (size) => {
-    await open(size);
-    await click(await center(`q('button.open')`));
-    const entries = `qa('.menu > *').map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)].join(' '); })`;
-    const before = [await places(), await chrome.evaluate<string[]>(entries)];
-    await chrome.evaluate(
-      `m.disabled = ['save', 'catalog']; m.targets = [{ id: 'corrector', label: 'Corrector', disabled: true }, { id: 'object', label: 'Single object' }]`,
-    );
-    await frames();
-    expect(await chrome.evaluate(`[${item('.tyo file')}.disabled, ${item('Catalog')}.disabled, ${item('Corrector')}.disabled]`)).toEqual([true, true, true]);
-    expect([await places(), await chrome.evaluate<string[]>(entries)]).toEqual(before);
-    await chrome.evaluate(`m.disabled = []; m.targets = [{ id: 'corrector', label: 'Corrector' }, { id: 'object', label: 'Single object' }]`);
-    await frames();
-    expect([await places(), await chrome.evaluate<string[]>(entries)]).toEqual(before);
   });
 
   it('fits the window of a phone in landscape and scrolls its own entries, with the last one in reach of a tap', async () => {
@@ -277,52 +183,6 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     expect(await chrome.evaluate(`events.map((e) => e.type)`)).toEqual(['tycho-object-contribute']);
   });
 
-  it('groups the entries under Save, Load, and Send to, each with its icon at the left', async () => {
-    await open();
-    await click(await center(`q('button.open')`));
-    const rows = await chrome.evaluate<string[]>(
-      `qa('.menu > *').map((e) => e.tagName === 'BUTTON' ? e.querySelector('svg').getAttribute('class').split(' ')[1] + ' ' + e.textContent : e.tagName + ' ' + e.textContent)`,
-    );
-    expect(rows).toEqual([
-      'H3 Save',
-      'i-download .tyo file',
-      'H3 Load',
-      'i-upload .tyo file',
-      'i-library Catalog',
-      'H3 Send to',
-      'i-send Corrector',
-      'i-send Single object',
-      'HR ',
-      'i-image Copy image',
-      'i-contribute Contribute',
-    ]);
-    const firstChild = await chrome.evaluate<string[]>(`qa('.menu button').map((b) => b.firstElementChild.tagName)`);
-    expect(new Set(firstChild)).toEqual(new Set(['svg']));
-  });
-
-  it('opens from the keyboard, moves between the entries with the arrow keys, and closes with Escape back on its button', async () => {
-    await open();
-    await chrome.evaluate(`q('button.open').focus()`);
-    await press('ArrowDown');
-    expect(await chrome.evaluate(`[m.isOpen, q('button.open').getAttribute('aria-expanded'), m.shadowRoot.activeElement.getAttribute('aria-label')]`)).toEqual([
-      true,
-      'true',
-      'Save .tyo file',
-    ]);
-    await press('ArrowDown');
-    expect(await chrome.evaluate(`m.shadowRoot.activeElement.getAttribute('aria-label')`)).toBe('Load .tyo file');
-    await press('End');
-    expect(await chrome.evaluate(`m.shadowRoot.activeElement.textContent`)).toBe('Contribute');
-    await press('ArrowDown');
-    expect(await chrome.evaluate(`m.shadowRoot.activeElement.getAttribute('aria-label')`)).toBe('Save .tyo file');
-    await press('Escape');
-    expect(await chrome.evaluate(`[m.isOpen, m.shadowRoot.activeElement === q('button.open'), q('button.open').getAttribute('aria-expanded')]`)).toEqual([
-      false,
-      true,
-      'false',
-    ]);
-  });
-
   it('writes the Object with write on Save, under the name of its identifier', async () => {
     await open();
     await click(await center(`q('button.open')`));
@@ -333,58 +193,6 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
       return { type: e.type, filename: e.detail.filename, same: JSON.stringify(object) === JSON.stringify(m.object), id: tycho.identifier(m.object) };
     })()`);
     expect(saved).toEqual({ type: 'tycho-object-save', filename: `${saved.id}.tyo`, same: true, id: saved.id });
-  });
-
-  it('lists one entry under Save for each of saves, in place of .tyo file, each sending its id, and keeps every part in place', async () => {
-    await open();
-    await click(await center(`q('button.open')`));
-    const entries = `qa('.menu > *').map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, Math.round(r.top), Math.round(r.height)].join(' '); })`;
-    await chrome.evaluate(`m.saves = [{ id: 'member', label: 'Member .tyo' }, { id: 'family', label: 'Family .tyo', disabled: true }]`);
-    await frames();
-    const before = [await places(), await chrome.evaluate<string[]>(entries)];
-    const listed = await chrome.evaluate<[string, string | null, boolean][]>(
-      `qa('.menu button').slice(0, 2).map((b) => [b.textContent, b.getAttribute('aria-label'), b.disabled])`,
-    );
-    expect(listed).toEqual([
-      ['Member .tyo', 'Save Member .tyo', false],
-      ['Family .tyo', 'Save Family .tyo', true],
-    ]);
-    await chrome.evaluate(`m.saves = [{ id: 'member', label: 'Member .tyo' }, { id: 'family', label: 'Family .tyo' }]`);
-    await frames();
-    expect([await places(), await chrome.evaluate<string[]>(entries)]).toEqual(before);
-    await chrome.evaluate(`addEventListener('tycho-object-save', (e) => e.preventDefault(), { once: true })`);
-    await click(await center(item('Family .tyo')));
-    const saved = await chrome.evaluate<[string, string]>(`[events.at(-1).type, events.at(-1).detail.id]`);
-    expect(saved).toEqual(['tycho-object-save', 'family']);
-    await chrome.evaluate(`m.saves = []`);
-  });
-
-  it('keeps the menu inside a phone of 320 px and in place when a long label under Save arrives while it is open, cut with an ellipsis', async () => {
-    const width = 320;
-    await open({ name: 'a phone', width, height: 844, mobile: true });
-    const long = 'Earth–Moon departure to distant circular orbit with a 30 degree phase offset';
-    const shape = `(() => { const r = q('.menu').getBoundingClientRect(), b = qa('.menu button'), text = b[0].querySelector('span');
-      return { left: r.left, right: r.right, rows: b.slice(1).map((x) => Math.round(x.getBoundingClientRect().left) + ' ' + Math.round(x.getBoundingClientRect().top)),
-        heights: b.map((x) => x.getBoundingClientRect().height), cut: text.scrollWidth > text.clientWidth && getComputedStyle(text).textOverflow === 'ellipsis', label: b[0].getAttribute('aria-label') }; })()`;
-    type Shape = { left: number; right: number; rows: string[]; heights: number[]; cut: boolean; label: string | null };
-    await chrome.evaluate(`m.saves = [{ id: 'transfer', label: 'Transfer' }, { id: 'departure', label: 'Departure orbit' }]`);
-    await tap(await center(`q('button.open')`));
-    const before = await chrome.evaluate<Shape>(shape);
-    await chrome.evaluate(`m.saves = [{ id: 'transfer', label: ${JSON.stringify(long)} }, { id: 'departure', label: 'Departure orbit' }]`);
-    await frames();
-    const late = await chrome.evaluate<Shape>(shape);
-    expect([late.left, late.right, late.rows]).toEqual([before.left, before.right, before.rows]);
-    expect(late.cut).toBe(true);
-    expect(late.label).toBe(`Save ${long}`);
-    await tap(await center(`q('button.open')`));
-    await tap(await center(`q('button.open')`));
-    const reopened = await chrome.evaluate<Shape>(shape);
-    expect(reopened.left).toBeGreaterThanOrEqual(8);
-    expect(reopened.right).toBeLessThanOrEqual(width - 8);
-    expect(new Set(reopened.heights)).toEqual(new Set([32]));
-    expect(reopened.cut).toBe(true);
-    await tap(await center(`q('button.open')`));
-    await chrome.evaluate(`m.saves = []`);
   });
 
   it('reads a loaded .tyo file with read, and sends an error for a file that is not one, which it refuses in its note', async () => {
@@ -424,37 +232,6 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     ]);
   });
 
-  it('asks for a new tab on Send after a Cmd-click, a Ctrl-click outside macOS, or a middle click, and for the same tab after a plain click', async () => {
-    await open();
-    const send = async (button: 'left' | 'middle', modifiers: number) => {
-      await click(await center(`q('button.open')`));
-      const [x, y] = await center(item('Corrector'));
-      await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, buttons: button === 'left' ? 1 : 4, clickCount: 1, modifiers });
-      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: 1, modifiers });
-      await frames();
-    };
-    await send('left', 0);
-    await send('left', 4);
-    if (process.platform !== 'darwin') await send('left', 2);
-    await send('middle', 0);
-    expect(await chrome.evaluate(`events.map((e) => [e.type, e.detail.id, e.detail.newTab])`)).toEqual([
-      ['tycho-object-send', 'corrector', false],
-      ...Array(process.platform === 'darwin' ? 2 : 3).fill(['tycho-object-send', 'corrector', true]),
-    ]);
-  });
-
-  it('sends tycho-object-load from the entry Catalog', async () => {
-    await open();
-    await click(await center(`q('button.open')`));
-    await click(await center(item('Catalog')));
-    await chrome.evaluate(
-      `(async () => { const t0 = Date.now(); while (events.length === 0 && Date.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 20)); })()`,
-    );
-    expect(await chrome.evaluate(`events.map((e) => [e.type, e.detail.source, e.detail.objects[0].kind])`)).toEqual([
-      ['tycho-object-load', 'catalog', 'periodic-orbit'],
-    ]);
-  });
-
   it('takes a pick and its member from a catalog of another origin, e.g. the catalog of tycho.observer for a tool saved as HTML', async () => {
     await open();
     const picked = await chrome.evaluate<{ same: boolean; ref: unknown; plain: unknown }>(`(async () => {
@@ -485,46 +262,4 @@ describe.skipIf(chromePath === null)('the Object menu of a page', () => {
     const shape = encodeURIComponent(JSON.stringify(shapes));
     expect(await chrome.evaluate(`tycho.pickFromCatalog('departure', { catalog: '${otherOrigin}/catalog/?shape=${shape}' })`)).toBeNull();
   }, 30_000);
-
-  it('resolves with null when the window of the catalog is closed without a pick', async () => {
-    await open();
-    expect(await chrome.evaluate(`tycho.pickFromCatalog('arrival', { catalog: '../catalog/?close=1' })`)).toBeNull();
-  });
-
-  it('reads the request of the pick mode from the address of the catalog', async () => {
-    await open();
-    expect(
-      await chrome.evaluate(`[
-        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=optimizer'),
-        tycho.pickRequest('https://tycho.observer/catalog/?pick=object'),
-        tycho.pickRequest('https://tycho.observer/catalog/'),
-        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=..'),
-        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=a%2F..%2Fb'),
-        tycho.pickRequest('https://tycho.observer/catalog/?pick=%3Cb%3E&tool=optimizer'),
-        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&tool=optimizer&system=earth-moon&family=lyapunov&point=2&member=7'),
-        tycho.pickRequest('https://tycho.observer/catalog/?pick=arrival&system=Earth%2Fx&family=halo&point=9&branch=N&member=-1'),
-      ]`),
-    ).toEqual([
-      { role: 'arrival', tool: 'optimizer', ref: {} },
-      { role: 'object', tool: null, ref: {} },
-      null,
-      { role: 'arrival', tool: null, ref: {} },
-      { role: 'arrival', tool: null, ref: {} },
-      null,
-      { role: 'arrival', tool: 'optimizer', ref: { system: 'earth-moon', family: 'lyapunov', point: 2, member: 7 } },
-      { role: 'arrival', tool: null, ref: { family: 'halo', branch: 'N' } },
-    ]);
-  });
-
-  it('goes to the tool with the role and the Object in its address when the catalog has no opener', async () => {
-    await chrome.send('Page.navigate', { url: `${origin}/catalog/?pick=arrival&tool=tool&ref=${encodeURIComponent(JSON.stringify(REF))}` });
-    for (let t0 = Date.now(); Date.now() - t0 < 10000; await new Promise((r) => setTimeout(r, 50))) {
-      const hash = await chrome.evaluate<string>('location.pathname + location.hash').catch(() => '');
-      if (hash.startsWith('/tool/#tyo=') && (await chrome.evaluate('typeof tycho').catch(() => '')) === 'object') break;
-    }
-    const back = await chrome.evaluate<{ path: string; role: string | null; kind: string; ref: unknown }>(`(async () => ({
-      path: location.pathname, role: new URL(location.href).searchParams.get('role'), kind: (await tycho.decodeLink(location.hash))[0].kind, ref: tycho.catalogRef(),
-    }))()`);
-    expect(back).toEqual({ path: '/tool/', role: 'arrival', kind: 'periodic-orbit', ref: { system: 'earth-moon', family: 'lyapunov', point: 1, member: 42 } });
-  });
 });

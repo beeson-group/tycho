@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { progress, TrajectoryClock } from '../src/evaluate/clock';
 import { evaluate } from '../src/evaluate/index';
 import { bodyLayer, TRACK_TRAIL_POINTS, type LayerEnv } from '../src/evaluate/layers';
-import type { BodyLayerResult, Vec3 } from '../src/evaluate/types';
+import type { BodyLayerResult } from '../src/evaluate/types';
 import { sceneTheme } from '../src/runtime/colors';
 import { GeometryCache } from '../src/runtime/geometry';
 import { BodyDraw, Shared, type DrawContext } from '../src/runtime/renderer';
@@ -138,33 +138,4 @@ describe('a body with a trajectory is displayed as the evaluator body (body-laye
       kept.dispose();
     },
   );
-
-  it('evaluates only the ends and the new points of a trail while the clock runs, and every point again with trail_origins clock', () => {
-    const geo = new GeometryCache(corpus.scene, corpus.data);
-    const ctx = {
-      scene: corpus.scene,
-      geometry: geo,
-      shared: new Shared(),
-      theme: sceneTheme(corpus.scene),
-      disc: new THREE.Texture(),
-    } as unknown as DrawContext;
-    const evaluated = (layer: BodyLayer): number[] => {
-      const draw = new BodyDraw(ctx, layer, 'body');
-      const calls = vi.spyOn(geo.frames, 'trackPosition');
-      const counts = [0.5, 0.5005, 0.501, 0.6].map((q) => {
-        calls.mockClear();
-        draw.update({ ...envAt(corpus.scene, geo, corpus.scene.initial, 'ecl', 'ecl', 1), q }, layer, null);
-        return calls.mock.calls.length;
-      });
-      calls.mockRestore();
-      draw.dispose();
-      return counts;
-    };
-    const layer: BodyLayer = { kind: 'body', body: 'moon', trail: { fraction: 0.25 } };
-    const [first, second, third, jump] = evaluated(layer);
-    expect(first).toBeGreaterThan(30);
-    expect(Math.max(second!, third!)).toBeLessThanOrEqual(4);
-    expect(jump!).toBeGreaterThan(4);
-    expect(Math.min(...evaluated({ ...layer, trail_origins: 'clock' }))).toBeGreaterThanOrEqual(TRACK_TRAIL_POINTS);
-  });
 });

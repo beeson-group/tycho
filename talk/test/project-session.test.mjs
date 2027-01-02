@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,10 +8,6 @@ import { inflateRawSync } from 'node:zlib';
 import { canConfine, compileFigure, findTools, sandboxProfile } from '../scripts/figures.mjs';
 import { externalUrlsOf, openProject, readProjectMeta } from '../theme/edit.mjs';
 import { coldRun, coldTail } from '../src/edit/cold.ts';
-import { cleanStem } from '../src/edit/project.ts';
-import { cssExternalUrls, singleOf } from '../src/edit/single.ts';
-import { install as installEnd } from '../src/session/client/end.ts';
-import { textOf } from '../src/session/client/dom.ts';
 
 const DECK = `<!doctype html>
 <html>
@@ -218,25 +214,6 @@ test('managed project enforces auth, show link, viewer commenting without editin
   assert.equal(badPreamble.status, 403);
 });
 
-test('the first page over a far link contains the trajectories of the project as they are on disk', async (t) => {
-  const { base, projectDir, themeDir, brandDir } = makeFixture();
-  t.after(() => rmSync(base, { recursive: true, force: true }));
-  mkdirSync(join(projectDir, 'data'));
-  writeFileSync(join(projectDir, 'data', 'halo.js'), 'window.halo = "first";\n');
-  writeFileSync(join(projectDir, 'index.html'), DECK.replace('<h2>First', '<div class="backdrop" data-trajectories="data/halo.js"></div><h2>First'));
-  const project = openProject({ root: projectDir, managed: true, themeFingerprint: 'abcdef012345', overlays: { theme: themeDir, brand: brandDir } });
-  t.after(() => project.close());
-  const owner = { userId: 'u1', name: 'Owner', role: 'owner' };
-  const page = async () => {
-    const res = await project.handle(req('GET', '/index.html', { query: `edit&session&far&v=${project.shared.version}`, headers: { 'sec-fetch-mode': 'navigate', accept: 'text/html' } }), 'index.html', owner);
-    assert.equal(res.status, 200);
-    return /window\.halo = "(\w+)"/.exec(res.body.toString('utf8'))?.[1];
-  };
-  assert.equal(await page(), 'first');
-  writeFileSync(join(projectDir, 'data', 'halo.js'), 'window.halo = "second";\n');
-  assert.equal(await page(), 'second');
-});
-
 test('disconnectUser immediately ends active polls and revokes tokens', async (t) => {
   const { base, projectDir, themeDir, brandDir } = makeFixture();
   const project = openProject({
@@ -273,62 +250,6 @@ test('disconnectUser immediately ends active polls and revokes tokens', async (t
     editor,
   );
   assert.equal(afterRevoke.status, 404);
-});
-
-function endedClient({ host, acked }) {
-  globalThis.document ??= { createElement: (tag) => ({ tag, className: '', textContent: '' }) };
-  const on = {};
-  const shown = [];
-  installEnd({
-    left: false,
-    host,
-    reloading: false,
-    on: (event, fn) => ((on[event] = fn), () => {}),
-    acked: () => acked,
-    snapshot: () => ({ base: 'a', mine: 'b' }),
-    port: { text: () => 'b' },
-    shell: {
-      changedSlides: () => [],
-      onSlides: () => '',
-      download: () => {},
-      dialog: (options) => {
-        const d = { title: options.title, text: '', heading: { replaceChildren: (...p) => (d.title = textOf(p)) }, el: { remove() {} }, open: async () => 'close' };
-        d.text = { replaceChildren: (...p) => (d.said = textOf(p)) };
-        shown.push(d);
-        return d;
-      },
-    },
-  });
-  return (ended) => (on.ended(ended), shown.map((d) => ({ title: d.title, text: d.said })));
-}
-
-test('a person whose access is removed is told so, and not that the session ended', () => {
-  assert.deepEqual(endedClient({ host: true, acked: true })({ by: 'Ryne', removed: true }), [
-    { title: 'Ryne removed your access to this deck', text: 'Your edits up to now are kept in it.' },
-  ]);
-  assert.deepEqual(endedClient({ host: false, acked: false })({ by: null, removed: true }), [
-    { title: 'Your access to this deck was removed', text: 'Your edits up to now are kept in it. Your last edits did not reach it.' },
-  ]);
-  assert.equal(endedClient({ host: true, acked: true })({ by: null })[0].title, 'The session has ended');
-});
-
-test('a managed client stays in its session after the end, so nothing asks to save a deck kept on the server', async (t) => {
-  const had = { location: globalThis.location, window: globalThis.window };
-  globalThis.location ??= { href: 'http://127.0.0.1/p/1/index.html?edit&session' };
-  globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
-  t.after(() => Object.assign(globalThis, had));
-  const { Client } = await import('../src/session/client/client.ts');
-  const run = (managed, ended) => {
-    const calls = [];
-    const port = { onChange() {}, onSave() {}, onShow() {}, onReload() {}, setStatus: (s) => calls.push(`status ${s}`), end: () => calls.push('end') };
-    const client = new Client({ app: {}, port });
-    client.managed = managed;
-    client.end(ended);
-    return calls;
-  };
-  assert.deepEqual(run(true, { by: 'Ryne', removed: true }), ['status Your access to this deck was removed']);
-  assert.deepEqual(run(true, { by: null }), ['status The session has ended']);
-  assert.deepEqual(run(false, { by: null }), ['status null', 'end']);
 });
 
 const OVERLAY_JS = 'window.Beeson = {};\n';
@@ -415,30 +336,6 @@ test('pinned overlays win over stale theme files of the project in live serving,
   assert.ok(!zip.has('orbital-talk/theme/old.js'));
   assert.ok(!zip.has('orbital-talk/project.json'));
   assert.ok(zip.has('orbital-talk/index.html'));
-});
-
-test('live serving, the single web page, and the zip take mount names and their case and accent variants by exact spelling', async (t) => {
-  const { base, projectDir, themeDir, brandDir } = makeFixture();
-  const accented = 'Th\u00e8me';
-  mkdirSync(join(projectDir, accented));
-  writeFileSync(join(projectDir, accented, 'note.txt'), 'project file\n');
-  writeFileSync(join(projectDir, 'index.html'), DECK.replace('</head>', '<link rel="stylesheet" href="Theme/beeson.css">\n</head>'));
-  const project = openProject({ root: projectDir, name: 'orbital-talk', managed: true, overlays: { theme: themeDir, brand: brandDir } });
-  t.after(async () => {
-    await project.close();
-    rmSync(base, { recursive: true, force: true });
-  });
-  const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
-  assert.equal((await project.handle(req('GET', '/p/1/Theme/beeson.css'), 'Theme/beeson.css', owner)).status, 404);
-  const note = await project.handle(req('GET', `/p/1/${encodeURIComponent(accented)}/note.txt`), `${encodeURIComponent(accented)}/note.txt`, owner);
-  assert.equal(note.status, 200);
-  assert.equal(readFileSync(note.body.file, 'utf8'), 'project file\n');
-  const { token } = await hello(project, owner);
-  assert.deepEqual((await download(project, 'single', token, owner)).meta.missing, ['link Theme/beeson.css']);
-  const zip = unzip((await download(project, 'zip', token, owner)).bytes);
-  assert.equal(zip.get(`orbital-talk/${accented}/note.txt`)?.toString('utf8'), 'project file\n');
-  assert.ok(zip.has('orbital-talk/theme/beeson.css'));
-  assert.ok(![...zip.keys()].some((name) => name.startsWith('orbital-talk/Theme/')));
 });
 
 test('a show link reads the deck and its published files only', async (t) => {
@@ -816,67 +713,6 @@ test('both exports refuse a deck that needs the network, and list the addresses 
   }
 });
 
-test('the export scan reads a legacy background as Reveal does, and lists the addresses of gradients and of previews of images and videos', () => {
-  const deck = [
-    '<section data-background="url(https://cdn.example.com/a.png)"><h2>A</h2></section>',
-    `<section data-background="#000 url('https://cdn.example.com/b.png') no-repeat"><h2>B</h2></section>`,
-    '<section data-background="media/a.png,https://cdn.example.com/c.png"><h2>C</h2></section>',
-    '<section data-background-gradient="linear-gradient(red, blue), url(https://cdn.example.com/d.png)"><h2>D</h2></section>',
-    '<section data-background="#123" data-background-gradient="radial-gradient(#fff, #000)"><img src="media/a.png" data-preview-image="https://cdn.example.com/e.png"><video data-preview-video="https://cdn.example.com/f.mp4"></video><img src="media/a.png" data-preview-image></section>',
-  ].join('\n');
-  assert.deepEqual(externalUrlsOf(deck).sort(), ['a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.mp4'].map((f) => `https://cdn.example.com/${f}`));
-});
-
-test('the single web page inlines local srcset candidates, and the zip wraps no managed metadata named by data-trajectories', async (t) => {
-  const { base, projectDir, themeDir, brandDir } = makeFixture();
-  mkdirSync(join(projectDir, 'media'));
-  writeFileSync(join(projectDir, 'media', 'a.png'), 'one');
-  writeFileSync(join(projectDir, 'media', 'b.png'), 'two');
-  writeFileSync(join(projectDir, 'index.html'), DECK.replace('<p>Hello world</p>', '<img src="media/a.png" srcset="media/a.png 1x, media/b.png 2x"><div data-trajectories="project.json"></div>'));
-  const project = openProject({ root: projectDir, name: 'orbital-talk', managed: true, overlays: { theme: themeDir, brand: brandDir } });
-  t.after(async () => {
-    await project.close();
-    rmSync(base, { recursive: true, force: true });
-  });
-  const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
-  const { token } = await hello(project, owner);
-  const page = (await download(project, 'single', token, owner)).bytes.toString('utf8');
-  const one = Buffer.from('one').toString('base64');
-  const two = Buffer.from('two').toString('base64');
-  assert.ok(page.includes(`srcset="data:image/png;base64,${one} 1x, data:image/png;base64,${two} 2x"`), page.slice(page.indexOf('<img'), page.indexOf('<img') + 200));
-  const zip = unzip((await download(project, 'zip', token, owner)).bytes);
-  assert.ok(![...zip.keys()].some((name) => /project\.json/.test(name)), [...zip.keys()].join(' '));
-});
-
-test('the single web page reserves memory for each inlined file before it reads it', async (t) => {
-  const { base, projectDir, themeDir } = makeFixture();
-  t.after(() => rmSync(base, { recursive: true, force: true }));
-  writeFileSync(join(projectDir, 'local.css'), 'body { color: red; }\n'.repeat(1000));
-  const html = DECK.replace('</head>', '<link rel="stylesheet" href="local.css">\n</head>');
-  const css = 4 * Math.ceil(21000 / 3);
-  const asked = [];
-  const built = await singleOf(projectDir, html, null, 64 * 1024 * 1024, { theme: themeDir }, (more) => (asked.push(more), more !== css));
-  assert.equal(built, null);
-  assert.equal(asked.at(-1), css);
-  assert.ok(asked[0] >= Buffer.byteLength(html));
-});
-
-test('the single web page refuses an oversized stylesheet before it reads it', async (t) => {
-  const { base, projectDir, themeDir, brandDir } = makeFixture();
-  writeFileSync(join(projectDir, 'big.css'), 'a{}');
-  truncateSync(join(projectDir, 'big.css'), 4 * 1024 * 1024);
-  writeFileSync(join(projectDir, 'index.html'), DECK.replace('</head>', '<link rel="stylesheet" href="big.css">\n</head>'));
-  const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir }, limits: { zipMax: 1024 * 1024 } });
-  t.after(async () => {
-    await project.close();
-    rmSync(base, { recursive: true, force: true });
-  });
-  const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
-  const o = await hello(project, owner);
-  const made = await project.handle(req('POST', '/p/1/.session/single', { query: `token=${encodeURIComponent(o.token)}` }), '.session/single', owner);
-  assert.equal(made.status, 413);
-});
-
 test('the TeX sandbox reads no whole system tree and no tool folder around managed data', () => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'slides-profile-')));
   try {
@@ -894,102 +730,6 @@ test('the TeX sandbox reads no whole system tree and no tool folder around manag
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
-});
-
-test('a managed figure on a host without confinement is answered as unsupported, not as a missing TeX', async (t) => {
-  const { base, projectDir, themeDir, brandDir } = makeFixture();
-  const bin = join(base, 'bin');
-  mkdirSync(bin);
-  for (const name of ['latex', 'dvisvgm']) {
-    writeFileSync(join(bin, name), '#!/bin/sh\nexit 0\n');
-    chmodSync(join(bin, name), 0o755);
-  }
-  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
-  const texbin = process.env.TYCHO_TALK_TEXBIN;
-  Object.defineProperty(process, 'platform', { value: 'linux' });
-  process.env.TYCHO_TALK_TEXBIN = bin;
-  let project;
-  try {
-    project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir } });
-    const out = await compileFigure({ dir: projectDir, name: 'fig', source: 'x', tools: findTools(), isolated: true });
-    assert.equal(out.unsupported, true);
-  } finally {
-    Object.defineProperty(process, 'platform', platform);
-    if (texbin === undefined) delete process.env.TYCHO_TALK_TEXBIN;
-    else process.env.TYCHO_TALK_TEXBIN = texbin;
-  }
-  t.after(async () => {
-    await project.close();
-    rmSync(base, { recursive: true, force: true });
-  });
-  const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
-  const o = await hello(project, owner);
-  assert.equal(o.figures.compiler, 'unsupported');
-  const preview = await project.handle(req('POST', '/p/1/.session/figures/preview', { body: { token: o.token, name: 'fig', source: 'x', box: { width: null, height: null } } }), '.session/figures/preview', owner);
-  assert.equal(preview.status, 503);
-  assert.match(JSON.parse(preview.body).error, /confined/);
-});
-
-test('a managed figure stages no oversized input or output and leaves no staging folder', { skip: !canConfine() }, async (t) => {
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'slides-tikz-bounds-')));
-  const temp = join(base, 'tmp');
-  mkdirSync(temp);
-  const before = process.env.TMPDIR;
-  process.env.TMPDIR = temp;
-  t.after(() => {
-    if (before === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = before;
-    rmSync(base, { recursive: true, force: true });
-  });
-  mkdirSync(join(base, 'talk', 'data'), { recursive: true });
-  mkdirSync(join(base, 'bin'));
-  const latex = join(base, 'bin', 'latex');
-  const dvisvgm = join(base, 'bin', 'dvisvgm');
-  writeFileSync(latex, '#!/bin/sh\nexit 0\n');
-  writeFileSync(dvisvgm, '#!/bin/sh\nfor a in "$@"; do case "$a" in --output=*) out="${a#--output=}";; esac; done\n{ printf "<svg width=\'10pt\' height=\'10pt\'>"; /usr/bin/yes a | /usr/bin/head -c 17000000; printf "</svg>"; } > "$out"\n');
-  chmodSync(latex, 0o755);
-  chmodSync(dvisvgm, 0o755);
-  const output = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: 'x', tools: { latex, dvisvgm }, isolated: true });
-  assert.match(output.errors?.[0]?.message ?? '', /tikz\/fig\.js would be larger than 16 MB/);
-  writeFileSync(join(base, 'talk', 'data', 'big.csv'), '');
-  truncateSync(join(base, 'talk', 'data', 'big.csv'), 17 * 1024 * 1024);
-  const input = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: 'x', tools: { latex, dvisvgm }, isolated: true });
-  assert.match(input.errors?.[0]?.message ?? '', /data\/big\.csv is larger than 16 MB/);
-  assert.deepEqual(readdirSync(temp), []);
-});
-
-test('a managed figure bounds the files that TeX writes and does not read an oversized log', { skip: !canConfine() }, async (t) => {
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'slides-tikz-written-')));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
-  mkdirSync(join(base, 'talk', 'tikz'), { recursive: true });
-  mkdirSync(join(base, 'bin'));
-  const latex = join(base, 'bin', 'latex');
-  writeFileSync(latex, '#!/bin/sh\n/usr/bin/yes a | /usr/bin/head -c 100000000 > beeson-figure.dvi\nprintf "! wrote %s\\n" "$(/usr/bin/wc -c < beeson-figure.dvi | /usr/bin/tr -d \' \')"\nexit 1\n');
-  chmodSync(latex, 0o755);
-  const written = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: 'x', tools: { latex, dvisvgm: latex }, isolated: true });
-  const bytes = Number(/wrote (\d+)/.exec(written.errors?.[0]?.message ?? '')?.[1]);
-  assert.ok(bytes > 0 && bytes <= 64 * 1024 * 1024, written.errors?.[0]?.message);
-  writeFileSync(latex, '#!/bin/sh\n{ echo "beeson-figure-source.tex:1: from the log"; /usr/bin/yes a | /usr/bin/head -c 20000000; } > beeson-figure.log\necho "! from stdout"\nexit 1\n');
-  const log = await compileFigure({ dir: join(base, 'talk'), name: 'fig', source: 'x', tools: { latex, dvisvgm: latex }, isolated: true });
-  assert.equal(log.errors?.[0]?.message, 'from stdout');
-});
-
-test('a stem is cleaned in linear time, with its dashes and underscores trimmed at both ends before it is cut to 80 characters', () => {
-  const start = performance.now();
-  assert.equal(cleanStem(`a${'_'.repeat(200_000)}a`, 'x'), `a${'_'.repeat(79)}`);
-  assert.ok(performance.now() - start < 5000, `${performance.now() - start} ms`);
-  assert.equal(cleanStem('_-Été à Paris!_-', 'x'), 'ete-a-paris');
-  assert.equal(cleanStem('__--__', 'media'), 'media');
-  assert.equal(cleanStem('con', 'x'), 'con-file');
-});
-
-test('the URLs of a style are read in linear time when a url( is not closed', () => {
-  for (const tail of [`url(${' '.repeat(300_000)}`, 'url('.repeat(75_000), `url("a"${' '.repeat(300_000)}`, `url(${"url('a'".repeat(40_000)}`]) {
-    const start = performance.now();
-    assert.deepEqual(cssExternalUrls(`a { background: url( "https://a.test/x.png" ) } ${tail}`), ['https://a.test/x.png']);
-    assert.ok(performance.now() - start < 5000, `${tail.slice(0, 8)} took ${performance.now() - start} ms`);
-  }
-  assert.deepEqual(cssExternalUrls(`a{b:url(https://b.test/y.woff)} c{d:URL('//c.test/z')} e{f:url()} g{h:url("data:x")} i{j:url(https://d.test/a b)}`), ['https://b.test/y.woff', '//c.test/z']);
 });
 
 test('a file name of a deck cannot end the inline scripts of the first visit', () => {

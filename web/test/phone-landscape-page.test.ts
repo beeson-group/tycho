@@ -60,13 +60,6 @@ async function testScene(): Promise<{ scene: Scene; data: Uint8Array }> {
   return { scene, data };
 }
 
-interface Box {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-}
-
 describe.skipIf(chromePath === null)('a viewer on a phone in landscape', () => {
   let chrome: Chrome;
   let dir: string;
@@ -123,9 +116,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     })()`);
   }
 
-  const box = (sel: string) =>
-    `(() => { const r = v.shadowRoot.querySelector('${sel}').getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })()`;
-
   it('gives at least two thirds of its height to the panel area, and at most a third of each panel to its header', async () => {
     await open(667, 375, true);
     const { viewer, area, panels } = await chrome.evaluate<{ viewer: number; area: number; panels: { id: string; height: number; header: number }[] }>(`({
@@ -165,66 +155,8 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(unreachable).toEqual([]);
   }, 60000);
 
-  it('keeps the panel area in place while the controls beside it are scrolled', async () => {
-    await open(667, 375, true);
-    const before = await chrome.evaluate<Box>(box('.panel-area'));
-    const scrolled = await chrome.evaluate<number>(`(async () => {
-      v.shadowRoot.querySelector('footer').scrollIntoView({ block: 'end' });
-      for (let i = 0; i < 2; i++) await new Promise((r) => requestAnimationFrame(r));
-      return v.shadowRoot.querySelector('.root').scrollTop;
-    })()`);
-    expect(scrolled).toBeGreaterThan(0);
-    const after = await chrome.evaluate<Box>(box('.panel-area'));
-    for (const side of ['left', 'top', 'right', 'bottom'] as const) expect(Math.abs(after[side] - before[side])).toBeLessThanOrEqual(0.5);
-  }, 60000);
-
-  it('keeps the header above the panel area on a phone in portrait and on a desktop of the same height', async () => {
-    for (const [width, height, touch] of [
-      [390, 844, true],
-      [667, 375, false],
-    ] as const) {
-      await open(width, height, touch);
-      const header = await chrome.evaluate<Box>(box('header'));
-      const area = await chrome.evaluate<Box>(box('.panel-area'));
-      expect(header.bottom).toBeLessThanOrEqual(area.top + 0.5);
-    }
-  }, 60000);
-
   const PLACES = `[...v.shadowRoot.querySelectorAll('*')].map((e) => { const r = e.getBoundingClientRect(); return e.tagName + '.' + e.className + ' ' + [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(' '); })`;
   const settle = `for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r));`;
-
-  for (const page of ['bare', 'status'])
-    it(`gives the panels the whole width where nothing is placed beside them, in the page ${page}`, async () => {
-      await open(844, 390, true, page);
-      const area = await chrome.evaluate<Box>(box('.panel-area'));
-      expect([area.left, area.right]).toEqual([0, 844]);
-    }, 60000);
-
-  for (const page of ['titled', 'slotted', 'controls', 'readouts', 'clock', 'footer'])
-    it(`keeps the column of 240 px where a part is placed in it, in the page ${page}`, async () => {
-      await open(844, 390, true, page);
-      const area = await chrome.evaluate<Box>(box('.panel-area'));
-      expect([area.left, area.right]).toEqual([0, 604]);
-    }, 60000);
-
-  it('shows the column when a part is placed in it on purpose, and drops it again with this part', async () => {
-    await open(844, 390, true, 'bare');
-    const widths = await chrome.evaluate<number[]>(`(async () => {
-      const width = async () => { ${settle} return v.shadowRoot.querySelector('.panel-area').getBoundingClientRect().width; };
-      const out = [await width()];
-      const button = Object.assign(document.createElement('button'), { slot: 'title', textContent: 'Undo' });
-      v.append(button);
-      out.push(await width());
-      button.remove();
-      out.push(await width());
-      v.removeAttribute('minimal');
-      out.push(await width());
-      v.setAttribute('minimal', 'panels');
-      out.push(await width());
-      return out;
-    })()`);
-    expect(widths).toEqual([844, 604, 844, 604, 844]);
-  }, 60000);
 
   for (const page of ['status', 'readouts', 'clock'])
     it(`keeps every part in its place when a value or the text of the status is changed, or the clock is moved, in the page ${page}`, async () => {

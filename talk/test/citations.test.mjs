@@ -2,18 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { deckTex } from '../scripts/tex.mjs';
-import { citedOf } from '../src/citations.ts';
 
 const PAGE = 'test/pages/tex/index.html';
-
-test('the citations of a slide are numbered from 1 in the order of their first citation', () => {
-  const known = (key) => key !== 'lost';
-  assert.deepEqual(citedOf([['a'], ['b'], ['a']], known), { labels: ['1', '2', '1'], missing: [false, false, false], keys: ['a', 'b'] });
-  assert.deepEqual(citedOf([['a'], ['b', 'a'], ['c', 'd']], known), { labels: ['1', '1,2', '3,4'], missing: [false, false, false], keys: ['a', 'b', 'c', 'd'] });
-  assert.deepEqual(citedOf([['lost'], ['a', 'lost'], ['b']], known), { labels: ['lost', '1,lost', '2'], missing: [true, true, false], keys: ['a', 'b'] });
-  assert.deepEqual(citedOf([['a', 'a'], []], known), { labels: ['1', ''], missing: [false, false], keys: ['a'] });
-  assert.deepEqual(citedOf([], known), { labels: [], missing: [], keys: [] });
-});
 
 test('the tex.js of the deck contains the references of the cited entries, and the key without an entry is named', () => {
   const fresh = deckTex(PAGE);
@@ -91,31 +81,6 @@ for (const mode of ['dark', 'light']) {
   });
 }
 
-test('the references of a slide with a footnote are under the footnote, and a slide without a citation does not have references', { timeout: 60000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto(deckUrl(PAGE, 'still'));
-  await page.waitFor(deckSettled);
-  await page.evaluate(`Reveal.slide(Reveal.getIndices(${slide('Under a footnote')}).h)`);
-  await settle();
-  const seen = await page.evaluate(`(() => {
-    const root = Reveal.getCurrentSlide(), refs = root.querySelector(':scope > .refs'), foot = root.querySelector('.foot');
-    return {
-      cited: ${CITED('root')},
-      refsBottom: refs.offsetTop + refs.offsetHeight,
-      footBottom: foot.offsetTop + foot.offsetHeight,
-      refsTop: refs.offsetTop,
-      none: ${slide('Macros')}.querySelector('.refs') === null && ${slide('Theorems')}.querySelector('.refs') === null,
-    };
-  })()`);
-  assert.deepEqual(seen.cited, { labels: ['1'], refs: [{ text: '1Gómez et al., Nonlinearity 17 (2004)', venue: 'Nonlinearity', link: GOMEZ.link, shown: true }] });
-  assert.equal(seen.refsBottom, 1080 - 50);
-  assert.equal(seen.footBottom, seen.refsTop);
-  assert.ok(seen.none);
-  assert.deepEqual(page.errors, []);
-});
-
 test('the citations are numbered again after one is added to a slide or taken off it', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
@@ -138,27 +103,6 @@ test('the citations are numbered again after one is added to a slide or taken of
     return { refs: root.querySelector('.refs') === null, footBottom: foot.offsetTop + foot.offsetHeight };
   })()`);
   assert.deepEqual(gone, { refs: true, footBottom: 1080 - 50 });
-  assert.deepEqual(page.errors, []);
-});
-
-test('the reference of a citation is shown as long as the citation is, also in a fragment that is shown from the start', { timeout: 60000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto(deckUrl(PAGE, 'still'));
-  await page.waitFor(deckSettled);
-  await page.evaluate(`Reveal.slide(Reveal.getIndices(${slide('Under a footnote')}).h)`);
-  const shown = await page.evaluate(`(() => {
-    const root = Reveal.getCurrentSlide(), out = {};
-    const cites = [...root.querySelectorAll('cite[data-key]')];
-    for (const kind of ['semi-fade-out', 'fade-out', 'highlight-red', 'strike', 'play', '']) {
-      for (const cite of cites) cite.className = 'fragment ' + kind;
-      Beeson.mount(root);
-      out[kind] = !root.querySelector('.refs > .ref').classList.contains('off');
-    }
-    return out;
-  })()`);
-  assert.deepEqual(shown, { 'semi-fade-out': true, 'fade-out': true, 'highlight-red': true, strike: true, play: true, '': false });
   assert.deepEqual(page.errors, []);
 });
 

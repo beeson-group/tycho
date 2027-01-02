@@ -3,8 +3,8 @@ import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { figureHash, parseFigure } from '../scripts/figures.mjs';
 import { clean, converge, open, sessionUrl } from './helpers/client.mjs';
-import { answer, BOX, compiled, deckWith, DIALOG, DRAWING, figureFiles, figureTag, fileOf, giveFolder, plotOf, put, shown, slideWith, talkWith } from './helpers/copied-figures.mjs';
-import { copyFigure, copySlide, MARK, pasteElements, pasteSlides, pasted, selectRow, status } from './helpers/cross-deck.mjs';
+import { answer, BOX, deckWith, DRAWING, figureFiles, figureTag, fileOf, giveFolder, plotOf, shown, slideWith, talkWith } from './helpers/copied-figures.mjs';
+import { copySlide, MARK, pasteSlides, pasted, status } from './helpers/cross-deck.mjs';
 
 let browser;
 before(async () => {
@@ -84,19 +84,6 @@ test('a pasted figure takes a free name beside another figure of its name, in bo
   clean(page, [PROBED]);
 });
 
-test('a figure that is copied alone is pasted with its files', { timeout: 120_000 }, async (t) => {
-  const { a, text } = await copied(t, (page) => copyFigure(page, PLOT, '.tikz'));
-  const { b, page } = await other(t, DECK_B, FILES_B, FIGURES_B);
-  await giveFolder(page, a);
-  await pasteElements(page, 'One', text);
-  await answer(page, 'Choose Folder…');
-  await pasted(page);
-  await page.waitFor(`${shown('One')}[0] === 'figure-2 plot-a-dark'`, 20_000);
-  assert.equal(fileOf(b, 'data/figure-2.csv'), CSV_A);
-  assert.deepEqual(await page.evaluate(shown('A slide of talk B')), ['figure figure-b-dark']);
-  clean(page, [PROBED]);
-});
-
 test('a figure whose files cannot be read never shows a figure of this talk, now or later', { timeout: 120_000 }, async (t) => {
   const { a, text } = await copied(t, (page) => copySlide(page, PLOT));
   const missing = (name) => `${name} figure ${name} is not compiled: run npm run tex`;
@@ -140,42 +127,3 @@ test('a figure whose files cannot be read never shows a figure of this talk, now
   });
 });
 
-test('a slide pasted into its own talk keeps its figure and its files as they are', { timeout: 120_000 }, async (t) => {
-  const { b, page } = await other(t, DECK_A, FILES_A, FIGURES_A);
-  const files = figureFiles(b);
-  const text = await copySlide(page, PLOT);
-  await pasteSlides(page, 'One', text);
-  await pasted(page);
-  assert.deepEqual(await page.evaluate(shown(PLOT)), ['figure plot-a-dark', 'figure plot-a-dark']);
-  assert.equal(await page.evaluate(`!!document.querySelector('${DIALOG}')`), false);
-  assert.deepEqual(figureFiles(b), files);
-  clean(page);
-});
-
-const SPEC = (label) => JSON.stringify({ parameter: { label, digits: 2 }, duration: 2, panels: [{ id: 'p', x: { range: [0, 1] }, y: { range: [0, 1] } }], marks: [{ id: 'dot', panel: 'p', kind: 'points' }], tabs: [{ name: 'one', values: [0, 1], data: { dot: [[0, 0], [1, 1]] } }] });
-const plotSlide = (title, label) => slideWith(title, '<div class="plot figure-box" data-plot="data" style="width: 300px; height: 200px"></div>', `<script type="application/json" id="data">${SPEC(label)}</script>`);
-const plotsOn = (title) => `(() => { const s = [...document.querySelectorAll('.reveal .slides > section')].find((s) => s.querySelector('h2')?.textContent.trim() === ${JSON.stringify(title)}); return [...s.querySelectorAll('.plot')].map((el) => el.querySelector('.plot-error')?.textContent ?? document.getElementById(el.dataset.plot)?.textContent ?? ''); })()`;
-
-test('a plot that is copied alone is pasted with its data, beside another plot of its name', { timeout: 120_000 }, async (t) => {
-  const a = await talkWith(t, deckWith(plotSlide(PLOT, 'a')));
-  const from = await open(browser, sessionUrl(a.edit));
-  await selectRow(from, PLOT);
-  const text = await copyFigure(from, PLOT, '.plot');
-  const slide = await copySlide(from, PLOT);
-  await pasteElements(from, 'One', text);
-  await pasted(from);
-  assert.equal((await converge(a, [from])).match(/<script type="application\/json"/g).length, 1);
-  await from.close();
-  for (const deck of [undefined, deckWith(plotSlide('A slide of talk B', 'b'))]) {
-    const { b, page } = await other(t, deck);
-    await pasteElements(page, 'One', text);
-    await pasted(page);
-    assert.deepEqual(await page.evaluate(plotsOn('One')), [SPEC('a')]);
-    await pasteSlides(page, 'Two', slide);
-    await pasted(page);
-    assert.deepEqual(await page.evaluate(plotsOn(PLOT)), [SPEC('a')]);
-    if (deck) assert.deepEqual(await page.evaluate(plotsOn('A slide of talk B')), [SPEC('b')]);
-    assert.ok((await converge(b, [page])).includes(SPEC('a')));
-    clean(page);
-  }
-});

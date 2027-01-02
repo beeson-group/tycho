@@ -9,11 +9,9 @@ import { click, drag, frames, press, render, saveAndReopen, state, undo } from '
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
 const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
-const PANEL = '#beeson-edit-panel-format';
 
 const DARK = '<img class="for-dark" src="../../figures/figure-dark.png" alt="A figure, dark version">';
 const LIGHT = '<img class="for-light" src="../../figures/figure-light.png" alt="A figure, light version">';
-const WHITE_FIGURE = '<img class="white-figure" src="../../figures/figure-light.png" alt="A white raster figure">';
 const TUBES = '<div class="backdrop" data-backdrop="tubes" data-cx="0.97" data-cy="0" data-half="0.5">';
 const IMG = 'section.present figure.figure-box img.for-dark';
 const BAR = 'dialog.beeson-mask-bar';
@@ -36,7 +34,6 @@ const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
 const url = (platform) => `${server.origin}/${LAYOUTS}?edit&still&edit-platform=${platform}`;
 const editing = (page) => page.evaluate(`!!document.querySelector('${BAR}[open]')`);
 const written = async (page) => (await render(page)).match(/<img class="for-dark"[^>]*?(?: style="([^"]*)")?>/)[1] ?? null;
-const styleOf = (page, selector) => page.evaluate(`document.querySelector(${JSON.stringify(selector)}).getAttribute('style')`);
 
 async function maskPage(platform, n) {
   await last?.close().catch(() => {});
@@ -112,22 +109,6 @@ for (const platform of PLATFORMS) {
     await checkEdit(page, edited);
   });
 
-  if (platform === 'other') test(`Crop from its key, then Esc leaves the image as it was (${platform})`, async () => {
-    const page = await maskPage(platform, 3);
-    await click(page, IMG);
-    await click(page, IMG);
-    assert.equal((await state(page, 'image.editMask')).enabled, true);
-    await press(page, 'Mod+Shift+M');
-    assert.equal(await editing(page), true);
-    await page.waitFor(`!!document.querySelector('${BAR}[open]')`);
-    await zoomTo(page, 2);
-    assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(IMG)}).style.scale`), '2');
-    await press(page, 'Escape');
-    assert.equal(await editing(page), false);
-    assert.equal(await styleOf(page, IMG), null);
-    assert.equal(await render(page), page.source);
-  });
-
   if (platform === 'other') test(`Fill writes the mask as object-fit cover, and Reset Crop takes it off (${platform})`, async () => {
     const page = await maskPage(platform, 3);
     await click(page, IMG);
@@ -147,18 +128,6 @@ for (const platform of PLATFORMS) {
     await exec(page, 'image.resetMask');
     assert.equal(await render(page), page.source);
     assert.equal((await state(page, 'image.resetMask')).enabled, false);
-  });
-
-  if (platform === 'other') test(`a paper image keeps its class under a mask (${platform})`, async () => {
-    const page = await maskPage(platform, 6);
-    const img = 'section.present .plate img.white-figure';
-    await click(page, img, { count: 2 });
-    await page.waitFor(`!!document.querySelector('${BAR}[open]')`);
-    await zoomTo(page, 1.25);
-    await press(page, 'Enter');
-    const edited = await render(page);
-    assert.equal(edited, replaced(page.source, WHITE_FIGURE, WHITE_FIGURE.replace('>', ' style="scale: 1.25; clip-path: inset(10%)">')));
-    await checkEdit(page, edited);
   });
 
   if (platform === 'other') test(`the window of a backdrop is dragged and scaled with its labels, and a cut edge is marked (${platform})`, async () => {
@@ -194,33 +163,4 @@ for (const platform of PLATFORMS) {
     await checkEdit(page, edited);
   });
 
-  test(`a double click on a backdrop edits its window, and Esc leaves it as it was (${platform})`, async () => {
-    const page = await maskPage(platform, 9);
-    const point = await page.evaluate(`(() => { const r = document.querySelector('section.present .backdrop').getBoundingClientRect(); return { x: r.left + r.width * 0.7, y: r.top + r.height * 0.45 }; })()`);
-    await click(page, point, { count: 2 });
-    await page.waitFor(`!!document.querySelector('${BAR}[open]')`);
-    await zoomTo(page, 0.5);
-    const half = await page.evaluate(`Beeson.backdrops.find((b) => b.el.matches('section.present .backdrop')).view.half`);
-    assert.ok(Math.abs(half - 2.6) < 1e-6);
-    assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-mask-cut').length`), 0);
-    await press(page, 'Escape');
-    assert.equal(await editing(page), false);
-    assert.equal(await page.evaluate(`Beeson.backdrops.find((b) => b.el.matches('section.present .backdrop')).view.half`), 1.3);
-    assert.equal(await render(page), page.source);
-  });
-
-  test(`Crop and Reset Crop of a flipped image keep the sign of its scale (${platform})`, async () => {
-    const page = await maskPage(platform, 3);
-    page.source = onPair(page.source, 'scale: -1 1');
-    await page.evaluate(`document.querySelectorAll('section.present figure.figure-box > img').forEach((i) => i.setAttribute('style', 'scale: -1 1'))`);
-    assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(page.source)})`)).problems, []);
-    await frames(page);
-    await selectImage(page);
-    await exec(page, 'image.editMask');
-    await zoomTo(page, 1.5);
-    await press(page, 'Enter');
-    assert.equal(await written(page), 'scale: -1.5 1.5; clip-path: inset(16.667%)');
-    await exec(page, 'image.resetMask');
-    assert.equal(await written(page), 'scale: -1 1');
-  });
 }

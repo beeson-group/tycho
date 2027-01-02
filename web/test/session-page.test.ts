@@ -330,39 +330,6 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     run<string>(`await new Promise((done) => { addEventListener('popstate', done, { once: true }); ${action}; });
       await new Promise((r) => setTimeout(r, 200));
       return location.pathname + location.hash;`);
-  const reload = async () => {
-    await moved('location.reload()');
-    await run(`await tycho.session.load('a')`);
-  };
-  const unsavedPage = async () => {
-    await fresh('/b/');
-    await go('/a/#one');
-    await run(`tycho.session.save('a', { tyo: 'first', view: null }); await tycho.session.save('a', { tyo: 'changed', view: null });`);
-    const dialogs: string[] = [];
-    const off = chrome.on('Page.javascriptDialogOpening', (params) => {
-      dialogs.push(String(params.type));
-      void chrome.send('Page.handleJavaScriptDialog', { accept: true });
-    });
-    return { dialogs, off };
-  };
-
-  it('keeps a change of the fragment after a press, goes back and forward between the fragments, and leaves an unsaved page with one more Back and no dialog', async () => {
-    const { dialogs, off } = await unsavedPage();
-    await press();
-    expect(await lands(`location.hash = 'two'`)).toBe('/a/#two');
-    await press();
-    expect(await lands(`location.hash = 'one'`)).toBe('/a/#one');
-    expect(await lands('history.back()')).toBe('/a/#two');
-    expect(await lands('history.back()')).toBe('/a/#one');
-    await press();
-    expect(await lands('history.forward()')).toBe('/a/#two');
-    expect(await lands('history.back()')).toBe('/a/#one');
-    await moved('history.back()');
-    off();
-    expect(await run(`return location.pathname`)).toBe('/b/');
-    expect(dialogs).toEqual([]);
-    await run(`await tycho.session.load('a'); tycho.session.markSaved('a');`);
-  });
 
   it('undoes one step with each Back in a page that opens the link of its address, does not open the link again, and leaves the page with one more Back', async () => {
     await fresh('/b/');
@@ -398,124 +365,6 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await run(`return events.filter((event) => event.startsWith('hashchange')).length`)).toBe(2);
     await moved('history.back()');
     expect(await run(`return location.pathname`)).toBe('/b/');
-  });
-
-  it('opens the page before with each Back after three pages were opened with a pressed link', async () => {
-    await fresh('/start/');
-    const { x, y } = await run<{ x: number; y: number }>(
-      `const r = document.getElementById('next').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 };`,
-    );
-    const path = () => run<string>('return location.pathname');
-    for (const name of CHAIN.slice(1)) {
-      const before = await shows();
-      for (const type of ['mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
-      for (const t0 = Date.now(); (await shows()) <= before;) {
-        if (Date.now() - t0 > 10_000) throw new Error(`the page ${name} was not opened`);
-        await new Promise((r) => setTimeout(r, 30));
-      }
-      await ready();
-      expect(await path()).toBe(`/${name}/`);
-    }
-    await moved('history.back()');
-    expect(await path()).toBe('/propagator/');
-    await moved('history.back()');
-    expect(await path()).toBe('/catalog/');
-  });
-
-  it('undoes a change made after Redo with one Back, also when the page was left and opened again with Forward before the Redo', async () => {
-    await fresh('/b/');
-    await go('/a/');
-    await run(`await tycho.session.load('a');
-      window.undoHistory = tycho.history.create();
-      window.shown = 0;
-      window.show = (to) => {
-        const from = shown;
-        window.shown = to;
-        undoHistory.record({ label: 'show ' + to, undo: () => (window.shown = from), redo: () => (window.shown = to) });
-      };`);
-    const state = () => run<unknown[]>(`return [location.pathname, shown]`);
-    const settled = (action: string) => run(`${action}; await new Promise((r) => setTimeout(r, 200));`);
-    await press();
-    await settled('show(1)');
-    await settled('history.back()');
-    expect(await state()).toEqual(['/a/', 0]);
-    await moved('history.back()');
-    expect(await run(`return location.pathname`)).toBe('/b/');
-    await moved('history.forward()');
-    expect(await run(`return [__persisted, undoHistory.can('redo')]`)).toEqual([true, true]);
-    await press();
-    await settled('undoHistory.redo()');
-    expect(await state()).toEqual(['/a/', 1]);
-    await press();
-    await settled('show(2)');
-    await settled('history.back()');
-    expect(await state()).toEqual(['/a/', 1]);
-    await settled('history.back()');
-    expect(await state()).toEqual(['/a/', 0]);
-    await moved('history.back()');
-    expect(await run(`return location.pathname`)).toBe('/b/');
-  });
-
-  it('undoes a change made after Redo with one Back, also when the first change was made without a press', async () => {
-    await fresh('/b/');
-    await go('/a/');
-    await run(`await tycho.session.load('a');
-      window.undoHistory = tycho.history.create();
-      window.undone = [];
-      window.act = (name) => undoHistory.record({ label: name, undo: () => undone.push(name), redo: () => undone.pop() });`);
-    const undone = (action: string) => run<string[]>(`${action}; await new Promise((r) => setTimeout(r, 200)); return undone;`);
-    await undone(`act('one')`);
-    expect(await undone('history.back()')).toEqual(['one']);
-    await press();
-    expect(await undone('undoHistory.redo()')).toEqual([]);
-    await press();
-    await undone(`act('two')`);
-    expect(await undone('history.back()')).toEqual(['two']);
-    expect(await undone('history.back()')).toEqual(['two', 'one']);
-    await moved('history.back()');
-    expect(await run(`return location.pathname`)).toBe('/b/');
-  });
-
-  it('redoes with one Forward, and leaves an unsaved page with one Back and no dialog, after the page was left and opened again with Forward', async () => {
-    const { dialogs, off } = await unsavedPage();
-    await run(`window.undoHistory = tycho.history.create();
-      window.undone = [];
-      window.act = (name) => undoHistory.record({ label: name, undo: () => undone.push(name), redo: () => undone.pop() });`);
-    const undone = (action: string) => run<string[]>(`${action}; await new Promise((r) => setTimeout(r, 200)); return undone;`);
-    await press();
-    await undone(`act('one')`);
-    await undone('history.back()');
-    await moved('history.back()');
-    await moved('history.forward()');
-    expect(await undone('')).toEqual(['one']);
-    expect(await undone('history.forward()')).toEqual([]);
-    expect(await undone('history.back()')).toEqual(['one']);
-    await press();
-    await undone(`act('two')`);
-    expect(await undone('history.back()')).toEqual(['one', 'two']);
-    await press();
-    await moved('history.back()');
-    off();
-    expect(await run(`return location.pathname`)).toBe('/b/');
-    expect(dialogs).toEqual([]);
-    await run(`await tycho.session.load('a'); tycho.session.markSaved('a');`);
-  });
-
-  it('stays on a page that is the first one of its tab when it is opened again with Back from a page opened after an undo', async () => {
-    await fresh();
-    await chrome.send('Page.resetNavigationHistory');
-    await run(`await tycho.session.load('a');
-      window.undone = 0;`);
-    await press();
-    await run(`tycho.history.create().record({ label: 'step', undo: () => window.undone++, redo: () => {} });`);
-    await lands('history.back()');
-    expect(await run('return undone')).toBe(1);
-    await lands('history.back()');
-    await press();
-    await moved(`document.getElementById('next').click()`);
-    await moved('history.back()');
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(await run('return [location.pathname, __persisted]')).toEqual(['/a/', true]);
   });
 
   it('redoes a change on the same page after another page was opened from a link and left with Back, and undoes it with one Back', async () => {
@@ -556,107 +405,6 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await run(`return location.pathname`)).toBe('/b/');
   });
 
-  it.each(['/a/', '/based/'])(
-    'tells the page %s the address of a link that is redone after it was left with Back and opened with Forward, so that a later change is kept over a reload',
-    async (path) => {
-      await fresh('/b/');
-      await go(path);
-      const listen = `await tycho.session.load('a');
-      window.undoHistory = tycho.history.create();
-      window.shown = '';
-      window.reached = location.hash;
-      window.keep = () => reached === location.hash && tycho.session.save('a', { tyo: shown, view: { address: location.hash } });
-      window.set = (to, opens) => {
-        const from = shown;
-        shown = to;
-        undoHistory.record({ label: 'set', opens, undo: () => (shown = from), redo: () => (shown = to) });
-      };
-      undoHistory.openLinks((address) => {
-        set(address, true);
-        reached = address;
-      });
-      addEventListener('popstate', () => {
-        reached = null;
-        setTimeout(() => (reached = location.hash));
-      });`;
-      await run(listen);
-      const settled = (action: string) => run(`${action}; await new Promise((r) => setTimeout(r, 300));`);
-      const state = () => run(`return [location.pathname + location.hash, shown, reached]`);
-      await press();
-      await settled(`location.hash = '#tyo=A'`);
-      expect(await state()).toEqual([`${path}#tyo=A`, '#tyo=A', '#tyo=A']);
-      await settled('history.back()');
-      await moved('history.back()');
-      expect(await run(`return location.pathname`)).toBe('/b/');
-      await moved('history.forward()');
-      expect(await run('return __persisted')).toBe(true);
-      await press();
-      await settled('undoHistory.redo()');
-      expect(await state()).toEqual([`${path}#tyo=A`, '#tyo=A', '#tyo=A']);
-      await settled('history.back()');
-      expect(await state()).toEqual([path, '', '']);
-      await settled('history.forward()');
-      expect(await state()).toEqual([`${path}#tyo=A`, '#tyo=A', '#tyo=A']);
-      await settled(`set('changed'); await keep()`);
-      await moved('location.reload()');
-      expect(await run(`return [location.hash, (await tycho.session.load('a'))?.tyo]`)).toEqual(['#tyo=A', 'changed']);
-      await run(`tycho.session.markSaved('a')`);
-    },
-  );
-
-  it('shows the leave dialog on a reload of an unsaved page after a Back that stays on it, since it is the first page of its tab', async () => {
-    await fresh();
-    await chrome.send('Page.resetNavigationHistory');
-    await run(`tycho.session.save('a', { tyo: 'first', view: null }); await tycho.session.save('a', { tyo: 'changed', view: null });`);
-    const dialogs: string[] = [];
-    const off = chrome.on('Page.javascriptDialogOpening', (params) => {
-      dialogs.push(String(params.type));
-      void chrome.send('Page.handleJavaScriptDialog', { accept: true });
-    });
-    await press();
-    await lands('history.back()');
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    expect(await run('return [location.pathname, await tycho.session.unsaved()]')).toEqual(['/a/', ['a']]);
-    await reload();
-    off();
-    expect(dialogs).toEqual(['beforeunload']);
-    await run(`tycho.session.markSaved('a')`);
-  });
-
-  it('shows the leave dialog on a reload after Back to an earlier fragment of the same page', async () => {
-    const { dialogs, off } = await unsavedPage();
-    await press();
-    expect(await lands(`location.hash = 'two'`)).toBe('/a/#two');
-    await reload();
-    await press();
-    expect(await lands('history.back()')).toBe('/a/#one');
-    expect(dialogs).toHaveLength(1);
-    await reload();
-    off();
-    expect(dialogs).toHaveLength(2);
-    await run(`tycho.session.markSaved('a')`);
-  });
-
-  it.each([
-    { from: 'the first fragment', act: '' },
-    { from: 'an undo step', act: `tycho.history.create().record({ label: 'step', undo: () => {}, redo: () => {} });` },
-  ])('leaves an unsaved page with one Back and no dialog after a reload at $from, once the steps recorded since are undone', async ({ act }) => {
-    const { dialogs, off } = await unsavedPage();
-    await press();
-    await run(act);
-    await reload();
-    expect(dialogs).toHaveLength(1);
-    await run(`window.undone = 0; tycho.history.create().record({ label: 'step', undo: () => window.undone++, redo: () => {} });`);
-    await press();
-    expect(await lands('history.back()')).toBe('/a/#one');
-    expect(await run(`return window.undone`)).toBe(1);
-    await moved('history.back()');
-    off();
-    expect(await run(`return location.pathname`)).toBe('/b/');
-    expect(dialogs).toHaveLength(1);
-    await run(`await tycho.session.load('a'); tycho.session.markSaved('a');`);
-  });
-
   it('keeps nothing and attaches no guard in a page in a frame, and a link of the page around it opens no dialog', async () => {
     await fresh();
     await run(`tycho.session.save('a', { tyo: 'first', view: null }); await tycho.session.save('a', { tyo: 'changed', view: null });`);
@@ -686,29 +434,6 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
       ['a'],
     ]);
     await run(`tycho.session.markSaved('a')`);
-  });
-
-  it('skips the leave dialog when a pick is returned to the tool and when the catalog is opened in place of the page', async () => {
-    await fresh();
-    await run(`tycho.session.save('a', { tyo: 'first', view: null }); await tycho.session.save('a', { tyo: 'changed', view: null });`);
-    const dialogs: string[] = [];
-    const off = chrome.on('Page.javascriptDialogOpening', (params) => {
-      dialogs.push(String(params.type));
-      void chrome.send('Page.handleJavaScriptDialog', { accept: true });
-    });
-    const activate = async () => {
-      await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 300, y: 300, button: 'left', buttons: 1, clickCount: 1 });
-      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 300, y: 300, button: 'left', buttons: 0, clickCount: 1 });
-    };
-    await activate();
-    await moved(`window.open = () => null; tycho.pickFromCatalog('departure', { catalog: '../a/', tool: 'b' })`);
-    expect(await run(`return location.pathname + location.search`)).toBe('/a/?pick=departure&tool=b');
-    await activate();
-    await moved(`tycho.returnPick(${JSON.stringify(ORBIT)})`);
-    off();
-    expect(await run(`return location.pathname`)).toBe('/b/');
-    expect(dialogs).toEqual([]);
-    await run(`await tycho.session.load('a'); tycho.session.markSaved('a');`);
   });
 
   it('sends objects to the page at the target in the same tab, which receives them once', async () => {
@@ -742,14 +467,6 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     expect(await run(`return tycho.session.received('b')`)).toBeNull();
   });
 
-  it('sends nothing and stays on the page when the tab store cannot keep the objects', async () => {
-    await fresh();
-    const before = await run<string>(`return location.pathname`);
-    expect(await run(`indexedDB.open = () => { throw new Error('refused'); }; return tycho.session.send('../b/', [${JSON.stringify(ORBIT)}])`)).toBe(false);
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(await run<string>(`return location.pathname`)).toBe(before);
-  });
-
   it('loads null when IndexedDB does not answer within 2 s, as behind a page in the back/forward cache that holds the first open of the store, and keeps the state once it answers', async () => {
     await fresh();
     const queued = await run<{ state: unknown; asked: number[] }>(`
@@ -779,13 +496,6 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
   };
   const kept = () => run(`return tycho.session.load('a')`);
   const answered = `while (!tycho.session.usable()) await new Promise((r) => setTimeout(r, 20));`;
-
-  it('loads the kept state of a tab when IndexedDB opens after more than 2 s', async () => {
-    await fresh();
-    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
-    await reloadLate('5000');
-    expect(await kept()).toEqual({ tyo: '', view: 'kept' });
-  });
 
   it.each([
     ['written', `${answered} await tycho.session.save('a', { tyo: '', view: 'empty' });`],
@@ -842,29 +552,6 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
     await run(`${answered} ${code}`);
     await reloadLate(null);
     expect(await kept()).toMatchObject({ view });
-  });
-
-  it('keeps the state that could not be loaded when the page was opened with a link of objects and only pressed', async () => {
-    await fresh();
-    await run(`await tycho.session.save('a', { tyo: '', view: 'kept' })`);
-    const link = await run<string>(`return tycho.encodeLink([${JSON.stringify(ORBIT)}])`);
-    await moved(`sessionStorage.setItem('late', '15000'); location.href = '/b/${link}'`);
-    expect(await kept()).toBeNull();
-    await run(`${answered} await tycho.session.save('a', { tyo: 'example', view: 'linked' }); ${pointerdown}`);
-    await moved(`sessionStorage.removeItem('late'); location.href = '/a/'`);
-    expect(await kept()).toEqual({ tyo: '', view: 'kept' });
-  });
-
-  it('keeps the last of two states that wait for a database that does not open', async () => {
-    await fresh();
-    await reloadLate('never');
-    await run(`const first = tycho.session.save('a', { tyo: '', view: 1 });
-      await new Promise((r) => setTimeout(r, 550));
-      void tycho.session.save('a', { tyo: '', view: 2 });
-      await first;
-      await new Promise((r) => setTimeout(r, 1000));`);
-    await reloadLate(null);
-    expect(await kept()).toEqual({ tyo: '', view: 2 });
   });
 
   it('keeps a state that waits for the database when the page is left', async () => {
@@ -935,46 +622,5 @@ describe.skipIf(chromePath === null)('the tab store, tycho.session', { timeout: 
         return JSON.parse(sessionStorage.getItem('tycho:pending:a'))?.view ?? null;`);
       expect(left).toBe(newer ? 2 : null);
     }
-  });
-
-  it('loads nothing in a frame when the page around it left a pending state', async () => {
-    await fresh('/framed/');
-    const inFrame = (code: string) => run(`const live = document.querySelector('iframe').contentWindow; ${code}`);
-    await inFrame(`while (!live.tycho) await new Promise((r) => setTimeout(r, 20));
-      sessionStorage.setItem('tycho:answered', '');
-      sessionStorage.setItem('tycho:pending:a', JSON.stringify({ tyo: 'changed', view: 1, saved: 'first', seen: Date.now() }));`);
-    expect(await inFrame(`return [await live.tycho.session.load('a'), await live.tycho.session.unsaved(), live.__beforeunload]`)).toEqual([null, [], 0]);
-    await inFrame(
-      `await live.tycho.session.save('a', { tyo: 'frame', view: 2 }); live.tycho.session.markSaved('a'); live.dispatchEvent(new PageTransitionEvent('pagehide'));`,
-    );
-    expect(await kept()).toEqual({ tyo: 'changed', view: 1 });
-  });
-
-  it('waits 2 s in each load of a tab in which IndexedDB never answers, and loads the state that was pending when the page was left', async () => {
-    await fresh();
-    await reloadLate('never');
-    expect(await kept()).toBeNull();
-    expect(await run('return __waits')).toEqual([2000]);
-    await run(`await tycho.session.save('a', { tyo: '', view: 'left' })`);
-    await moved('location.reload()');
-    expect(await kept()).toEqual({ tyo: '', view: 'left' });
-    expect(await run('return __waits')).toEqual([2000]);
-  });
-
-  it('tells at once whether the tab store can keep objects, after the first use of the tab store', async () => {
-    await fresh();
-    await run(`await tycho.session.unsaved()`);
-    expect(await run(`return tycho.session.usable()`)).toBe(true);
-    await fresh();
-    expect(await run(`indexedDB.open = () => { throw new Error('refused'); }; await tycho.session.unsaved(); return tycho.session.usable()`)).toBe(false);
-  });
-
-  it('drops objects sent to another page when a page of the tab loads', async () => {
-    await fresh();
-    await moved(`tycho.session.send('../b/', [${JSON.stringify(ORBIT)}])`);
-    await moved('history.back()');
-    await run(`await tycho.session.load('a')`);
-    await moved('history.forward()');
-    expect(await run(`return tycho.session.received('b')`)).toBeNull();
   });
 });

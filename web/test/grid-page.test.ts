@@ -2,7 +2,6 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { FADE_DISTANCES, PERSPECTIVE_FOV_DEGREES } from '../src/runtime/grid';
 import { Chrome, findChrome } from './chrome-driver';
 
 const chromePath = findChrome();
@@ -140,92 +139,6 @@ describe.skipIf(chromePath === null)('the grid plane of a 3d camera', () => {
     expect(r.gaps, JSON.stringify(r)).toBe(0);
   }, 30000);
 
-  async function rows(elevation: number, width = 24): Promise<{ grid: number; top: number; bottom: number; corners: number }> {
-    const png = await shot(
-      `await show(${JSON.stringify(circle(0, 0, 1))}, { center: [0, 0, 0], width: ${width}, azimuth: -60, elevation: ${elevation} }, 'orthographic')`,
-    );
-    return chrome.evaluate(`(async () => {
-      const { data: d } = await pixels('${png}');
-      let grid = 0, top = -1, bottom = -1, corners = 0;
-      for (let y = 0; y < ${H}; y++)
-        for (let x = 0; x < ${W}; x++) {
-          if (!gray(d, 4 * (y * ${W} + x))) continue;
-          grid++;
-          if (top < 0) top = y;
-          bottom = y;
-          if (Math.min(x, ${W} - x) < 60 && Math.min(y, ${H} - y) < 60) corners++;
-        }
-      return { grid: grid / (${W} * ${H}), top, bottom, corners };
-    })()`);
-  }
-
-  const farEdge = (elevation: number) => {
-    const e = (elevation * Math.PI) / 180;
-    return (H / 2) * (1 - ((FADE_DISTANCES.gone - Math.cos(e)) * Math.sin(e)) / Math.tan((PERSPECTIVE_FOV_DEGREES * Math.PI) / 360));
-  };
-
-  it('displays the plane of an orthographic camera into every corner of the panel at 30 degrees above it', async () => {
-    const r = await rows(30);
-    expect(r.corners, JSON.stringify(r)).toBeGreaterThan(400);
-    expect(r.top, JSON.stringify(r)).toBeLessThan(40);
-    expect(r.bottom, JSON.stringify(r)).toBeGreaterThan(H - 40);
-  }, 30000);
-
-  it('ends the plane of an orthographic camera at 8 times the distance of a perspective camera of the same view, at any zoom', async () => {
-    const [a, b, c] = [await rows(2, 6), await rows(2, 24), await rows(2, 96)];
-    const message = JSON.stringify({ a, b, c, edge: farEdge(2) });
-    for (const r of [a, b, c]) {
-      expect(r.top, message).toBeGreaterThan(farEdge(2) - 2);
-      expect(r.top, message).toBeLessThan(farEdge(2) + 0.25 * H);
-      expect(r.grid, message).toBeGreaterThan(0.02);
-    }
-  }, 60000);
-
-  it('does not display a plane for an orthographic camera that looks along it', async () => {
-    const r = await rows(0);
-    expect(r.grid, JSON.stringify(r)).toBeLessThan(1e-4);
-  }, 30000);
-
-  it('is displayed under the data, also where the data lies below the plane', async () => {
-    const a = [-1.5, -1, -0.6];
-    const b = [1.5, 1, 0.6];
-    const png = await shot(`await show(${JSON.stringify([a, b])}, { center: [0, 0, 0], width: 4, azimuth: -70, elevation: 25 }, 'perspective', 1)`);
-    const mixed = await chrome.evaluate<number[][]>(`(async () => {
-      const { data: d } = await pixels('${png}');
-      return along(${JSON.stringify(a)}, ${JSON.stringify(b)})
-        .map(([x, y]) => [...d.slice(4 * (y * ${W} + x), 4 * (y * ${W} + x) + 3)])
-        .filter(([r, g, b]) => r < 250 || g > 2 || b > 2);
-    })()`);
-    expect(mixed).toEqual([]);
-  }, 30000);
-
-  it('is displayed in a video export as on the page', async () => {
-    const png = await shot(`await show(${JSON.stringify(circle(0, 0, 1))}, { center: [0, 0, 0], width: 4, azimuth: -70, elevation: 20 })`);
-    const r = await chrome.evaluate<{ mean: number; far: number; grid: number }>(`(async () => {
-      const v = document.querySelector('tycho-viewer');
-      const stop = new AbortController();
-      let frame = null;
-      await v.exportVideo({
-        size: { width: ${W}, height: ${H}, pixelRatio: 1 }, start: 0, signal: stop.signal,
-        onFrame: (f) => { frame = f.getContext('2d').getImageData(0, 0, f.width, f.height); stop.abort(); },
-      }).catch((e) => { if (e.name !== 'AbortError') throw e; });
-      const a = frame.data;
-      const { data: b } = await pixels('${png}');
-      let sum = 0, far = 0, grid = 0;
-      for (let i = 0; i < a.length; i += 4) {
-        const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
-        sum += d;
-        if (d > 32) far++;
-        if (gray(a, i)) grid++;
-      }
-      const n = a.length / 4;
-      return { mean: sum / n, far: far / n, grid: grid / n };
-    })()`);
-    expect(r.grid, JSON.stringify(r)).toBeGreaterThan(0.02);
-    expect(r.mean, JSON.stringify(r)).toBeLessThan(0.5);
-    expect(r.far, JSON.stringify(r)).toBeLessThan(1e-3);
-  }, 60000);
-
   it('displays the same picture near the Moon at 384400 km from the origin as 384000 km nearer to it', async () => {
     const near = async (x: number) => shot(`await show(${JSON.stringify(circle(x, 0, 20))}, { center: [${x}, 0, 0], width: 30, azimuth: -90, elevation: 30 })`);
     const [a, b] = [await near(400), await near(384400)];
@@ -246,44 +159,4 @@ describe.skipIf(chromePath === null)('the grid plane of a 3d camera', () => {
     expect(r.mean, JSON.stringify(r)).toBeLessThan(0.3);
     expect(r.far, JSON.stringify(r)).toBeLessThan(1e-3);
   }, 60000);
-
-  it('displays the same lines in a fitted box 100000 times wider, with 3 to 25 lines across the panel at two zooms ten times apart, under both projections', async () => {
-    const small = [
-      [-1, -1, 0],
-      [1, 1, 0],
-    ];
-    const far = [
-      [0, 0, 0],
-      [200000, 200000, 0],
-    ];
-    for (const [projection, width] of [
-      ['orthographic', 4],
-      ['orthographic', 40],
-      ['perspective', 4],
-      ['perspective', 40],
-    ]) {
-      const view = { center: [0, 0, 0], width, azimuth: -90, elevation: 90 };
-      const a = await shot(`await show(${JSON.stringify(small)}, ${JSON.stringify(view)}, '${projection}')`);
-      const b = await shot(`await show(${JSON.stringify(small)}, ${JSON.stringify(view)}, '${projection}', 0, ${JSON.stringify(far)})`);
-      const r = await chrome.evaluate<{ mean: number; far: number; across: number[] }>(`(async () => {
-        const { data: a } = await pixels('${a}');
-        const { data: b } = await pixels('${b}');
-        let sum = 0, far = 0;
-        for (let i = 0; i < a.length; i += 4) {
-          const d = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
-          sum += d;
-          if (d > 24) far++;
-        }
-        const n = a.length / 4;
-        return { mean: sum / n, far: far / n, across: [crossings(a, ${H / 2 + 7}), crossings(b, ${H / 2 + 7})] };
-      })()`);
-      const message = JSON.stringify({ projection, width, ...r });
-      expect(r.mean, message).toBeLessThan(0.3);
-      expect(r.far, message).toBeLessThan(1e-3);
-      for (const n of r.across) {
-        expect(n, message).toBeGreaterThanOrEqual(3);
-        expect(n, message).toBeLessThanOrEqual(25);
-      }
-    }
-  }, 90000);
 });

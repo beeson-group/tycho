@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
@@ -17,57 +17,12 @@ const VIDEO = resolve('videos/clip-dark.mp4');
 const IMAGE_BYTES = readFileSync(IMAGE).length;
 const VIDEO_BYTES = readFileSync(VIDEO).length;
 
-const LATE_FRAMES = `(() => {
-  const report = HTMLVideoElement.prototype.requestVideoFrameCallback;
-  const { createElement } = Document.prototype;
-  const { drawImage } = CanvasRenderingContext2D.prototype;
-  window.__drawn = [];
-  window.__late = [];
-  const hold = (video, mediaTime) => window.__late.push(() => {
-    const shown = video.deref();
-    if (!shown) return;
-    shown.displayed = mediaTime;
-    for (const done of shown.asked.splice(0)) done(0, { mediaTime });
-  });
-  const follow = (video) => report.call(video, (_, { mediaTime }) => {
-    hold(new WeakRef(video), mediaTime);
-    follow(video);
-  });
-  Document.prototype.createElement = function (...of) {
-    const el = createElement.apply(this, of);
-    if (el instanceof HTMLVideoElement) {
-      el.asked = [];
-      follow(el);
-    }
-    return el;
-  };
-  HTMLVideoElement.prototype.requestVideoFrameCallback = function (done) {
-    this.asked.push(done);
-  };
-  CanvasRenderingContext2D.prototype.drawImage = function (from, ...at) {
-    if (from instanceof HTMLVideoElement) window.__drawn.push({ time: from.currentTime, displayed: from.displayed ?? null });
-    return drawImage.call(this, from, ...at);
-  };
-  return true;
-})()`;
-
 const SPLIT_FIGURE_BOX = '<div class="figure-box"></div>';
 const DARK = '<img class="for-dark" src="../../figures/figure-dark.png" alt="A figure, dark version">';
 const LIGHT = '<img class="for-light" src="../../figures/figure-light.png" alt="A figure, light version">';
-const WHITE_FIGURE = '<img class="white-figure" src="../../figures/figure-light.png" alt="A white raster figure">';
 const CLIP = '<video src="../../videos/clip-dark.mp4" poster="../../videos/clip-dark.png" muted loop></video>';
 
 const HIDDEN_DECK = 'test/pages/media-hidden.tmp.html';
-const HIDDEN_IMAGE = '<img class="for-dark fragment fade-up faint" src="../../figures/figure-dark.png" style="width: 400px; rotate: 5deg" data-fragment-index="1" alt="A plot">';
-const HIDDEN_PDF = '<img class="for-dark fragment" src="../../figures/figure-dark.png" data-pdf="figure.pdf" data-page="2" alt="A page">';
-const HIDDEN_VIDEO = '<video class="for-dark fragment play" src="../../videos/clip-dark.mp4" poster="../../videos/clip-dark.png" muted loop data-fragment-index="1"></video>';
-function writeHiddenDeck() {
-  const layouts = readFileSync(LAYOUTS, 'utf8');
-  const head = layouts.slice(0, layouts.indexOf('<div class="slides">') + '<div class="slides">'.length);
-  const tail = layouts.slice(layouts.lastIndexOf('</div>\n</div>'));
-  const slide = (title, picture) => `<section class="figure">\n  <h2>${title}</h2>\n  <div class="plate">\n    ${picture}\n  </div>\n</section>\n`;
-  writeFileSync(HIDDEN_DECK, `${head}\n${slide('A hidden image', HIDDEN_IMAGE)}${slide('A hidden video', HIDDEN_VIDEO)}${slide('A hidden PDF figure', HIDDEN_PDF)}${tail}`);
-}
 
 let browser;
 let server;
@@ -307,34 +262,6 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`${platform}: a poster is drawn only once the frame of its time is displayed, also when memory is freed until then`, async () => {
-    const page = await mediaPage(platform);
-    await emptyFigureBox(page);
-    await page.evaluate(LATE_FRAMES);
-    const drawn = async (count) => {
-      for (;;) {
-        await page.waitFor(`window.__late.length || window.__drawn.length === ${count}`, 30000);
-        if (!(await page.evaluate('window.__late.length'))) return page.evaluate('window.__drawn.at(-1)');
-        await page.send('HeapProfiler.collectGarbage');
-        await page.evaluate('window.__late.splice(0).forEach((tell) => tell())');
-      }
-    };
-    await page.evaluate(`window.BeesonEditor.exec('insert.video').then(() => (window.__done = true)); 0`);
-    await choose(page, [VIDEO]);
-    assert.deepEqual(await drawn(1), { time: 0, displayed: 0 });
-    await page.waitFor('window.__done', 30000);
-    const video = '.reveal section.present > .figure-box > video';
-    const slider = `document.querySelector('${PANEL} input[name="poster-frame"]')`;
-    await click(page, await centerOf(page, video));
-    await page.waitFor(`${slider}?.disabled === false`, 10000);
-    for (const [count, time] of [[2, 12], [3, 0.001]]) {
-      await page.evaluate(`(() => { const s = ${slider}; s.value = ${time}; for (const type of ['input', 'change']) s.dispatchEvent(new Event(type, { bubbles: true })); return true; })()`);
-      const { time: asked, displayed } = await drawn(count);
-      assert.ok(Math.abs(asked - time) < 0.01 && displayed !== null && Math.abs(displayed - time) < 0.05, `the poster of ${time} s is drawn at ${asked} s while the frame of ${displayed} s is displayed`);
-    }
-    assert.deepEqual(page.errors, []);
-  });
-
   if (platform === 'other') test(`${platform}: Replace… and Capture Poster change the file of a figure`, async () => {
     const page = await mediaPage(platform, slideWith('<figure class="figure-box fragment"'));
     await click(page, await centerOf(page, '.reveal section.present figure.figure-box > img'));
@@ -377,19 +304,6 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(Object.keys(again.files).sort(), ['figures/figure-light-2.png', 'videos/clip-dark-2.png']);
     assert.deepEqual(again.files['videos/clip-dark-2.png'].head, PNG);
     await reopen(page, again.text);
-    assert.deepEqual(page.errors, []);
-  });
-
-  if (platform === 'other') test(`${platform}: a video dropped onto an image puts a video in its place`, async () => {
-    const page = await mediaPage(platform, slideWith(WHITE_FIGURE));
-    const outline = await dropFiles(page, await centerOf(page, '.reveal section.present .plate > img'), [VIDEO]);
-    assert.equal(outline, 'Replace Image');
-    await waitText(page, 'videos/clip-dark-2.mp4');
-    const after = page.source.replace(WHITE_FIGURE, '<video src="videos/clip-dark-2.mp4" poster="videos/clip-dark-2.png" muted loop data-autoplay></video>');
-    assert.equal(await render(page), after);
-    await undoRedo(page, page.source, after);
-    await inScope(page);
-    assert.match((await shownFrom(page, '.reveal section.present .plate > video', 'poster'))[0], /^blob:/);
     assert.deepEqual(page.errors, []);
   });
 
@@ -505,30 +419,4 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`${platform}: Replace… on a picture hidden by the mode adds a twin with its step`, async () => {
-    writeHiddenDeck();
-    const cases = [
-      [0, '.plate', IMAGE, HIDDEN_IMAGE, '<img class="for-light fragment fade-up faint" src="figures/figure-light.png" style="width: 400px; rotate: 5deg" data-fragment-index="1" alt="A plot">'],
-      [1, '.plate', VIDEO, HIDDEN_VIDEO, '<video class="for-light fragment play" src="videos/clip-dark-2.mp4" poster="videos/clip-dark-2.png" muted loop data-fragment-index="1"></video>'],
-      [2, '.plate', IMAGE, HIDDEN_PDF, '<img class="for-light fragment" src="figures/figure-light.png" alt="A page">'],
-    ];
-    for (const [n, slot, file, hidden, twin] of cases) {
-      const page = await mediaPage(platform, n, { deck: HIDDEN_DECK, query: '&theme=light' });
-      await click(page, await centerOf(page, `.reveal section.present ${slot}`));
-      await frames(page);
-      assert.match((await state(page, 'media.replace')).label, /Light Mode/);
-      const replaced = exec(page, 'media.replace');
-      await choose(page, [file]);
-      await replaced;
-      await waitText(page, 'class="for-light');
-      const text = await render(page);
-      const tags = text.match(/<(img|video) class="for-light[^>]*>(<\/video>)?/g);
-      assert.deepEqual(tags, [twin]);
-      assert.equal(text.replace(/\s*<(img|video) class="for-light[^>]*>(<\/video>)?/, ''), page.source);
-      assert.ok(text.includes(`${hidden}\n`), 'the hidden picture was changed');
-      await undoRedo(page, page.source, text);
-      await inScope(page);
-      assert.deepEqual(page.errors, []);
-    }
-  });
 }

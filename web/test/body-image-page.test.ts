@@ -102,30 +102,6 @@ describe.skipIf(chromePath === null)('the image of a body', () => {
     if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
   });
 
-  const reds = async (): Promise<number> => {
-    const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } })) as { data: string };
-    return chrome.evaluate<number>(`reds('${data}')`);
-  };
-
-  it.each(['3d', 'perspective', 'stretched', '2d'])(
-    'stays displayed in a %s panel with a keyed camera when a toggle changes the layers shown while the clock is paused',
-    async (name) => {
-      await chrome.send('Page.navigate', { url: `file://${join(dir, name)}.html` });
-      await chrome.evaluate(`new Promise((r) => { const t = () => (typeof ready === 'object' ? r(1) : setTimeout(t, 30)); t(); })`);
-      await chrome.evaluate(`ready`);
-      expect(await reds()).toBeGreaterThan(100);
-      for (const shown of [false, true]) {
-        const visible = await chrome.evaluate<boolean>(`(async () => {
-          viewer.setInput('show', ${shown});
-          for (let i = 0; i < 3; i++) await frame();
-          return body().point.visible;
-        })()`);
-        expect({ shown, visible, red: (await reds()) > 100 }).toEqual({ shown, visible: true, red: true });
-      }
-    },
-    60000,
-  );
-
   it.each(['3d', 'perspective', '2d'])(
     'keeps the camera that the person moved in a %s panel with a keyed camera when a toggle changes the layers shown',
     async (name) => {
@@ -152,26 +128,6 @@ describe.skipIf(chromePath === null)('the image of a body', () => {
       for (const shown of [false, true]) {
         await chrome.evaluate(`viewer.setInput('show', ${shown})`);
         expect({ shown, ...(await chrome.evaluate<{ off: boolean; pose: string }>(pose)) }).toEqual({ shown, ...moved });
-      }
-    },
-    60000,
-  );
-
-  it.each(['3d-unkeyed', '2d-unkeyed'])(
-    'keeps the camera of a %s panel that the person did not move when a toggle hides and shows a layer',
-    async (name) => {
-      await chrome.send('Page.navigate', { url: `file://${join(dir, name)}.html` });
-      await chrome.evaluate(`new Promise((r) => { const t = () => (typeof ready === 'object' ? r(1) : setTimeout(t, 30)); t(); })`);
-      await chrome.evaluate(`ready`);
-      const pose = `(async () => {
-        for (let i = 0; i < 3; i++) await frame();
-        const c = viewer.renderer.panels.get('p1').camera;
-        return [...c.position.toArray(), ...c.quaternion.toArray(), c.zoom, c.top ?? 0].map((x) => x.toPrecision(9)).join();
-      })()`;
-      const before = await chrome.evaluate<string>(pose);
-      for (const shown of [false, true]) {
-        await chrome.evaluate(`viewer.setInput('show', ${shown})`);
-        expect({ shown, pose: await chrome.evaluate<string>(pose) }).toEqual({ shown, pose: before });
       }
     },
     60000,

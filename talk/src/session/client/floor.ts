@@ -1,5 +1,6 @@
 import type { App } from '../../editor/app.ts';
 import type { Command } from '../../editor/commands.ts';
+import type { Entry } from '../../editor/history.ts';
 import { bubble, ready } from './bubble.ts';
 import type { Client } from './client.ts';
 import { bdi } from './dom.ts';
@@ -49,18 +50,39 @@ export function install(client: Client): void {
     const s = el.closest('.reveal .slides > section:not([data-visibility=hidden])');
     return s ? [client.shell.slides.numberOf(s)] : [];
   };
-  app.commands.refuse((a: App, c: Command, arg?: unknown) => {
-    const by = refused(a, presence, client.shell.presence.spanned, c, arg);
+  const refuse = (by: Resolved | null): boolean => {
     const el = by?.caret?.el;
     if (!by || !el) return false;
     if (app.current()?.contains(el)) bubble(el, refusal(by));
     else bubble(null, [bdi(by.name), ` is typing${client.shell.onSlides(numbersOf(el))}. Try again in a moment.`]);
     return true;
-  });
+  };
+  app.commands.refuse((a: App, c: Command, arg?: unknown) => refuse(refused(a, presence, client.shell.presence.spanned, c, arg)));
+  app.history.held = (entry) => refuse(holderIn(app, presence, entry));
   app.history.refused = (entry, way) => {
     const here = entry.els?.find((el) => app.current()?.contains(el)), other = entry.els?.[0];
     bubble(here?.getClientRects().length ? here : null, way === 'undo' ? 'Cannot undo. Someone else edited this.' : `Your typing${other?.closest('aside.notes') ? ' in the speaker notes' : ''}${client.shell.onSlides(here || !other ? [] : numbersOf(other))} cannot be redone without changing the letters of another person.`);
   };
+}
+
+function holderIn(app: App, presence: Presence, entry: Entry): Resolved | null {
+  const parts = app.history.partsOf(entry);
+  const transaction = parts.length !== 1 || parts[0] !== entry;
+  for (const part of parts) {
+    for (const el of part.touches ?? []) {
+      const by = presence.holderOf(el, !part.parents?.includes(el));
+      if (by) return by;
+    }
+    for (const el of transaction ? (part.els ?? []) : []) {
+      const by = presence.holderOf(el, false);
+      if (by) return by;
+    }
+    for (const el of part.detaches ?? []) {
+      const by = presence.holderOf(el);
+      if (by) return by;
+    }
+  }
+  return null;
 }
 
 function refused(app: App, presence: Presence, spanned: () => Element[], c: Command, arg: unknown): Resolved | null {
@@ -78,26 +100,7 @@ function refused(app: App, presence: Presence, spanned: () => Element[], c: Comm
     const current = app.current();
     return holding(sel.kind === 'slides' ? sel.items : current ? [current] : []);
   }
-  if (c.id === 'edit.undo' || c.id === 'edit.redo') {
-    const entry = c.id === 'edit.undo' ? app.history.last : app.history.next;
-    const parts = entry ? app.history.partsOf(entry) : [];
-    const transaction = parts.length !== 1 || parts[0] !== entry;
-    for (const part of parts) {
-      for (const el of part.touches ?? []) {
-        const by = presence.holderOf(el, !part.parents?.includes(el));
-        if (by) return by;
-      }
-      for (const el of transaction ? (part.els ?? []) : []) {
-        const by = presence.holderOf(el, false);
-        if (by) return by;
-      }
-      for (const el of part.detaches ?? []) {
-        const by = presence.holderOf(el);
-        if (by) return by;
-      }
-    }
-    return null;
-  }
+  if (c.id === 'edit.undo' || c.id === 'edit.redo') return null;
   const cell = (arg as { cell?: unknown } | null | undefined)?.cell;
   const table = (cell instanceof Element ? cell : sel.kind === 'text' ? sel.items[0] : null)?.closest('table');
   const cells = c.id === 'edit.paste' && (cell instanceof Element || (typeof arg === 'string' && arg.includes('\t')));

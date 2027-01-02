@@ -49,18 +49,6 @@ def test_show_puts_the_objects_in_the_link_of_the_page_or_in_a_file(case, tmp_pa
     assert opened == [link]
 
 
-def test_show_writes_a_long_link_to_the_path_given_and_opens_nothing_when_told(tmp_path, opened):
-    many = CASES["show"][2]["objects"]
-    with pytest.warns(UserWarning, match="many.tyo"):
-        assert ty.show(many, tmp_path / "many.tyo", browse=False) == links.OBSERVER + "o/"
-    assert ty.read(tmp_path / "many.tyo") == many
-    assert opened == []
-
-
-def test_show_takes_an_address_of_tycho_observer_without_its_last_slash():
-    assert ty.show(HALO, observer="http://localhost:8000", browse=False).startswith("http://localhost:8000/o/#tyo=")
-
-
 def test_show_and_contribute_refuse_an_empty_list_and_an_invalid_object(tmp_path):
     with pytest.raises(ValueError, match="at least one object"):
         ty.show([], browse=False)

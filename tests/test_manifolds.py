@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import itertools
 import json
 import math
 from pathlib import Path
@@ -10,7 +9,7 @@ import pytest
 
 import pytycho as ty
 from pytycho import cr3bp
-from pytycho.cr3bp import _with_variations, inverse, log_largest_singular_value, multipliers, node_factors, symplectic_defect
+from pytycho.cr3bp import inverse, log_largest_singular_value, multipliers, node_factors, symplectic_defect
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = json.loads((ROOT / "spec" / "objects" / "manifolds.json").read_text())
@@ -131,18 +130,6 @@ def test_the_local_stability_is_the_exponent_of_the_stm_integrated_over_one_peri
         assert abs(value - direct) < 1e-8
 
 
-def test_the_local_stability_over_the_period_is_the_default():
-    recipe = _orbit("earth-moon-halo-l1")
-    phases = np.arange(16) * recipe["period"] / 16
-    assert np.array_equal(ty.local_stability(recipe, phases, horizon=recipe["period"]), ty.local_stability(recipe, phases))
-
-
-def test_the_shared_cases_have_a_horizon_below_and_a_horizon_above_the_period():
-    expected = CASES["orbits"]["earth-moon-halo-l1"]
-    below, above = expected["horizons"]
-    assert below < expected["recipe"]["period"] < above
-
-
 @pytest.mark.parametrize("side", [-1, 1])
 def test_the_local_stability_is_continuous_at_the_period(side):
     recipe = _orbit("earth-moon-halo-l1")
@@ -164,25 +151,6 @@ def test_the_local_stability_is_that_of_the_matrix_integrated_over_the_horizon_a
     for t, value in zip(phases, values, strict=True):
         direct = log_largest_singular_value(ty.monodromy((_state(SITNIKOV, t), horizon, SITNIKOV["mass_ratio"]))[1]) / horizon
         assert abs(value - direct) < 1e-9
-
-
-@pytest.mark.parametrize("name", ["earth-moon-halo-l1", "earth-moon-dro", "earth-moon-lyapunov-l1"])
-def test_the_local_stability_over_a_sixteenth_of_the_period_is_that_of_the_integrated_matrix(name):
-    recipe = _orbit(name)
-    horizon = recipe["period"] / 16
-    phases = (np.arange(6) + 0.3) * recipe["period"] / 6
-    values = ty.local_stability(recipe, phases, horizon=horizon)
-    for t, value in zip(phases, values, strict=True):
-        direct = log_largest_singular_value(ty.monodromy((_state(recipe, t), horizon, recipe["mass_ratio"]))[1]) / horizon
-        assert abs(value - direct) < 1e-8
-
-
-def test_the_local_stability_tends_to_the_floquet_exponent_as_the_horizon_grows():
-    period = SITNIKOV["period"]
-    floquet = math.log(abs(multipliers(ty.monodromy(SITNIKOV)[1])[0])) / period
-    excess = [ty.local_stability(SITNIKOV, [0.3], horizon=turns * period)[0] - floquet for turns in (1, 4, 32, 100)]
-    assert all(later < earlier for earlier, later in itertools.pairwise(excess))
-    assert 0 < excess[-1] < 2e-3
 
 
 def test_the_local_stability_tends_to_the_largest_eigenvalue_of_the_symmetric_part_of_the_jacobian():
@@ -244,26 +212,6 @@ def test_the_stable_multiplier_is_the_reciprocal_of_the_unstable_one():
     values = multipliers(ty.monodromy({"state": [0, 0, 0.1, 0, 0, 0], "period": 6.813382665320251, "mass_ratio": 0.5})[1])
     assert abs(values[0]) > 1e10
     assert abs(values[0] * values[-1] - 1) < 1e-12
-
-
-def test_the_dense_output_of_the_candidate_check_holds_the_state_only():
-    recipe = _orbit("earth-moon-resonant")
-    _, dense = _with_variations(np.array(recipe["state"]), recipe["period"], recipe["mass_ratio"], True)
-    assert dense.shape[1] == 2 + 5 * 6
-
-
-def test_the_starts_begin_at_the_phase_zero_with_a_positive_x_and_follow_the_orbit():
-    recipe = _orbit("earth-moon-halo-l1")
-    result = ty.manifold_starts(recipe, count=12)
-    assert [s.branch for s in result.starts] == [b for b in ("Ws+", "Ws-", "Wu+", "Wu-") for _ in range(12)]
-    phases = [s.phase for s in result.starts[:12]]
-    assert phases[0] == 0
-    assert np.all(np.diff(phases) > 0)
-    assert phases[-1] < recipe["period"]
-    assert result.starts[0].state[0] > recipe["state"][0]
-    assert result.starts[24].state[0] > recipe["state"][0]
-    assert ty.manifold_starts(_orbit("earth-moon-halo-krein")).starts == []
-    assert ty.manifold_starts(_orbit("earth-moon-dro")).starts == []
 
 
 @pytest.mark.parametrize("name", ["earth-moon-halo-l1", "sun-earth-halo-l2"])

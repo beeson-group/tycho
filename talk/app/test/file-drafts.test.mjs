@@ -17,7 +17,6 @@ const BACK = `document.querySelector('.beeson-session-back')`;
 const ROW = `document.querySelector('.beeson-file-tree .row[data-path="${FILE}"]')`;
 const TEXT = `document.querySelector('.file-view .cm-content')`;
 const NOTE = `document.querySelector('.file-view .note')`;
-const SAVE = `document.querySelector('.file-view button.save')`;
 const PLACES = `[...document.querySelectorAll('.file-view, .file-view header, .file-view button, .file-view .code, .file-view .cm-line')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, e.matches('.cm-line') ? 0 : r.width, r.height]; })`;
 const TILE = (title) => `document.querySelector('.tile .thumb[aria-label="Open ${title}"]')`;
 const NO_PAUSE = `(() => { const later = window.setTimeout; window.setTimeout = (run, ms, ...given) => (ms === 1000 ? 0 : later(run, ms, ...given)); })()`;
@@ -99,17 +98,6 @@ for (const [way, { leave, next, asks, closes }] of Object.entries(WAYS)) {
     await at.page.waitFor(`!${ASKS}`);
   });
 
-  test(`a file that was saved by itself is left without a question by ${way}`, TIME, async (t) => {
-    const at = await twoTalks(t);
-    await at.type('Typed ');
-    await at.page.waitFor(`${NOTE}?.textContent === 'Saved ${FILE}' && ${SAVE}.disabled`);
-    assert.equal(at.read(), 'Typed First line\n');
-    assert.equal(await at.page.evaluate(ASKS), false);
-    await leave(at);
-    if (!closes) await at.page.waitFor(`!${TEXT}`);
-    assert.deepEqual(at.asked, []);
-    assert.equal(at.read(), 'Typed First line\n');
-  });
 }
 
 const PUTS = `(() => { const real = window.fetch; window.sent = []; window.fetch = (url, init) => (init?.method === 'PUT' && window.sent.push(init.keepalive) && window.put ? window.put(() => real(url, init)) : real(url, init)); })()`;

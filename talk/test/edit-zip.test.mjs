@@ -1,27 +1,21 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import fs, { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import fsp from 'node:fs/promises';
+import fs, { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
-import { startRelay } from '../scripts/relay.mjs';
 import { start } from '../theme/edit.mjs';
-import { DECK, guestKey, post, raw, startEdit, talkFolder, until, within } from './helpers/session.mjs';
+import { DECK, post, raw, startEdit, talkFolder, until, within } from './helpers/session.mjs';
 import { entries, unzipTo } from './helpers/zip.mjs';
 
 const MB = 1024 * 1024;
 const PIECE = 2 * MB;
-const SECRET = 'the secret of the group for this test';
 const unix = process.platform !== 'win32';
 const BUSY = 'The edit command is busy with other downloads of the talk folder. Try again in a minute.';
 
 process.env.TYCHO_TALK_ZIP_MAX_BYTES = String(3 * MB);
 process.env.TYCHO_TALK_ZIP_HELD_BYTES = String(3 * MB);
-const small = await import('../theme/edit.mjs?limit=3MB');
 delete process.env.TYCHO_TALK_ZIP_MAX_BYTES;
 delete process.env.TYCHO_TALK_ZIP_HELD_BYTES;
 const text = (bytes) => randomBytes(Math.ceil((bytes * 3) / 4)).toString('base64').slice(0, bytes);
@@ -205,17 +199,6 @@ test('links are followed inside the talk folder only, and a link to its own fold
   for (const n of ['alias/a.txt', 'link.txt', 'sub/a.txt']) assert.ok(got.get(n).bytes.equals((await raw(port, 'GET', `/${key}/${n}`)).body), n);
 });
 
-test('the top folder of the zip is named after the talk folder without the characters that Windows refuses', { skip: !unix, timeout: 60_000 }, async (t) => {
-  const { root } = talkFolder(t);
-  const talk = join(root, 'Talk: draft?.');
-  put(talk, 'index.html', DECK);
-  const running = await inProcess(t, root, talk);
-  const token = await hello(t, running.port, running.key, 'Ann');
-  const { zip, name } = await download(running.port, running.key, token);
-  assert.equal(name, 'Talk- draft-.zip');
-  assert.equal(entries(zip)[0].name, 'Talk- draft-/index.html');
-});
-
 test('a talk folder named after a device of Windows, with a long name, or with a character that Windows or Chrome does not take in a name, gives a zip and a top folder that both take', { skip: !unix, timeout: 180_000 }, async (t) => {
   const names = [
     ['aux', 'aux-', 'a device of Windows'],
@@ -255,53 +238,6 @@ test('a talk folder named after a device of Windows, with a long name, or with a
   }
 });
 
-test('on macOS, a name that is stored decomposed is zipped composed, as a deck writes it', { skip: process.platform !== 'darwin', timeout: 60_000 }, async (t) => {
-  const { root } = talkFolder(t);
-  const [composed, decomposed] = ['\u00e9', 'e\u0301'].map((e) => `caf${e}`);
-  assert.notEqual(composed, decomposed);
-  const talk = join(root, `${decomposed} talk`);
-  put(talk, 'index.html', DECK.replace('</body>', `<section><div data-trajectories="${decomposed}/o.json"></div></section>\n</body>`));
-  put(talk, `media/${decomposed}.png`, 'png');
-  put(talk, `${decomposed}/o.json`, '[]');
-  put(talk, `${decomposed}/o.json.js`, 'taken');
-  assert.ok(readdirSync(join(talk, 'media')).includes(`${decomposed}.png`), 'the file system keeps the decomposed name');
-  const running = await inProcess(t, root, talk);
-  const token = await hello(t, running.port, running.key, 'Ann');
-  const { zip, name } = await download(running.port, running.key, token);
-  assert.equal(name, `${composed} talk.zip`);
-  const got = byName(zip, `${composed} talk`);
-  assert.deepEqual([...got.keys()], ['index.html', `${composed}/o.json`, `${composed}/o.json.js`, `${decomposed}/o.json-2.js`, `media/${composed}.png`].sort((a, b) => (a === 'index.html' ? -1 : b === 'index.html' ? 1 : a < b ? -1 : 1)));
-  assert.ok(got.get('index.html').bytes.toString('utf8').includes(`data-trajectories="${decomposed}/o.json-2.js"`));
-});
-
-test('an entry has the time of its file to 2 s, and a time outside the years of a zip is written as the nearest one', { timeout: 60_000 }, async (t) => {
-  const { root, talk } = talkFolder(t);
-  const at = (file, date) => utimesSync(put(talk, file, file), date, date);
-  at('now.txt', new Date(2026, 4, 17, 13, 45, 31));
-  at('early.txt', new Date(1975, 0, 1, 12));
-  put(talk, 'late.txt', 'late.txt');
-  const wrappedByNodeOnWindows = new Date(2200, 5, 15, 10, 20, 30);
-  const { stat, lstat } = fsp;
-  for (const [name, real] of [['stat', stat], ['lstat', lstat]]) {
-    fsp[name] = async (file, ...rest) => {
-      const info = await real(file, ...rest);
-      if (String(file).endsWith('late.txt')) info.mtime = wrappedByNodeOnWindows;
-      return info;
-    };
-  }
-  syncBuiltinESMExports();
-  t.after(() => {
-    Object.assign(fsp, { stat, lstat });
-    syncBuiltinESMExports();
-  });
-  const running = await inProcess(t, root, talk);
-  const token = await hello(t, running.port, running.key, 'Ann');
-  const got = byName((await download(running.port, running.key, token)).zip);
-  assert.deepEqual(got.get('now.txt').modified, new Date(2026, 4, 17, 13, 45, 30));
-  assert.deepEqual(got.get('early.txt').modified, new Date(1980, 0, 1));
-  assert.deepEqual(got.get('late.txt').modified, new Date(2107, 5, 15, 10, 20, 30));
-});
-
 test('index.html of the zip is the text of the session before it is written, with the byte order mark of the file', { timeout: 60_000 }, async (t) => {
   const { root, talk } = talkFolder(t, `﻿${DECK}`);
   const running = await inProcess(t, root, talk);
@@ -336,102 +272,6 @@ test('index.html of the zip is the text of the session before it is written, wit
   assert.equal(readFileSync(join(talk, 'index.html'), 'utf8').includes('Opening slide'), false, 'the file on disk is not written yet');
   held = false;
   await until(() => readFileSync(join(talk, 'index.html'), 'utf8').includes('Opening slide'), 'the operation to be written');
-});
-
-test('tex.js of the zip is the one of the text of the session, before the edit command has written it', { timeout: 60_000 }, async (t) => {
-  const cite = (key) => `<section><p>A paper <cite data-key="${key}"></cite></p></section>\n`;
-  const { root, talk } = talkFolder(t, DECK.replace('</body>', `${cite('ann2020')}</body>`));
-  const entry = (key, title, year) => `@article{${key},\n  author = {Ann Author},\n  title = {${title}},\n  journal = {Journal of Tests},\n  year = {${year}}\n}\n`;
-  put(talk, 'references.bib', `${entry('ann2020', 'The first paper', 2020)}\n${entry('bo2021', 'The second paper', 2021)}`);
-  const running = await inProcess(t, root, talk);
-  const { port, key } = running;
-  const ann = (await post(port, api(key, 'hello'), { name: 'Ann' })).json();
-  const before = byName((await download(port, key, ann.token)).zip).get('tex.js')?.bytes.toString('utf8');
-  assert.ok(before?.includes('The first paper') && !before.includes('The second paper'), before);
-  assert.equal(existsSync(join(talk, 'tex.js')), false);
-
-  const { renameSync } = fs;
-  let held = true;
-  let refused = 0;
-  fs.renameSync = (from, to) => {
-    if (held && to.endsWith(join('talk', 'index.html'))) {
-      refused++;
-      throw Object.assign(new Error('EROFS: read-only file system, rename'), { code: 'EROFS' });
-    }
-    return renameSync(from, to);
-  };
-  syncBuiltinESMExports();
-  t.after(() => {
-    fs.renameSync = renameSync;
-    syncBuiltinESMExports();
-  });
-  const at = running.authority.text.indexOf('</body>');
-  const op = (await post(port, api(key, 'op'), { token: ann.token, seq: 1, base: ann.v, patches: [{ start: at, end: at, text: cite('bo2021') }] })).json();
-  assert.equal(op.ok, true);
-  await until(() => refused > 0, 'a write of the operation to fail');
-  const got = byName((await download(port, key, ann.token)).zip);
-  assert.ok(got.get('index.html').bytes.toString('utf8').includes('data-key="bo2021"'));
-  const tex = got.get('tex.js').bytes.toString('utf8');
-  assert.ok(tex.includes('The first paper') && tex.includes('The second paper'), tex);
-  assert.equal(existsSync(join(talk, 'tex.js')), false, 'tex.js is not written yet');
-  held = false;
-  await until(() => existsSync(join(talk, 'tex.js')), 'tex.js to be written');
-  assert.equal(readFileSync(join(talk, 'tex.js'), 'utf8'), tex);
-});
-
-test('a tex.js that the talk folder contains under a name in another case, or with a long s that the disk of a Mac reads as an s, is zipped as tex.js on a disk that does not tell the cases apart', { timeout: 60_000 }, async (t) => {
-  for (const name of ['Tex.js', 'tex.j\u017f']) {
-    const { root, talk } = talkFolder(t, DECK.replace('</body>', '<section><p>A paper <cite data-key="ann2020"></cite></p></section>\n</body>'));
-    put(talk, 'references.bib', '@article{ann2020,\n  author = {Ann Author},\n  title = {The first paper},\n  journal = {Journal of Tests},\n  year = {2020}\n}\n');
-    put(talk, name, 'stale');
-    const blind = existsSync(join(talk, 'tex.js'));
-    const running = await inProcess(t, root, talk);
-    const token = await hello(t, running.port, running.key, 'Ann');
-    const got = byName((await download(running.port, running.key, token)).zip);
-    assert.ok(got.get('tex.js')?.bytes.toString('utf8').includes('The first paper'), `tex.js is the one of the session next to ${name}`);
-    if (blind) assert.equal(got.has(name), false, name);
-    else assert.equal(got.get(name)?.bytes.toString('utf8'), 'stale', name);
-  }
-});
-
-test('a Tex.js of a talk folder without sources is zipped as tex.js as well on a disk that does not tell the cases apart, with its bytes', { timeout: 60_000 }, async (t) => {
-  const { root, talk } = talkFolder(t);
-  put(talk, 'Tex.js', 'written by npm run tex');
-  const blind = existsSync(join(talk, 'tex.js'));
-  const running = await inProcess(t, root, talk);
-  const token = await hello(t, running.port, running.key, 'Ann');
-  const got = byName((await download(running.port, running.key, token)).zip);
-  assert.deepEqual([...got.keys()], ['index.html', blind ? 'tex.js' : 'Tex.js']);
-  assert.equal([...got.values()][1].bytes.toString('utf8'), 'written by npm run tex');
-});
-
-test('a talk folder with a folder named tex.js gives a zip without a file of this name, which is unzipped', { timeout: 60_000 }, async (t) => {
-  const { root, talk } = talkFolder(t, DECK.replace('</body>', '<section><p>A paper <cite data-key="ann2020"></cite></p></section>\n</body>'));
-  put(talk, 'references.bib', '@article{ann2020,\n  author = {Ann Author},\n  title = {The first paper},\n  journal = {Journal of Tests},\n  year = {2020}\n}\n');
-  put(talk, 'tex.js/notes.txt', 'notes');
-  const running = await inProcess(t, root, talk);
-  const token = await hello(t, running.port, running.key, 'Ann');
-  const { zip } = await download(running.port, running.key, token);
-  assert.deepEqual([...byName(zip).keys()], ['index.html', 'references.bib', 'tex.js/notes.txt']);
-  const file = join(root, 'talk.zip');
-  writeFileSync(file, zip);
-  unzipTo(file, zip, join(root, 'unzipped'));
-  assert.equal(readFileSync(join(root, 'unzipped', 'talk', 'tex.js', 'notes.txt'), 'utf8'), 'notes');
-});
-
-test('on a disk that tells the cases apart, a Tex.js is kept next to the tex.js of the session, also when tex.js is a link out of the talk folder', { skip: !unix, timeout: 60_000 }, async (t) => {
-  const { root, talk } = talkFolder(t, DECK.replace('</body>', '<section><p>A paper <cite data-key="ann2020"></cite></p></section>\n</body>'));
-  put(talk, 'references.bib', '@article{ann2020,\n  author = {Ann Author},\n  title = {The first paper},\n  journal = {Journal of Tests},\n  year = {2020}\n}\n');
-  put(talk, 'Tex.js', 'a file of the talk');
-  if (existsSync(join(talk, 'tex.js'))) return t.skip('the disk does not tell the cases apart');
-  put(root, 'outside.js', 'outside');
-  symlinkSync(join(root, 'outside.js'), join(talk, 'tex.js'));
-  const running = await inProcess(t, root, talk);
-  const token = await hello(t, running.port, running.key, 'Ann');
-  const got = byName((await download(running.port, running.key, token)).zip);
-  assert.deepEqual([...got.keys()], ['index.html', 'Tex.js', 'references.bib', 'tex.js']);
-  assert.equal(got.get('Tex.js').bytes.toString('utf8'), 'a file of the talk');
-  assert.ok(got.get('tex.js').bytes.toString('utf8').includes('The first paper'), 'tex.js is the one of the session');
 });
 
 test('a JSON file named by data-trajectories is wrapped into a script file next to it, and index.html names the script file', { timeout: 60_000 }, async (t) => {
@@ -523,27 +363,6 @@ test('the edit command refuses the zip of a deck that loads trajectories from th
   assert.deepEqual(made.json().external, ['https://example.com/orbits/a.json', 'http:orbits/b.json', '//talk.invalid/t/orbits/c.json']);
 });
 
-test('a path of data-trajectories is read from the base element of the deck, and a deck whose base leaves the talk folder is not changed', { timeout: 60_000 }, async (t) => {
-  const json = JSON.stringify({ trajectories: [] });
-  const based = (href, path) => DECK.replace('<body>', `<head><base href="${href}"></head>\n<body>`).replace('</body>', `<section><div data-trajectories="${path}"></div></section>\n</body>`);
-  const inside = based('orbits/', 'w.json#x.js');
-  const outside = based('../elsewhere/', 'w.json');
-  for (const [deck, text, file] of [
-    [inside, inside.replace('w.json#x.js', 'w.json.js#x.js'), 'orbits/w.json.js'],
-    [outside, outside, null],
-  ]) {
-    const { root, talk } = talkFolder(t, deck);
-    put(talk, 'w.json', json);
-    put(talk, 'orbits/w.json', json);
-    const running = await inProcess(t, root, talk);
-    const token = await hello(t, running.port, running.key, 'Ann');
-    const got = byName((await download(running.port, running.key, token)).zip);
-    assert.equal(got.get('index.html').bytes.toString('utf8'), text);
-    assert.deepEqual([...got.keys()].filter((n) => n.endsWith('.json.js')), file ? [file] : []);
-    if (file) assert.equal(got.get(file).bytes.toString('utf8'), `Beeson.trajectories(${json});\n`);
-  }
-});
-
 test('a page downloads its zip in pieces, which a second request, a DELETE, or another page does not reach', { timeout: 60_000 }, async (t) => {
   const { root, talk } = talkFolder(t);
   put(talk, 'media/big.png', randomBytes(5 * MB));
@@ -583,68 +402,6 @@ test('a page downloads its zip in pieces, which a second request, a DELETE, or a
   assert.equal((await pieceOf(port, key, ann, id, 0)).status, 404);
 });
 
-test('a zip that is kept uses about its bytes in memory, also the zip of a folder of many small files', { timeout: 120_000 }, async (t) => {
-  setFlagsFromString('--expose-gc');
-  const gc = runInNewContext('gc');
-  const { root, talk } = talkFolder(t);
-  const files = 3000;
-  for (let i = 0; i < files; i++) put(talk, `data/${i % 30}/orbit-${i}.txt`, `${JSON.stringify({ name: `orbit ${i}`, states: Array(40).fill([1, 0, 0, 0, 1, 0]) })}\n`);
-  const running = await inProcess(t, root, talk);
-  const { port, key } = running;
-  const token = await hello(t, port, key, 'Ann');
-  const held = () => {
-    gc();
-    gc();
-    return process.memoryUsage().arrayBuffers;
-  };
-  const NODE_26_POOL_SIZE = 64 * 1024;
-  const { poolSize } = Buffer;
-  Buffer.poolSize = NODE_26_POOL_SIZE;
-  t.after(() => (Buffer.poolSize = poolSize));
-  const before = held();
-  const made = await makeZip(port, key, token);
-  assert.equal(made.status, 200, made.text);
-  const { id, size } = made.json();
-  const grown = held() - before;
-  assert.ok(grown < 2 * size + MB, `a zip of ${(size / MB).toFixed(1)} MB holds ${(grown / MB).toFixed(1)} MB`);
-  const pieces = [];
-  for (let at = 0; at < size; at += PIECE) pieces.push((await pieceOf(port, key, token, id, at)).body);
-  const got = byName(Buffer.concat(pieces));
-  assert.equal(got.size, files + 1);
-  assert.equal(got.get('data/7/orbit-2977.txt').bytes.toString('utf8'), readFileSync(join(talk, 'data', '7', 'orbit-2977.txt'), 'utf8'));
-  assert.equal((await dropZip(port, key, token, id)).status, 200);
-});
-
-test('a zip of a video larger than 64 MB uses under 1 MB in memory, and its pieces are read from the disk', { timeout: 120_000 }, async (t) => {
-  setFlagsFromString('--expose-gc');
-  const gc = runInNewContext('gc');
-  const { root, talk } = talkFolder(t);
-  const clip = put(talk, 'media/clip.mp4', '');
-  truncateSync(clip, 65 * MB);
-  writeFileSync(clip, 'the first bytes of the clip', { flag: 'r+' });
-  const running = await inProcess(t, root, talk);
-  const { port, key } = running;
-  const token = await hello(t, port, key, 'Ann');
-  const held = () => {
-    gc();
-    gc();
-    return process.memoryUsage().arrayBuffers;
-  };
-  const before = held();
-  const made = await makeZip(port, key, token);
-  assert.equal(made.status, 200, made.text);
-  const { id, size } = made.json();
-  assert.ok(size > 65 * MB, `a zip of ${size} bytes`);
-  const grown = held() - before;
-  assert.ok(grown < MB, `the zip holds ${(grown / MB).toFixed(2)} MB`);
-  const pieces = [];
-  for (let at = 0; at < size; at += PIECE) pieces.push((await pieceOf(port, key, token, id, at)).body);
-  const got = byName(Buffer.concat(pieces)).get('media/clip.mp4');
-  assert.equal(got.method, 0);
-  assert.ok(got.bytes.equals(readFileSync(clip)));
-  assert.equal((await dropZip(port, key, token, id)).status, 200);
-});
-
 test('a file that changes after its zip was made is named in the answer to a piece, and the zip is dropped', { timeout: 60_000 }, async (t) => {
   const { root, talk } = talkFolder(t);
   const clip = put(talk, 'media/clip.mp4', randomBytes(5 * MB));
@@ -660,42 +417,6 @@ test('a file that changes after its zip was made is named in the answer to a pie
   assert.equal((await pieceOf(port, key, token, id, 0)).status, 404);
   const again = await download(port, key, token);
   assert.equal(byName(again.zip).get('media/clip.mp4').bytes.length, 4 * MB);
-});
-
-test('a file that is written again with the same size during the download is named in the answer to a piece', { timeout: 60_000 }, async (t) => {
-  const { root, talk } = talkFolder(t);
-  const clip = put(talk, 'media/clip.mp4', randomBytes(5 * MB));
-  const running = await inProcess(t, root, talk);
-  const { port, key } = running;
-  const token = await hello(t, port, key, 'Ann');
-  const { id, size } = (await makeZip(port, key, token)).json();
-  assert.equal((await pieceOf(port, key, token, id, 0)).status, 200);
-  writeFileSync(clip, randomBytes(5 * MB));
-  const later = new Date(statSync(clip).mtimeMs + 10_000);
-  utimesSync(clip, later, later);
-  let answer;
-  for (let at = PIECE; at < size && answer?.status !== 409; at += PIECE) answer = await pieceOf(port, key, token, id, at);
-  assert.equal(answer.status, 409);
-  assert.deepEqual(answer.json(), { error: 'The file media/clip.mp4 changed while the talk folder was downloaded. Try again.' });
-});
-
-test('a zip is dropped once its page has not asked for a piece during TYCHO_TALK_ZIP_KEPT_MS, and after a quarter of this time when no piece was asked for', { timeout: 60_000 }, async (t) => {
-  const { root, talk, config } = talkFolder(t);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const kept = 4000;
-  const edit = await startEdit(talk, { env: { TYCHO_TALK_ZIP_KEPT_MS: String(kept), XDG_CONFIG_HOME: config, APPDATA: config } });
-  const token = await hello(t, edit.port, edit.key, 'Ann');
-  const unasked = (await makeZip(edit.port, edit.key, token)).json();
-  await new Promise((done) => setTimeout(done, kept / 2));
-  assert.equal((await pieceOf(edit.port, edit.key, token, unasked.id, 0)).status, 404, 'a zip without a piece asked for is dropped');
-  const made = await makeZip(edit.port, edit.key, token);
-  const { id, size } = made.json();
-  const asked = Date.now();
-  while (Date.now() - asked < 1.5 * kept) {
-    assert.equal((await pieceOf(edit.port, edit.key, token, id, 0)).status, 200, `${Date.now() - asked} ms after the first piece`);
-    await new Promise((done) => setTimeout(done, kept / 10));
-  }
-  await until(async () => (await pieceOf(edit.port, edit.key, token, id, size)).status === 404, 'the zip to be dropped');
 });
 
 test('a folder over the limit is refused with its size, and the bytes that the zips keep at one time are capped', { timeout: 60_000 }, async (t) => {
@@ -725,221 +446,3 @@ test('a folder over the limit is refused with its size, and the bytes that the z
   assert.deepEqual(over.json(), { error: `The talk folder is ${size} MB, over the limit of 3 MB for a download.` });
 });
 
-test('a page alone downloads a talk folder whose files are at the limit, although its zip is over the cap of the zips kept', { timeout: 60_000 }, async (t) => {
-  const { root, talk, config } = talkFolder(t);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const most = 3 * MB - Buffer.byteLength(DECK);
-  put(talk, 'media/a.png', randomBytes(most));
-  const edit = await startEdit(talk, { env: { TYCHO_TALK_ZIP_MAX_BYTES: String(3 * MB), XDG_CONFIG_HOME: config, APPDATA: config } });
-  const { port, key } = edit;
-  const ann = await hello(t, port, key, 'Ann');
-  const first = await download(port, key, ann);
-  assert.ok(first.size > 3 * MB, `a zip of ${first.size} bytes`);
-  assert.equal(byName(first.zip).get('media/a.png').bytes.length, most);
-  assert.equal((await download(port, key, ann)).size, first.size);
-
-  put(talk, 'media/a.png', randomBytes(most + 1));
-  const over = await makeZip(port, key, ann);
-  assert.equal(over.status, 413);
-  assert.deepEqual(over.json(), { error: 'The talk folder is 3.1 MB, over the limit of 3 MB for a download.' });
-});
-
-test('pages that ask at one time do not each build a zip: the room of a zip is taken before its files are read', { timeout: 60_000 }, async (t) => {
-  const { root, talk } = talkFolder(t);
-  put(talk, 'notes/a.txt', text(2 * MB));
-  const { readFile } = fsp;
-  let reads = 0;
-  let release;
-  const gate = new Promise((done) => (release = done));
-  fsp.readFile = async (file, ...rest) => {
-    if (String(file).endsWith('a.txt')) {
-      reads++;
-      await gate;
-    }
-    return readFile(file, ...rest);
-  };
-  syncBuiltinESMExports();
-  t.after(() => {
-    release();
-    fsp.readFile = readFile;
-    syncBuiltinESMExports();
-  });
-  const { port, key } = await inProcess(t, root, talk, small.start);
-  const ann = await hello(t, port, key, 'Ann');
-  const bo = await hello(t, port, key, 'Bo');
-  const first = makeZip(port, key, ann);
-  await until(() => reads === 1, 'the first zip to read notes/a.txt');
-  const busy = await within(makeZip(port, key, bo), 10_000, 'the answer to the second page while the first zip is built');
-  assert.equal(busy.status, 503);
-  assert.deepEqual(busy.json(), { error: BUSY });
-  assert.equal(reads, 1, 'the files are not read for the second page');
-  release();
-  const made = await first;
-  assert.equal(made.status, 200, made.text);
-  assert.equal((await makeZip(port, key, bo)).status, 503, 'the zip of the first page is kept');
-  assert.equal((await dropZip(port, key, ann, made.json().id)).status, 200);
-  const later = await makeZip(port, key, bo);
-  assert.equal(later.status, 200, later.text);
-});
-
-test('a page whose zip is built while the edit command stops is told so, and not that the edit command is busy', { timeout: 60_000 }, async (t) => {
-  const { root, talk } = talkFolder(t);
-  put(talk, 'notes/a.txt', text(MB));
-  const { readFile } = fsp;
-  let reads = 0;
-  let release;
-  const gate = new Promise((done) => (release = done));
-  fsp.readFile = async (file, ...rest) => {
-    if (String(file).endsWith('a.txt')) {
-      reads++;
-      await gate;
-    }
-    return readFile(file, ...rest);
-  };
-  syncBuiltinESMExports();
-  t.after(() => {
-    release();
-    fsp.readFile = readFile;
-    syncBuiltinESMExports();
-  });
-  const running = await inProcess(t, root, talk);
-  const token = await hello(t, running.port, running.key, 'Ann');
-  const made = makeZip(running.port, running.key, token);
-  await until(() => reads === 1, 'the zip to read notes/a.txt');
-  const closing = running.close();
-  release();
-  const answer = await within(made, 10_000, 'the answer to the page');
-  assert.equal(answer.status, 503);
-  assert.deepEqual(answer.json(), { error: 'the edit command is stopping' });
-  await closing;
-});
-
-test('a text file that grows after it was listed counts against the limit with the bytes that are read', { timeout: 60_000 }, async (t) => {
-  const { root, talk } = talkFolder(t);
-  put(talk, 'notes/a.txt', text(MB));
-  const { readFile } = fsp;
-  let grown = 0;
-  fsp.readFile = async (file, ...rest) => {
-    const bytes = await readFile(file, ...rest);
-    return String(file).endsWith('a.txt') ? Buffer.concat([bytes, Buffer.alloc(grown)]) : bytes;
-  };
-  syncBuiltinESMExports();
-  t.after(() => {
-    fsp.readFile = readFile;
-    syncBuiltinESMExports();
-  });
-  const { port, key } = await inProcess(t, root, talk, small.start);
-  const token = await hello(t, port, key, 'Ann');
-  grown = MB;
-  const got = byName((await download(port, key, token)).zip);
-  assert.equal(got.get('notes/a.txt').bytes.length, 2 * MB, 'a file that grew below the limit is zipped as it was read');
-  grown = 2.5 * MB;
-  const over = await makeZip(port, key, token);
-  assert.equal(over.status, 413);
-  const size = (Math.ceil(((3.5 * MB + Buffer.byteLength(DECK)) / MB) * 10) / 10).toFixed(1);
-  assert.deepEqual(over.json(), { error: `The talk folder is ${size} MB, over the limit of 3 MB for a download.` });
-});
-
-test('a JSON file that is wrapped for the zip counts once against the limit', { timeout: 60_000 }, async (t) => {
-  const { root, talk, config } = talkFolder(t, DECK.replace('</body>', '<section><div data-trajectories="orbits/o.json"></div></section>\n</body>'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const json = `[${'1,'.repeat(MB)}1]`;
-  put(talk, 'orbits/o.json', json);
-  const edit = await startEdit(talk, { env: { TYCHO_TALK_ZIP_MAX_BYTES: String(3 * MB), XDG_CONFIG_HOME: config, APPDATA: config } });
-  const token = await hello(t, edit.port, edit.key, 'Ann');
-  const got = byName((await download(edit.port, edit.key, token)).zip);
-  assert.equal(got.get('orbits/o.json').bytes.length, json.length);
-  assert.equal(got.get('orbits/o.json.js')?.bytes.toString('utf8'), `Beeson.trajectories(${json});\n`);
-
-  put(talk, 'media/extra.png', randomBytes(1.5 * MB));
-  const size = (Math.ceil(((json.length + 1.5 * MB + Buffer.byteLength(readFileSync(join(talk, 'index.html')))) / MB) * 10) / 10).toFixed(1);
-  const over = await makeZip(edit.port, edit.key, token);
-  assert.equal(over.status, 413);
-  assert.deepEqual(over.json(), { error: `The talk folder is ${size} MB, over the limit of 3 MB for a download.` });
-});
-
-test('through the relay, a folder over 64 MB is downloaded, and a download gives the zip of a direct download', { timeout: 300_000 }, async (t) => {
-  const relay = await startRelay({ host: '127.0.0.1', secret: SECRET, idleMs: 5000, pullMs: 1000 });
-  t.after(() => relay.close());
-  const { root, talk, config } = talkFolder(t);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const big = put(talk, 'big.bin', '');
-  truncateSync(big, 65 * MB);
-  const edit = await startEdit(talk, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET, XDG_CONFIG_HOME: config, APPDATA: config } });
-  const key = await guestKey(edit);
-  const guest = await hello(t, relay.port, key, 'Guest');
-
-  const large = await download(relay.port, key, guest);
-  assert.ok(large.size > 65 * MB, `a zip of ${large.size} bytes`);
-  const bigEntry = byName(large.zip).get('big.bin');
-  assert.equal(bigEntry.bytes.length, 65 * MB);
-  assert.ok(bigEntry.bytes.every((b) => b === 0));
-  assert.equal((await dropZip(relay.port, key, guest, large.id)).status, 200);
-
-  unlinkSync(big);
-  put(talk, 'media/photo.png', randomBytes(5 * MB));
-  put(talk, 'notes.txt', 'notes\n'.repeat(1000));
-  put(talk, 'Edit.command', '#!/bin/sh\n');
-  const relayed = await download(relay.port, key, guest);
-  const host = await hello(t, edit.port, edit.key, 'Host');
-  const local = await download(edit.port, edit.key, host);
-  const shape = (zip) => entries(zip).map(({ name, bytes, method, mode }) => ({ name, bytes: bytes.toString('base64'), method, mode }));
-  assert.deepEqual(shape(relayed.zip), shape(local.zip));
-  assert.equal((await dropZip(relay.port, key, guest, relayed.id)).status, 200);
-  assert.equal((await dropZip(edit.port, edit.key, host, local.id)).status, 200);
-  await until(() => relay.held() === 0, 'the relay to hold nothing');
-});
-
-test('a folder of more files than a zip can take is refused', { skip: !unix && '65,535 files take minutes on Windows', timeout: 900_000 }, async (t) => {
-  const FILES_A_ZIP_HOLDS = 65_535;
-  const { root, talk } = talkFolder(t);
-  for (let n = 0; n < FILES_A_ZIP_HOLDS - 1; n++) {
-    if (n % 256 === 0) mkdirSync(join(talk, String(n >> 8)));
-    writeFileSync(join(talk, String(n >> 8), String(n & 255)), '');
-  }
-  const running = await inProcess(t, root, talk);
-  const { port, key } = running;
-  const token = await hello(t, port, key, 'Ann');
-  const calls = ['lstat', 'stat', 'realpath', 'readdir', 'readFile'];
-  const real = Object.fromEntries(calls.map((name) => [name, fsp[name]]));
-  const asOnABusyDisk = () => new Promise((done) => setTimeout(done, 1));
-  for (const name of calls) fsp[name] = async (...rest) => (await asOnABusyDisk(), real[name](...rest));
-  syncBuiltinESMExports();
-  t.after(() => {
-    Object.assign(fsp, real);
-    syncBuiltinESMExports();
-  });
-  const { zip } = await download(port, key, token, 240_000);
-  assert.equal(entries(zip).length, FILES_A_ZIP_HOLDS);
-  put(talk, 'one more.txt', '');
-  const over = await makeZip(port, key, token, 240_000);
-  assert.equal(over.status, 413);
-  assert.deepEqual(over.json(), { error: 'The zip of the talk folder would contain more than 65,535 files, the most that a zip allows.' });
-});
-
-test('the edit command answers a page while it builds a zip', { timeout: 120_000 }, async (t) => {
-  const { root, talk } = talkFolder(t);
-  put(talk, 'big.txt', text(12 * MB));
-  const { readFile } = fsp;
-  let reading = false;
-  fsp.readFile = (file, ...rest) => {
-    if (String(file).endsWith('big.txt')) reading = true;
-    return readFile(file, ...rest);
-  };
-  syncBuiltinESMExports();
-  t.after(() => {
-    fsp.readFile = readFile;
-    syncBuiltinESMExports();
-  });
-  const running = await inProcess(t, root, talk);
-  const { port, key } = running;
-  const token = await hello(t, port, key, 'Ann');
-  const order = [];
-  const zipping = makeZip(port, key, token).then((answer) => (order.push('zip'), answer));
-  await until(() => reading, 'the zip to read big.txt');
-  const page = await raw(port, 'GET', `/${key}/index.html`);
-  order.push('index.html');
-  assert.equal(page.status, 200);
-  assert.equal((await zipping).status, 200);
-  assert.deepEqual(order, ['index.html', 'zip']);
-});

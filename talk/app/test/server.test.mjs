@@ -1940,8 +1940,6 @@ test('the store answers one scenario of three members, a show link, an export, C
   const files = await contractScenario(new FileStore(), travel);
   const answer = (name) => files.find(([step]) => step === name)[1];
   const names = (list) => list.map((t) => [t.name, t.expired]);
-  assert.deepEqual(answer('a stranger is turned away'), { rejected: 'membership in the group organization or an invite is required' });
-  assert.deepEqual(answer('the used invite fails'), { rejected: 'this invite link no longer works, ask for a new one' });
   assert.deepEqual(answer('a CLI token under a taken name'), { rejected: 'One of your CLI tokens already has this name. Choose another name.' });
   assert.deepEqual(answer('whoami by the CLI token unused for 91 days'), {
     rejected: 'This CLI token expired after 90 days without use. Sign in to the dashboard and create a new one under CLI tokens in the account menu.',

@@ -59,7 +59,7 @@ export function install(client: Client): void {
   });
   app.history.refused = (entry, way) => {
     const here = entry.els?.find((el) => app.current()?.contains(el)), other = entry.els?.[0];
-    bubble(here?.getClientRects().length ? here : null, `Your typing${other?.closest('aside.notes') ? ' in the speaker notes' : ''}${client.shell.onSlides(here || !other ? [] : numbersOf(other))} cannot be ${way === 'undo' ? 'undone' : 'redone'} without changing the letters of another person.`);
+    bubble(here?.getClientRects().length ? here : null, way === 'undo' ? 'Cannot undo. Someone else edited this.' : `Your typing${other?.closest('aside.notes') ? ' in the speaker notes' : ''}${client.shell.onSlides(here || !other ? [] : numbersOf(other))} cannot be redone without changing the letters of another person.`);
   };
 }
 

@@ -3,7 +3,7 @@ import type { FigureError } from '../../session/protocol.ts';
 import type { FigureOutput } from '../../tikz.ts';
 import type { Point } from '../commands/place.ts';
 import { code as asCode, markLines } from '../ui/code.ts';
-import { trapTab } from '../ui/dialog.ts';
+import { ask, trapTab } from '../ui/dialog.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { csvOf, fromHeader, writeFigure } from './from-data.ts';
 import { failure, post } from './request.ts';
@@ -50,6 +50,23 @@ export function errorLine(name: string, e: FigureError): string {
   const own = !e.file || e.file === `${ROLE_FOLDERS.tikz}/${name}.tex`;
   const at = e.line === null ? (own ? '' : e.file) : own ? `Line ${e.line}` : `${e.file}, line ${e.line}`;
   return `${at ? `${at}: ` : ''}${e.message}`;
+}
+
+export const rewritten = new Map<string, number>();
+
+export async function applied(host: TexHost, name: string, before: string, after: string): Promise<void> {
+  const { history } = host.app;
+  const write = (from: string, to: string) => async () => {
+    const link = host.link();
+    if (!link) throw new Error('The session has ended');
+    const answer = await post(link, 'source', { name, source: to, base: from });
+    if (answer.status === 409) throw history.refusal;
+    if (answer.status !== 200) throw failure(answer);
+    rewritten.set(name, (rewritten.get(name) ?? 0) + 1);
+    figuresApi().preview?.(name, null);
+    host.app.invalidate('selection');
+  };
+  await history.transact('Edit Source…', () => history.push({ label: 'Edit Source…', undo: write(after, before), redo: write(before, after) }));
 }
 
 const figuresApi = (): { preview?(name: string, output: FigureOutput | null): void } => window.Beeson?.figures ?? {};
@@ -156,20 +173,17 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
     if (at?.el) figuresApi().preview?.(at.name, null);
     close();
   };
-  async function applied(name: string, before: string, after: string): Promise<void> {
-    const write = (from: string, to: string) => async () => {
-      const answer = await post(host.link()!, 'source', { name, source: to, base: from });
-      if (answer.status === 409) throw app.history.refusal;
-      if (answer.status !== 200) throw failure(answer);
-      figuresApi().preview?.(name, null);
-    };
-    await app.history.transact('Edit Source…', () => app.history.push({ label: 'Edit Source…', undo: write(after, before), redo: write(before, after) }));
-  }
+  const before = (): string | null => (theirs === undefined ? (at?.base ?? null) : theirs);
+  const leave = async (): Promise<void> => {
+    if (field.value !== (before() ?? '') && (await ask({ title: 'Discard your edits?', buttons: [{ label: 'Keep Editing', value: 'cancel' }, { label: 'Discard Edits', value: 'discard', danger: true }] }, 'cancel')) !== 'discard') return;
+    cancel();
+  };
   async function apply(): Promise<void> {
     const link = host.link();
     if (!at || !link) return;
     const opened = at;
     const source = field.value;
+    const was = before();
     clearTimeout(timer);
     applyButton.disabled = true;
     try {
@@ -181,7 +195,7 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
         close();
         return void (await host.place(name));
       }
-      const answer = await post(link, 'source', { name: opened.name, source, base: theirs === undefined ? opened.base : theirs });
+      const answer = await post(link, 'source', { name: opened.name, source, base: was });
       if (at !== opened) return;
       if (answer.status === 409) {
         theirs = typeof answer.value?.text === 'string' ? answer.value.text : null;
@@ -190,15 +204,14 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
         return;
       }
       if (answer.status !== 200) return void (said.textContent = failure(answer).message);
-      if (drawn !== source || source === (theirs === undefined ? opened.base : theirs)) figuresApi().preview?.(opened.name, null);
+      if (drawn !== source || source === was) figuresApi().preview?.(opened.name, null);
       else {
         kept.set(opened.name, link.state()?.compiled[opened.name]);
         if (!listening) link.on(settle);
         listening = true;
       }
-      const was = theirs === undefined ? opened.base : theirs;
       close();
-      if (was !== null && was !== source) await applied(opened.name, was, source);
+      if (was !== null && was !== source) await applied(host, opened.name, was, source);
     } catch (e) {
       said.textContent = e instanceof Error ? e.message : String(e);
     } finally {
@@ -221,11 +234,11 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
   applyButton.addEventListener('click', () => void apply());
   dialog.addEventListener('cancel', (ev) => {
     ev.preventDefault();
-    cancel();
+    void leave();
   });
   dialog.addEventListener('keydown', (ev) => {
     const mod = app.platform === 'mac' ? ev.metaKey : ev.ctrlKey;
-    if (ev.key === 'Escape') cancel();
+    if (ev.key === 'Escape') void leave();
     else if (ev.key === 'Enter' && mod) void apply();
     else if (ev.key === 'Tab' && !(ev.target instanceof Node && code.contains(ev.target))) trapTab(dialog, ev);
     else {

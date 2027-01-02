@@ -973,7 +973,7 @@ test('the box of the window Share takes several names, by keyboard, by a paste, 
 
     await page.type('n');
     await page.reads(SUGGESTED, ['> Nora Lind @noralind', 'Andreas Holt @aholt']);
-    await ready(false);
+    await ready(true);
     await page.key('ArrowDown');
     await page.reads(SUGGESTED, ['Nora Lind @noralind', '> Andreas Holt @aholt']);
     await page.key('Escape');

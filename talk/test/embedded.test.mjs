@@ -128,7 +128,7 @@ test('a page of the web app gets the short text, and the disk, the history, and 
   let project = start();
   t.after(async () => {
     await project.close();
-    rmSync(base, { recursive: true, force: true });
+    rmSync(base, { recursive: true, force: true, maxRetries: 5 });
   });
   const get = (path, query, caller = owner) => project.handle(req('GET', path, { query }), path, caller);
   const post = async (path, body) => JSON.parse((await project.handle(req('POST', path, { body }), path, owner)).body);

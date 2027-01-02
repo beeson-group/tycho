@@ -29,7 +29,7 @@ import {
 } from '../../src/sync/protocol.ts';
 import { bearerOf } from './auth.ts';
 import type { ServerConfig } from './config.ts';
-import { DELETED_KEPT_DAYS } from './limits.ts';
+import { Busy, closed, DELETED_KEPT_DAYS, Gate, MAX_TALKS, Pace, Turns } from './limits.ts';
 import { hashToken } from './store.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -175,6 +175,9 @@ export class SyncServer {
   private readonly counts = new Map<string, Count>();
   private readonly checked = new Map<string, Checked>();
   private readonly nextChecks: (() => void)[] = [];
+  private readonly gate = new Gate(new Pace(5000, 100), 500);
+  private readonly uploads = new Turns(Infinity, 2);
+  private readonly answers = new Turns(Infinity, 4);
   private checking = 0;
   private flushing: Promise<void> = Promise.resolve();
   private nextFlush: Promise<void> | null = null;
@@ -276,6 +279,7 @@ export class SyncServer {
       req.resume();
       if (res.destroyed) return;
       if (e instanceof Refusal) return answer(res, e.status, { code: e.code, error: e.message });
+      if (e instanceof Busy) return answer(res, e.status, { code: 'too-many', error: e.message });
       this.log(`${req.method} ${url.pathname} failed: ${(e as Error).message}`);
       if (res.headersSent) res.destroy();
       else answer(res, 500, { code: 'failed', error: 'internal server error' });
@@ -290,11 +294,17 @@ export class SyncServer {
     if (at === 'POST sign-in') return this.answerFlushed(res, { session: await this.signIn(req) });
 
     const account = this.signedIn(req);
+    const person = String(account.id);
+    this.gate.enter(person, res);
     if (at === 'DELETE sign-in') return this.answerFlushed(res, this.signOut(req));
     if (at === 'GET account') return this.answerFlushed(res, infoOf(account));
     if (at === 'PUT account *' && id === 'key') return this.answerFlushed(res, this.setKey(account, await jsonOf(req)));
     if (at === 'PUT accounts *') return this.answerFlushed(res, this.setLimit(account, numberOf(id), await jsonOf(req)));
-    if (at === 'GET talks') return this.answerFlushed(res, this.talksOf(account));
+    if (at === 'GET talks')
+      return this.answers.run(person, async () => {
+        await this.answerFlushed(res, this.talksOf(account));
+        await closed(res);
+      });
     if (first !== 'talks') throw notFound();
 
     matching(id, ID);
@@ -302,10 +312,10 @@ export class SyncServer {
     if (at === 'PUT talks * deleted') return this.answerFlushed(res, this.setDeleted(account, id, Date.now()));
     if (at === 'DELETE talks * deleted') return this.answerFlushed(res, this.setDeleted(account, id, null));
     if (at === 'GET talks * changes') return this.feed(req, res, account, id, query);
-    if (at === 'POST talks * changes') return this.answerFlushed(res, await this.change(req, account, id, query), id);
+    if (at === 'POST talks * changes') return this.answerFlushed(res, await this.uploads.run(person, () => this.change(req, account, id, query)), id);
     if (at === 'GET talks * pieces *') return this.answerFlushed(res, { n: this.uploadOf(account, id, matching(name, ID), query).n });
     if (at === 'PUT talks * pieces *')
-      return this.answerFlushed(res, await this.orDropped(id, query, () => this.piece(req, account, id, matching(name, ID), query)));
+      return this.answerFlushed(res, await this.orDropped(id, query, () => this.uploads.run(person, () => this.piece(req, account, id, matching(name, ID), query))));
     if (at === 'GET talks * parts *') return this.read(res, account, id, matching(name, ID), query);
     if (at === 'PUT talks * parts *')
       return this.answerFlushed(res, await this.orDropped(id, query, () => this.write(req, account, id, matching(name, ID), query)), id);
@@ -576,6 +586,8 @@ export class SyncServer {
       if (talk?.owner === account.id && first?.file === file) return partInfo(first);
       if (talk) throw taken();
       this.notErased(account, id);
+      const { count } = this.one<{ count: number }>('SELECT count(*) AS count FROM talks WHERE owner = ?', account.id)!;
+      if (count >= MAX_TALKS) throw storageFull('account');
       this.all('INSERT INTO talks (id, owner, deck, time) VALUES (?, ?, ?, ?)', id, account.id, deck, Date.now());
       this.all('INSERT INTO shares (talk, account, role, key) VALUES (?, ?, ?, ?)', id, account.id, 'owner', key);
       this.charge(account.id, 2 * ROW_BYTES + key.length);
@@ -648,12 +660,19 @@ export class SyncServer {
     if (past.some((version) => !parseVersion(version))) throw invalid();
     const start = query.has('whole') ? numberOf(query.get('whole')) - 1 : null;
     const until = Date.now() + Math.min(numberOf(query.get('wait') ?? '0'), WAIT_MAX);
-    for (;;) {
-      const feed = this.feedAt(account, id, past, start);
-      const left = until - Date.now();
-      if (start !== null || !feed.follows || feed.changes.length || feed.parts.length || left <= 0 || this.stopping) return this.answerFlushed(res, feed);
-      await this.changedIn(id, left, res);
-      if (res.destroyed) return;
+    while (!res.destroyed && !res.writableEnded) {
+      let news: Promise<void> | undefined;
+      await this.answers.run(String(account.id), async () => {
+        const feed = this.feedAt(account, id, past, start);
+        const left = until - Date.now();
+        if (start === null && feed.follows && !feed.changes.length && !feed.parts.length && left > 0 && !this.stopping) {
+          news = this.changedIn(id, left, res);
+          return;
+        }
+        await this.answerFlushed(res, feed);
+        await closed(res);
+      });
+      await news;
     }
   }
 

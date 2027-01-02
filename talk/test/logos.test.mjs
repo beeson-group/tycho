@@ -205,6 +205,9 @@ test('in the offline editor, the File Tree shows figures/logos/, and a logo repl
   writeFileSync(desk, svg(80));
   const at = await center(page, row('figures/logos'));
   for (const type of ['dragEnter', 'dragOver', 'drop']) await page.send('Input.dispatchDragEvent', { type, ...at, data: { items: [], files: [desk], dragOperationsMask: 1 } });
+  await page.waitFor(`document.querySelector('dialog[open] h3')?.textContent === 'Replace "mark.svg"?'`, 5000);
+  await new Promise((done) => setTimeout(done, 600));
+  await click(page, 'dialog[open] .danger');
   await until(() => readFileSync(file, 'utf8') === svg(80), 'the logo to be replaced');
   await page.waitFor(`${lockup}.includes('figures/logos/mark.svg') && ${lockup} !== ${js(first)}`, 10_000);
 

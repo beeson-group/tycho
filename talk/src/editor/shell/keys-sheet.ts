@@ -15,7 +15,7 @@ const CSS = `
 .beeson-edit-keys .head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid var(--ed-line, #555); }
 .beeson-edit-keys h2 { margin: 0; font: 600 14px/1.4 var(--ed-font, system-ui, sans-serif); }
 .beeson-edit-keys .head button { font: inherit; padding: 2px 12px; border: 1px solid var(--ed-line, #555); border-radius: 6px; background: var(--ed-segment, transparent); color: inherit; cursor: default; }
-.beeson-edit-keys .head button:focus-visible { outline: 2px solid var(--ed-select, #8a2be2); outline-offset: 1px; }
+.beeson-edit-keys .head button:focus-visible { outline: 2px solid var(--ed-select); outline-offset: 1px; }
 .beeson-edit-keys .body { display: flex; gap: 28px; min-height: 0; padding: 10px 16px 14px; overflow: auto; }
 .beeson-edit-keys .column { flex: 1; min-width: 0; }
 .beeson-edit-keys section { margin-bottom: 10px; }

@@ -1,5 +1,5 @@
 (window.beesonFigures ??= {})["band"] = {
-  "hash": "a441ac1895edcfe2",
+  "hash": "30ea148687f4d2d7",
   "width": 599.99,
   "height": 200.01,
   "scale": 1,

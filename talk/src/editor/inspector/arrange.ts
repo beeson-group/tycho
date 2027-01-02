@@ -26,7 +26,7 @@ function rows(app: App, run: Run): Control[] {
   const whole = (el: Element) => (selected.includes(el) ? el : sizedTarget(el));
   const place = (label: string, of: (el: Element) => number, commit: (v: number) => unknown, enabled: () => boolean, min?: number) =>
     numberField(app, { label, value: () => shared(live().map(of)), commit, enabled, min });
-  const set = (label: string, of: string, names: string[], glyph = of) => icons(app, run, names.map((name) => ({ command: `arrange.${of}.${name}`, icon: `${glyph}-${name}` })), label);
+  const set = (label: string, of: string, names: string[]) => icons(app, run, names.map((name) => ({ command: `arrange.${of}.${name}`, icon: `${of}-${name}` })), label);
   return [
     row([set('Align horizontally', 'align', ['left', 'center', 'right']), set('Align vertically', 'align', ['top', 'middle', 'bottom'])]),
     ...(app.selection.elements().length > 2

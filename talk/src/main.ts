@@ -13,6 +13,7 @@ import { mountQr } from './qr.ts';
 import { mountShapes } from './shapes.ts';
 import { compilingFigure, figuresReady, mountFigures, previewFigure, redrawFigures, reloadFigure } from './tikz.ts';
 import { initScrub } from './scrub.ts';
+import { keepSlidesApart } from './slide-moves.ts';
 import { initOverview } from './overview.ts';
 import { mount as mountSurfaces, onRestore, three, unmount as unmountSurface } from './surface.ts';
 import type { Surface } from './surface.ts';
@@ -483,6 +484,7 @@ function warm(gate?: () => Promise<unknown>): void {
   run?.(gate);
 }
 
+const gone = (slide: Element | null | undefined) => Promise.allSettled((slide?.getAnimations() ?? []).map((a) => a.finished));
 const within = (slide: Element | null | undefined) => (slide ? backdrops.filter((o) => slide.contains(o.el)) : []);
 const surfacesOf = (slide: Element | null | undefined) => (slide ? surfaces.filter((s) => slide.contains(s.el)) : []);
 const plotsIn = (slide: Element | null | undefined) => (slide ? plots.filter((p) => slide.contains(p.el)) : []);
@@ -857,11 +859,14 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   else show(current);
   if (COVERED) void uncover(deck, mathForUncover).then(() => time(autoSlide));
   if (lazy && !EDITING) void Promise.all([document.fonts.ready, ...within(current).map((o) => o.ready)]).then(() => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(warm, 80))));
+  keepSlidesApart(deck);
   deck.on('slidechanged', (event) => {
     const ev = event as SlideEvent;
     prioritizeSlide(ev.currentSlide);
     if (staleSlides.has(ev.currentSlide)) updateSlideTheme(ev.currentSlide, get());
-    if (!still()) for (const o of within(ev.previousSlide)) if (!ev.currentSlide.contains(o.el)) o.reset();
+    if (!still()) void gone(ev.previousSlide).then(() => {
+      if (ev.previousSlide !== deck.getCurrentSlide()) for (const o of within(ev.previousSlide)) if (!deck.getCurrentSlide().contains(o.el)) o.reset();
+    });
     const before = surfacesOf(ev.previousSlide);
     for (const s of before) s.stop();
     const key = (s: { el: HTMLElement }) => JSON.stringify(Object.entries(s.el.dataset).filter(([k]) => k !== 'surfaceState' && k !== 'shown').sort());

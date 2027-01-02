@@ -20,6 +20,7 @@ export type FilesHost = {
   insert(path: string, at: Point | null): Promise<unknown>;
   hint(path: string, at: Point | null): void;
   menu(anchor: HTMLElement, items: MenuEntry[], label: string, asked?: boolean): void;
+  ask(question: string, act: string): Promise<boolean>;
 };
 
 export type FilesPanel = { el: HTMLElement; update(shown: Partial<Shown>): void; destroy(): void };
@@ -31,6 +32,7 @@ type Press = { node: TreeNode; id: number; x: number; y: number; top: number; to
 const DRAG_START = 4;
 const HOLD_MS = 450;
 const NOTE_MS = 4000;
+const DOUBLE_CLICK_MS = 500;
 const FAILED = 'That did not work';
 const KEYS = 'ArrowDown ArrowUp Home End ArrowRight ArrowLeft Enter Escape F2 Delete Backspace';
 const TINTS = ['blue', 'green', 'lavender', 'orange', 'pink', 'purple', 'red', 'slate', 'teal', 'yellow'];
@@ -350,7 +352,13 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
     );
   };
 
-  const upload = (files: File[], folder: string | null) => {
+  const replaces = async (name: string): Promise<boolean> => {
+    const since = performance.now();
+    const yes = await host.ask(`Replace "${name}"?`, 'Replace');
+    return yes && performance.now() - since < DOUBLE_CLICK_MS ? replaces(name) : yes;
+  };
+
+  const upload = async (files: File[], folder: string | null) => {
     if (!shown.canEdit || !files.length) return;
     const placed: { file: File; path: string }[] = [];
     for (const file of files) {
@@ -358,26 +366,32 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
       if (refused(o)) return;
       placed.push({ file, path: o.path });
     }
-    const what = placed.length === 1 ? placed[0].path : `${placed.length} files`;
+    const sent = new Map<string, { file: File; fresh: boolean }>();
+    for (const { file, path } of placed) {
+      const fresh = !shown.files.some((f) => f.path === path);
+      if ((fresh && !sent.has(path)) || (await replaces(file.name))) sent.set(path, { file, fresh });
+    }
+    if (!sent.size) return;
+    const what = sent.size === 1 ? [...sent.keys()][0] : `${sent.size} files`;
     say(`Uploading ${what}…`);
     void act(async () => {
-      let next = 0;
-      let failed = false;
+      const waiting = [...sent];
+      const errors: unknown[] = [];
       const worker = async () => {
-        for (;;) {
-          const i = next++;
-          if (failed || i >= placed.length) return;
+        while (waiting.length && !errors.length) {
+          const [path, { file, fresh }] = waiting.shift()!;
           try {
-            await host.write(placed[i].path, placed[i].file, false);
+            await host.write(path, file, fresh);
+            expand(parentOf(path));
           } catch (e) {
-            failed = true;
-            throw e;
+            errors.push(e);
           }
         }
       };
-      await Promise.all(Array.from({ length: Math.min(4, placed.length) }, worker));
-      for (const { path } of placed) expand(parentOf(path));
-      return `Uploaded ${what}`;
+      await Promise.all(Array.from({ length: Math.min(4, sent.size) }, worker));
+      if (!errors.length) return `Uploaded ${what}`;
+      say(messageOf(errors[0]), true);
+      return null;
     });
   };
 
@@ -568,12 +582,12 @@ export function filesPanel(host: FilesHost, open: Set<string>): FilesPanel {
     const folder = dropAt(ev.clientX, ev.clientY);
     over = null;
     mark();
-    upload([...ev.dataTransfer!.files], folder || null);
+    void upload([...ev.dataTransfer!.files], folder || null);
   });
   picker.addEventListener('change', () => {
     const chosen = [...(picker.files ?? [])];
     picker.value = '';
-    upload(chosen, target() || null);
+    void upload(chosen, target() || null);
   });
   note.addEventListener('click', () => say(null));
 

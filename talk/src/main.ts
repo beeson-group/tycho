@@ -462,6 +462,7 @@ function loadMathJax(): Promise<void> {
     await loadScript(d.mathjax!);
   })().catch((e) => {
     mathjaxLoad = null;
+    delete document.body.dataset.mathjax;
     console.warn(e);
   }));
 }
@@ -733,6 +734,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   numberTheorems();
   mountCitations();
   const lazy = !!deferred() && !/print-pdf/.test(location.search);
+  if (!EDITING && (deferred()?.mathjax || window.MathJax?.startup?.promise)) document.body.dataset.mathjax = '';
   if (!lazy) void mountFigures(document, get());
   markViewers();
   const slides = new Set(document.querySelectorAll('.reveal .slides section'));

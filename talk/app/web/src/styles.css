@@ -320,6 +320,7 @@ textarea.field {
 }
 
 .dialog .end > .error {
+  order: -1;
   flex: 1;
   height: 2lh;
   overflow: auto;
@@ -1602,7 +1603,7 @@ button:focus-visible > .home-logo .home {
 }
 
 .me .cog {
-  background: transparent;
+  background: var(--bg);
   color: var(--muted);
 }
 

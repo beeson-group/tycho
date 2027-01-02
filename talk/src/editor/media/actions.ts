@@ -355,7 +355,7 @@ export async function replaceReady(app: App, el: HTMLImageElement | HTMLVideoEle
 const chosen = new Map<string, string>();
 const fileName = (url: string): string => decodeURIComponent(url.split(/[?#]/)[0].split('/').pop() ?? '');
 
-export const unreadable = (el: HTMLVideoElement): boolean => {
+const unreadable = (el: HTMLVideoElement): boolean => {
   const url = el.currentSrc || el.src;
   return location.protocol === 'file:' && !!url && !/^(blob|data):/.test(url) && !chosen.has(url);
 };

@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import { launch } from '../scripts/chrome.mjs';
-import { caretAtEnd, hide } from './helpers/apply.mjs';
+import { caretAtEnd, hide, unhide } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, ops, sessionUrl, show, talk, TALK } from './helpers/client.mjs';
-import { type } from './helpers/editor.mjs';
+import { press, type } from './helpers/editor.mjs';
 import { copied, crash, el, released, ROWS, rows, tab } from './helpers/offline.mjs';
 import { post, raw, until } from './helpers/session.mjs';
 import { sealed } from './helpers/page-key.mjs';
@@ -693,4 +693,64 @@ test('a page hidden right after a key keeps this key in its copy', { timeout: 30
   await hide(page, other);
   await until(() => net.held.some((r) => r.body.includes('hidden')), 'the hidden page to have sent the key');
   assert.deepEqual(await page.evaluate('window.__puts'), [true]);
+});
+
+async function hiddenWithTwoOperations(t) {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await talk(t);
+  const net = await proxy(t, server.edit);
+  const page = await tab(browser, net.url, { script: 'window.setInterval = () => 0;' });
+  const other = await open(browser, sessionUrl(server.edit), { name: 'Ben' });
+  await converge(server, [page, other]);
+  await show(page, 'One');
+  await caretAtEnd(page, el(0, 'p'));
+  net.hold();
+  await type(page, ' ear');
+  await until(() => net.held.some((r) => r.body.includes(' ear')), 'the first operation to be held');
+  await type(page, 'ly');
+  await page.waitFor(`${C}.snapshot().mine.includes(' early')`);
+  await hide(page, other);
+  return { browser, server, net, page, other, typed: TALK.replace('<p>First slide</p>', '<p>First slide early</p>') };
+}
+
+for (const compares of [false, true]) {
+  test(`a word of a hidden page reaches index.html once when the page ${compares ? 'is closed while it compares the deck after' : 'crashes as soon as'} its two operations are acknowledged`, { timeout: 300_000 }, async (t) => {
+    const { browser, server, net, page, other, typed } = await hiddenWithTwoOperations(t);
+    const probe = await probeOf(browser, net.url);
+    await page.evaluate(`(() => {
+      const c = ${C}, compare = c.compareInSlices;
+      clearTimeout(c.savingTimer);
+      c.saving = false;
+      c.compareInSlices = () => (${compares} && c.acked() ? new Promise(() => (window.__comparing = true)) : compare.call(c));
+      return true;
+    })()`);
+    net.release();
+    await page.waitFor(compares ? 'window.__comparing' : `${C}.acked()`);
+    if (compares) await page.close();
+    else crash(page);
+    await probe.waitFor(`navigator.locks.query().then((q) => !q.held.some((l) => l.name.startsWith('beeson-session-copy:')))`, 60_000);
+    const next = await tab(browser, net.url);
+    assert.equal(await converge(server, [next, other]), typed);
+    clean(next);
+    clean(other);
+  });
+}
+
+test('a word of a hidden page does not come back when another person removes it and the page loads again', { timeout: 300_000 }, async (t) => {
+  const { server, net, page, other, typed } = await hiddenWithTwoOperations(t);
+  net.release();
+  await page.waitFor(`${C}.acked()`);
+  await unhide(page);
+  assert.equal(await converge(server, [page, other]), typed);
+  await show(other, 'One');
+  await caretAtEnd(other, el(0, 'p'));
+  for (const _ of ' early') await press(other, 'Backspace');
+  await other.waitFor(`!${C}.snapshot().mine.includes(' e')`);
+  assert.equal(await converge(server, [page, other]), TALK);
+  await page.goto(net.url);
+  await page.waitFor(ONLINE);
+  assert.equal(await converge(server, [page, other]), TALK);
+  clean(page);
+  clean(other);
 });

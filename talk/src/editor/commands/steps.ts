@@ -152,7 +152,7 @@ export function startOnClick(app: App, video: Element, on: boolean): void {
     writePlan(app, m, setStep(m.plan, i, null));
     return;
   }
-  const edit = effectEdit(app.doc.tagState(m.els[i]), on ? 'play' : 'in');
+  const edit = effectEdit(app.doc.tagState(m.els[i]), on ? 'play' : 'in', m.els[i]);
   const plan = on && stepAt(m.plan, i) < 0 ? setStep(m.plan, i, 'last') : m.plan;
   writePlan(app, m, plan, Object.keys(edit).length ? new Map([[m.els[i], edit]]) : new Map());
 }
@@ -302,7 +302,7 @@ export function install(app: App): void {
       let first = -1;
       for (const { el, i } of s.items) {
         if (s.m.locked[i] || (effect === 'play' && !el.matches(PLAYED))) continue;
-        const edit = effectEdit(a.doc.tagState(el), effect);
+        const edit = effectEdit(a.doc.tagState(el), effect, el);
         if (Object.keys(edit).length) extra.set(el, edit);
         if (stepAt(plan, i) >= 0) continue;
         plan = setStep(plan, i, first < 0 ? 'last' : stepAt(plan, first));

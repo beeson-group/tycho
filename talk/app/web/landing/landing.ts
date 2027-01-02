@@ -350,7 +350,10 @@ function tick(now: number) {
   areas.playing = play && progress > 0.6 && sky.classList.contains('shown');
   const drawnAreas = areas.version;
   busy = areas.frame(dt, dark) || busy;
-  if (areas.version !== drawnAreas) bodies.redraw();
+  if (areas.version !== drawnAreas) {
+    bodies.redraw();
+    if (slide === YOU) mirrored(120);
+  }
   if (dirty) paint();
   dirty = false;
   bodies.playing = play;
@@ -1065,7 +1068,6 @@ sky.onclick = (ev) => {
   swung = false;
 };
 sky.onlostpointercapture = (ev) => {
-  if (turning && slide === YOU) mirrored(120);
   steering = areas.held = false;
   turning = null;
   sky.style.cursor = '';
@@ -1438,7 +1440,6 @@ function theme() {
   paint();
   areas.redraw();
   bodies.redraw();
-  if (slide === YOU) mirrored(120);
 }
 const hex = (color: number[]) =>
   `#${color
@@ -1499,7 +1500,6 @@ still.onchange = () => {
     dim();
     areas.settle();
     bodies.set(slide >= YOU, true);
-    if (slide === YOU) requestAnimationFrame(() => slide === YOU && editor.mirror());
   }
   wake(true);
   player();

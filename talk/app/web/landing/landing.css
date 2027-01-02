@@ -19,7 +19,7 @@
   --shot-2: url('light2.webp'), url('dark2.webp');
   --shot-3: url('light3.webp'), url('dark3.webp');
   --shot-4: url('light4.webp'), url('dark4.webp');
-  --shot-you: url('light-you.webp'), url('dark-you.webp');
+  --shot-5: url('light5.webp'), url('dark5.webp');
   --ink: #141413;
   --paper: #faf8f3;
   --muted: #555555;
@@ -45,7 +45,7 @@
   --shot-2: url('dark2.webp'), url('light2.webp');
   --shot-3: url('dark3.webp'), url('light3.webp');
   --shot-4: url('dark4.webp'), url('light4.webp');
-  --shot-you: url('dark-you.webp'), url('light-you.webp');
+  --shot-5: url('dark5.webp'), url('light5.webp');
   --ink: #f2f2ef;
   --paper: #050505;
   --muted: #c8c8c8;
@@ -193,7 +193,7 @@ footer {
 nav {
   gap: 12px;
 }
-nav button {
+nav > button {
   width: clamp(55px, 5.4vw, 96px);
   aspect-ratio: 16/10;
   border-radius: 4px;
@@ -202,34 +202,34 @@ nav button {
   position: relative;
   transition: transform 0.22s;
 }
-nav button:before {
+nav > button:before {
   content: '';
   position: absolute;
   inset: -9px -3px;
 }
-nav button:nth-child(1) {
+nav > button:nth-child(1) {
   background-image: var(--shot-0);
 }
-nav button:nth-child(2) {
+nav > button:nth-child(2) {
   background-image: var(--shot-1);
 }
-nav button:nth-child(3) {
+nav > button:nth-child(3) {
   background-image: var(--shot-2);
 }
-nav button:nth-child(4) {
+nav > button:nth-child(4) {
   background-image: var(--shot-3);
 }
-nav button:nth-child(5) {
-  background-image: var(--shot-you);
-}
-nav button:nth-child(6) {
+nav > button:nth-child(5) {
   background-image: var(--shot-4);
 }
-nav button[aria-current='true']:not(:focus-visible) {
+nav > button:nth-child(6) {
+  background-image: var(--shot-5);
+}
+nav > button[aria-current='true']:not(:focus-visible) {
   outline: 1.5px solid var(--ink);
   outline-offset: 3px;
 }
-nav button:hover {
+nav > button:hover {
   transform: translateY(-5px);
 }
 .pager em {
@@ -1686,10 +1686,10 @@ iframe.ready {
   nav {
     gap: 5px;
   }
-  nav button {
+  nav > button {
     width: min(7.1vw, 60px);
   }
-  nav button:before {
+  nav > button:before {
     inset: -12px -3px;
   }
   .pager {
@@ -1788,7 +1788,7 @@ iframe.ready {
   nav {
     gap: 4px;
   }
-  nav button {
+  nav > button {
     width: 5.6vw;
   }
   .pager {
@@ -1853,7 +1853,7 @@ iframe.ready {
   nav {
     gap: 8px;
   }
-  nav button {
+  nav > button {
     width: 44px;
   }
   .pager button {

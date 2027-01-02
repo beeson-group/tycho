@@ -359,6 +359,12 @@ test('the objects of the slide designed around you are pulled off the orbit, cha
           `['#you h2', '#deserve p', '#edge', '#cue', '#number', '#prev', '#next', '.mark', ...[1, 2, 3, 4, 5, 6].map((n) => 'nav > button:nth-child(' + n + ')')].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, r.x, r.y, r.width, r.height].map((v) => Math.round(v) || v); }).concat([...document.querySelectorAll('.leaf')].map((leaf) => [leaf.dataset.path, leaf.offsetLeft, leaf.offsetTop]))`,
         );
       const placed = await rest();
+      if (rows === 1)
+        await page.waitFor(`(() => {
+          const stamp = document.querySelector('.mini canvas'), { data } = stamp.getContext('2d').getImageData(0, 0, stamp.width, stamp.height);
+          for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 40 && data[i + 2] > data[i + 1] + 60 && data[i] > data[i + 1] + 20) return false;
+          return [...document.querySelectorAll('.mini .body')].filter((el) => getComputedStyle(el).visibility === 'visible').length === 5;
+        })()`);
       const body = (label) => `document.querySelector('#bodies > .body[aria-label="${label}"]')`;
       assert.equal(await page.evaluate(`getComputedStyle(${body('Text')}).visibility`), 'hidden', `the text was taken off the orbit ${at}`);
       const object = (kind) => `document.querySelector('#objects .object[data-kind=${kind}]')`;

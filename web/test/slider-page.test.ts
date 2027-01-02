@@ -278,6 +278,51 @@ describe.skipIf(chromePath === null)('the slider', () => {
     60000,
   );
 
+  it('places a stop that gives its place there, and the others at even distances between their neighbors', async () => {
+    await open(SIZES[0]!);
+    await chrome.evaluate(`(async () => {
+      const e = document.createElement('tycho-slider');
+      e.id = 'placed';
+      Object.assign(e, { label: 'Eccentricity', min: 0, max: 0.75, decimals: 4, value: 0.5, stops: [{ value: 0.0167, label: 'Earth', at: 0.25 }] });
+      document.querySelector('main').prepend(e);
+      e.addEventListener('input', (ev) => events.push(ev.detail.stop?.label ?? null));
+      ${frames}
+    })()`);
+    const b = await rail('placed');
+    const value = () => chrome.evaluate<number>(`document.getElementById('placed').value`);
+    const centers = (sel: string) =>
+      chrome.evaluate<number[]>(`[...document.getElementById('placed').shadowRoot.querySelectorAll('${sel}')].map((e) => {
+        const r = e.getBoundingClientRect();
+        return r.left + r.width / 2;
+      })`);
+    for (const sel of ['.dk', '.below > span']) {
+      const found = await centers(sel);
+      expect(found.length, sel).toBe(1);
+      expect(Math.abs(found[0]! - xOf(b, 0.25, 1)), sel).toBeLessThan(1);
+    }
+    const shifts = await moved(() => drag(xOf(b, 0.5, 1), xOf(b, 0.25, 1) + 3, b.y));
+    expect(shifts).toEqual([]);
+    expect(await value()).toBe(0.0167);
+    expect(await chrome.evaluate('events.at(-1)')).toBe('Earth');
+    await drag(xOf(b, 0.25, 1), xOf(b, 0.125, 1), b.y);
+    expect(await value()).toBeCloseTo(0.0167 / 2, 3);
+    await drag(xOf(b, 0.125, 1), xOf(b, 0.625, 1), b.y);
+    expect(await value()).toBeCloseTo((0.0167 + 0.75) / 2, 2);
+    expect(Math.abs((await centers('.thumb'))[0]! - xOf(b, 0.625, 1))).toBeLessThan(1);
+    const before = await value();
+    await chrome.evaluate(key('placed', 'ArrowRight'));
+    expect(await value()).toBeCloseTo(before + (0.75 - 0.0167) / 75, 3);
+
+    const even = async (stops: string) => {
+      await chrome.evaluate(`(async () => { document.getElementById('placed').stops = ${stops}; ${frames} })()`);
+      return (await centers('.dk')).map((x) => Number(((x - b.left - b.r) / (b.right - b.left - 2 * b.r)).toFixed(2)));
+    };
+    expect(await even('[{ value: 0.1 }, { value: 0.2, at: 0.6 }, { value: 0.3 }]')).toEqual([0.3, 0.6, 0.8]);
+    for (const at of ['0', '1', '-2', 'NaN', '7'])
+      expect(await even(`[{ value: 0.1, at: ${at} }, { value: 0.2 }, { value: 0.3 }]`), at).toEqual([0.25, 0.5, 0.75]);
+    expect(await even('[{ value: 0.1, at: 0.6 }, { value: 0.2, at: 0.4 }, { value: 0.3 }]')).toEqual([0.6, 0.73, 0.87]);
+  }, 60000);
+
   it.each(['plain', 'colormap', 'stacked'])(
     'displays a passed stop of a %s slider in one look that does not follow the value',
     async (form) => {

@@ -1,6 +1,6 @@
-import { app, autoUpdater } from 'electron';
+import { app } from 'electron';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Update } from '../../../app/web/src/desktop.ts';
 import type { Desktop } from '../../app.ts';
@@ -22,21 +22,25 @@ app.setActivationPolicy?.('accessory');
 async function editAtTheEnd(desktop: Desktop) {
   const { dir, editorOf, inDeck, makeTalk, until } = await import('../stand-in.ts');
   const { window, home, cached } = desktop;
-  const { quitAndInstall } = autoUpdater;
   cached.open(await makeTalk(home, 'Edited'));
   await editorOf(window);
   await until(() => inDeck(window, CARET_AT_END), 'the caret in the text');
   const file = join(dir, 'data', 'talks', 'talk-edited', 'index.html');
-  autoUpdater.quitAndInstall = () =>
-    void inDeck(window, `document.execCommand('insertText', false, '${EDIT}')`).then((isTyped) => {
-      assert.ok(isTyped && !readFileSync(file, 'utf8').includes(EDIT), 'the edit is not written yet');
-      process.stdout.write(`${JSON.stringify({ edited: file, text: EDIT })}\n`);
-      quitAndInstall.call(autoUpdater);
-    });
+  return async () => {
+    const isTyped = await inDeck(window, `document.execCommand('insertText', false, '${EDIT}')`);
+    assert.ok(isTyped && !readFileSync(file, 'utf8').includes(EDIT), 'the edit is not written yet');
+    process.stdout.write(`${JSON.stringify({ edited: file, text: EDIT })}\n`);
+  };
+}
+
+function keepUpdateProgramBusy() {
+  try {
+    openSync(join(process.execPath, '..', '..', 'Update.exe'), 'r+');
+  } catch {}
 }
 
 async function updateItself() {
-  const [{ startDesktop }, { system, trustReleaseServer }, { createUpdate }] = await Promise.all([
+  const [{ startDesktop }, { system, trustReleaseServer }, { createUpdate, restartUpdated }] = await Promise.all([
     import('../../app.ts'),
     import('../stand-in.ts'),
     import('../../update.ts'),
@@ -51,9 +55,15 @@ async function updateItself() {
     isRefused = true;
     void install();
   };
-  const { check, download, install } = createUpdate(changed, { releases });
+  let edit = async () => {};
+  const restart = () =>
+    void edit().then(() => {
+      if (process.platform === 'win32') keepUpdateProgramBusy();
+      restartUpdated();
+    });
+  const { check, download, install } = createUpdate(changed, { releases, restart });
   if ((await check()).status === 'none') return app.quit();
-  await Promise.all([download(), editAtTheEnd(desktop)]);
+  [, edit] = await Promise.all([download(), editAtTheEnd(desktop)]);
   await install();
 }
 

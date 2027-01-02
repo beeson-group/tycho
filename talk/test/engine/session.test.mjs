@@ -96,6 +96,27 @@ test('after one file of the engine is not downloaded, the figure is compiled by 
   await page.waitFor(`!${C}.figures.errors.cr3bp`);
 });
 
+for (const [name, skip] of BROWSERS) {
+  test(`in ${name}, a figure is compiled without any change of it after the connection was lost twice for two files of the engine`, { timeout: 120_000, skip }, async (t) => {
+    const { names, tex } = JSON.parse(gunzipSync(readFileSync(join(ENGINE_FOLDER, ENGINE))));
+    const lost = Object.fromEntries([tex.start, names.find((name) => name.startsWith('fonts/lmr10.'))].map((name) => [`/engine/${name}`, 2]));
+    const before = async (path, response) => {
+      response.setHeader('Connection', 'close');
+      if (lost[path] && lost[path]--) response.socket.destroy();
+    };
+    const server = await managed(t, DECK, { engine: ENGINE, before });
+    const root = resolve(server.file, '..');
+    mkdirSync(join(root, 'tikz'));
+    writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SMALL.replace('\\draw', '\\node {a};\\draw'));
+    const page = await pageIn(t, name);
+    await page.goto(server.edit);
+    await until(() => existsSync(join(root, 'tikz', 'cr3bp.js')), 'the figure to be compiled', 30_000);
+    assert.deepEqual(Object.values(lost), [0, 0]);
+    await page.waitFor(`!${C}.figures.compiling && ${C}.figures.uncompiled === 0`);
+    assert.deepEqual(await page.evaluate(`${C}.figures.errors`), {});
+  });
+}
+
 const ENDLESS = '\\begin{tikzpicture}\\def\\a{\\a}\\a\\end{tikzpicture}\n';
 async function afterEndless(page) {
   await page.evaluate(ask(ENDLESS, 0));

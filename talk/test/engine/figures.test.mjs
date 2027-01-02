@@ -44,6 +44,9 @@ for (const [name, skip] of BROWSERS) {
 }
 
 const LINE = '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}';
+const SHAPES = ['T1', 'TS1'].flatMap((encoding) =>
+  ['cmr', 'cmss', 'cmtt'].flatMap((family) => ['m', 'b', 'bx', 'sbc'].flatMap((series) => ['n', 'it', 'sl', 'sc', 'scsl', 'ui'].map((shape) => `\\usefont{${encoding}}{${family}}{${series}}{${shape}}\\char191 `))),
+);
 const CASES = {
   data: '\\begin{tikzpicture}\\begin{axis}\\addplot table {data/a b.csv};\\end{axis}\\end{tikzpicture}\n',
   error: '\\begin{tikzpicture}\n\\draw (0,0) -- (1,1);\n\\nothing\n\\end{tikzpicture}\n',
@@ -61,6 +64,8 @@ const CASES = {
   outline: '\\begin{tikzpicture}\\node {\\font\\x=eurmo10 \\x a};\\end{tikzpicture}\n',
   shape: '\\begin{tikzpicture}\\node {\\textbf{\\textsc{a}}};\\end{tikzpicture}\n',
   blended: '\\begin{tikzpicture}\\fill[blend mode=multiply] (0,0) circle (1);\\end{tikzpicture}\n',
+  shapes: `\\begin{tikzpicture}\\node[text width=15cm] {${['tiny', 'normalsize', 'LARGE'].map((size) => `\\${size} ${SHAPES.join('')}`).join('\\par ')}};\\end{tikzpicture}\n`,
+  script: '\\begin{tikzpicture}\\node {\\font\\x=rsfs10 \\x A};\\end{tikzpicture}\n',
   wheel: '\\usetikzlibrary{shadings}\\begin{tikzpicture}\\shade[shading=color wheel] (0,0) circle (1);\\end{tikzpicture}\n',
   ball: '\\usetikzlibrary{shadings}\\begin{tikzpicture}\\shade[shading=ball] (0,0) circle (1);\\end{tikzpicture}\n',
   refused: '\\begin{tikzpicture}\\node {a\\special{ps:: showpage}};\\end{tikzpicture}\n',
@@ -78,7 +83,7 @@ test('the engine reads the files of the talk, and it reports an error of a figur
   const compile = (name) => compiledBy(page, { dir, name }, (seen) => (answer = seen));
   assert.deepEqual((await compile('data')).figure?.inputs, ['data/a b.csv']);
   assert.deepEqual((await compile('input')).figure?.inputs, ['tikz/part.tex']);
-  for (const name of ['accents', 'turned', 'shape', 'ball', 'blended', 'wheel']) {
+  for (const name of ['accents', 'turned', 'shape', 'shapes', 'script', 'ball', 'blended', 'wheel']) {
     assert.ok((await compile(name)).figure, name);
     assert.equal(answer.incomplete, undefined, name);
   }

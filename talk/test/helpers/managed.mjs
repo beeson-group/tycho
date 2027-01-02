@@ -20,7 +20,7 @@ export async function managed(t, deck, { before = async () => {}, files = {}, ca
     const [, id] = /^\/[ps]\/([^/]+)\//.exec(path) ?? [];
     const rest = path.replace(/^\/[ps]\/[^/]+\//, '');
     asked.push(rest);
-    await before(rest);
+    await before(rest, res);
     if (!cached) res.setHeader('Cache-Control', 'no-store');
     if (files[rest]) return res.writeHead(200, { 'Content-Type': MIME[extname(rest)] ?? 'application/octet-stream' }).end(files[rest]);
     if (rest.startsWith('/engine/')) return res.writeHead(200, { 'Content-Type': MIME[extname(rest)] ?? 'application/octet-stream' }).end(readFileSync(join(resolve(ENGINE_FOLDER), rest.slice('/engine/'.length))));

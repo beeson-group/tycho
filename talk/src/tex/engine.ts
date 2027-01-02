@@ -92,6 +92,9 @@ function mount(FS: FileSystem, at: string, root: Folder, read: (path: string) =>
 }
 
 type Saved = { key: string; read: Map<string, Uint8Array>; format: Uint8Array | null };
+const shape = (cut: string, font: string) => `\\DeclareFontShape{T1}${cut}{<->${font}}{}`;
+const SHAPES = [shape('{cmr}{bx}{sc}', 'ssub*cmr/bx/n'), shape('{cmr}{bx}{scsl}', 'ssub*cmr/bx/n'), shape('{cmr}{b}{scsl}', 'ssub*cmr/b/n'), shape('{cmss}{sbc}{n}', 'ec-lmssdc10')].join('');
+
 export type Sources = { pack: (name: string) => Promise<Uint8Array>; talk: (path: string) => Promise<Uint8Array> };
 
 export class Engine {
@@ -181,7 +184,7 @@ export class Engine {
     };
     let incomplete = false;
     const pass = async (mode: string, fit: object) => {
-      const whole = wrapperOf({ mode, preamble: job.preamble !== null, ...fit });
+      const whole = SHAPES + wrapperOf({ mode, preamble: job.preamble !== null, ...fit });
       const cut = whole.indexOf(AFTER_PACKAGES);
       heads.set(mode, whole.slice(0, cut));
       const saved = await savedOf(mode, whole.slice(0, cut));

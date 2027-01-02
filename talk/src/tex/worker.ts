@@ -9,6 +9,7 @@ type Index = Packs & Record<'tex' | 'dvisvgm', { start: string; wasm: string }>;
 class Canceled extends Error {}
 class Unable extends Error {}
 
+const RETRY = 2000;
 const scope = self as unknown as { postMessage(told: Told): void; onmessage: ((ev: MessageEvent<Asked>) => void) | null };
 let engine: Promise<Engine> | null = null;
 let loaded = '';
@@ -17,8 +18,14 @@ let page = '';
 let answered = false;
 
 async function get(url: URL): Promise<Response> {
-  if (!answered) scope.postMessage({ id: current, wait: 'load' });
-  const response = await fetch(url);
+  const id = current;
+  if (!answered) scope.postMessage({ id, wait: 'load' });
+  const again = async (e: unknown): Promise<Response> => {
+    if (!answered) await new Promise((done) => setTimeout(done, RETRY));
+    if (answered || current !== id) throw e;
+    return fetch(url).catch(again);
+  };
+  const response = await fetch(url).catch(again);
   if (!response.ok) throw new Error(`${url.pathname} was answered with ${response.status}`);
   return response;
 }
@@ -34,7 +41,9 @@ async function load(from: string): Promise<Engine> {
   };
   const index: Index = JSON.parse(new TextDecoder().decode(await pack(from)));
   const program = async ({ start, wasm }: Index['tex']): Promise<Program> => {
-    const [module, compiled] = await Promise.all([import(new URL(start, from).href) as Promise<{ default: Program['start'] }>, pack(wasm).then((bytes) => WebAssembly.compile(bytes))]);
+    const url = new URL(start, from);
+    const script = import(url.href).catch(() => get(url).then(() => import(`${url.href}#`))) as Promise<{ default: Program['start'] }>;
+    const [module, compiled] = await Promise.all([script, pack(wasm).then((bytes) => WebAssembly.compile(bytes))]);
     return { start: module.default, wasm: compiled };
   };
   const talk = async (path: string) => new Uint8Array(await (await get(new URL(path.split('/').map(encodeURIComponent).join('/'), page))).arrayBuffer());

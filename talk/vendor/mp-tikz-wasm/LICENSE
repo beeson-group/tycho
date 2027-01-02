@@ -5,7 +5,8 @@ licenses are in the folder licenses/, or at the end of this file. For a work
 under GPL-2.0-or-later or LGPL-2.1-or-later, the text is version 3 of the
 license. The files of TeX Live are packed together and compressed, and their
 content is not changed, apart from fonts/map/ps2pk.map, to which the maps of
-cm-super, libertine, and fontawesome5 are appended.
+libertine, fontawesome5, and rsfs are appended, and lines by which the EC fonts
+are displayed with the outlines of Latin Modern.
 
 Programs
 
@@ -48,8 +49,8 @@ Files of TeX, which are read by the programs
   Computer Modern, plain TeX                 the terms of Donald E. Knuth
   the metrics of the EC fonts, which are     the terms of the EC fonts
   the files ec*.tfm and tc*.tfm
-  CM-Super 0.3.4, with the outlines of the   GPL-2.0-or-later, with an exception
-  EC fonts, which are the files sf*.pfb      for documents
+  the metrics of rsfs, by Ralph Smith        the terms of Ralph Smith
+  the outlines of rsfs, by Taco Hoekwater    free, without a named license
   the base fonts of URW                      GPL, without a version, and with an
                                              exception for documents
 
@@ -562,3 +563,11 @@ under the following restrictions:
               Rechenzentrum
               Universitaetsstrasse 150
               D-44801 Bochum
+
+Terms of Ralph Smith
+
+  rsfs was written by Ralph A. Smith in 1991. Its outlines are
+  Copyright (c) Taco Hoekwater, 1998. All rights reserved.
+
+  You are welcome to use and distribute these files; if you modify them, please
+  change the name but give credit to the original author!

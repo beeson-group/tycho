@@ -58,6 +58,7 @@ const WEB = /^(https?|mailto):/;
 const BLANK = 'about:blank';
 const COLLECT_GARBAGE = `gc({ type: 'major', execution: 'async', flavor: 'last-resort' })`;
 const FULL_SCREEN = { frame: false, roundedCorners: false, hasShadow: false, enableLargerThanScreen: true, movable: false, resizable: false, fullscreenable: false };
+const DIALOG_OPEN = `!!document.querySelector('[role=dialog]')`;
 const IS_MAC = process.platform === 'darwin';
 const MAC_BUTTONS = { width: 60, height: 14 };
 const OTHER_BUTTONS_WIDTH = 140;
@@ -431,7 +432,9 @@ export async function startDesktop(system: System): Promise<Desktop> {
     build: buildMenu,
     run: (args) => {
       if (!window.isVisible()) show();
-      void editor?.executeJavaScript(`BeesonEditor.menuBar.run(...${JSON.stringify(args)})`, true).catch(() => {});
+      const asked = editor;
+      const run = (isBehindDialog: unknown) => !isBehindDialog && asked?.executeJavaScript(`BeesonEditor.menuBar.run(...${JSON.stringify(args)})`, true);
+      talk.mainFrame.executeJavaScript(DIALOG_OPEN).then(run).catch(() => {});
     },
     edit: (role, focused) => (focused === window ? talk[role]() : Menu.sendActionToFirstResponder(`${role}:`)),
     focus: (focused) => (focused !== window ? null : talk.focusedFrame === editor ? 'editor' : 'page'),

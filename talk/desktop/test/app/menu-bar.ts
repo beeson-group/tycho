@@ -169,6 +169,36 @@ const inTheMenuBar: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
+    'an entry of the menu bar and its shortcut do nothing in the talk while a dialog is open over it, and a field of the dialog takes Paste',
+    async (desktop) => {
+      const { window } = desktop;
+      const page = window.webContents;
+      await open(desktop, 'Dialogs');
+      await inMenu('New Slide');
+      const before = await count(desktop, SLIDES);
+      await inDeck(window, `window.entries = [], ((run) => (BeesonEditor.menuBar.run = (...given) => (window.entries.push(given[0]), run(...given))))(BeesonEditor.menuBar.run), true`);
+      const entries = () => inDeck<string[]>(window, `window.entries`);
+      const choose = (label: string) => {
+        for (const event of [SHORTCUT, {}]) find(label).click(event, window, page);
+      };
+      find('Settings…').click();
+      await until(() => inPage(window, `!!document.activeElement.closest('[role=dialog]')`), 'the focus in the dialog');
+      for (const label of ['New Slide', 'Duplicate']) choose(label);
+      await until(() => inPage(window, `!document.querySelector('#device-name').disabled`), 'the field of the dialog');
+      await inPage(window, `document.querySelector('#device-name').focus(), document.addEventListener('paste', (e) => void (window.pasted = true, e.preventDefault()), { once: true }), true`);
+      find('Paste').click(SHORTCUT, window, page);
+      await until(() => inPage(window, `window.pasted`), 'Paste in the field');
+      await new Promise((done) => setTimeout(done, 500));
+      assert.deepEqual([await entries(), await count(desktop, SLIDES)], [[], before]);
+      for (const type of ['keyDown', 'keyUp'] as const) page.sendInputEvent({ type, keyCode: 'Escape' });
+      await until(() => inPage(window, `!document.querySelector('[role=dialog]')`), 'the end of the dialog');
+      await until(() => page.focusedFrame === deckFrame(window), 'the focus in the editor after the dialog');
+      find('New Slide').click({}, window, page);
+      await until(async () => (await count(desktop, SLIDES)) === before + 1, 'the new slide after the dialog');
+      desktop.cached.home();
+    },
+  ],
+  [
     'an entry is run as a gesture of the user, and a talk cannot bring an entry that quits the app or runs text as code',
     async (desktop) => {
       const { window } = desktop;

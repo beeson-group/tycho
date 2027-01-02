@@ -105,7 +105,7 @@ test('White Figure, Oval, Faint, Constrain Proportions, Keep Through the Next St
   const arrange = await pane(page, WHITE, 'img', 'arrange');
   assert.ok(arrange.labels.includes('Width') && arrange.labels.includes('Height'), arrange.labels.join(' | '));
   const formula = await pane(page, KEPT, 'div.math', 'formula');
-  assert.ok(formula.labels.includes('Color at a Step'), formula.labels.join(' | '));
+  assert.ok(formula.labels.includes('Color Symbol'), formula.labels.join(' | '));
   const section = await pane(page, SECTION, null, 'slide');
   const content = await pane(page, FOOT, null, 'slide');
   for (const { labels } of [section, content]) assert.ok(labels.includes('Hidden in the show') && labels.includes('Draft'), labels.join(' | '));

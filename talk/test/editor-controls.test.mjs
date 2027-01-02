@@ -9,7 +9,9 @@ const LONG = 'A value that is much longer than the column is wide, on one line';
 const PANES = [
   [null, ['Transition']],
   ['.reveal .theorem', ['Kind', 'Step of the color']],
-  ['.reveal pre', ['Language', 'Paragraph Style', 'Step of the color']],
+  ['.reveal pre', ['Language']],
+  ['.reveal div.math', ['Step of the color']],
+  ['.reveal .qr', []],
   ['.reveal .shape.loose', ['Shape', 'Fill', 'Outline', 'Corners', 'Paragraph Style']],
   ['.reveal svg.line', ['Line', 'Arrowheads', 'Weight']],
   ['.reveal .figure-box.pdf', ['Shown in']],

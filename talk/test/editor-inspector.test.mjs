@@ -683,12 +683,12 @@ describe('the Text and Code panes in new boxes', () => {
       await saved(page);
     });
 
-    test(`the formats that a code box cannot take are dimmed in the Text pane on ${platform}`, async () => {
+    test(`the formats that a code box cannot hold are disabled and not displayed on ${platform}`, async () => {
       const page = await editor(platform, 5);
       await caretAtEnd(page, '.reveal section.present pre code');
       await frames(page);
-      const live = await liveControls(page);
-      assert.ok(!live.includes('Bold') && !live.includes('Accent'), 'a format that a code box cannot hold is live');
+      assert.deepEqual(await panes(page), ['code', 'arrange']);
+      for (const id of ['text.bold', 'text.tone.accent']) assert.equal((await state(page, id)).enabled, false, id);
     });
   }
 
@@ -731,7 +731,7 @@ describe('the Text and Code panes in new boxes', () => {
   })()`);
 
   for (const platform of ['other']) {
-    test(`a code box is displayed with numbered lines while Number the lines is on, and the switch numbers them on ${platform}`, async () => {
+    test(`a code box is displayed with numbered lines while Line Numbers is on, and the switch numbers them on ${platform}`, async () => {
       const page = await editor(platform, 5);
       await caretAtEnd(page, '.reveal section.present pre code');
       await frames(page);

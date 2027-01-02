@@ -74,11 +74,11 @@ const CSS = `
 .beeson-edit-inspector .ed-warn { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ed-guide); cursor: default; }
 .beeson-edit-inspector .ed-warn:hover { background: var(--ed-pressed); }
 .beeson-edit-inspector .ed-field { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; }
-.beeson-edit-inspector .ed-field > h5 { margin: 0; color: var(--ed-muted); font: 13px/18px var(--ed-font); }
+.beeson-edit-inspector .ed-field > h5 { display: flex; align-items: center; gap: 6px; height: 18px; margin: 0; color: var(--ed-muted); font: 13px/18px var(--ed-font); }
 .beeson-edit-inspector .ed-field :is(input, textarea) { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--ed-line); border-radius: 10px; background: transparent; color: var(--ed-text); font: 13px/18px var(--ed-font); resize: none; }
 .beeson-edit-inspector .ed-field input { height: 36px; }
 .beeson-edit-inspector .ed-field :is(input, textarea):disabled { color: var(--ed-faint); }
-@media (hover: none) { .beeson-edit-inspector :is(.ed-line, .ed-row:has(> .ed-icons)) { min-height: 44px; } .beeson-edit-inspector .ed-icon { height: 40px; } .beeson-edit-inspector .ed-field input { height: 44px; } .beeson-edit-inspector .ed-warn { width: 40px; height: 40px; } }
+@media (hover: none) { .beeson-edit-inspector :is(.ed-line, .ed-row:has(> .ed-icons)) { min-height: 44px; } .beeson-edit-inspector .ed-icon { height: 40px; } .beeson-edit-inspector .ed-field input { height: 44px; } .beeson-edit-inspector .ed-warn { width: 40px; height: 40px; } .beeson-edit-inspector .ed-btn { height: 40px; } }
 .beeson-edit-inspector .ed-note { color: var(--ed-muted); font: 11px/1.35 var(--ed-font); }
 .beeson-edit-inspector .ed-note.warn { color: var(--ed-guide); }
 .beeson-edit-inspector .ed-panes [hidden] { display: none; }
@@ -211,7 +211,7 @@ export function button(app: App, run: Run, item: Item): Control {
 
 type SwatchOptions = {
   label: string;
-  tones?: string[];
+  tones?: [string, string][];
   command(tone: string): string;
   choose?(tone: string): unknown;
   pressed?(): (tone: string) => boolean | 'mixed';
@@ -221,7 +221,7 @@ export function swatches(app: App, run: Run, o: SwatchOptions): Control {
   const el = make('div', 'ed-swatches');
   el.setAttribute('role', 'group');
   el.setAttribute('aria-label', o.label);
-  const buttons = Object.entries(TONES).filter(([tone]) => o.tones?.includes(tone) ?? true).map(([tone, label]) => {
+  const buttons = (o.tones ?? Object.entries(TONES)).map(([tone, label]) => {
     const b = make('button');
     b.type = 'button';
     b.title = label;
@@ -276,33 +276,28 @@ export function checkbox(app: App, run: Run, command: string, text: string, chec
 }
 
 type FieldOptions = {
-  label?: string;
+  label: string;
   name: string;
   placeholder?: string;
   multiline?: boolean;
   value(): string | null;
   enabled(): boolean;
   commit(text: string): unknown;
-  hint?(text: string): { text: string; warn: boolean } | null;
+  warning?(text: string): string;
 };
 
 export function textField(app: App, o: FieldOptions): Control & { input: HTMLInputElement | HTMLTextAreaElement } {
   const el = make('div', 'ed-field');
-  if (o.label) el.append(make('h5', '', o.label));
+  const label = make('h5', '', o.label);
   const input = o.multiline ? make('textarea') : make('input');
   if (input instanceof HTMLTextAreaElement) input.rows = 3;
   else input.type = 'text';
   input.name = o.name;
-  input.setAttribute('aria-label', o.label ?? o.name);
-  const hint = make('div', 'ed-note');
-  el.append(input, hint);
+  input.setAttribute('aria-label', o.label);
+  const warn = o.warning && warning(app, () => o.warning!(input.value));
+  if (warn) label.append(warn.el);
+  el.append(label, input);
   let shown = '';
-  const showHint = () => {
-    const h = o.hint?.(input.value) ?? null;
-    hint.hidden = !h;
-    hint.textContent = h?.text ?? '';
-    hint.classList.toggle('warn', !!h?.warn);
-  };
   const flush = () => {
     if (input.value === shown || input.disabled) return;
     shown = input.value;
@@ -313,10 +308,10 @@ export function textField(app: App, o: FieldOptions): Control & { input: HTMLInp
     follow: () => {
       shown = o.value() ?? '';
       input.value = shown;
-      showHint();
+      warn?.sync();
     },
   });
-  input.addEventListener('input', showHint);
+  input.addEventListener('input', () => warn?.sync());
   input.addEventListener('blur', flush);
   (input as HTMLElement).addEventListener('keydown', (ev: KeyboardEvent) => {
     if (ev.key === 'Enter' && !ev.shiftKey) {
@@ -326,7 +321,7 @@ export function textField(app: App, o: FieldOptions): Control & { input: HTMLInp
       ev.preventDefault();
       ev.stopPropagation();
       input.value = shown;
-      showHint();
+      warn?.sync();
       input.blur();
     }
   });
@@ -336,7 +331,7 @@ export function textField(app: App, o: FieldOptions): Control & { input: HTMLInp
     if (document.activeElement === input) return;
     shown = o.value() ?? '';
     input.value = shown;
-    showHint();
+    warn?.sync();
   };
   sync();
   return { el, sync, flush, input };

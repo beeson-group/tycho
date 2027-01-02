@@ -73,6 +73,8 @@ export function isWritten(path) {
   return parts.length === 2 && parts[0] === 'tikz' && parts[1].endsWith('.js');
 }
 
+export const writtenRefusal = (path) => `${path} is written by tycho.talk, and is not changed by hand`;
+
 export function outsideLayout(path) {
   const named = FOLDERS.map((folder) => `${folder}/`);
   return `${path} is not in ${named.slice(0, -1).join(', ')}, or ${named.at(-1)}`;

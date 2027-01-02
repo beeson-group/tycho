@@ -1,7 +1,9 @@
 import type { App } from '../app.ts';
 import { deckAddress, inApp, type Arrival } from '../commands/origin.ts';
 import { NOT_TRAJECTORIES, trajectoryText } from '../../session/trajectory.ts';
-import { tokenize } from '../tokens.ts';
+import { figureLink } from '../session/port.ts';
+import { failure, post } from '../tex/figures.ts';
+import { applyTextEdits, classesOf, tokenize } from '../tokens.ts';
 import { Dialog, host } from '../ui/dialog.ts';
 import { injectStyle, make, touchOnly } from '../ui/dom.ts';
 import { taken } from './actions.ts';
@@ -24,6 +26,17 @@ export function refsIn(text: string): Ref[] {
   }
   return out;
 }
+
+type Figure = { start: number; end: number; name: string; tag: string };
+export function figuresIn(text: string): Figure[] {
+  return tokenize(text).flatMap((t) => {
+    if (t.type !== 'start' || !classesOf(t).includes('tikz')) return [];
+    const a = t.attrs.find((a) => a.name === 'data-figure');
+    const name = a?.value?.trim() ?? '';
+    return a && /^[\w-]+$/.test(name) ? [{ start: a.start, end: a.end, name, tag: text.slice(t.start, t.end) }] : [];
+  });
+}
+export const figureFiles = (name: string): string[] => ['tex', 'js'].map((ext) => `${ROLE_FOLDERS.tikz}/${name}.${ext}`);
 
 const MEDIA = /\.(png|jpe?g|gif|webp|avif|svg|bmp|mp4|m4v|webm|mov|ogv|pdf)$/i;
 const isTrajectory = (r: Ref): boolean => r.name === 'data-trajectories';
@@ -172,7 +185,7 @@ export async function carryFiles(app: App, arrival: Arrival): Promise<void> {
   if (skipped.length) arrival.notes.push(`${listed(skipped)} ${skipped.length > 1 ? 'were' : 'was'} not copied, since a paste copies only images, videos, PDF files, and trajectory files. Copy ${skipped.length > 1 ? 'them' : 'it'} into the folder of this talk by hand.`);
   const refs = all.map((list) => list.filter(carried));
   const paths = [...new Set(refs.flat().map((r) => r.path))];
-  if (!paths.length) return;
+  if (!paths.length && !arrival.texts.some((text) => figuresIn(text).length)) return;
   stop = new AbortController();
   injectStyle('paste-busy', BUSY);
   busy ??= new Dialog({ title: 'Copying the files of the paste…', buttons: [{ label: 'Stop', value: 'stop' }], className: 'paste-busy', dismissable: false, stay: ['stop'], onButton: () => performance.now() - opened >= DELAY && stop.abort() });
@@ -190,23 +203,38 @@ async function carry(app: App, arrival: Arrival, refs: Ref[][], paths: string[])
   const base = new URL('.', arrival.origin.deck).href;
   const reachable = (url: URL) => url.origin === location.origin && url.href.startsWith(base);
   const grant = arrival.origin.grant && inApp() ? arrival.origin.grant : null;
-  for (const p of paths) {
-    const url = new URL(p, arrival.origin.deck);
-    let r: Read = session || !reachable(url) || [...read.values()].includes('refused') ? 'refused' : await fetched(url.href);
-    if (r === 'refused' && grant && !stop.signal.aborted) {
-      const given = await fetched(new URL(`.copy/${grant}/${encodeURIComponent(p)}`, location.href).href);
-      if (given instanceof Blob) r = given;
-    }
-    read.set(p, r);
-  }
   const name = session ? '' : decoded(new URL('.', arrival.origin.deck).pathname.split('/').filter(Boolean).pop() ?? '');
   const from = session ? 'the talk folder of the session that you copied from' : name ? `the folder ${name}` : arrival.origin.deck;
-  const refused = paths.filter((p) => read.get(p) === 'refused');
-  const folder = refused.length && canPick() ? await folderOf(arrival.origin.deck, session ? from : `the folder ${name ? `${name} ` : ''}of ${arrival.origin.deck}`) : null;
-  if (folder) {
-    for (const p of refused) read.set(p, stop.signal.aborted ? 'missing' : ((await folder(p)) ?? 'missing'));
-    if (refused.some((p) => read.get(p) instanceof Blob)) folders.set(arrival.origin.deck, folder);
-  }
+  const link = figureLink();
+  let granted = false;
+  let refused = false;
+  let unread = false;
+  let folder: Folder | null | undefined;
+  const readAll = async (wanted: string[]): Promise<void> => {
+    for (const p of wanted) {
+      const url = new URL(p, arrival.origin.deck);
+      let r: Read = session || !reachable(url) || refused ? 'refused' : await fetched(url.href);
+      if (r === 'refused') refused = true;
+      if (r === 'refused' && grant && !stop.signal.aborted) {
+        const given = await fetched(new URL(`.copy/${grant}/${encodeURIComponent(p)}`, location.href).href);
+        if (given instanceof Blob) {
+          r = given;
+          granted = true;
+        }
+      }
+      read.set(p, r);
+    }
+    if (granted || !link) for (const p of wanted) if (!paths.includes(p) && read.get(p) === 'refused') read.set(p, 'missing');
+    const closed = wanted.filter((p) => read.get(p) === 'refused');
+    if (!closed.length) return;
+    unread = true;
+    if (folder === undefined) folder = canPick() ? await folderOf(arrival.origin.deck, session ? from : `the folder ${name ? `${name} ` : ''}of ${arrival.origin.deck}`) : null;
+    if (!folder) return;
+    for (const p of closed) read.set(p, stop.signal.aborted ? 'missing' : ((await folder(p)) ?? 'missing'));
+    if (closed.some((p) => read.get(p) instanceof Blob)) folders.set(arrival.origin.deck, folder);
+  };
+  const figures = new Map(arrival.texts.flatMap(figuresIn).map((f) => [f.name, f.tag]));
+  await readAll([...paths, ...[...figures.keys()].flatMap(figureFiles)]);
   const bad: string[] = [];
   const tracks = new Set(refs.flat().filter(isTrajectory).map((r) => r.path));
   for (const p of tracks) {
@@ -252,7 +280,76 @@ async function carry(app: App, arrival: Arrival, refs: Ref[][], paths: string[])
     for (const r of [...refs[i]].reverse()) if (to.has(r.path)) out = `${out.slice(0, r.start)}${r.name}="${to.get(r.path)}"${out.slice(r.end)}`;
     return out;
   });
-  const why = refused.length && !canPick() ? ', since your browser cannot open folders' : '';
+  lost.push(...(await carryFigures(app, arrival, figures, async (p) => {
+    if (!read.has(p)) await readAll([p]);
+    const r = read.get(p);
+    return r instanceof Blob && !stop.signal.aborted ? r : null;
+  })));
+  const why = unread && !canPick() ? ', since your browser cannot open folders' : '';
   if (lost.length) arrival.notes.push(`${listed(lost)} ${lost.length > 1 ? 'were' : 'was'} not copied from ${from}${why}.`);
   if (bad.length) arrival.notes.push(`${listed(bad)} ${bad.length > 1 ? 'were' : 'was'} not copied, since ${NOT_TRAJECTORIES}.`);
+}
+
+const base64 = (blob: Blob): Promise<string> =>
+  new Promise((done, fail) => {
+    const reader = new FileReader();
+    reader.onload = () => done(String(reader.result).replace(/^[^,]*,/, ''));
+    reader.onerror = () => fail(reader.error);
+    reader.readAsDataURL(blob);
+  });
+
+async function carryFigures(app: App, arrival: Arrival, figures: Map<string, string>, read: (path: string) => Promise<Blob | null>): Promise<string[]> {
+  const link = figureLink();
+  const to = new Map<string, string>();
+  const gone: string[] = [];
+  const lost: string[] = [];
+  for (const [name, tag] of figures) {
+    const own = figureFiles(name);
+    if (!link) {
+      const blobs = await Promise.all(own.map(read));
+      const kept = blobs.some(Boolean) && (await Promise.all(blobs.map(async (blob, i) => !blob || same(blob, await here(own[i], blob.size))))).every(Boolean);
+      if (kept) continue;
+      gone.push(name);
+      lost.push(own[0]);
+      continue;
+    }
+    const files: Record<string, string | null> = {};
+    let needs = own;
+    while (needs.length) {
+      for (const p of needs) {
+        const blob = await read(p);
+        files[p] = blob && (await base64(blob));
+        if (!blob && !/\.js$|^preamble\.tex$/.test(p) && !p.endsWith(`/${name}.tex`)) lost.push(p);
+      }
+      const { status, value } = await post(link, 'transfer', { name, tag, files }).catch((e: unknown) => ({ status: 0, value: { error: String(e) } as Record<string, unknown> }));
+      needs = status === 200 && Array.isArray(value?.needs) ? value.needs : [];
+      if (needs.length) continue;
+      if (typeof value?.name === 'string') to.set(name, value.name);
+      else gone.push(name);
+      if (status === 200 && value?.name === null) lost.push(own[0]);
+      else if (status !== 200) arrival.notes.push(`${own[0]} was not copied: ${failure({ status, value }).message}.`);
+    }
+  }
+  await freeFigures(app, arrival, gone, to);
+  return lost;
+}
+
+async function freeFigures(app: App, arrival: Arrival, gone: string[], to = new Map<string, string>()): Promise<void> {
+  if (!gone.length && !to.size) return;
+  const named = new Set([...figuresIn(app.files.render()).map((f) => f.name), ...to.values()]);
+  const taken = async (name: string): Promise<boolean> => named.has(name) || !!window.beesonFigures?.[name] || (await Promise.all(figureFiles(name).map((p) => here(p, -1)))).some(Boolean);
+  for (const name of gone) {
+    let free = name;
+    for (let i = 2; await taken(free); i++) free = `${name}-${i}`;
+    named.add(free);
+    to.set(name, free);
+  }
+  arrival.texts = arrival.texts.map((text) => applyTextEdits(text, figuresIn(text).map(({ start, end, name }) => ({ start, end, text: `data-figure="${to.get(name) ?? name}"` }))));
+}
+
+export async function leaveFigures(app: App, arrival: Arrival): Promise<void> {
+  const gone = [...new Set(arrival.texts.flatMap(figuresIn).map((f) => f.name))];
+  await freeFigures(app, arrival, gone);
+  const lost = gone.map((name) => figureFiles(name)[0]);
+  if (lost.length) arrival.notes.push(`${listed(lost)} ${lost.length > 1 ? 'were' : 'was'} not copied.`);
 }

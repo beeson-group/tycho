@@ -1,5 +1,6 @@
 import type { App } from '../app.ts';
 import { placeFigure } from '../commands/insert.ts';
+import type { Point } from '../commands/place.ts';
 import { addCompanion } from '../file/files.ts';
 import { showFormat } from '../inspector/inspector.ts';
 import type { Control } from '../inspector/controls.ts';
@@ -25,11 +26,11 @@ export type TexSheets = {
   cite(target: CiteTarget): void;
   key(ev: KeyboardEvent): boolean;
   pane(el: HTMLElement, cite: HTMLElement): void;
-  newFigure(from: Starter, file: File | null): Promise<void>;
+  newFigure(from: Starter, file: File | null, slot?: Element | null, at?: Point | null): Promise<void>;
   editSource(figure: HTMLElement): void;
   figurePane(el: HTMLElement, figure: HTMLElement): () => void;
 };
-export type TexHost = { app: App; folder: typeof deckFolder; start: Tex | null; link: typeof figureLink; place(name: string): Promise<Element | null>; why(): string | null };
+export type TexHost = { app: App; folder: typeof deckFolder; start: Tex | null; link: typeof figureLink; place(name: string, slot?: Element | null, at?: Point | null): Promise<Element | null>; why(): string | null };
 
 declare global {
   interface Window {
@@ -83,6 +84,14 @@ function citeHost(app: App): HTMLElement | null {
 
 let why: (a: App) => string | null = () => null;
 
+export const starterOf = (file: File): Starter | null => (/\.tex$/i.test(file.name) ? 'file' : /\.csv$/i.test(file.name) ? 'data' : null);
+
+export async function newFigure(app: App, from: Starter, file: File | null, slot: Element | null = null, at: Point | null = null): Promise<void> {
+  const no = why(app);
+  if (no) throw new Error(no);
+  await (await load()).newFigure(from, file, slot, at);
+}
+
 export function install(app: App): void {
   const tex = (window as { beesonTex?: Tex }).beesonTex;
   const start: Tex | null = tex ? JSON.parse(JSON.stringify(tex)) : null;
@@ -91,7 +100,7 @@ export function install(app: App): void {
       const script = document.createElement('script');
       script.src = themeUrl('editor-tex.js');
       script.onload = () => {
-        if (window.BeesonTexSheets) return done((sheets = window.BeesonTexSheets({ app, folder: deckFolder, start, link: figureLink, place: (name) => placeFigure(app, name), why: () => why(app) })));
+        if (window.BeesonTexSheets) return done((sheets = window.BeesonTexSheets({ app, folder: deckFolder, start, link: figureLink, place: (name, slot, at) => placeFigure(app, name, slot, at), why: () => why(app) })));
         loading = null;
         fail(new Error('theme/editor-tex.js did not start'));
       };
@@ -190,13 +199,10 @@ export function install(app: App): void {
       enabled: (a) => !!a.current() && a.region() !== 'dialog',
       run: async (a, arg) => {
         const no = why(a);
-        if (no) {
-          a.note = { text: no, warn: true };
-          return a.report();
-        }
+        if (no) return a.fail(no);
         const files = accept ? ((arg as { files?: File[] } | undefined)?.files ?? (await chooseFiles(accept))) : [];
         if (accept && !files.length) return;
-        await (await load()).newFigure(from, files[0] ?? null);
+        await newFigure(a, from, files[0] ?? null).catch((e) => a.fail(e));
       },
     });
 

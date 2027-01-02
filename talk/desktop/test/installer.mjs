@@ -15,14 +15,16 @@ const { version, author, name } = TALK_PACKAGE;
 const NEWER = '99.0.0';
 const OLDER = '0.0.1';
 const START_MS = 60_000;
+const CALL_MS = 120_000;
+const RUNNER_ANSWERS_NO_ICON = process.arch === 'x64';
 const DEBUGGING_PORT = 9222;
 const ONE_PROCESSOR = Buffer.from('cffaedfe', 'hex');
 const files = readdirSync(FOLDER);
-const read = (command, ...args) => execFileSync(command, args, { encoding: 'utf8' }).trim();
+const read = (command, ...args) => execFileSync(command, args, { encoding: 'utf8', timeout: CALL_MS, killSignal: 'SIGKILL' }).trim();
 const powershell = (command) => read('powershell.exe', '-NoProfile', '-Command', command);
-const until = async (check, what) => {
+const until = async (check, what, found = () => '') => {
   for (const end = Date.now() + START_MS; !(await check()); await new Promise((done) => setTimeout(done, 500)))
-    assert.ok(Date.now() < end, `timed out waiting for ${what}`);
+    if (Date.now() >= end) assert.fail(`timed out waiting for ${what}\n${found()}`);
 };
 const inHome = async (call) => {
   const pages = await (await fetch(`http://127.0.0.1:${DEBUGGING_PORT}/json`)).json();
@@ -70,7 +72,8 @@ function run([file, size, x, y, to]) {
   const [image, side] = [$.NSBitmapImageRep.alloc, Number(size)];
   const bits = image.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, side, side, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0);
   $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(bits));
-  $.NSWorkspace.sharedWorkspace.iconForFile(file).drawInRect($.NSMakeRect(0, 0, side, side));
+  const icon = file.endsWith('.icns') ? $.NSImage.alloc.initWithContentsOfFile(file) : $.NSWorkspace.sharedWorkspace.iconForFile(file);
+  icon.drawInRect($.NSMakeRect(0, 0, side, side));
   $.NSGraphicsContext.currentContext.flushGraphics;
   bits.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({})).writeToFileAtomically(to, true);
   const color = bits.colorAtXY(Number(x), Number(y));
@@ -116,8 +119,10 @@ describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
     assert.deepEqual(inApp.flatMap((file) => /v8_context_snapshot\.(.+)\.bin$/.exec(file)?.[1] ?? []).toSorted(), names);
     const forOne = inApp.filter((file) => readFileSync(file).subarray(0, 4).equals(ONE_PROCESSOR));
     assert.equal(forOne.length === 0, kind === 'universal', forOne.join());
+    assert.equal(plist.CFBundleIconName, NAME);
+    const drawn = RUNNER_ANSWERS_NO_ICON ? join(app, 'Contents', 'Resources', plist.CFBundleIconFile) : app;
     const [red, green, blue, alpha] = JSON.parse(
-      read('/usr/bin/osascript', '-l', 'JavaScript', '-e', DRAW_ICON, app, DRAWN, ...BACKGROUND_AT, join(dir, 'icon.png')),
+      read('/usr/bin/osascript', '-l', 'JavaScript', '-e', DRAW_ICON, drawn, DRAWN, ...BACKGROUND_AT, join(dir, 'icon.png')),
     );
     const [isLilac, isBlack] = [blue > 240 && blue - green > 10 && red > green, Math.max(red, green, blue) < 10];
     assert.ok(alpha === 255 && (isLilac || isBlack), `the background of the icon has the color ${[red, green, blue, alpha]}`);
@@ -224,6 +229,18 @@ describe('on Windows', { skip: process.platform !== 'win32' || !process.env.CI }
   const inApp = `Get-Process | Where-Object Path -like '${installed}\\app-*'`;
   const isEnded = () => powershell(`@(${inApp}).Count`) === '0';
   const endApp = () => powershell(`${inApp} | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0`);
+  const found = () =>
+    [
+      powershell(
+        [
+          `Get-CimInstance Win32_Process | Where-Object ExecutablePath -like '${installed}\\*' | Format-List ProcessId, CreationDate, CommandLine`,
+          `Get-Process | Where-Object MainWindowTitle | Format-List Id, StartTime, Responding, MainWindowTitle, Path`,
+          `Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Message`,
+          'exit 0',
+        ].join('; '),
+      ),
+      ...globSync('*.log', { cwd: installed }).map((log) => `${log}\n${readFileSync(join(installed, log), 'utf8').slice(-4000)}`),
+    ].join('\n');
   after(endApp);
 
   test('the setup program installs the app, which starts, is opened at login, and has no address of an icon to request', async () => {
@@ -246,7 +263,7 @@ describe('on Windows', { skip: process.platform !== 'win32' || !process.env.CI }
     const about = JSON.parse(powershell(`(Get-Item '${program}').VersionInfo | Select-Object ProductName, ProductVersion, CompanyName | ConvertTo-Json`));
     assert.deepEqual(about, { ProductName: NAME, ProductVersion: version, CompanyName: author });
     const app = open(program);
-    await until(() => powershell(`(Get-Process -Id ${app.pid}).MainWindowTitle`) === NAME, 'the window of the app');
+    await until(() => powershell(`(Get-Process -Id ${app.pid}).MainWindowTitle`) === NAME, 'the window of the app', found);
     assert.deepEqual([await inHome('setOpenAtLogin(true)'), loginItem()], [true, programOfEveryVersion]);
     assert.deepEqual([await inHome('setOpenAtLogin(false)'), loginItem()], [false, '']);
     assert.equal(await inHome('setOpenAtLogin(true)'), true);
@@ -261,20 +278,21 @@ describe('on Windows', { skip: process.platform !== 'win32' || !process.env.CI }
     const about = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'));
     writeFileSync(join(source, 'package.json'), JSON.stringify({ ...about, main: 'desktop/test/update/main.ts' }));
     const newer = mkdtempSync(join(tmpdir(), 'tycho-newer-'));
-    await makeInstaller(join(newer, 'installer'), { version: NEWER });
+    const app = packageApp(join(newer, 'app'), { main: 'desktop/test/update/steps.ts', more: ['desktop/test'] });
+    await makeInstaller(join(newer, 'installer'), { version: NEWER, apps: { x64: app } });
     assert.deepEqual(await updateItself(program, OLDER, join(FOLDER, packed)), NOT_UPDATED);
     assert.deepEqual(await updateItself(program, NEWER, join(newer, 'installer', updateFileOf(NEWER))), updatedFrom(updateFileOf(NEWER)));
     const newerProgram = join(installed, `app-${NEWER}`, `${NAME}.exe`);
     const withWindow = `Get-Process | Where-Object MainWindowTitle -eq '${NAME}'`;
     const isNewerOpen = () => powershell(`(${withWindow}).Path`) === newerProgram;
-    await until(isNewerOpen, 'the window of the newer version');
+    await until(isNewerOpen, 'the window of the newer version', found);
     assert.equal(icon(), newerProgram);
     assert.ok(existsSync(join(folderOfUpdate, updateFileOf(NEWER))));
     rmSync(newer, { recursive: true, force: true });
     endApp();
     await until(isEnded, 'the end of the newer version');
     open(loginItem());
-    await until(isNewerOpen, 'the window of the newer version, opened as at login');
+    await until(isNewerOpen, 'the window of the newer version, opened as at login', found);
     assert.equal(await inHome('openAtLogin()'), true);
   });
 

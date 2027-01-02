@@ -1,4 +1,4 @@
-import { FOLDERS, ROLE_FOLDERS, ROOT_FILES, SRC_FOLDERS, folderOf, folderRefusal, inLayout, isWritten, outsideLayout } from '../layout.mjs';
+import { FOLDERS, ROLE_FOLDERS, ROOT_FILES, SRC_FOLDERS, folderOf, folderRefusal, inLayout, isWritten, outsideLayout, writtenRefusal } from '../layout.mjs';
 
 export type TreeNode = { name: string; path: string; folder: boolean; fixed: boolean; size: number; children: TreeNode[] };
 export type Outcome = { path: string; error?: undefined } | { error: string; path?: undefined };
@@ -60,13 +60,20 @@ export function treeOf(files: { path: string; size: number }[], folders: string[
   return top.children;
 }
 
-const fileRefusal = (path: string) => (inLayout(path) ? null : outsideLayout(path));
+const fileRefusal = (path: string) => (!inLayout(path) ? outsideLayout(path) : isWritten(path) ? writtenRefusal(path) : null);
 
 export function dropped(name: string, folder: string | null): Outcome {
   const target = folder ?? folderOf(name);
   if (target === null) return { error: `Choose a folder for ${name}` };
   const path = join(target, name);
   const error = fileRefusal(path);
+  return error ? { error } : { path };
+}
+
+export function droppedFolder(name: string, folder: string | null): Outcome {
+  if (folder === null) return { error: `Choose a folder for ${name}` };
+  const path = join(folder, name);
+  const error = FIXED.includes(path) ? null : folderRefusal(path);
   return error ? { error } : { path };
 }
 

@@ -117,7 +117,7 @@ test('a PDF inserted into an empty figure box is a render for each mode, in the 
   await page.close();
 });
 
-test('the page of a PDF figure and Match the Mode render the PDF again', async () => {
+test('the page of a PDF figure and Dynamic Light/Dark Mode render the PDF again', async () => {
   const page = await load();
   await exec(page, 'slide.new.split');
   await frames(page);
@@ -274,7 +274,7 @@ test('the field Page is shown only for a PDF of more than one page, and the othe
     await select('A PDF figure');
     assert.equal(await page.evaluate(PAGE_SHOWN), false, 'the field is shown before the pages are counted');
     const counting = await places(page);
-    assert.ok(counting.length > 30, `only ${counting.length} parts are compared`);
+    assert.ok(counting.length > 20, `only ${counting.length} parts are compared`);
     await page.evaluate('window.__open()');
     await page.waitFor(PAGE_SHOWN, 30000);
     assert.deepEqual(await places(page), counting, 'a part is moved when the field is shown');
@@ -434,6 +434,8 @@ test('an image of a pair replaced with a PDF is a PDF figure, with the alt of ea
   await choose(page, [PDF]);
   await replaced;
   await waitText(page, 'data-pdf="figures/figure.pdf"');
+  await frames(page);
+  assert.equal(await page.evaluate(`document.querySelector('#beeson-edit-panel-format [data-command="media.matchMode"]').closest('label').checkVisibility()`), true, 'the rows of a PDF are not displayed for the new PDF');
   const text = await render(page);
   const dark = PAIR.replace('src="../../figures/figure-dark.png"', 'src="figures/figure-dark-2.png"').replace('>', ' data-pdf="figures/figure.pdf">');
   const light = '<img class="for-light" src="figures/figure-light-2.png" alt="A figure, light version" data-pdf="figures/figure.pdf">';

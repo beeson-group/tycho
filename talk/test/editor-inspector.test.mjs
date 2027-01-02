@@ -394,7 +394,7 @@ describe('panes kept across a change they depend on', () => {
       }
     });
 
-    if (platform === 'other') test(`the Image pane and the Video pane name the twin that a flip of the mode shows, and act on it (${platform})`, async () => {
+    if (platform === 'other') test(`the Image pane and the Video pane are of the twin that a flip of the mode shows (${platform})`, async () => {
       const page = await open(platform);
       for (const [tag, kind] of [['img', 'image'], ['video', 'video']]) {
         const h = await page.evaluate(`Reveal.getIndices(document.querySelector('${tag}.for-dark').closest('section')).h`);
@@ -405,12 +405,12 @@ describe('panes kept across a change they depend on', () => {
         const read = () => page.evaluate(`(() => {
         const root = document.querySelector('${PANEL} .ed-panes');
         const shown = [...document.querySelectorAll('section.present ${tag}')].find((m) => m.getClientRects().length > 0);
-        return { pane: root?.firstElementChild.dataset.pane, file: root?.querySelector('.ed-well .name')?.textContent,
-          shown: shown?.getAttribute('src').split('/').pop() };
+        return { pane: root?.firstElementChild.dataset.pane, mode: root?.querySelector('[aria-label="Shown in"]')?.textContent,
+          shown: shown?.classList.contains('for-dark') ? 'Dark' : 'Light' };
       })()`);
         let was = await read();
         assert.equal(was.pane, kind);
-        assert.equal(was.file, was.shown);
+        assert.equal(was.mode, was.shown);
         for (const flip of ['key', 'menu']) {
           if (flip === 'key') await press(page, 'D');
           else await exec(page, 'view.slideDark');
@@ -419,7 +419,7 @@ describe('panes kept across a change they depend on', () => {
           const now = await read();
           assert.equal(now.pane, kind);
           assert.notEqual(now.shown, was.shown, 'the flip shows the other twin');
-          assert.equal(now.file, now.shown, `the ${kind} pane names the twin shown after the flip (${flip})`);
+          assert.equal(now.mode, now.shown, `the ${kind} pane is not of the twin shown after the flip (${flip})`);
           was = now;
         }
       }
@@ -434,31 +434,33 @@ describe('panes kept across a change they depend on', () => {
       await click(page, 'section.present video.for-dark');
       const loaded = `document.querySelector('section.present video.for-dark').readyState >= 1`;
       await page.waitFor(loaded);
-      const sliderOn = (file) => page.waitFor(`!document.querySelector('${PANEL} input[name="poster-frame"]')?.disabled && document.querySelector('${PANEL} .ed-well .name')?.textContent === '${file}'`);
+      const sliderOn = async (file) => {
+        await page.waitFor(`document.querySelector('${PANEL} input[name="poster-frame"]')?.disabled === false`);
+        assert.equal(/<video class="for-dark[^>]* src="videos\/([^"]+)"/.exec(await page.evaluate('window.BeesonEditor.render()'))?.[1], file);
+      };
       await sliderOn('clip-dark.mp4');
       const slider = () => page.evaluate(`(() => {
       const input = document.querySelector('${PANEL} input[name="poster-frame"]');
       const play = document.querySelector('${PANEL} .ed-frame .ed-play');
       const v = document.querySelector('section.present video.for-dark');
-      return { off: input.disabled, play: play.disabled, max: Number(input.max).toFixed(2), length: v.duration.toFixed(2), file: document.querySelector('${PANEL} .ed-well .name').textContent };
+      return { off: input.disabled, play: play.disabled, max: Number(input.max).toFixed(2), length: v.duration.toFixed(2) };
     })()`);
       const on = await slider();
-      assert.deepEqual(on, { off: false, play: false, max: on.length, length: on.length, file: 'clip-dark.mp4' });
-      const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('${PANEL} button')].find((b) => b.textContent.trim() === 'Replace…'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-      await click(page, at);
+      assert.deepEqual(on, { off: false, play: false, max: on.length, length: on.length });
+      const replaced = exec(page, 'media.replace');
       await page.waitFor(`!!document.querySelector('input.beeson-media-input')`);
       const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector('input.beeson-media-input')` });
       await page.send('DOM.setFileInputFiles', { files: [fileURLToPath(new URL('../videos/clip-light.mp4', import.meta.url))], objectId: result.objectId });
-      await page.waitFor(`document.querySelector('section.present video.for-dark').getAttribute('src') !== 'videos/clip-dark.mp4'`);
+      await replaced;
       await page.waitFor(loaded);
       await sliderOn('clip-light-2.mp4');
-      assert.deepEqual(await slider(), { ...on, file: 'clip-light-2.mp4' }, 'after Replace…');
+      assert.deepEqual(await slider(), on, 'after Replace…');
       for (const [step, file] of [['edit.undo', 'clip-dark.mp4'], ['edit.redo', 'clip-light-2.mp4']]) {
         await exec(page, step);
         await frames(page);
         await page.waitFor(loaded);
         await sliderOn(file);
-        assert.deepEqual(await slider(), { ...on, file }, `after ${step} of Replace…`);
+        assert.deepEqual(await slider(), on, `after ${step} of Replace…`);
       }
       await exec(page, 'edit.undo');
       assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
@@ -1105,11 +1107,8 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
       await clickText(page, video);
       await settle(page);
       const before = (await page.evaluate('window.BeesonEditor.status()')).message;
-      await page.waitFor(`!!document.querySelector(${js(SLIDER)}) || !!document.querySelector('${PANEL} [data-command="media.poster"]')`);
-      if (await page.evaluate(`!!document.querySelector(${js(SLIDER)})`)) {
-        await page.waitFor(`!document.querySelector(${js(SLIDER)}).disabled`);
-        await slideTo(page, 0.5);
-      } else await click(page, `${PANEL} [data-command="media.poster"]`);
+      await page.waitFor(`document.querySelector(${js(SLIDER)})?.disabled === false`);
+      await slideTo(page, 0.5);
       await page.waitFor(`!!document.querySelector(${js(ASK)}) || window.BeesonEditor.status().message !== ${js(before)}`, 8000);
       const asked = await page.evaluate(`document.querySelector(${js(ASK)})?.textContent ?? null`);
       assert.ok(asked, `the pane did not offer a way to set the poster: ${(await page.evaluate('window.BeesonEditor.status()')).message}`);

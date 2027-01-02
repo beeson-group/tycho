@@ -4,16 +4,12 @@ import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { blankSpecials, cutPreamble, DVISVGM_ARGS, errorsOf, finishSvg, fitFigure, LATEX_ARGS, LONG_LINES, PREAMBLE, PX_PER_PT, refusedSpecial, SOURCE, sizeOfSvg, STYLE_FILE, WRAPPER, wrapperOf } from '../src/figure-passes.mjs';
 import { ROLE_FOLDERS } from '../src/layout.mjs';
 
-export const PX_PER_PT = 3.6;
-const PT_PER_BP = 72.27 / 72;
-const STYLES = ['..', '../..'].map((up) => join(dirname(fileURLToPath(import.meta.url)), up, 'styles', 'beeson-tikz.sty'));
+export { cutPreamble, finishSvg, PX_PER_PT, wrapperOf };
+const STYLES = ['..', '../..'].map((up) => join(dirname(fileURLToPath(import.meta.url)), up, 'styles', STYLE_FILE));
 export const STYLE = STYLES.find((path) => existsSync(path)) ?? STYLES[0];
-const WRAPPER = 'beeson-figure';
-const SOURCE = 'beeson-figure-source';
-const PREAMBLE = 'beeson-figure-preamble';
-const SLACK = 0.5;
 const PASS_TIME = 120_000;
 export const CONFINED_PASS_TIME = Number(process.env.TYCHO_TALK_TEX_TIMEOUT_MS) || 30_000;
 export const TEX_ENV_KEYS = ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'TEXMFHOME', 'TEXMFVAR', 'TEXMFCONFIG', 'TEXMFDIST', 'TEXMFLOCAL', 'LANG', 'LC_ALL'];
@@ -39,26 +35,6 @@ export const LOCK_LINE = [
 const locked = (path) => path.replace(/[/\\:$]/g, (c) => LOCK[c]);
 const UNLOCK = Object.fromEntries(Object.entries(LOCK).map(([c, code]) => [code, c]));
 const unlocked = (text) => Buffer.from(text.replace(/[\x01-\x14\x7f]/g, (code) => UNLOCK[code] ?? code), 'latin1').toString();
-const SHOWN_SPECIAL = /^\s*(?:color|background|papersize|html:|dvisvgm:(?!\s*img))/i;
-const LINK_SPECIAL = /^\s*(?:!|header=|ps:+\s*SDict\b)/i;
-const DVI_SIZES = { 132: 8, 137: 8, 139: 44 };
-for (const first of [128, 133, 143, 148, 153, 157, 162, 167, 235]) for (const size of [1, 2, 3, 4]) DVI_SIZES[first + size - 1] = size;
-function blankSpecials(dvi) {
-  let refused = null;
-  for (let at = 15 + dvi[14]; at < dvi.length && dvi[at] !== 248; ) {
-    const op = dvi[at++];
-    if (op >= 239 && op <= 242) {
-      const start = at + op - 238;
-      at = start + dvi.readUIntBE(at, op - 238);
-      const text = dvi.toString('latin1', start, at);
-      if (SHOWN_SPECIAL.test(text)) continue;
-      if (!LINK_SPECIAL.test(text)) refused ??= text;
-      dvi.fill(' ', start, at);
-    } else if (op >= 243 && op <= 246) at += op - 228 + dvi[at + op - 230] + dvi[at + op - 229];
-    else at += DVI_SIZES[op] ?? 0;
-  }
-  return refused;
-}
 const TIKZ = ROLE_FOLDERS.tikz;
 const DATA = ROLE_FOLDERS.table;
 
@@ -157,7 +133,7 @@ export function findTools(env = process.env) {
 export function texEnv(env, stage) {
   const kept = {};
   for (const key of TEX_ENV_KEYS) if (env[key] !== undefined) kept[key] = env[key];
-  return { ...kept, openin_any: 'p', openout_any: 'p', shell_escape: 'f', TEXMFOUTPUT: stage, max_print_line: '10000', error_line: '254', half_error_line: '238' };
+  return { ...kept, openin_any: 'p', openout_any: 'p', shell_escape: 'f', TEXMFOUTPUT: stage, ...LONG_LINES };
 }
 
 const sbpl = (path) => JSON.stringify(path);
@@ -323,107 +299,35 @@ export function deckFigures(html) {
   return figures;
 }
 
-export function cutPreamble(text) {
-  const lines = [];
-  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
-    const comment = /(?:^|[^\\])(?:\\\\)*%/.exec(line);
-    const end = comment ? comment.index + comment[0].length - 1 : line.length;
-    const code = line.slice(0, end);
-    const begin = code.indexOf('\\begin{document}');
-    if (begin >= 0) {
-      lines.push(code.slice(0, begin));
-      break;
-    }
-    lines.push(code.replace(/\\documentclass\s*(?:\[[^[\]]*\]\s*)?\{[^{}]*\}/, '') + line.slice(end));
-  }
-  while (lines.length && lines[lines.length - 1] === '') lines.pop();
-  return `${lines.join('\n')}\n`;
-}
+const VERSION = typeof __VERSION__ === 'string' ? __VERSION__ : JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version;
+const VERSIONS = new Intl.Collator('en', { numeric: true });
+const FADINGS = /^ *\\def\\pgfsys@fadingfrombox[\s\S]*?(?=^\\else\r?$)/m;
 
-const pt = (value) => `${+value.toFixed(4)}pt`;
-
-export function wrapperOf({ mode = 'light', preamble = false, width = null, height = null, scale = 1 } = {}) {
-  const lines = [
-    '\\documentclass[dvisvgm]{article}',
-    '\\usepackage[T1]{fontenc}\\usepackage{lmodern}\\usepackage{tikz,pgfplots}\\pgfplotsset{compat=1.18}',
-    `\\usepackage[${mode}]{beeson-tikz}`,
-  ];
-  lines.push('\\usepackage{amsopn,amsthm}');
-  if (preamble) lines.push(`\\input{${PREAMBLE}}`);
-  lines.push('\\usepackage{amsmath,amssymb,bm}');
-  lines.push(
-    '\\pagestyle{empty}',
-    '\\ifdefined\\figurewidth\\else\\newlength\\figurewidth\\fi\\ifdefined\\figureheight\\else\\newlength\\figureheight\\fi',
-    `\\setlength\\figurewidth{${pt(width ?? 240)}}\\setlength\\figureheight{${pt(height ?? 207)}}`,
-  );
-  const size = [width !== null && 'width=\\figurewidth', height !== null && 'height=\\figureheight'].filter(Boolean);
-  if (size.length) lines.push(`\\pgfplotsset{${size.join(', ')}}`);
-  if (scale !== 1) lines.push(`\\tikzset{every picture/.append style={scale=${+scale.toFixed(5)}}}`);
-  lines.push(`\\begin{document}\\color{ink}\\input{${SOURCE}}\\end{document}`);
-  return `${lines.join('\n')}\n`;
-}
-
-export function finishSvg(svg, prefix, factor = 1) {
-  let text = svg
-    .slice(svg.search(/<svg\b/))
-    .trim()
-    .replace(/(\s)id=(['"])/g, `$1id=$2${prefix}`)
-    .replace(/(\shref|\sxlink:href)=(['"])#/g, `$1=$2#${prefix}`)
-    .replace(/url\(#/g, `url(#${prefix}`);
-  const root = /<svg\b[^>]*>/.exec(text)[0];
-  const size = (key) => Math.round(parseFloat(new RegExp(`\\s${key}=['"]([\\d.]+)`).exec(root)[1]) * PT_PER_BP * PX_PER_PT * factor * 100) / 100;
-  const width = size('width');
-  const height = size('height');
-  text = text.replace(root, root.replace(/(\swidth=)(['"])[^'"]*\2/, `$1'${width}'`).replace(/(\sheight=)(['"])[^'"]*\2/, `$1'${height}'`));
-  const parts = [...new Set([...text.matchAll(/\sdata-part=['"]([^'"]*)['"]/g)].map((match) => match[1]))];
-  return { svg: text, width, height, parts };
-}
-
-const axes = (source) => source.replace(/(^|[^\\])%.*$/gm, '$1').match(/\\begin\{(axis|semilogxaxis|semilogyaxis|loglogaxis|polaraxis|ternaryaxis|smithchart)\}/g)?.length ?? 0;
-
-const UNREAD = /not found|can't find|could not (?:read|open|find)/i;
-function errorsOf(log, { name, dir, texts, lock }) {
-  const located = [...log.matchAll(/^(.*?\.\w+):(\d+): (.*)$/gm)].map(([, path, line, message]) => ({ path, line: Number(line), message })).slice(-20);
-  let errors = located.filter((error) => !/^Emergency stop/.test(error.message));
-  if (!errors.length) {
-    const stop = located.find((error) => /^Emergency stop/.test(error.message));
-    errors = [{ path: stop?.path ?? `${WRAPPER}.tex`, line: stop?.line ?? null, message: /^! (.*)$/m.exec(log)?.[1] ?? 'latex failed without an error in its log' }];
-  }
-  const source = `${TIKZ}/${name}.tex`;
-  return errors.map(({ path, line, message: said }) => {
-    const message = said.trim().replace(/\.$/, '');
-    const base = path.split(/[\\/]/).pop();
-    let file;
-    if (base === `${SOURCE}.tex`) file = source;
-    else if (base === `${PREAMBLE}.tex`) file = 'preamble.tex';
-    else if (base === `${WRAPPER}.tex`) {
-      file = (texts[WRAPPER].split('\n')[line - 1] ?? '').includes(PREAMBLE) ? 'preamble.tex' : source;
-      line = null;
-    } else {
-      const local = relative(dir, resolve(dir, path));
-      file = local.startsWith('..') || isAbsolute(local) ? base : local.split('\\').join('/');
-    }
-    const missing = /File `([^']+)' not found/.exec(message)?.[1].replace(/\.\w+$/, '');
-    const text = { [source]: texts[SOURCE], 'preamble.tex': texts[PREAMBLE] }[file];
-    if (line === null && missing && text) {
-      const at = text.split('\n').findIndex((code) => code.replace(/(^|[^\\])%[\s\S]*$/, '$1').includes(missing));
-      if (at >= 0) line = at + 1;
-    }
-    return { file, line, message: lock && UNREAD.test(message) ? `${message}. While tikz/locked.txt is in the talk, ${LOCK_READS}` : message };
-  });
-}
-
-export function figureHash({ dir, source, box = {}, inputs, texts = {}, reader = read }) {
+export function figureHash({ dir, source, box = {}, inputs, texts = {}, reader = read, styled = true }) {
   const hash = createHash('sha256');
   const add = (label, text) => hash.update(`${label}\0${text === null ? '\u0001' : text.replace(/\r\n/g, '\n')}\0`);
   const given = (key, file, encoding) => (Object.hasOwn(texts, key) ? texts[key] : file === STYLE ? read(file, encoding) : reader(file, encoding));
   add('source', source);
-  add('style', given('style', STYLE));
-  add('wrapper', wrapperOf());
+  if (styled) {
+    add('style', given('style', STYLE).replace(FADINGS, ''));
+    add('wrapper', wrapperOf());
+  }
   add('preamble', given('preamble', join(dir, 'preamble.tex')));
   for (const file of [...(inputs ?? [])].sort()) add(`input ${file}`, given(file, join(dir, file), 'latin1'));
   add('box', `${box.width ?? ''} ${box.height ?? ''}`);
   return hash.digest('hex').slice(0, 16);
+}
+
+const figureHashes = (of) => ({ hash: figureHash(of), content: figureHash({ ...of, styled: false }) });
+
+export function rehashed(figure, of) {
+  const { hash, content } = figureHashes(of);
+  return { ...figure, hash, ...(figure.content && { content }) };
+}
+
+export function isCurrent(figure, of) {
+  const { hash, content } = figureHashes(of);
+  return figure.hash === hash || (figure.content === content && VERSIONS.compare(`${figure.version}~`, `${VERSION}~`) >= 0);
 }
 
 const ascii = (value) => JSON.stringify(value).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
@@ -444,15 +348,9 @@ const sizeOf = (file) => {
   }
 };
 
-function stageFigures(dir, stage, lock) {
-  const copied = new Set();
+function figureFiles(dir, lock) {
+  const files = new Map();
   let total = 0;
-  const copy = (from, path) => {
-    try {
-      copyFileSync(from, join(stage, lock ? locked(path) : path), constants.COPYFILE_FICLONE);
-      copied.add(path);
-    } catch {}
-  };
   const walk = (rel) => {
     const real = insideOf(dir, rel);
     if (!real) return;
@@ -466,28 +364,38 @@ function stageFigures(dir, stage, lock) {
         continue;
       }
       if (info.isSymbolicLink()) continue;
-      if (info.isDirectory()) {
-        mkdirSync(join(stage, path), { recursive: true });
-        walk(path);
-      } else if (info.isFile() && !/\.(js|npy|npz|h5|mat)$/i.test(name)) {
+      if (info.isDirectory()) walk(path);
+      else if (info.isFile() && !/\.(js|npy|npz|h5|mat)$/i.test(name)) {
         total += info.size;
         if (lock && total > LOCKED_MAX) throw new StagedTooLarge(`the files of ${TIKZ}/ and ${DATA}/ are larger than ${LOCKED_MAX / 1024 / 1024} MB together, the most that a figure reads while tikz/locked.txt is in the talk`);
         if (!lock && (info.size > STAGED_MAX || total > 4 * STAGED_MAX)) throw new StagedTooLarge(`${path} is larger than ${STAGED_MAX / 1024 / 1024} MB, or the files of ${TIKZ}/ and ${DATA}/ are larger than ${(4 * STAGED_MAX) / 1024 / 1024} MB together, the most that a figure of a project reads`);
-        copy(join(real, name), path);
+        files.set(path, { from: join(real, name), size: info.size });
       }
     }
   };
-  for (const folder of [TIKZ, DATA]) {
-    mkdirSync(join(stage, folder), { recursive: true });
-    walk(folder);
-  }
+  for (const folder of [TIKZ, DATA]) walk(folder);
   for (const name of lock ? list(dir) : []) {
-    if (/^(?!\.|beeson-(?:figure|tikz)).*\.(?:tex|sty|cls|def)$/i.test(name) && lstatSync(join(dir, name), { throwIfNoEntry: false })?.isFile()) copy(join(dir, name), name);
+    const info = /^(?!\.|beeson-(?:figure|tikz)).*\.(?:tex|sty|cls|def)$/i.test(name) && lstatSync(join(dir, name), { throwIfNoEntry: false });
+    if (info && info.isFile()) files.set(name, { from: join(dir, name), size: info.size });
+  }
+  return files;
+}
+
+function stageFigures(dir, stage, lock) {
+  const copied = new Set();
+  for (const folder of [TIKZ, DATA]) mkdirSync(join(stage, folder), { recursive: true });
+  for (const [path, { from }] of figureFiles(dir, lock)) {
+    const to = join(stage, lock ? locked(path) : path);
+    try {
+      mkdirSync(dirname(to), { recursive: true });
+      copyFileSync(from, to, constants.COPYFILE_FICLONE);
+      copied.add(path);
+    } catch {}
   }
   return copied;
 }
 
-export async function compileFigure({ dir, name, source, box = {}, tools = findTools(), signal, isolated = false, locked: guest = false, session = false }) {
+export async function compileFigure({ dir, name, source, box = {}, tools = findTools(), signal, isolated = false, locked: guest = false, session = false, engine = null }) {
   const started = Date.now();
   dir = resolve(dir);
   const lock = !isolated && (guest || texLocked(dir));
@@ -495,10 +403,13 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
   const reader = readerOf(dir, isolated);
   source ??= isolated ? reader(join(dir, TIKZ, `${name}.tex`)) : readFileSync(join(dir, TIKZ, `${name}.tex`), 'utf8');
   if (source === null) return { errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: `${TIKZ}/${name}.tex is not read` }] };
-  for (const tool of ['latex', 'dvisvgm']) {
-    if (!tools[tool]) return { errors: [{ file: null, line: null, message: `${tool} is not found` }] };
-  }
-  if (isolated && !lock && !canConfine()) return { errors: [{ file: null, line: null, message: UNCONFINED }], unsupported: true };
+  const absent = ['latex', 'dvisvgm'].find((tool) => !tools[tool]);
+  const missing = absent
+    ? { errors: [{ file: null, line: null, message: `${absent} is not found` }] }
+    : isolated && !lock && !canConfine()
+      ? { errors: [{ file: null, line: null, message: UNCONFINED }], unsupported: true }
+      : null;
+  if (missing && !engine) return missing;
   if (isolated && (Buffer.byteLength(source) > STAGED_MAX || sizeOf(join(dir, 'preamble.tex')) > STAGED_MAX)) return { errors: [{ file: null, line: null, message: `${TIKZ}/${name}.tex or preamble.tex is larger than ${STAGED_MAX / 1024 / 1024} MB` }] };
   const unread = unreadPreamble(dir, lock);
   if (unread) return { errors: [{ file: null, line: null, message: unread }] };
@@ -514,124 +425,106 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
       } catch {}
       texts[file] = changed ? '\u0002changed during the compile' : text;
     }
-    return figureHash({ dir, source, box, inputs, texts, reader });
+    return figureHashes({ dir, source, box, inputs, texts, reader });
   };
+  let passes = 0;
+  const tooLarge = (what) => ({ errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: `${what} would be larger than ${STAGED_MAX / 1024 / 1024} MB` }] });
+  const compiled = (out) => (out.errors ? { ...out, hash: used(out.inputs).hash } : finish(out));
+  const again = () => compileFigure({ dir, name, source, box, tools, signal, session, engine });
+  const reads = `While tikz/locked.txt is in the talk, ${LOCK_READS}`;
+  if (engine) {
+    let answer = null;
+    try {
+      const files = figureFiles(dir, lock || !isolated);
+      answer = await engine({ name, source, box, style, preamble: preamble === null ? null : cutPreamble(preamble), lock: lock ? reads : null, files: Object.fromEntries([...files].map(([path, { size }]) => [path, size])) });
+    } catch (e) {
+      if (!(e instanceof StagedTooLarge)) throw e;
+      if (isolated) return { errors: [{ file: null, line: null, message: e.message }] };
+    }
+    if (signal?.aborted) return { errors: [{ file: null, line: null, message: 'the compile was stopped' }] };
+    if (!isolated && texLocked(dir)) return again();
+    if (answer && (!answer.incomplete || (missing && answer.errors))) {
+      const { incomplete, ...out } = answer;
+      return compiled(out);
+    }
+    if (missing) return answer ? compiled({ ...missing, inputs: answer.inputs }) : { ...missing, untried: true };
+  }
   const temporary = realOf(mkdtempSync(join(tmpdir(), 'beeson-figure-')));
   let copied = null;
-  const env = isolated ? { ...texEnv(process.env, temporary), ...(lock && { MKTEXTFM: '0', MIKTEX_LATEX_MPM_AUTOINSTALL: '0', MIKTEX_DVISVGM_MPM_AUTOINSTALL: '0' }) } : { ...process.env, TEXINPUTS: `${temporary}${delimiter}${process.env.TEXINPUTS ?? ''}`, ...(session ? texEnv({}, temporary) : { max_print_line: '10000', error_line: '254', half_error_line: '238' }) };
+  const env = isolated ? { ...texEnv(process.env, temporary), ...(lock && { MKTEXTFM: '0', MIKTEX_LATEX_MPM_AUTOINSTALL: '0', MIKTEX_DVISVGM_MPM_AUTOINSTALL: '0' }) } : { ...process.env, TEXINPUTS: `${temporary}${delimiter}${process.env.TEXINPUTS ?? ''}`, ...(session ? texEnv({}, temporary) : LONG_LINES) };
   const base = isolated ? temporary : dir;
+  const localOf = (path) => {
+    const local = relative(base, resolve(base, path));
+    return !local || local.startsWith('..') || isAbsolute(local) ? null : local.split('\\').join('/');
+  };
   const spawned = isolated ? { cwd: temporary, env, confine: temporary, project: dir, personal: lock, timeout: CONFINED_PASS_TIME } : { cwd: dir, env, ended: () => texLocked(dir) };
-  let passes = 0;
   const bounded = (file, encoding) => (isolated && sizeOf(file) > STAGED_MAX ? false : read(file, encoding));
   const told = (file) => {
     const text = bounded(file, lock ? 'latin1' : 'utf8');
     return lock && text ? unlocked(text) : text;
   };
-  const tooLarge = (what) => ({ errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: `${what} would be larger than ${STAGED_MAX / 1024 / 1024} MB` }] });
   const pass = async (mode, fit) => {
     passes += 1;
     const wrapper = (lock ? LOCK_LINE : '') + wrapperOf({ mode, preamble: preamble !== null, ...fit });
     writeFileSync(join(temporary, `${WRAPPER}.tex`), wrapper);
     const out = lock ? mkdtempSync(join(temporary, 'pass-')) : temporary;
-    const latex = await run(tools.latex, ['-interaction=nonstopmode', '-halt-on-error', '-no-shell-escape', '-file-line-error', '-max-print-line=10000', '-recorder', `-output-directory=${out}`, ...(lock ? ['--strict', `-translate-file=${join(temporary, 'lock.tcx')}`, '\\input'] : []), `${WRAPPER}.tex`], spawned, signal);
+    const latex = await run(tools.latex, [...LATEX_ARGS, '-max-print-line=10000', `-output-directory=${out}`, ...(lock ? ['--strict', `-translate-file=${join(temporary, 'lock.tcx')}`, '\\input'] : []), `${WRAPPER}.tex`], spawned, signal);
     if (latex.error) return { errors: [{ file: null, line: null, message: `latex does not run: ${latex.error.message}` }] };
     const fls = told(join(out, `${WRAPPER}.fls`));
     if (fls === false) return tooLarge(`${WRAPPER}.fls`);
     const inputs = new Set();
     for (const [, path] of (fls ?? '').matchAll(/^INPUT (.+)$/gm)) {
-      const local = relative(base, resolve(base, path.trim()));
-      if (!local || local.startsWith('..') || isAbsolute(local)) continue;
-      const named = local.split('\\').join('/');
-      if (!copied || copied.has(named)) inputs.add(named);
+      const local = localOf(path.trim());
+      if (local && (!copied || copied.has(local))) inputs.add(local);
     }
-    if (latex.status !== 0) return { errors: errorsOf(told(join(out, `${WRAPPER}.log`)) || latex.stdout || '', { name, dir: base, lock, texts: { [WRAPPER]: wrapper, [SOURCE]: source, [PREAMBLE]: preamble === null ? null : cutPreamble(preamble) } }), inputs: [...inputs].sort() };
+    if (latex.status !== 0) return { errors: errorsOf(told(join(out, `${WRAPPER}.log`)) || latex.stdout || '', { name, localOf, lock: lock ? reads : null, texts: { [WRAPPER]: wrapper, [SOURCE]: source, [PREAMBLE]: preamble === null ? null : cutPreamble(preamble) } }), inputs: [...inputs].sort() };
     const dvi = lock && bounded(join(out, `${WRAPPER}.dvi`), null);
     if (lock && dvi === false) return tooLarge(`${WRAPPER}.dvi`);
     const refused = dvi ? blankSpecials(dvi) : null;
-    if (refused !== null) return { errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: `\\special{${unlocked(refused).trim().slice(0, 80)}} is not allowed while tikz/locked.txt is in the talk` }], inputs: [...inputs].sort() };
+    if (refused !== null) return { errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: refusedSpecial(unlocked(refused)) }], inputs: [...inputs].sort() };
     if (dvi) writeFileSync(join(out, `${WRAPPER}.dvi`), dvi);
     const file = join(out, `${WRAPPER}.svg`);
-    const svg = await run(tools.dvisvgm, ['--no-fonts', ...(lock ? ['--no-mktexmf', '--cache=none'] : []), '--precision=2', `--output=${file}`, join(out, `${WRAPPER}.dvi`)], spawned, signal);
+    const svg = await run(tools.dvisvgm, [...DVISVGM_ARGS, ...(lock ? ['--no-mktexmf', '--cache=none'] : []), `--output=${file}`, join(out, `${WRAPPER}.dvi`)], spawned, signal);
     const text = bounded(file);
     if (text === false) return tooLarge(`${TIKZ}/${name}.js`);
     if (svg.error || svg.status !== 0 || text === null) {
       return { errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: `dvisvgm failed: ${(svg.error?.message ?? svg.stderr ?? '').trim().split(/\r?\n/).pop()}` }] };
     }
-    const root = /<svg\b[^>]*>/.exec(text)?.[0];
-    const size = (key) => parseFloat(new RegExp(`\\s${key}=['"]([\\d.]+)`).exec(root)?.[1]) * PT_PER_BP;
-    if (Number.isNaN(size('width') + size('height'))) return { errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: 'dvisvgm wrote a figure without a size' }] };
-    return { svg: text, width: size('width'), height: size('height'), inputs: [...inputs].sort() };
+    const { width, height } = sizeOfSvg(text);
+    if (Number.isNaN(width + height)) return { errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: 'dvisvgm wrote a figure without a size' }] };
+    return { svg: text, width, height, inputs: [...inputs].sort() };
   };
   const compile = async () => {
-    writeFileSync(join(temporary, 'beeson-tikz.sty'), style);
+    writeFileSync(join(temporary, STYLE_FILE), style);
     writeFileSync(join(temporary, `${SOURCE}.tex`), source);
     if (preamble !== null) writeFileSync(join(temporary, `${PREAMBLE}.tex`), cutPreamble(preamble));
-    const target = { width: box.width != null ? box.width / PX_PER_PT : null, height: box.height != null ? box.height / PX_PER_PT : null };
-    const boxed = target.width !== null || target.height !== null;
-    let fit = {};
-    let out;
-    if (boxed && axes(source) === 1) {
-      fit = { ...target };
-      out = await pass('light', fit);
-      if (out.errors) return out;
-      if (['width', 'height'].some((key) => target[key] !== null && Math.abs(out[key] - target[key]) * PX_PER_PT > SLACK)) {
-        for (const key of ['width', 'height']) if (target[key] !== null) fit[key] = Math.max(10, fit[key] - (out[key] - target[key]));
-        out = await pass('light', fit);
-      }
-    } else {
-      out = await pass('light', fit);
-      if (boxed && !out.errors) {
-        const first = out;
-        const keys = ['width', 'height'].filter((key) => target[key] !== null && first[key] > 0);
-        const gaps = (out) => keys.map((key) => (target[key] - out[key]) * PX_PER_PT);
-        const missed = (out) => Math.min(...gaps(out).map(Math.abs)) > SLACK || Math.min(...gaps(out)) < -SLACK;
-        const scale = keys.length ? Math.min(...keys.map((key) => target[key] / first[key])) : 1;
-        if (Math.abs(scale - 1) > 1e-3) {
-          fit = { scale };
-          out = await pass('light', fit);
-          if (!out.errors && missed(out)) {
-            const scales = keys
-              .map((key) => {
-                const b = (out[key] - first[key]) / (scale - 1);
-                return b > 0 ? 1 + (target[key] - first[key]) / b : scale * (target[key] / out[key]);
-              });
-            const corrected = Math.max(0.01, Math.min(...scales));
-            if (Math.abs(corrected - scale) > 1e-4) {
-              fit = { scale: corrected };
-              out = await pass('light', fit);
-            }
-          }
-        }
-      }
-    }
-    if (out.errors) return out;
-    const shrink = ['width', 'height'].filter((key) => target[key] !== null && (out[key] - target[key]) * PX_PER_PT > SLACK).map((key) => target[key] / out[key]);
-    const factor = shrink.length ? Math.floor(Math.min(...shrink) * 1e4) / 1e4 : 1;
-    const dark = await pass('dark', fit);
-    if (dark.errors) return dark;
+    return fitFigure({ source, box, pass });
+  };
+  function finish({ light: lightSvg, dark: darkSvg, factor, inputs }) {
     const longer = (text) => text.length + (text.match(/\sid=|=['"]#|url\(#/g)?.length ?? 0) * `tikz-${name}-light-`.length;
-    if (isolated && longer(out.svg) + longer(dark.svg) > STAGED_MAX) return { ...tooLarge(`${TIKZ}/${name}.js`), inputs: out.inputs };
-    const light = finishSvg(out.svg, `tikz-${name}-light-`, factor);
+    if (isolated && longer(lightSvg) + longer(darkSvg) > STAGED_MAX) return { ...tooLarge(`${TIKZ}/${name}.js`), inputs };
+    const light = finishSvg(lightSvg, `tikz-${name}-light-`, factor);
     const figure = {
-      hash: used(out.inputs),
+      ...used(inputs),
+      version: VERSION,
       width: light.width,
       height: light.height,
       scale: factor,
       parts: light.parts,
-      inputs: out.inputs,
-      dark: finishSvg(dark.svg, `tikz-${name}-dark-`, factor).svg,
+      inputs,
+      dark: finishSvg(darkSvg, `tikz-${name}-dark-`, factor).svg,
       light: light.svg,
     };
     const text = figureScript(name, figure);
-    if (isolated && Buffer.byteLength(text) > STAGED_MAX) return { ...tooLarge(`${TIKZ}/${name}.js`), inputs: out.inputs };
+    if (isolated && Buffer.byteLength(text) > STAGED_MAX) return { ...tooLarge(`${TIKZ}/${name}.js`), inputs };
     return { figure, text, passes, seconds: (Date.now() - started) / 1000 };
-  };
+  }
   try {
     if (isolated) copied = stageFigures(dir, temporary, lock);
     if (lock) writeFileSync(join(temporary, 'lock.tcx'), LOCK_TABLE);
     const out = await compile();
-    if (!isolated && texLocked(dir)) return await compileFigure({ dir, name, source, box, tools, signal, session });
-    return out.errors ? { ...out, hash: used(out.inputs) } : out;
+    if (!isolated && texLocked(dir)) return await again();
+    return compiled(out);
   } catch (e) {
     if (!(e instanceof StagedTooLarge)) throw e;
     return { errors: [{ file: null, line: null, message: e.message }] };
@@ -687,7 +580,7 @@ export function figureStates(dir, html, output = (name) => readFigure(dir, name)
     Object.assign(entry, { text: source, output: figure });
     if (source === null) entry.state = 'no source';
     else if (!figure) entry.state = reader(join(dir, entry.file)) === null ? 'missing' : 'stale';
-    else entry.state = figure.hash === figureHash({ dir, source, box, inputs: Array.isArray(figure.inputs) ? figure.inputs : [], reader }) ? 'current' : 'stale';
+    else entry.state = isCurrent(figure, { dir, source, box, inputs: Array.isArray(figure.inputs) ? figure.inputs : [], reader }) ? 'current' : 'stale';
     figures.push(entry);
   }
   return figures;

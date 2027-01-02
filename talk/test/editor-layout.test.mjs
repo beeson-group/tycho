@@ -5,7 +5,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { arrange, kindOf, relayout, shift } from '../src/editor/commands/layout.ts';
-import { byteExact, click, drag, editorPage, openTurned, press, render, saveAndReopen, state } from './helpers/editor.mjs';
+import { byteExact, click, drag, editorPage, LAYOUT, openTurned, press, render, saveAndReopen, state } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -134,7 +134,7 @@ for (const platform of PLATFORMS) {
     const page = await layoutPage(platform, MATH);
     if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
     await frames(page);
-    await click(page, `${PANEL} .ed-chooser`);
+    await click(page, `${PANEL} [aria-label="Layout"]`);
     await page.waitFor(`!!document.querySelector('.beeson-edit-layouts')`);
     assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-layouts .tile[aria-selected="true"]').dataset.layout`), 'content');
     assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-layouts .tile .pic').length`), 8);
@@ -338,18 +338,17 @@ describe('the tiles of the layout chooser', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the well Slide Layout displays the block of the figure for Content and Content, Narrow, and not for Content, Wide (${platform})`, async (t) => {
+    test(`the sketch in the row Layout displays the block of the figure for Content and Content, Narrow, and not for Content, Wide (${platform})`, async (t) => {
       const page = await load(t, platform, SLIDES.content);
       const blocks = () => page.evaluate(`(() => {
-      const svg = document.querySelector('.beeson-edit-inspector .ed-chooser .thumb svg');
+      const svg = document.querySelector('.beeson-edit-inspector [aria-label="Layout"] .value svg');
       return svg ? [...svg.querySelectorAll('rect')].filter((r) => r.getAttribute('fill') === 'var(--ed-faint)' && Number(r.getAttribute('height')) >= 24 && r.getAttribute('rx') !== '0').length : null;
     })()`);
-      const name = () => page.evaluate(`document.querySelector('.beeson-edit-inspector .ed-chooser .what span:last-child')?.textContent ?? null`);
       for (const [layout, label, n] of [['content', 'Content', 1], ['narrow', 'Content, Narrow', 1], ['wide', 'Content, Wide', 0]]) {
         await page.evaluate(`Reveal.slide(${SLIDES[layout]})`);
         await frames(page);
-        assert.equal(await name(), label);
-        assert.equal(await blocks(), n, `the block of the figure in the well for ${label}`);
+        assert.equal(await page.evaluate(LAYOUT), label);
+        assert.equal(await blocks(), n, `the block of the figure in the sketch for ${label}`);
       }
       assert.deepEqual(page.errors, []);
     });

@@ -25,6 +25,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  TYCHO_TALK_ENGINE: false
+
 defaults:
   run:
     working-directory: talk
@@ -90,7 +93,7 @@ jobs:
 
   pass:
     name: tycho.talk checks pass
-    needs: [changes, test, check, formulas, tex, app, desktop, load-time]
+    needs: [changes, test, check, formulas, tex, engine, app, desktop, load-time]
     if: ${{ always() && github.repository == 'beeson-group/tycho' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -154,6 +157,40 @@ jobs:
       - name: Compile the demo figures again, since the bytes of the output differ between versions of TeX
         if: ${{ runner.os == 'Linux' }}
         run: rm tikz/*.js && npm run tex
+
+  engine:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.talk == 'true' && !inputs.windows && github.event_name != 'schedule' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TYCHO_TALK_ENGINE: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            talk/package-lock.json
+            talk/app/package-lock.json
+      - name: Keep the engine of the TikZ figures between runs, until its script is changed
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            talk/vendor/mp-tikz-wasm/*
+            !talk/vendor/mp-tikz-wasm/LICENSE
+          key: tikz-engine-${{ hashFiles('talk/scripts/vendor-engine.mjs') }}
+      - run: npm ci
+      - name: Vendor theme/, and download the engine only when the kept copy is missing or has another checksum
+        run: npm run vendor && npm run build
+      - run: npm --prefix app ci
+      - run: npm --prefix app run build
+      - run: npm test -- test/engine/*.test.mjs app/test/engine/*.test.mjs
 
   check:
     name: check (${{ matrix.os }}, ${{ matrix.browser }})

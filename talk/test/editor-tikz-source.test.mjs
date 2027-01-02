@@ -110,7 +110,7 @@ test('Apply writes the source over the text that the sheet opened with, and offe
   await typeSource(p, square);
   await press(p, 'Mod+Enter');
   await until(() => read('tikz/orbit.tex') === square, 'the source to be written');
-  assert.equal(await sheet(p), null);
+  await p.waitFor(`!document.querySelector('${SHEET}')?.open`);
   await p.waitFor(`window.beesonFigures.orbit.hash !== ${JSON.stringify(hash)}`, 60_000);
 
   await p.evaluate(`${E}.exec('format.tikzSource')`);
@@ -129,7 +129,7 @@ test('Apply writes the source over the text that the sheet opened with, and offe
   await typeSource(p, theirs.replace('(2,2)', '(3,2)'));
   await button(p, 'Apply');
   await until(() => read('tikz/orbit.tex') === theirs.replace('(2,2)', '(3,2)'), 'the source to be written over their text');
-  assert.equal(await sheet(p), null);
+  await p.waitFor(`!document.querySelector('${SHEET}')?.open`);
 });
 
 test('after Apply the slide shows the last good output when the compile of the source fails, and a preview is compiled in the box of the style', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
@@ -227,5 +227,5 @@ test('the source is a CodeMirror editor that numbers its lines, takes typing, ke
   await type(p, '% ');
   await press(p, 'Mod+Enter');
   await until(() => read('tikz/orbit.tex') === `% ${ORBIT}`, 'the source to be written');
-  assert.equal(await sheet(p), null);
+  await p.waitFor(`!document.querySelector('${SHEET}')?.open`);
 });

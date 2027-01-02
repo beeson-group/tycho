@@ -6,8 +6,9 @@ import { launch } from '../scripts/chrome.mjs';
 import { findTools } from '../scripts/figures.mjs';
 import { fromHeader, writeFigure } from '../src/editor/tex/from-data.ts';
 import { front } from './helpers/apply.mjs';
-import { open, sessionUrl, TALK } from './helpers/client.mjs';
-import { center, click } from './helpers/editor.mjs';
+import { C, open, sessionUrl, TALK } from './helpers/client.mjs';
+import { center, click, contrast, GROUND } from './helpers/editor.mjs';
+import { managed } from './helpers/managed.mjs';
 import { startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const tools = findTools();
@@ -100,6 +101,12 @@ test('the TikZ Figure pane shows the file and the state of a figure, and writes 
   await press(page, 'Legend');
   figure.labels = 'legend';
   await written('the legend to be written');
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(`document.documentElement.dataset.theme = '${theme}'`);
+    await wait(page);
+    const [pressed, others] = await page.evaluate(`(() => { const b = document.querySelector('${PANEL} .ed-seg button[aria-pressed="true"]'); return [b, b.parentElement].map(${GROUND}); })()`);
+    assert.ok(contrast(pressed, others) > 1.25, `${pressed} on ${others} in the ${theme} theme`);
+  }
   await set(page, 'Logarithmic y axis', true);
   await set(page, 'Min of the y axis', '0.01');
   figure.axes.y = { ...figure.axes.y, log: true, min: '0.01' };
@@ -145,3 +152,52 @@ test('the TikZ Figure pane shows the file and the state of a figure, and writes 
   assert.ok(shown.text.includes('The source is no longer in the shape written with From Data, hence these fields are off. Edit it with Edit Source…'), shown.text);
   assert.deepEqual(page.errors.filter((e) => !/tikz\/[\w-]+\.js/.test(e)), []);
 });
+
+const SIZES = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844, mobile: true } };
+const failed = (message, line = null) => ({ outputs: {}, compiled: {}, errors: { decay: [{ file: null, line, message }] } });
+const STATES = {
+  'no state': [null, ''],
+  compiled: [{ outputs: { decay: 'a' }, compiled: {}, errors: {} }, 'Compiled'],
+  'a missing font': [failed('The font eurmo10 is not available. Use another font.'), 'The font eurmo10 is not available. Use another font.'],
+  'a lost connection': [failed('The figure was not compiled, since the connection was lost. Edit the figure to try again.'), 'The figure was not compiled, since the connection was lost. Edit the figure to try again.'],
+  'a long error': [failed(`Package pgfkeys Error: I do not know the key '/tikz/${'long'.repeat(40)}'. ${'Perhaps you misspelled it. '.repeat(8)}`.trim(), 4), null],
+};
+const PARTS = `[...document.querySelectorAll('${PANEL} *')].filter((el) => el !== window.__state && el.checkVisibility()).map((el) => {
+  const { left, top, width, height } = el.getBoundingClientRect();
+  return [el.tagName, el.className, el.textContent.length < 30 && !el.contains(window.__state) ? el.textContent : '', left, top, width, height].join(' ');
+})`;
+for (const [where, size] of Object.entries(SIZES)) {
+  test(`no part of the TikZ Figure pane is moved when the state of the figure changes, and a long state is cut after three lines, at the width of a ${where}`, { timeout: 60_000 }, async (t) => {
+    const known = process.env.TYCHO_TALK_TEXBIN;
+    process.env.TYCHO_TALK_TEXBIN = resolve('test/tex');
+    t.after(() => (known === undefined ? delete process.env.TYCHO_TALK_TEXBIN : (process.env.TYCHO_TALK_TEXBIN = known)));
+    const server = await managed(t, DECK);
+    const root = resolve(server.file, '..');
+    for (const [name, text] of [['data/decay.csv', CSV], ['tikz/decay.tex', DECAY]]) {
+      mkdirSync(resolve(root, name, '..'));
+      writeFileSync(join(root, name), text);
+    }
+    const page = await open(browser, server.edit, size);
+    t.after(() => page.close());
+    await page.waitFor(`${C}.figures?.compiler === 'missing' && ${C}.figures.uncompiled === 1`);
+    await page.evaluate(`${E}.state('shell.format').checked || ${E}.exec('shell.format')`);
+    await wait(page);
+    await click(page, await center(page, '.reveal .slides > section.present .tikz[data-figure="decay"]'));
+    await page.waitFor(`document.querySelectorAll('${PANEL} .ed-tikz .curve').length === 2`);
+    await page.evaluate(`(window.__state = document.querySelector('${PANEL} .ed-tikz .ed-note'), true)`);
+    let before = null;
+    const heights = {};
+    for (const [what, [figures, text]] of Object.entries(STATES)) {
+      await page.evaluate(`(() => { const client = ${C}; const known = client.figures; client.figures = ${JSON.stringify(figures && { compiling: null, uncompiled: 0, compiler: 'found', ...figures })}; client.emit('figures', client.figures ?? known); return true; })()`);
+      await wait(page);
+      const shown = await page.evaluate(`({ text: __state.textContent, title: __state.title, lines: __state.getBoundingClientRect().height / parseFloat(getComputedStyle(__state).lineHeight), cut: __state.scrollHeight > __state.clientHeight + 1 })`);
+      assert.equal(shown.text, text ?? `Line 4: ${figures.errors.decay[0].message}`, what);
+      const parts = await page.evaluate(PARTS);
+      assert.ok(parts.length > 40, `only ${parts.length} parts are compared`);
+      assert.deepEqual(parts, (before ??= parts), what);
+      heights[what] = [Math.round(shown.lines * 10) / 10, shown.cut];
+    }
+    assert.ok(await page.evaluate('__state.title === __state.textContent'), 'the whole text is the title of the state');
+    assert.deepEqual(heights, Object.fromEntries(Object.keys(STATES).map((what) => [what, [3, what === 'a long error']])));
+  });
+}

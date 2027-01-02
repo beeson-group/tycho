@@ -145,6 +145,28 @@ test('no live copy is left in the Navigator and the Slide Sorter once the thumbn
   assert.deepEqual(page.errors, []);
 });
 
+const NEVER_IDLE = `(() => {
+  const ask = window.requestIdleCallback;
+  window.requestIdleCallback = (use, options) => (options?.timeout ? ask.call(window, use, options) : 0);
+})();`;
+const again = (n) => `(${SLIDES}[${n}].querySelector('h2').append(' again'), true)`;
+
+test('the pictures are made when the browser gives no idle callback by itself, and an edit is drawn also while the Navigator is closed', async (t) => {
+  const page = await load(t, { script: NEVER_IDLE });
+  await settled(page);
+  await old(page);
+  await page.evaluate(again(2));
+  await madeAgain(page, [3]);
+  const drawn = `+document.querySelectorAll('${NAV}')[3].dataset.drawn`;
+  const before = await page.evaluate(drawn);
+  const toggle = () => page.evaluate(`window.BeesonEditor.exec('view.navigator').then(() => true)`);
+  await toggle();
+  await page.evaluate(again(3));
+  await page.waitFor(`${drawn} > ${before}`, 10_000);
+  await toggle();
+  clean(page);
+});
+
 test('the Slide Sorter leaves no live copy in the Navigator when it is closed before its pictures are made', async (t) => {
   const page = await load(t);
   await settled(page);

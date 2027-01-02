@@ -9,6 +9,6 @@ const isPrinted = () => /print-pdf/.test(location.search) || !!window.Reveal?.is
 export function pixelRatio(shown: { width: number; height: number }): number {
   const ratio = devicePixelRatio || 1;
   if (!paperOf(document.body)) return ratio;
-  const area = matchMedia('(hover: none)').matches ? PHONE_AREA : Infinity;
+  const area = matchMedia('(pointer: coarse)').matches ? PHONE_AREA : Infinity;
   return Math.min(Math.max(ratio, isPrinted() ? PRINTED_RATIO : 0), CANVAS_SIDE / Math.max(shown.width, shown.height), Math.sqrt(area / (shown.width * shown.height)));
 }

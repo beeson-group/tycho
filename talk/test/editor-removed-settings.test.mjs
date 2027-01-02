@@ -172,7 +172,7 @@ test('the description of an image is in the show, and is kept byte for byte when
   assert.deepEqual(page.errors, []);
 });
 
-test('Edit Mask keeps the ellipse of a picture written with Oval', async (t) => {
+test('Crop keeps the ellipse of a picture written with Oval', async (t) => {
   const page = await editor(t);
   await slideTo(page, OVAL);
   await click(page, '.reveal section.present figure img', { count: 2 });

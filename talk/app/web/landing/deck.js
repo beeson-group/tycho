@@ -82,4 +82,20 @@
     },
     { passive: false },
   );
+  let touch = null;
+  addEventListener('touchstart', ({ touches, target }) => (touch = touches.length > 1 || target.closest('[data-prevent-swipe]') ? null : touches[0]), {
+    passive: true,
+  });
+  addEventListener(
+    'touchmove',
+    ({ touches }) => {
+      if (!touch) return;
+      const x = touches[0].clientX - touch.clientX,
+        y = touches[0].clientY - touch.clientY;
+      if (Math.hypot(x, y) < 36) return;
+      touch = null;
+      if (Math.abs(y) > Math.abs(x)) tell({ swipe: y });
+    },
+    { passive: true },
+  );
 }

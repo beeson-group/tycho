@@ -478,7 +478,8 @@ const stages: (Steps | undefined)[] = [
       figure.mark(null);
       await run.wait(1200);
       if (!pointer) watch();
-      lens.open('you', pointer ?? lens.center);
+      const at = pointer ?? lens.center;
+      if (!outside(document.elementFromPoint(at.x, at.y))) lens.open('you', at);
     },
   ]),
   new Steps(groups[3], [
@@ -1378,6 +1379,7 @@ frame.onload = tell;
 addEventListener('message', ({ source, data }) => {
   if (source !== frame.contentWindow) return;
   if (data.wheel) scroll(data.wheel);
+  else if (data.swipe) go(slide - Math.sign(data.swipe));
   else if (data.shown) frame.classList.add('ready');
   else if (data.prepared) prepared();
   else if (data.ends) [back.disabled, forward.disabled] = data.ends;

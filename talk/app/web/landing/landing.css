@@ -1385,7 +1385,7 @@ nav.navigator button:not([aria-current='true'], :focus-visible):hover {
     sans-serif;
   color: light-dark(#1d1d1f, #ececee);
   --muted: light-dark(#636368, #a6a6ab);
-  --focus: light-dark(#8a2be2, #c94fe6);
+  --focus: var(--violet);
   --touch: 32px;
 }
 .pick,
@@ -1484,10 +1484,10 @@ nav.navigator button:not([aria-current='true'], :focus-visible):hover {
   word-break: break-word;
 }
 .field[aria-invalid='true'] {
-  border-color: light-dark(#b8450f, #f08050);
+  border-color: var(--orange);
 }
 #panel .field[aria-invalid='true']:focus-visible {
-  outline-color: light-dark(#b8450f, #f08050);
+  outline-color: var(--orange);
 }
 .note {
   grid-area: 2 / 1;
@@ -1502,7 +1502,7 @@ nav.navigator button:not([aria-current='true'], :focus-visible):hover {
   color: var(--muted);
 }
 .field[aria-invalid='true'] + .note {
-  color: light-dark(#b8450f, #f08050);
+  color: var(--orange);
 }
 @media (hover: none) {
   #panel {
@@ -1549,7 +1549,7 @@ nav.navigator button:not([aria-current='true'], :focus-visible):hover {
   fill: #141413;
 }
 .object .qr-eye {
-  fill: #8a2be2;
+  fill: #7433dd;
 }
 .object .qr-logo {
   position: absolute;

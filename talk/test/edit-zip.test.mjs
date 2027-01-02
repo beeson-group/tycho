@@ -1,27 +1,21 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import fs, { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import fsp from 'node:fs/promises';
+import fs, { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
-import { startRelay } from '../scripts/relay.mjs';
 import { start } from '../theme/edit.mjs';
-import { DECK, guestKey, post, raw, startEdit, talkFolder, until, within } from './helpers/session.mjs';
+import { DECK, post, raw, startEdit, talkFolder, until, within } from './helpers/session.mjs';
 import { entries, unzipTo } from './helpers/zip.mjs';
 
 const MB = 1024 * 1024;
 const PIECE = 2 * MB;
-const SECRET = 'the secret of the group for this test';
 const unix = process.platform !== 'win32';
 const BUSY = 'The edit command is busy with other downloads of the talk folder. Try again in a minute.';
 
 process.env.TYCHO_TALK_ZIP_MAX_BYTES = String(3 * MB);
 process.env.TYCHO_TALK_ZIP_HELD_BYTES = String(3 * MB);
-const small = await import('../theme/edit.mjs?limit=3MB');
 delete process.env.TYCHO_TALK_ZIP_MAX_BYTES;
 delete process.env.TYCHO_TALK_ZIP_HELD_BYTES;
 const text = (bytes) => randomBytes(Math.ceil((bytes * 3) / 4)).toString('base64').slice(0, bytes);

@@ -1,30 +1,14 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, cpSync, mkdirSync, readFileSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
-import { startRelay } from '../scripts/relay.mjs';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { start } from '../theme/edit.mjs';
 import { FILED } from '../src/backdrop-files.ts';
-import { deckWithFigures } from './helpers/figures.mjs';
-import { guestKey, post, raw, startEdit, talkFolder, until } from './helpers/session.mjs';
+import { post, raw, talkFolder } from './helpers/session.mjs';
 
 const MB = 1024 * 1024;
-const SECRET = 'the secret of the group for this test';
-const EXTRA = [
-  '<section>',
-  '  <h2>Backdrops of data and a TikZ figure</h2>',
-  '  <div class="backdrop" data-backdrop="poincare" data-system="sun-earth-l1"></div>',
-  '  <div class="tikz" data-figure="cr3bp" style="width: 604px; height: 396px"></div>',
-  '</section>',
-  '<section>',
-  '  <h2>Tori</h2>',
-  '  <div class="backdrop" data-backdrop="tori"></div>',
-  '</section>',
-].join('\n');
 
 const api = (key, route) => `/${key}/.session/${route}`;
 
@@ -33,17 +17,6 @@ function put(talk, path, bytes) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, bytes);
   return file;
-}
-
-const FREE_BOX_OF_7_MIB = Buffer.concat([Buffer.from([0, 0x70, 0, 0]), Buffer.from('free'), Buffer.alloc(7 * 2 ** 20 - 8)]);
-
-function testTalk(t, text = readFileSync('test-deck.html', 'utf8')) {
-  const deck = text.replace('<div class="slides">', `<div class="slides">\n${EXTRA}`);
-  const folder = talkFolder(t, deck);
-  t.after(() => rmSync(folder.root, { recursive: true, force: true }));
-  for (const name of ['theme', 'brand', 'figures', 'videos', 'src/backdrops', 'tikz', 'tex.js']) cpSync(resolve(name), join(folder.talk, name), { recursive: true });
-  for (const clip of ['clip-dark.mp4', 'clip-light.mp4']) appendFileSync(join(folder.talk, 'videos', clip), FREE_BOX_OF_7_MIB);
-  return folder;
 }
 
 async function hello(t, port, key, name) {

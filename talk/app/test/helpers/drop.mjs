@@ -1,19 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 const pagesOf = async (page) => (await page.send('Target.getTargets')).targetInfos.filter((i) => i.type === 'page').map((i) => i.targetId);
-
-export function dropper(t) {
-  const desk = mkdtempSync(join(tmpdir(), 'tycho-talk-drop-'));
-  t.after(() => rmSync(desk, { recursive: true, force: true }));
-  const path = join(desk, 'notes.txt');
-  writeFileSync(path, 'plain words\n');
-  return async (page, { x, y }, types = ['dragEnter', 'dragOver', 'drop']) => {
-    for (const type of types) await page.send('Input.dispatchDragEvent', { type, x, y, data: { items: [], files: [path], dragOperationsMask: 1 } });
-  };
-}
 
 export async function stays(page, drop, at, what, { from = at, shown = 'window' } = {}) {
   const addresses = `[location.href, ${shown}.location.href]`;

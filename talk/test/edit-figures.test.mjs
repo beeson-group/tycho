@@ -2,12 +2,9 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { figureHash, figureProblems, figureScript } from '../scripts/figures.mjs';
+import { figureHash, figureScript } from '../scripts/figures.mjs';
 import { FigureWatcher } from '../theme/edit.mjs';
-
-const { version: VERSION } = JSON.parse(readFileSync('package.json', 'utf8'));
 
 const tag = (name, width = 600, height = 400) => `<div class="tikz" data-figure="${name}" style="width: ${width}px; height: ${height}px"></div>`;
 const deck = (...tags) => `<!doctype html><html><body><div class="reveal"><div class="slides"><section>${tags.join('')}</section></div></div></body></html>`;
@@ -245,39 +242,4 @@ test('a stop ends the compile that runs, and a newer preview of a page ends the 
   await stop;
   assert.equal(signals[1].aborted, true);
 });
-
-async function appOf(t, version, color) {
-  const root = mkdtempSync(join(tmpdir(), 'slides app-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const name of ['theme', 'styles']) mkdirSync(join(root, name));
-  writeFileSync(join(root, 'theme/edit.mjs'), readFileSync('theme/edit.mjs', 'utf8').replaceAll(JSON.stringify(VERSION), JSON.stringify(version)));
-  writeFileSync(join(root, 'styles/beeson-tikz.sty'), `${readFileSync('styles/beeson-tikz.sty', 'utf8')}% ${color}\n`);
-  const { FigureWatcher } = await import(pathToFileURL(join(root, 'theme/edit.mjs')).href);
-  const svg = `<svg version='1.1' xmlns='http://www.w3.org/2000/svg' width='10' height='10'><path fill='${color}'/></svg>`;
-  return (dir, html) => {
-    let compiles = 0;
-    const offers = { ready: true, current: null, run: async () => (compiles++, { light: svg, dark: svg, factor: 1, inputs: [] }) };
-    const w = new FigureWatcher(dir, html, { stable: 0, tools: { latex: null, dvisvgm: null }, offers });
-    return { w, compiles: () => compiles };
-  };
-}
-
-async function exchanged(t, versions, { start = null, rounds = 4 } = {}) {
-  const html = deck(tag('a'));
-  const files = { 'tikz/a.tex': DRAWING, ...(start && { 'tikz/a.js': start }) };
-  const folders = [folder(t, files), folder(t, files)];
-  const apps = [(await appOf(t, versions[0], 'red'))(folders[0].dir, html), (await appOf(t, versions[1], 'blue'))(folders[1].dir, html)];
-  t.after(() => Promise.all(apps.map(({ w }) => w.stop())));
-  await Promise.all(apps.map(({ w }) => w.idle()));
-  const exchange = async () => {
-    for (let i = 0; i < rounds; i++) {
-      for (const [from, to] of [[0, 1], [1, 0]]) {
-        for (const file of ['tikz/a.tex', 'tikz/a.js']) folders[to].write(file, folders[from].read(file));
-        await twoPolls(apps[to].w);
-      }
-    }
-    return apps.map(({ compiles }) => compiles());
-  };
-  return { html, folders, apps, exchange };
-}
 

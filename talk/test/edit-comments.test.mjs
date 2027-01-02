@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import fs, { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs, { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
-import { Authority, Comments, checksum, diff, slidesOf, start, startTagAt } from '../theme/edit.mjs';
-import { DECK, post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
+import { Authority, Comments, checksum, diff, slidesOf, startTagAt } from '../theme/edit.mjs';
+import { DECK, post, raw, startEdit, stopEdit, talkFolder } from './helpers/session.mjs';
 
 const ANN = 'AnnAnnAnnAnnAnnAnnAnn1';
 const BO = 'BoBoBoBoBoBoBoBoBoBoBo';
@@ -53,7 +51,6 @@ const readJson = (file) => {
     return null;
   }
 };
-const bytesOf = (x) => Buffer.byteLength(JSON.stringify(x));
 
 test('a thread is anchored on the text that the page read, and moved to the current text', (t) => {
   const { authority, comments } = open(sessionDir(t), DECK);
@@ -442,23 +439,6 @@ test('a thread on an element of any tag name is read again at a start, and a thr
     assert.equal(again.logged.length, 1, again.logged.join('\n'));
   });
 });
-
-function heapGrowthAfterCollections(act, bound) {
-  setFlagsFromString('--expose-gc');
-  const gc = runInNewContext('gc');
-  const used = (collect = true) => {
-    if (collect) {
-      gc();
-      gc();
-    }
-    return process.memoryUsage().heapUsed;
-  };
-  const before = used();
-  act();
-  let grown = used(false) - before;
-  for (let again = 0; again < 8 && grown >= bound; again++) grown = used() - before;
-  return grown;
-}
 
 test('a time of reading in the future is taken as the time now', (t) => {
   const { comments } = open(sessionDir(t), DECK, { now: () => 1_000_000 });

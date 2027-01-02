@@ -1,16 +1,12 @@
 import assert from 'node:assert/strict';
-import { subscribe, unsubscribe } from 'node:diagnostics_channel';
-import fs, { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { syncBuiltinESMExports } from 'node:module';
 import { test } from 'node:test';
 import { createServer, request as httpRequest } from 'node:http';
 import { connect, createServer as createNetServer } from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { startRelay } from '../scripts/relay.mjs';
-import { start } from '../theme/edit.mjs';
 import { DECK, EDIT, guestKey, post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const text = (file) => readFileSync(file, 'utf8');
@@ -887,8 +883,6 @@ test('after End session the next sharing has a new link, which a restart keeps, 
   assert.ok(![first, second].includes(third), 'the link after End session and a restart');
   await refused(second, 'the earlier link after a restart');
 });
-
-const noChmod = (process.platform === 'win32' || process.getuid?.() === 0) && 'chmod does not refuse a write on Windows or to root';
 
 test('a request of a page of another site is refused at the local address, apart from opening the deck', { timeout: 60_000 }, async (t) => {
   const { root, talk, config } = talkFolder(t);

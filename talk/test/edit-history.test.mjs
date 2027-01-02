@@ -1,16 +1,11 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import fs, { appendFileSync, chmodSync, closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
-import { Worker } from 'node:worker_threads';
-import { Authority, History, diff, slideChanges, slidesOf } from '../theme/edit.mjs';
-import { longRun } from './helpers/long-run.mjs';
+import { Authority, History, diff,  } from '../theme/edit.mjs';
 import { DECK, post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const ANN = 'AnnAnnAnnAnnAnnAnnAnn1';
@@ -161,44 +156,6 @@ test('a file that cannot be read is moved aside, and a new history begins', { ti
     });
   }
 });
-
-const STACKED = [
-  '<!doctype html>',
-  '<body><div class="reveal"><div class="slides">',
-  '<section class="title">',
-  '  <h1>Title</h1>',
-  '</section>',
-  '<section>',
-  '  <h2>Alpha</h2>',
-  '  <p>One</p>',
-  '  <p>Two</p>',
-  '</section>',
-  '<section data-visibility="hidden">',
-  '  <h2>Hidden</h2>',
-  '</section>',
-  '<section>',
-  '  <section>',
-  '    <h2>Down one</h2>',
-  '  </section>',
-  '  <section>',
-  '    <h2>Down two</h2>',
-  '  </section>',
-  '</section>',
-  '<section>',
-  '  <h2>Beta</h2>',
-  '</section>',
-  '<section class="closing">',
-  '  <h2>Thanks</h2>',
-  '</section>',
-  '<section>',
-  '  <h2>Appendix</h2>',
-  '</section>',
-  '<section>',
-  '  <section><h2>Appendix down</h2></section>',
-  '</section>',
-  '</div></div></body>',
-  '',
-].join('\n');
 
 test('the marks of a version show who changed each range last, moved by later operations', { timeout: 60_000 }, () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides history-')));

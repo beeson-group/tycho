@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import fs, { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, writeSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { Authority, Disk, start } from '../theme/edit.mjs';
+import { Authority, Disk } from '../theme/edit.mjs';
 import { appendOwnFile, openOwnSync, readOwnFile } from '../src/edit/disk.ts';
 import { DECK, post, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
@@ -261,8 +259,6 @@ test('an agent that writes back after more than 100 writes of people keeps every
   assert.deepEqual(tokens.filter((token) => !after.includes(token)), []);
 });
 
-const timesIn = (text, part) => text.split(part).length - 1;
-
 async function typeInto(authority, file, at, word) {
   insert(authority, at, word);
   const text = authority.text;
@@ -282,15 +278,6 @@ test('an agent that changes a line in which a person typed before and after its 
     assert.ok(authority.text.includes(`<p style="left: 10px">FIRST${words.join('')} slide</p>`), `${before} words before the read: ${authority.text.split('\n')[5]}`);
   }
 });
-
-function random(seed) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let r = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
-    return ((r ^ (r >>> 14)) >>> 0) / 2 ** 32;
-  };
-}
 
 test('an outside write back to an earlier text keeps the newer edits of the session, and says so in a line of the log', { timeout: 60_000 }, async (t) => {
   const { file, authority, disk, lines } = setup(t, DECK, { quiet: 5, latest: 20, poll: 20 });
@@ -325,46 +312,6 @@ test('a file with the conflict markers of git is not taken nor written over, the
   assert.equal(await disk.flush(), true, 'a flush reported a written edit as unwritten');
   assert.ok(authority.text.includes('Typed First slide') && authority.text.includes('Very Second slide'), 'an edit of the session was lost');
 });
-
-async function longestStall(act) {
-  const used = () => {
-    const { user, system } = process.cpuUsage();
-    return (user + system) / 1000;
-  };
-  let last = performance.now(), worked = used(), longest = 0, turned = null;
-  const timer = setInterval(() => {
-    const now = performance.now(), cpu = used();
-    longest = Math.max(longest, Math.min(now - last, cpu - worked));
-    [last, worked] = [now, cpu];
-    turned?.();
-  }, 1);
-  try {
-    await act();
-    await new Promise((done) => (turned = done));
-  } finally {
-    clearInterval(timer);
-  }
-  return longest;
-}
-
-async function stallsOnChain(t, texts) {
-  const deck = readFileSync('test-deck-3d.html', 'utf8'), at = deck.indexOf('\n</tycho-viewer>');
-  const { file, authority, disk } = setup(t, deck, { quiet: 5, latest: 20, poll: 20 });
-  for (let k = 1; k <= texts; k++) disk.earlier.remember(`${deck.slice(0, at)}${'x'.repeat(k)}${deck.slice(at)}`);
-  authority.enter([{ start: at, end: at, text: 'x'.repeat(texts) }], 'Ann');
-  await until(() => readFileSync(file, 'utf8') === authority.text, 'the write of the last text of the chain');
-  disk.start();
-  const merge = await longestStall(async () => {
-    writeFileSync(file, authority.text.replace('<h2', 'AGENT <h2'));
-    await until(() => authority.text.includes('AGENT <h2') && readFileSync(file, 'utf8') === authority.text, 'the change of the agent to be merged', 60_000);
-  });
-  const stop = await longestStall(() => {
-    writeFileSync(file, authority.text.replace('</body>', '<p>AGAIN</p>\n</body>'));
-    return disk.stop();
-  });
-  assert.ok(readFileSync(file, 'utf8').includes('<p>AGAIN</p>'), 'the stop did not merge the change of the agent');
-  return { merge, stop };
-}
 
 const noChmod = process.platform === 'win32' || process.getuid?.() === 0 ? 'chmod does not refuse a read or a write on Windows or to root' : false;
 

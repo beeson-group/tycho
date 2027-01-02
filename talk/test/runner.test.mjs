@@ -11,7 +11,7 @@ const options = command.split(' ').slice(1);
 const absolute = options.map((option, k) => (!option.endsWith('.mjs') ? option : options[k - 1] === '--import' ? pathToFileURL(resolve(option)).href : resolve(option)));
 
 function run(file, env = {}, cwd = undefined) {
-  const { NODE_TEST_CONTEXT, GITHUB_ACTIONS, GITHUB_STEP_SUMMARY, ...rest } = process.env;
+  const { NODE_TEST_CONTEXT, ...rest } = process.env;
   const child = spawn(process.execPath, [...(cwd ? absolute : options), ...[file].flat()], { cwd, env: { ...rest, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let report = '';
   let errors = '';

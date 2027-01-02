@@ -5,8 +5,6 @@ import { deckSettled, deckUrl } from '../../scripts/chrome.mjs';
 const ready = 'window.BeesonEditor && window.BeesonEditor.ready.then(() => true)';
 
 export const LIVE_THUMBS = 'HTMLCanvasElement.prototype.toBlob = (done) => done(null);';
-export const PICTURED = `(() => { const pics = [...document.querySelectorAll('.beeson-edit-nav .row .pic')]; return pics.length > 0 && pics.every((pic) => pic.shadowRoot?.querySelector('.beeson-picture')) && !document.querySelector('.beeson-edit-nav [data-due]'); })()`;
-
 export const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
 export const render = (page) => page.evaluate('window.BeesonEditor.render()');
 export const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
@@ -17,8 +15,6 @@ export const places = (page, changed = '.ed-num') => page.evaluate(`[...document
   .map((el) => { const r = el.getBoundingClientRect(); return [el.localName + '.' + el.className, r.left, r.top, r.width, r.height].join(' '); })`);
 
 export const VALUE = '.ed-drop .value, .ed-drop:not(:has(> .label))';
-
-export const withoutHover = (page) => page.evaluate(`matchMedia('(hover: none)').matches`);
 
 export const cellRange = (page) => page.evaluate(`(() => {
   const [columns, rows] = ['cols', 'rows'].map((bar) => [...document.querySelectorAll('.beeson-table-bars .' + bar + ' > .on')].map((el) => el.textContent));
@@ -195,11 +191,6 @@ async function maskOf(page, modifiers) {
   const names = modifiers ? modifiers.split('+') : [];
   const mac = names.includes('Mod') && (await platformOf(page)) === 'mac';
   return names.reduce((bits, name) => bits | (name === 'Mod' ? (mac ? BITS.Meta : BITS.Ctrl) : BITS[name] ?? 0), 0);
-}
-
-export async function openFormula(page, selector) {
-  await page.evaluate(`(() => { const m = document.querySelector(${JSON.stringify(selector)}); m.focus(); return true; })()`);
-  await press(page, 'Enter');
 }
 
 export async function press(page, keys, options = {}) {

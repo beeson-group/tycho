@@ -53,7 +53,7 @@ test('people and a file change a deck at random, and the short text of every pag
   let seed = 7;
   const next = (n) => (seed = (seed * 48271) % 2147483647) % n;
   const own = setup();
-  const { files, full, shared } = own;
+  const { full, shared } = own;
   const pages = [0, 1].map((i) => new Replica(`page-${i}`, shared.authority.text, shared.authority.version));
   const moved = (text) => {
     const parts = text.split(/(?=<section>)|(?=<\/div><\/div>)/);

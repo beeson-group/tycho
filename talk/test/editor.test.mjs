@@ -689,18 +689,6 @@ test('an undo back to the saved text leaves the deck clean, and Present with uns
   assert.deepEqual(page.errors, []);
 });
 
-const contrast = (a, b) => {
-  const lum = (c) => {
-    const [r, g, bl] = c.match(/[\d.]+/g).slice(0, 3).map((v) => {
-      const s = Number(v) / 255;
-      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-    });
-    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-  };
-  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-};
-
 test('a step is inserted before the others as one entry of the history, and a formula is listed by its TeX in the Steps pane', async (t) => {
   const browser = await launch();
   t.after(() => browser.close());

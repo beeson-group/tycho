@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { startRelay } from '../scripts/relay.mjs';
-import { serveFile } from '../src/edit/http.ts';
 import { outsideLayout } from '../src/layout.mjs';
-import { DECK, post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
+import { DECK, post, raw, startEdit, stopEdit, talkFolder } from './helpers/session.mjs';
 import { entries } from './helpers/zip.mjs';
 
 const PNG = Buffer.from([137, 80, 78, 71, 1, 2, 3]);

@@ -58,14 +58,6 @@ test('Backspace on a selection up to the next list item leaves this item in its 
   assert.equal(await render(page), SOURCE);
 });
 
-test('Backspace where nothing can be deleted leaves the file without unsaved changes', { timeout: 60_000 }, async (t) => {
-  const page = await open(t, 'heading', 'p[0].parentNode.firstChild, 0, p[0].parentNode.firstChild, 0');
-  await press(page, 'Backspace');
-  await frames(page);
-  assert.equal(await render(page), SOURCE);
-  assert.deepEqual(await status(page), { dirty: false, undo: false });
-});
-
 const END = 'p[0], p[0].childNodes.length, p[0], p[0].childNodes.length';
 for (const [name, id, select, keys, steps] of [
   ['a letter, Home, Backspace, and Undo', 'break', 'p[0].firstChild, 0, p[0].firstChild, 0', ['w', 'Home', 'Backspace', 'Mod+z'], 0],

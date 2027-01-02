@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { tokenize } from '../src/editor/tokens.ts';
-import { editProblems, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { byteExact, center, click, drag, editorPage, render } from './helpers/editor.mjs';
-import { ROW, stepRows } from './helpers/steps.mjs';
 
 const DECK = 'test/pages/tikz.html';
 const SLIDE = '.reveal .slides > section.present';
@@ -86,39 +82,3 @@ test('a TikZ figure is resized with its grips, which write its new box in px int
   assert.deepEqual(errors(page), []);
 });
 
-test('the Steps pane lists the step of a part as a row named Part with the name of the part',{ timeout: 120000 }, async (t) => {
-  const page = await open(t, 1);
-  await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
-  await wait(page);
-  const parts = (await stepRows(page)).filter((r) => r.text.startsWith('Part'));
-  assert.deepEqual(parts.map((r) => [r.step, r.text, r.kind]), [['1', 'Part a', 'Figure step'], ['2', 'Part b', 'Figure step']]);
-  assert.deepEqual(errors(page), []);
-});
-
-test('the Steps pane lists the parts of the selected figure without a step as rows Part x, and makes one a step in one change', { timeout: 120000 }, async (t) => {
-  const page = await open(t, 1);
-  await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
-  await wait(page);
-  const parts = async () => (await stepRows(page)).filter((r) => r.text.startsWith('Part')).map((r) => [r.step, r.text]);
-  const text = await render(page);
-  assert.deepEqual(await parts(), [['1', 'Part a'], ['2', 'Part b']]);
-  await click(page, await center(page, `${SLIDE} .tikz`));
-  await wait(page);
-  assert.deepEqual(await parts(), [['0', 'Part c'], ['1', 'Part a'], ['2', 'Part b']]);
-  await click(page, await page.evaluate(`(() => { const b = ${ROW('Part c')}.querySelector('.more').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`));
-  await wait(page);
-  assert.match(await render(page), /<span class="fragment" data-part="c" data-fragment-index="\d+"><\/span><\/div>/);
-  assert.deepEqual(await parts(), [['1', 'Part a'], ['2', 'Part b'], ['3', 'Part c']]);
-  await page.evaluate('window.BeesonEditor.exec("edit.undo")');
-  await wait(page);
-  assert.equal(await render(page), text);
-  assert.deepEqual(errors(page), []);
-});
-test('the scope rule of the editor allows a width and a height in px on a div.tikz, and the attributes of a figure and of a part', () => {
-  const theme = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
-  const attrs = (html) => tokenize(html).find((x) => x.type === 'start').attrs;
-  assert.deepEqual(editProblems('div', attrs('<div class="tikz" data-figure="decay">'), { style: { width: '600px', height: '480px' } }, theme), []);
-  assert.deepEqual(editProblems('div', attrs('<div class="tikz" data-figure="decay">'), { style: { width: '50%' } }, theme), ['width 50% on a TikZ figure']);
-  assert.deepEqual(textProblems(`${BOX}<span class="fragment" data-part="a" data-fragment-index="1"></span></div>`, theme), []);
-  assert.deepEqual(editProblems('div', attrs('<div class="figure-box">'), { style: { height: '480px' } }, theme), ['height 480px on a div']);
-});

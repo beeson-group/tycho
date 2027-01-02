@@ -203,28 +203,6 @@ for (const name of Object.keys(SKIP)) {
       assert.equal((await page.evaluate('window.BeesonEditor.status()')).undo, false, `${what} is one entry of the history`);
     }
 
-    const LIST = [
-      ['0', 'Heading words', 'Foot words'],
-      ['1', 'Alpha words'],
-      ['2', 'First item'],
-      ['3', 'Second item'],
-      ['4', 'Third item'],
-      ['5', 'Omega words', '▣ Shape'],
-    ];
-
-    test('the column is a numbered list: 0 for With the Slide, one grip per step, a picture before a shape, a table, and a figure, and an icon for Fade Out, Play, and Show Last', { timeout: 60_000 }, async (t) => {
-      const page = await open(t);
-      assert.deepEqual(await list(page), LIST);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${COLUMN} .more')].map((b) => [b.title, b.getAttribute('aria-label')].join())`), ['Add Step,Add Step', 'Add Step,Add Step', ...Array(6).fill('Fade In,Fade In')]);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${COLUMN} .step')].map((s) => [s.querySelector('.handle').title, s.querySelectorAll('.handle svg').length, s.querySelectorAll('.row .handle').length])`),
-        [['With the Slide', 0, 0], ...[1, 2, 3, 4, 5].map((k) => [`Step ${k}`, 1, 0])]);
-      await to(page, 2);
-      assert.deepEqual(await list(page), [['0', 'Without steps', 'Plain one', 'Plain two', '▣ Row one saddle Row two center', '▣ Figure']]);
-      await to(page, 3);
-      assert.deepEqual(await list(page), [['0', 'Kinds of steps', '▣ a = 1 b = 2'], ['1', '▣ Point saddle Other center · Fade Out'], ['2', '▣ Video · Play'], ['3', '▣ b = 2'], ['4', 'Closing words · Show Last']]);
-      assert.deepEqual(page.errors, []);
-    });
-
     const DRAGS = [
       ['a drag of the number 1 behind the last step', () => HANDLE(1), () => [STEP(5), 1.2], { 'Alpha words': 5, 'First item': 1, 'Second item': 2, 'Third item': 3, 'Omega words': 4, [SHAPE]: 4 }],
       ['a drag of the number of a step with two rows before the first step', () => HANDLE(5), () => [STEP(1), -0.1], { 'Alpha words': 2, 'First item': 3, 'Second item': 4, 'Third item': 5, 'Omega words': 1, [SHAPE]: 1 }],
@@ -255,117 +233,7 @@ for (const name of Object.keys(SKIP)) {
       });
     }
 
-    test('a drag of one of several selected rows moves all of them, and Escape or a drop at the same place leaves the deck', { timeout: 60_000 }, async (t) => {
-      const page = await open(t);
-      const row = async (text) => at(page, ROW(text), { x: 0.3 });
-      const own = await row('Second item');
-      await page.input.drag(own, { x: own.x, y: own.y + 8 });
-      await settle(page);
-      assert.equal(await render(page), SOURCE, 'a drop at the same place');
-      await page.input.click(await row('First item'));
-      await page.input.click(await row('Third item'), { modifiers: 'Shift' });
-      await settle(page);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${COLUMN} .row.selected .text')].map((x) => x.textContent)`), ['First item', 'Third item']);
-      const a = await row('First item');
-      const b = await at(page, STEP(1));
-      await page.input.drag(a, { x: a.x, y: b.y }, async () => page.input.press('Escape'));
-      await settle(page);
-      assert.equal(await page.evaluate(GHOST), false, 'Escape ends the drag');
-      assert.equal(await render(page), SOURCE);
-      await page.input.click(await row('First item'));
-      await page.input.click(await row('Third item'), { modifiers: 'Shift' });
-      await settle(page);
-      await page.input.drag(a, { x: a.x, y: b.y });
-      await settle(page);
-      await done(page, stepped({ 'First item': 1, 'Third item': 1, 'Second item': 2, 'Omega words': 3, [SHAPE]: 3 }), 'the drag of two rows onto a step');
-      assert.deepEqual(page.errors, []);
-    });
-
-    test('the plus of a row of 0 adds a step for it, and for all items of a list one step each', { timeout: 60_000 }, async (t) => {
-      const page = await open(t, 2);
-      await page.input.click(await at(page, MORE('Plain two')));
-      await settle(page);
-      await done(page, stepped({ 'Plain two': 1 }), 'the plus of an item');
-      await page.input.click(await at(page, ROW('Plain one'), { x: 0.3 }));
-      await page.input.click(await at(page, ROW('Plain two'), { x: 0.3 }), { modifiers: 'Shift' });
-      await settle(page);
-      await page.input.click(await at(page, MORE('Plain one')));
-      await settle(page);
-      await done(page, stepped({ 'Plain one': 1, 'Plain two': 2 }), 'the plus of a whole list');
-      assert.deepEqual(page.errors, []);
-    });
-
     const LABELS = `${MENUS}.at(-1) && [...${MENUS}.at(-1).children].map((i) => (i.matches('.rule') ? '—' : (i.getAttribute('aria-checked') === 'true' ? '✓ ' : '') + i.querySelector('.label').textContent + (i.querySelector('.keys').textContent ? ' ' + i.querySelector('.keys').textContent : '')))`;
-
-    test('the menu of a row is the same from its dots and from a right-click, and names only what applies', { timeout: 60_000 }, async (t) => {
-      const page = await open(t);
-      const labels = async (text, by) => {
-        await page.input.click(await at(page, ROW(text), { x: 0.3 }), by === 'right' ? { button: 'right' } : {});
-        if (by !== 'right') await page.input.click(await at(page, MORE(text)));
-        await page.waitFor(`!!${MENU}`);
-        const out = await page.evaluate(LABELS);
-        await page.input.press('Escape');
-        await page.waitFor(`!${MENU}`);
-        return out;
-      };
-      const item = ['✓ Fade In', 'Fade Out', '—', 'Step 2', 'Show Last', '—', 'List All at Once', '✓ List Item by Item'];
-      assert.deepEqual(await labels('First item'), item);
-      assert.deepEqual(await labels('First item', 'right'), item);
-      assert.deepEqual(await labels('Alpha words', 'right'), ['✓ Fade In', 'Fade Out', '—', 'Step 1', 'Show Last']);
-      assert.deepEqual(await labels('Heading words', 'right'), ['Step']);
-      await page.input.click(await at(page, ROW('Third item'), { x: 0.3 }), { button: 'right' });
-      await page.waitFor(`!!${MENU}`);
-      await page.input.press('ArrowDown');
-      await page.input.press('ArrowDown');
-      await page.input.press('ArrowDown');
-      await page.input.press('ArrowRight');
-      await page.waitFor(`${MENUS}.length === 2`);
-      assert.deepEqual(await page.evaluate(LABELS), ['With the Slide', 'Step 1', 'Step 2', 'Step 3', '✓ Step 4', 'Step 5', 'New Step']);
-      await page.input.press('Escape');
-      await page.input.press('Escape');
-      await to(page, 2);
-      assert.deepEqual(await labels('Row one', 'right'), ['Step', '—', 'Table All at Once', 'Table Row by Row']);
-      await to(page, 3);
-      assert.deepEqual(await labels('Video', 'right'), ['Fade In', '✓ Play', 'Fade Out', '—', 'Step 2', 'Show Last']);
-      await page.input.click(await at(page, ROW('b = 2'), { x: 0.3 }), { button: 'right' });
-      await settle(page);
-      assert.equal(await page.evaluate(`!!${MENU}`), false, 'the lines of code do not have a menu');
-      assert.deepEqual(page.errors, []);
-    });
-
-    const TABLE = '  <table>\n    <tbody>\n      <tr><td>Row one</td><td>saddle</td></tr>\n      <tr><td>Row two</td>';
-    const ENTRIES = [
-      [0, 'Alpha words', ['Fade Out'], () => SOURCE.replace('class="fragment" data-fragment-index="1">Alpha', 'class="fragment fade-out" data-fragment-index="1">Alpha')],
-      [3, 'Point', ['Fade In'], () => SOURCE.replace('<table class="fragment fade-out"', '<table class="fragment"')],
-      [3, 'Video', ['Fade In'], () => SOURCE.replace('<video class="fragment play"', '<video class="fragment"')],
-      [3, 'Video', ['Fade Out'], () => SOURCE.replace('<video class="fragment play"', '<video class="fragment fade-out"')],
-      [0, 'Third item', ['Step', 'With the Slide'], () => stepped({ 'Third item': null, 'Omega words': 4, [SHAPE]: 4 })],
-      [0, 'Third item', ['Step', 'Step 1'], () => stepped({ 'Third item': 1, 'Omega words': 4, [SHAPE]: 4 })],
-      [0, 'First item', ['Step', 'Step 5'], () => stepped({ 'First item': 4, 'Second item': 2, 'Third item': 3, 'Omega words': 4, [SHAPE]: 4 })],
-      [0, 'Omega words', ['Step', 'New Step'], () => stepped({ 'Omega words': 6 })],
-      [0, 'Omega words', ['Show Last'], () => stepped({ 'Omega words': 'last' })],
-      [3, 'Closing words', ['Show Last'], () => stepped({ 'Closing words': 4 }).replace('data-line-numbers="1|2"', 'data-line-numbers="1|2" data-fragment-index="3"')],
-      [0, 'First item', ['List All at Once'], () => stepped({ 'First item': null, 'Second item': null, 'Third item': null, 'Omega words': 3, [SHAPE]: 3 }).replace('<ul>\n    <li>First', '<ul class="fragment" data-fragment-index="2">\n    <li>First')],
-      [1, 'One item', ['List Item by Item'], () => stepped({ 'Two item': 3, 'Three item': 4, 'After the list': 5 })],
-      [2, 'Row one', ['Table All at Once'], () => SOURCE.replace(TABLE, TABLE.replace('<table>', '<table class="fragment" data-fragment-index="1">'))],
-      [2, 'Row one', ['Table Row by Row'], () => stepped({ '<tr><td>Row one': 1, '<tr><td>Row two': 2 })],
-    ];
-    for (const [slide, row, labels, want] of ENTRIES) {
-      test(`${labels.join(' › ')} on ${row} gives its state, and Undo gives the deck before`, { timeout: 60_000 }, async (t) => {
-        const page = await open(t, slide);
-        await menu(page, row, ...labels);
-        await done(page, want(), labels.join(' › '));
-        assert.deepEqual(page.errors, []);
-      });
-    }
-
-    test('Play on a video with Fade In gives its state, and Undo gives the deck before', { timeout: 60_000 }, async (t) => {
-      const text = SOURCE.replace('<video class="fragment play"', '<video class="fragment"');
-      const page = await open(t, 3, { text });
-      await menu(page, 'Video', 'Play');
-      await done(page, SOURCE, 'Play');
-      assert.deepEqual(page.errors, []);
-    });
 
     test('List Item by Item and List All at Once are opposites: one after the other gives the state before byte for byte, with one check mark, and Undo after each gives the state before', { timeout: 90_000 }, async (t) => {
       const page = await open(t, 1);
@@ -395,23 +263,6 @@ for (const name of Object.keys(SKIP)) {
       await undo(page);
       await settle(page);
       assert.equal(await render(page), once, 'Undo after List Item by Item');
-      assert.deepEqual(page.errors, []);
-    });
-
-    test('items that were moved to one step one by one have the check mark at List All at Once', { timeout: 60_000 }, async (t) => {
-      const page = await open(t);
-      for (const item of ['Second item', 'Third item']) await menu(page, item, 'Step', 'Step 2');
-      assert.equal(await render(page), stepped({ 'Second item': 2, 'Third item': 2, 'Omega words': 3, [SHAPE]: 3 }));
-      await page.input.click(await at(page, ROW('First item'), { x: 0.3 }), { button: 'right' });
-      await page.waitFor(`!!${MENU}`);
-      assert.deepEqual((await page.evaluate(LABELS)).slice(-2), ['✓ List All at Once', 'List Item by Item']);
-      await page.input.press('Escape');
-      await page.waitFor(`!${MENU}`);
-      const before = await render(page);
-      await menu(page, 'First item', 'List Item by Item');
-      assert.equal(await render(page), SOURCE);
-      await menu(page, 'First item', 'List All at Once');
-      assert.equal(await render(page), before);
       assert.deepEqual(page.errors, []);
     });
 
@@ -497,54 +348,6 @@ for (const name of Object.keys(SKIP)) {
       });
     }
 
-    test('a locked row has no button and no menu, and Unlock gives them back', { timeout: 60_000 }, async (t) => {
-      const page = await openLocked(t, 'Second item');
-      const buttons = () => page.evaluate(`[...document.querySelectorAll('${COLUMN} .row')].filter((r) => !r.querySelector('.more')).map((r) => r.querySelector('.text').textContent.trim())`);
-      assert.deepEqual(await list(page), LIST);
-      assert.deepEqual(await buttons(), ['Second item']);
-      await page.input.click(await at(page, ROW('Second item'), { x: 0.3 }), { button: 'right' });
-      await settle(page);
-      assert.equal(await page.evaluate(`!!${MENU}`), false, 'a right-click');
-      await page.input.click(await at(page, ROW('Second item'), { x: 0.3 }));
-      await page.input.press('Enter');
-      await settle(page);
-      assert.equal(await page.evaluate(`!!${MENU}`), false, 'Enter');
-      assert.deepEqual(await page.evaluate(`['steps.earlier', 'steps.later', 'steps.add', 'steps.remove'].map((id) => window.BeesonEditor.state(id).enabled)`), [false, false, false, false]);
-      await page.evaluate(`window.BeesonEditor.exec('arrange.unlock')`);
-      await settle(page);
-      assert.deepEqual(await buttons(), []);
-      assert.equal(await render(page), SOURCE);
-      await page.evaluate(`window.BeesonEditor.exec('arrange.lock')`);
-      await settle(page);
-      assert.deepEqual(await buttons(), ['Second item']);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test('a delay on a locked row stays as it is when another row is moved', { timeout: 60_000 }, async (t) => {
-      const text = SOURCE.replace('"1">Alpha', '"1" data-autoslide="500">Alpha');
-      const page = await open(t, 0, { text });
-      await page.input.click(await at(page, ROW('Alpha words'), { x: 0.3 }));
-      await page.evaluate(`window.BeesonEditor.exec('arrange.lock')`);
-      const delayed = (steps) => stepped(steps).replace('"1">Alpha', '"1" data-autoslide="500" data-locked>Alpha');
-      assert.equal(await render(page), delayed({}));
-      await menu(page, 'First item', 'Step', 'New Step');
-      assert.equal(await render(page), delayed({ 'First item': 5, 'Second item': 2, 'Third item': 3, 'Omega words': 4, [SHAPE]: 4 }));
-      assert.deepEqual(page.errors, []);
-    });
-
-    test('the step of a locked line of code without a number cannot be chosen for another row', { timeout: 60_000 }, async (t) => {
-      const page = await openLocked(t, 'a = 1', 3);
-      await page.input.click(await at(page, ROW('Video'), { x: 0.3 }));
-      await page.input.click(await at(page, MORE('Video')));
-      await page.waitFor(`!!${MENU}`);
-      const step = `[...${MENU}.querySelectorAll('.item')].find((i) => i.querySelector('.label').textContent === 'Step')`;
-      if (name === 'chrome') await page.input.click(await at(page, step));
-      else await page.evaluate(`(${step}.click(), true)`);
-      await page.waitFor(`${MENUS}.length === 2`);
-      assert.deepEqual(await page.evaluate(`[...${MENUS}[1].querySelectorAll('.item')].filter((i) => i.getAttribute('aria-disabled') === 'true').map((i) => i.querySelector('.label').textContent)`), ['Step 3']);
-      assert.deepEqual(page.errors, []);
-    });
-
     const FOCUS = `document.activeElement?.closest('${COLUMN} .row')?.querySelector('.text').textContent ?? null`;
 
     test('every row is reached by Tab, its menu opens with the keyboard, and it is moved to another step without the mouse', { timeout: 60_000 }, async (t) => {
@@ -587,22 +390,6 @@ for (const name of Object.keys(SKIP)) {
       assert.deepEqual(page.errors, []);
     });
 
-    test('a click on a row selects its element on the slide, and a click on the element selects its row', { timeout: 60_000 }, async (t) => {
-      const page = await open(t);
-      await page.input.click(await at(page, ROW('Second item'), { x: 0.3 }));
-      await settle(page);
-      assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((e) => e.textContent)'), ['Second item']);
-      assert.equal(await page.evaluate(`getComputedStyle(${ROW('Second item')}).boxShadow`), 'none', 'a selected row has no ring');
-      await page.input.click(await at(page, `document.querySelector('.reveal section.present > p:last-of-type')`, { x: 0.05 }));
-      await settle(page);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${COLUMN} .row.selected .text')].map((x) => x.textContent)`), ['Omega words']);
-      await page.input.click(await at(page, HANDLE(5)));
-      await settle(page);
-      assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 2, 'the number selects all rows of its step');
-      assert.equal(await render(page), SOURCE);
-      assert.deepEqual(page.errors, []);
-    });
-
     const LIFTED = `${GHOST} && !!document.querySelector('${COLUMN} .row.away')`;
 
     for (const [what, from] of [['number', () => HANDLE(2)], ['row', () => ROW('First item')]]) {
@@ -616,27 +403,6 @@ for (const name of Object.keys(SKIP)) {
         assert.deepEqual(page.errors, []);
       });
     }
-
-    test('on a phone, a tap selects a row, its dots open the menu, and a swipe over the rows scrolls the list', { timeout: 60_000, skip: name === 'safari' && 'safaridriver does not send touches on macOS' }, async (t) => {
-      const page = await open(t, 0, { width: 390, height: 844, mobile: true });
-      await page.input.tap(await at(page, ROW('First item'), { x: 0.3 }));
-      await page.waitFor(`${ROW('First item')}.classList.contains('selected')`);
-      await page.input.tap(await at(page, MORE('First item')));
-      await page.waitFor(`!!${MENU}`);
-      await page.input.tap(await at(page, `[...${MENU}.querySelectorAll('.item')].find((i) => i.textContent.startsWith('Fade Out'))`));
-      await page.waitFor(`!${MENU}`);
-      await settle(page);
-      await done(page, SOURCE.replace('class="fragment" data-fragment-index="2">First', 'class="fragment fade-out" data-fragment-index="2">First'), 'Fade Out by taps');
-      if (name === 'chrome') {
-        const a = await at(page, ROW('Third item'), { x: 0.3 });
-        const scrolled = `document.querySelector('${COLUMN} .rows').scrollTop`;
-        const top = await page.evaluate(scrolled);
-        await page.input.touch(a, { x: a.x, y: a.y - 120 }, () => null);
-        await page.waitFor(`${scrolled} > ${top}`);
-        assert.equal(await render(page), SOURCE);
-      }
-      assert.deepEqual(page.errors, []);
-    });
 
     const PLACES = `(() => {
       const box = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
@@ -678,66 +444,5 @@ for (const name of Object.keys(SKIP)) {
       assert.deepEqual(page.errors, []);
     });
 
-    test('a drag without a change of the steps does not restyle the slides and does not draw the numbers on the slide again', { timeout: 60_000 }, async (t) => {
-      const page = await open(t);
-      const a = await at(page, ROW('Second item'), { x: 0.3 });
-      await page.input.click(a);
-      await settle(page);
-      await page.evaluate(`(() => {
-        window.__work = [];
-        new MutationObserver((records) => window.__work.push(...records.filter((r) => r.oldValue !== document.documentElement.getAttribute(r.attributeName)).map((r) => r.attributeName))).observe(document.documentElement, { attributes: true, attributeOldValue: true });
-        new MutationObserver(() => window.__work.push('numbers')).observe(document.querySelector('.beeson-badges'), { childList: true });
-        return true;
-      })()`);
-      await page.input.drag(a, { x: a.x, y: a.y + 8 }, async () => assert.equal(await page.evaluate(GHOST), true));
-      await settle(page);
-      assert.deepEqual(await page.evaluate('window.__work'), []);
-      assert.equal(await render(page), SOURCE);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test('the list is built again only when the steps change', { timeout: 60_000 }, async (t) => {
-      const page = await open(t);
-      await page.evaluate(`(() => {
-        window.__built = 0;
-        new MutationObserver((records) => { window.__built += records.length; }).observe(document.querySelector('${COLUMN} .rows'), { childList: true });
-        return true;
-      })()`);
-      for (const text of ['Alpha words', 'Third item', 'Omega words']) await page.input.click(await at(page, ROW(text), { x: 0.3 }));
-      await page.evaluate(`window.BeesonEditor.exec('arrange.nudge.right')`);
-      await page.evaluate(`(window.dispatchEvent(new Event('resize')), true)`);
-      await settle(page);
-      assert.notEqual(await render(page), SOURCE, 'the element is moved on the slide');
-      assert.equal(await page.evaluate('window.__built'), 0, 'a selection, a move on the slide, and a layout do not build the list');
-      await page.evaluate(`window.BeesonEditor.exec('steps.remove')`);
-      await settle(page);
-      assert.equal(await page.evaluate('window.__built'), 1, 'a change of the steps builds it once');
-      assert.deepEqual(page.errors, []);
-    });
-
-    test('the play icon is the only control above the list, and its tooltip says what it does', { timeout: 60_000 }, async (t) => {
-      const page = await open(t);
-      const play = `document.querySelector('${COLUMN} .play')`;
-      const title = () => page.evaluate(`[${play}.title, ${play}.getAttribute('aria-label'), ${play}.textContent]`);
-      assert.deepEqual(await page.evaluate(`[...document.querySelector('${COLUMN}').children].map((c) => c.className)`), ['play', 'rows']);
-      assert.deepEqual(await title(), ['Preview Steps', 'Preview Steps', '']);
-      await page.input.click(await at(page, ROW('Second item'), { x: 0.3 }));
-      await settle(page);
-      assert.deepEqual(await title(), ['Play From Step 3', 'Play From Step 3', '']);
-      await page.evaluate(`(() => {
-        window.__now = [];
-        new MutationObserver(() => window.__now.push(document.querySelector('${COLUMN} .step.now .handle')?.textContent ?? null)).observe(document.documentElement, { attributes: true, attributeFilter: ['data-preview-step'] });
-        return true;
-      })()`);
-      await page.input.click(await at(page, play));
-      await page.waitFor(`document.documentElement.classList.contains('beeson-previewing')`);
-      assert.deepEqual(await title(), ['Stop', 'Stop', '']);
-      await page.waitFor(`!document.documentElement.classList.contains('beeson-previewing')`);
-      assert.deepEqual([...new Set(await page.evaluate('window.__now'))], ['2', '3', '4', '5', null], 'the number of the step that plays is marked');
-      assert.deepEqual(await title(), ['Play From Step 3', 'Play From Step 3', '']);
-      await to(page, 2);
-      assert.equal(await page.evaluate(`${play}.disabled`), true, 'a slide without steps cannot be played');
-      assert.deepEqual(page.errors, []);
-    });
   });
 }

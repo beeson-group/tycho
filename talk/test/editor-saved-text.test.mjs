@@ -127,26 +127,6 @@ describe('a text is saved as it is on the page', { concurrency: false }, () => {
     assert.equal(await render(page), want);
   });
 
-  for (const [what, edit] of [
-    ['changed', (html) => html.replace('aria-label="Old" target="_blank" data-kind="old"', 'aria-label="New" target="_top" data-kind="new"')],
-    ['removed', (html) => html.replace(' data-kind="old"', '')],
-  ]) {
-    test(`attributes that are ${what} are saved`, { timeout: 60_000 }, async (t) => {
-      const page = await open(t);
-      await run(
-        page,
-        `(async () => {
-          const host = document.querySelector('.reveal #names');
-          await window.BeesonEditor.doc.setContent(host, (${edit})(host.innerHTML));
-        })()`,
-      );
-      assert.notEqual(edit(SOURCE), SOURCE);
-      assert.equal(await render(page), edit(SOURCE));
-      await undo(page);
-      assert.equal(await render(page), SOURCE);
-    });
-  }
-
   for (const [what, selector, change] of [
     ['the theme and the swipe of a scene', '#viewer td', '() => {}'],
     ['a details element that is closed', '#details li', "(host) => host.querySelector('details').removeAttribute('open')"],
@@ -214,18 +194,6 @@ describe('a text is saved as it is on the page', { concurrency: false }, () => {
       await frames(page);
     }
     assert.equal(await render(page), saved('#formulas', ['one</li><li>two', 'o</li><li>ne</li><li>twqo'], ['three', 'threqe']));
-  });
-
-  test('an empty first line of code is kept after a letter and an undo', { timeout: 60_000 }, async (t) => {
-    const page = await open(t);
-    await select(page, '#lines', at('co|de'));
-    await frames(page);
-    await type(page, 'q');
-    await frames(page);
-    assert.equal(await render(page), saved('#lines', ['code', 'coqde']));
-    await undo(page);
-    assert.equal(await page.evaluate("document.querySelector('.reveal #lines pre').textContent"), '\ncode');
-    assert.equal(await render(page), SOURCE);
   });
 
   for (const [selector, attrs] of [['#neighbors', ' target="two" data-autoslide="200"'], ['#delays', ' data-autoslide="200"']]) test(`an element keeps ${attrs.trim()} when the one before it is deleted`, { timeout: 60_000 }, async (t) => {

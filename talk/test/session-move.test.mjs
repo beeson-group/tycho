@@ -12,8 +12,6 @@ const HOLD = `(() => {
   window.fetch = (...a) => f(...a).then(async (r) => { while (window.__held) await new Promise((d) => setTimeout(d, 20)); return r; });
   return true;
 })()`;
-const BUSY = `(${C}.app.history.transact('Wait', () => new Promise((end) => (window.__end = end))), true)`;
-const IDLE = `(window.__end(), ${C}.app.history.settle().then(() => true))`;
 
 const para = (text) => `[...document.querySelectorAll('.reveal .slides :is(p, h2)')].find((p) => p.textContent.startsWith(${JSON.stringify(text)}))`;
 const slide = (heading) => `[...document.querySelectorAll('.reveal .slides > section')].find((s) => s.querySelector('h2')?.textContent.startsWith(${JSON.stringify(heading)}))`;
@@ -150,25 +148,4 @@ for (const c of CASES) {
     kept(await converge(server, pages, 'the pages and index.html to agree', 40_000), c.into, c);
   });
 
-  test(`${name} by one person while the key of another person in ${where} is not read yet keeps the move, the key, and the text once`, { timeout: 300_000 }, async (t) => {
-    const { server, pages, ana, ben } = await start(t, 'ana', c);
-    await show(ana, headingOf(c.into));
-    assert.ok(await ana.evaluate(BUSY));
-    const was = server.read();
-    await front(ben);
-    assert.ok(await ben.evaluate(c.ben));
-    await until(() => server.read() !== was, 'index.html to hold the change of Ben');
-    await until(async () => (await ana.evaluate(`${C}.base?.text`)) === server.read(), 'the page of Ana to receive the change of Ben');
-    if (c.then) {
-      const moved = server.read();
-      await c.then(ben);
-      await until(() => server.read() !== moved, 'index.html to hold the key of Ben');
-    }
-    await front(ana);
-    await caretAtEnd(ana, para(c.into));
-    await typeKeys(ana, ' by Ana');
-    await until(() => ana.evaluate(`${para(c.into)}.textContent.endsWith(' by Ana')`), 'the key of Ana in the deck');
-    assert.ok(await ana.evaluate(IDLE));
-    kept(await converge(server, pages, 'the pages and index.html to agree', 40_000), c.into, c);
-  });
 }

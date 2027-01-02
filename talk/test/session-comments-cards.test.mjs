@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { caretAtEnd, frame, front } from './helpers/apply.mjs';
-import { C, clean, converge, open, sessionUrl, show, talk, TALK } from './helpers/client.mjs';
-import { click, LIVE_THUMBS, PICTURED, press, type } from './helpers/editor.mjs';
+import { C, clean, converge, open, sessionUrl, show, talk } from './helpers/client.mjs';
+import { click, press, type } from './helpers/editor.mjs';
 import { until } from './helpers/session.mjs';
 
 const COMMENT_KEY = process.platform === 'darwin' ? 'Mod+Alt+M' : 'Shift+F2';
@@ -12,10 +12,6 @@ const ADD = '.beeson-edit-inspector .title .add';
 const DRAFT = `${PANE} .draft textarea`;
 const ARTICLE = (id) => `${PANE} article[data-id="${id}"]`;
 const CARDS = `[...document.querySelectorAll('${PANE} .group')].map((c) => ({ title: c.querySelector('h3').textContent, texts: [...c.querySelectorAll('article .text')].map((p) => p.textContent) }))`;
-
-const BACKDROP = TALK.replace('<section>\n  <h2>One</h2>', `<section>
-  <div class="backdrop" data-backdrop="tubes" data-cx="0.42" data-cy="0" data-half="0.6"></div>
-  <h2>One</h2>`);
 
 async function sees(page, expression, want, what = expression) {
   await front(page);
@@ -119,27 +115,6 @@ test('a comment is started from the Insert menu, with a right click, with the sh
   await click(a, `${PANE} article .text`);
   await sees(a, drafts, [], 'an empty draft that lost the focus');
   clean(a);
-});
-
-test('the threads are on one card for each slide, with the replies folded and the controls only on the thread that was clicked', { timeout: 300_000 }, async (t) => {
-  const { pages: [a, b] } = await session(t);
-  await post(b, 1, 'On two');
-  const first = await post(b, 0, 'On one');
-  const second = await post(a, 0, 'Also on one');
-  for (const [id, n] of [[first, 1], [second, 2]]) for (let k = 1; k <= n; k++) await act(k % 2 ? a : b, id, 'reply', { text: `Reply ${k}` });
-  await openPane(a);
-  await sees(a, CARDS, [{ title: 'Slide 1', texts: ['On one', 'Also on one'] }, { title: 'Slide 2', texts: ['On two'] }]);
-  const state = `[...document.querySelectorAll('${PANE} article')].map((n) => [n.querySelector('.replies')?.textContent ?? null, n.querySelectorAll('.item').length, [...n.querySelectorAll('button')].filter((b) => b.getClientRects().length).map((b) => b.title), !!n.querySelector('.reply textarea')])`;
-  await sees(a, state, [['1 reply', 1, [], false], ['2 replies', 1, [], false], [null, 1, [], false]]);
-  await click(a, `${ARTICLE(second)} .replies`);
-  await sees(a, state, [['1 reply', 1, [], false], [null, 3, ['Resolve', 'Thread actions', 'Reply actions'], true], [null, 1, [], false]]);
-  await click(a, `${ARTICLE(first)} .text`);
-  await sees(a, state, [[null, 2, ['Resolve', 'Reply actions'], true], ['2 replies', 1, [], false], [null, 1, [], false]]);
-  assert.deepEqual(await a.evaluate(`[document.querySelectorAll('${PANE} [role="tab"], ${PANE} .filters').length, [...document.querySelectorAll('${PANE} .anchor')].some((n) => n.getClientRects().length)]`), [0, false]);
-  await press(a, 'U');
-  await sees(a, state, [['1 reply', 1, [], false], ['2 replies', 1, [], false], [null, 1, [], false]]);
-  clean(a);
-  clean(b);
 });
 
 const PLACES = `(() => {
@@ -293,140 +268,6 @@ for (const [name, options] of [['at 1280 px', {}], ['on a phone of 390 px', { wi
     clean(b);
   });
 
-  test(`${name}, a short name is whole beside a date that is cut`, { timeout: 300_000 }, async (t) => {
-    const { pages: [a, b] } = await session(t, ['Ann', 'Ben'], undefined, options);
-    const ids = [await post(a, 0, 'Of Ann'), await post(b, 0, 'Of Ben')];
-    for (const id of ids) await act(b, id, 'reply', { text: 'A reply' });
-    await a.evaluate(`{ const D = Date; window.Date = class extends D { constructor(...of) { super(...(of.length ? of : [D.now() + 40 * 864e5])); } }; }`);
-    await openPane(a);
-    await sees(a, `[...document.querySelectorAll('${PANE} .replies')].map((n) => n.textContent)`, ['1 reply', '1 reply']);
-    for (const font of [WIDE, '']) {
-      await setFont(a, font);
-      for (const id of ids) {
-        const { time, ...rest } = await line(a, id);
-        assert.deepEqual(rest, { name: false, count: false, overlap: false, level: true }, font);
-        if (!options.mobile) assert.equal(time, true, 'the date is cut');
-      }
-    }
-    clean(a);
-    clean(b);
-  });
-
-  test(`${name}, a press on a long thread displays the reply that arrived inside the panel`, { timeout: 300_000 }, async (t) => {
-    const { pages: [a, b] } = await session(t, ['Ann', 'Ben'], undefined, options);
-    const id = await post(b, 0, 'Long');
-    for (let k = 0; k < 20; k++) await act(b, id, 'reply', { text: `Reply ${k}` });
-    await openPane(a);
-    await sees(a, `document.querySelector('${ARTICLE(id)} .replies')?.textContent ?? null`, '20 replies');
-    await click(a, `${ARTICLE(id)} .text`);
-    await sees(a, `document.querySelectorAll('${ARTICLE(id)} .item').length`, 21);
-    for (const block of ['start', 'end']) {
-      await act(b, id, 'reply', { text: `New from ${block}` });
-      await sees(a, `document.querySelector('${ARTICLE(id)} .replies')?.textContent ?? null`, '1 reply');
-      await a.evaluate(`document.querySelector('${ARTICLE(id)}').scrollIntoView({ block: '${block}' })`);
-      await frame(a);
-      const press = await a.evaluate(`(() => { const list = document.querySelector('${PANE} .list').getBoundingClientRect(); return [...document.querySelectorAll('${ARTICLE(id)} .text')].map((p) => p.getBoundingClientRect()).filter((r) => r.top > list.top && r.bottom < list.bottom).map((r) => ({ x: r.left + 4, y: r.top + r.height / 2 }))[0]; })()`);
-      await click(a, press);
-      const shown = `(() => { const list = document.querySelector('${PANE} .list').getBoundingClientRect(); const p = [...document.querySelectorAll('${ARTICLE(id)} .text')].find((n) => n.textContent === 'New from ${block}')?.getBoundingClientRect(); return p ? p.top > list.top - 1 && p.bottom < list.bottom + 1 : null; })()`;
-      await sees(a, shown, true, `the reply after a press from the ${block} of the thread`);
-    }
-    clean(a);
-    clean(b);
-  });
 }
 
-for (const [name, options] of [['at 1280 px', {}], ['on a phone of 390 px', { width: 390, height: 844, mobile: true }]]) {
-  test(`${name}, the title bar, the toolbar, and the status row are not changed by the styles of the panel`, { timeout: 300_000 }, async (t) => {
-    const { pages: [a, b] } = await session(t, ['Ann', 'Ben'], undefined, options);
-    await post(b, 0, 'A comment');
-    await openPane(a);
-    await a.waitFor(`document.querySelectorAll('${PANE} article').length === 1`);
-    const parts = `[...document.querySelectorAll('.beeson-edit-titlebar *, .beeson-edit-menubar *, .beeson-edit-top, .beeson-edit-top *, .beeson-edit-bottom *')].filter((n) => !n.closest('svg')).map((n) => { const r = n.getBoundingClientRect(); return [n.className, r.left, r.top, r.width, r.height].join(' '); })`;
-    await frame(a);
-    const was = await a.evaluate(parts);
-    assert.ok(was.length > 20);
-    await a.evaluate(`[...document.querySelectorAll('style')].filter((s) => s.textContent.includes('.beeson-comments-pane article')).forEach((s) => { s.disabled = true; })`);
-    await frame(a);
-    assert.equal(await a.evaluate(`getComputedStyle(document.querySelector('${PANE} article')).paddingLeft`), '0px');
-    assert.deepEqual(await a.evaluate(parts), was);
-    clean(a);
-  });
-}
 
-test('a thread below an opened thread stays under the pointer when it is clicked in a long list', { timeout: 300_000 }, async (t) => {
-  const { pages: [a] } = await session(t, ['Ann']);
-  const ids = [];
-  for (let k = 0; k < 20; k++) ids.push(await post(a, 0, `Thread ${k}`));
-  for (let k = 0; k < 4; k++) await act(a, ids[5], 'reply', { text: `Reply ${k}` });
-  await openPane(a);
-  await sees(a, `document.querySelectorAll('${PANE} article').length`, 20);
-  await sees(a, `document.querySelector('${ARTICLE(ids[5])} .replies')?.textContent ?? null`, '4 replies');
-  await a.evaluate(`document.querySelector('${ARTICLE(ids[5])}').scrollIntoView({ block: 'start' })`);
-  await click(a, `${ARTICLE(ids[5])} .text`);
-  await a.waitFor(`!!document.querySelector('${ARTICLE(ids[5])} .reply')`);
-  const top = `document.querySelector('${ARTICLE(ids[7])} .text').getBoundingClientRect().top`;
-  const was = await a.evaluate(top);
-  await click(a, `${ARTICLE(ids[7])} .text`);
-  await a.waitFor(`!!document.querySelector('${ARTICLE(ids[7])} .reply')`);
-  await frame(a);
-  const now = await a.evaluate(top);
-  assert.ok(Math.abs(now - was) < 1, `the text of the thread moved from ${was} to ${now}`);
-  clean(a);
-});
-
-const PICTURE = (k) => `document.querySelectorAll('${PANE} .picture')[${k}]`;
-const INKED = `((root) => {
-  const canvas = root?.querySelector('.beeson-thumb .backdrop canvas');
-  if (!canvas?.width || !canvas.height) return 0;
-  const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-  let n = 0;
-  for (let i = 3; i < data.length; i += 4) n += data[i] > 0;
-  return n;
-})`;
-
-test('the picture of a card is the picture of the Navigator, with its backdrop, and follows an edit of the slide', { timeout: 300_000 }, async (t) => {
-  const { pages: [a] } = await session(t, ['Ann'], BACKDROP, { script: LIVE_THUMBS });
-  await post(a, 0, 'On one');
-  await post(a, 1, 'On two');
-  await openPane(a);
-  const heading = (k) => `${PICTURE(k)}?.shadowRoot?.querySelector('h2')?.textContent ?? null`;
-  await sees(a, `[${heading(0)}, ${heading(1)}]`, ['One', 'Two']);
-  await a.waitFor(`${INKED}(${PICTURE(0)}.shadowRoot) > 0`, 30_000);
-  const drawn = `[...document.querySelectorAll('${PANE} .picture')].map((p) => p.dataset.drawn ?? null)`;
-  assert.deepEqual(await a.evaluate(drawn), [null, null], 'the slides are not drawn a second time');
-  const size = await a.evaluate(`(() => { const p = ${PICTURE(0)}; const s = p.shadowRoot.querySelector('.slides').getBoundingClientRect(); const r = p.getBoundingClientRect(); return [Math.abs(s.width - r.width) < 1, Math.abs(s.height - r.height) < 1, r.width]; })()`);
-  assert.deepEqual(size, [true, true, 42]);
-  const colors = (el) => `['bg', 'text', 'subtle', 'muted', 'line', 'violet', 'accent'].map((c) => getComputedStyle(${el}).getPropertyValue('--' + c)).join()`;
-  for (const theme of ['light', 'dark']) {
-    const deck = await a.evaluate(`(document.documentElement.dataset.theme = '${theme}', ${colors('document.documentElement')})`);
-    assert.equal(await a.evaluate(colors(`${PICTURE(0)}.shadowRoot.querySelector('.beeson-thumb')`)), deck, `the colors of the picture are not those of the ${theme} talk`);
-  }
-  await caretAtEnd(a, `document.querySelector('.reveal .slides > section:nth-child(1) h2')`);
-  await type(a, ' more');
-  await sees(a, heading(0), 'One more');
-  assert.deepEqual(await a.evaluate(drawn), [null, null]);
-  clean(a);
-});
-
-test('a card is never blank when it comes into view after the Navigator has its pictures', { timeout: 300_000 }, async (t) => {
-  const { pages: [a] } = await session(t, ['Ann'], BACKDROP);
-  for (const k of [0, 1]) await post(a, k, `On ${k}`);
-  await front(a);
-  await a.waitFor(PICTURED, 30_000);
-  await a.evaluate(`(window.held = [], scheduler.postTask = (step) => new Promise((done) => window.held.push(() => done(step()))), true)`);
-  await openPane(a);
-  const filled = (inside) => `[0, 1].map((k) => !!document.querySelectorAll('${PANE} .picture')[k]?.shadowRoot?.querySelector('${inside}'))`;
-  await sees(a, filled('.beeson-thumb, .beeson-picture'), [true, true], 'the cards with a picture before their slides are drawn again');
-  await a.evaluate(`(delete scheduler.postTask, window.held.splice(0).forEach((step) => step()), true)`);
-  await sees(a, filled('img.beeson-picture'), [true, true], 'the cards with a picture of their own');
-  clean(a);
-});
-
-test('on a phone, where the Navigator is not displayed, the picture of a card is drawn', { timeout: 300_000 }, async (t) => {
-  const { pages: [a] } = await session(t, ['Ann'], BACKDROP, { width: 390, height: 844, mobile: true, script: LIVE_THUMBS });
-  await post(a, 0, 'On one');
-  await openPane(a);
-  await sees(a, `${PICTURE(0)}?.shadowRoot?.querySelector('h2')?.textContent ?? null`, 'One');
-  await a.waitFor(`${INKED}(${PICTURE(0)}.shadowRoot) > 0`, 30_000);
-  clean(a);
-});

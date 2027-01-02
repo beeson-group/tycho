@@ -353,10 +353,10 @@ export function install(app: App): void {
     const past = app.overflow - app.overFigure;
     if (past) lasting.push(`${plural(past, 'element')} run${past === 1 ? 's' : ''} past the slide or into the footnote`);
     if (app.overFigure) lasting.push(...coverSentences());
+    const changed = app.follow?.line();
+    if (changed) lasting.push(changed);
     const rest = [...lasting];
     if (app.autosave && !app.handle && canWrite() && !session) rest.push('autosave starts after the first save');
-    const changed = app.follow?.line();
-    if (changed) rest.push(changed);
     const state = [first ?? (told?.warn && !session ? 'No unsaved edits' : null), told?.warn ? null : told?.text, ...rest];
     return { text: sentences([first, told?.text, ...rest]), state: sentences(state), title: problems.map(problemText).join('\n'), lasting: lasting.map((text) => ({ key: text, text })) };
   }

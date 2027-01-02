@@ -1,7 +1,7 @@
 import { Menu, type MenuItem } from 'electron';
 import assert from 'node:assert/strict';
 import type { Desktop } from '../../app.ts';
-import { deckFrame, editorOf, inDeck, inFront, makeTalk, picture, until } from '../stand-in.ts';
+import { deckFrame, editorOf, inDeck, inFront, inPage, makeTalk, picture, until } from '../stand-in.ts';
 
 const HOME = ['tycho.talk', 'File', 'Edit', 'Window'];
 const TALK = ['tycho.talk', 'File', 'Edit', 'Insert', 'Slide', 'Format', 'Arrange', 'View', 'Play', 'Window', 'Help'];
@@ -74,11 +74,11 @@ const inTheMenuBar: [string, (desktop: Desktop) => Promise<void>][] = [
         [],
       );
 
+      const hidden = await makeTalk(desktop.home, 'Hidden Menus');
+      await inPage(desktop.home, `localStorage.setItem('tycho-talk-last-talk', '${hidden}')`);
       cached.home();
       assert.deepEqual(names(), HOME);
-      const hidden = await makeTalk(desktop.home, 'Hidden Menus');
       cached.shortOfMemory(false);
-      cached.cache(hidden);
       await until(() => window.webContents.getURL().endsWith(hidden), 'the cached talk');
       await editorOf(window);
       const told = `new Promise((done) => document.addEventListener('beeson:menu-bar', () => done(true), { once: true }))`;

@@ -82,4 +82,28 @@
     },
     { passive: false },
   );
+  let touch = null,
+    taken = false;
+  addEventListener(
+    'pointerdown',
+    (ev) => {
+      touch = ev.pointerType === 'mouse' || !ev.isPrimary || ev.target.closest('[data-prevent-swipe]') ? null : ev;
+      if (ev.isPrimary) taken = false;
+    },
+    true,
+  );
+  addEventListener(
+    'pointermove',
+    (ev) => {
+      const x = touch && ev.clientX - touch.clientX,
+        y = touch && ev.clientY - touch.clientY;
+      if (Math.hypot(x, y) >= 36) {
+        touch = null;
+        taken = Math.abs(y) > Math.abs(x);
+        if (taken) tell({ swipe: y });
+      }
+      if (taken && ev.pointerType !== 'mouse') ev.stopImmediatePropagation();
+    },
+    true,
+  );
 }

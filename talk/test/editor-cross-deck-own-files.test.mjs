@@ -34,7 +34,7 @@ test('a slide styled by a stylesheet of its deck names the files of that deck th
   await pasteSlides(b, FIRST_B, own);
   await pasted(b);
   const { message } = await status(b);
-  assert.ok(message?.includes('The class orbit-frame of the paste is styled by talk.css of the deck that you copied from, which this deck does not load, nor its script talk.js.'), message);
+  assert.ok(message?.includes('The class orbit-frame of what you pasted is styled by talk.css of the deck that you copied from, which this deck does not load, nor its script talk.js.'), message);
   assert.deepEqual(errors(b), []);
 });
 

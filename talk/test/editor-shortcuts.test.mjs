@@ -843,7 +843,7 @@ describe('the key of each menu item runs it', () => {
       await exportPowerPoint(page);
       const ask = await card(page, 'ask');
       assert.ok(ask, 'the deck is not asked to be saved first');
-      assert.match(ask.text, /PowerPoint/);
+      assert.match(ask.text, /Only saved edits are exported/);
       assert.deepEqual(ask.buttons, ['Save and export', 'Export the saved file', 'Cancel']);
       assert.equal(await card(page, 'pptx'), null);
       await press(page, 'Escape');

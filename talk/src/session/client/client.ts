@@ -97,6 +97,7 @@ export class Client {
   private since: Version = '';
   private tex = 0;
   figures: FigureState | null = null;
+  compiles = false;
   private figureLoads = new Map<string, string>();
   private generation = 0;
   private readonly listeners = new Map<keyof ClientEvents, Set<(...args: never[]) => void>>();
@@ -709,7 +710,7 @@ export class Client {
       const long = this.long;
       let answer: EventsAnswer;
       try {
-        answer = await this.transport.events(this.token, this.since, long ? undefined : 0);
+        answer = await this.transport.events(this.token, this.since, long ? undefined : 0, this.compiles);
       } catch (e) {
         if (this.ended || this.gone || generation !== this.generation) continue;
         this.lostAt ??= Date.now();

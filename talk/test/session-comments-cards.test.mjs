@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { caretAtEnd, frame, front } from './helpers/apply.mjs';
 import { C, clean, converge, open, sessionUrl, show, talk, TALK } from './helpers/client.mjs';
-import { click, LIVE_THUMBS, press, type } from './helpers/editor.mjs';
+import { click, LIVE_THUMBS, PICTURED, press, type } from './helpers/editor.mjs';
 import { until } from './helpers/session.mjs';
 
 const COMMENT_KEY = process.platform === 'darwin' ? 'Mod+Alt+M' : 'Shift+F2';
@@ -293,8 +293,7 @@ test('a card is never blank when it comes into view after the Navigator has its 
   const { pages: [a] } = await session(t, ['Ann'], BACKDROP);
   for (const k of [0, 1]) await post(a, k, `On ${k}`);
   await front(a);
-  const pics = `[...document.querySelectorAll('.beeson-edit-nav .row .pic')]`;
-  await a.waitFor(`${pics}.length > 0 && ${pics}.every((pic) => pic.shadowRoot?.querySelector('.beeson-picture')) && !document.querySelector('.beeson-edit-nav [data-due]')`, 30_000);
+  await a.waitFor(PICTURED, 30_000);
   await a.evaluate(`(window.held = [], scheduler.postTask = (step) => new Promise((done) => window.held.push(() => done(step()))), true)`);
   await openPane(a);
   const filled = (inside) => `[0, 1].map((k) => !!document.querySelectorAll('${PANE} .picture')[k]?.shadowRoot?.querySelector('${inside}'))`;

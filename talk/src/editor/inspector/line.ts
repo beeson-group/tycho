@@ -1,10 +1,10 @@
 import type { App } from '../app.ts';
-import { HEADS, KINDS, LINE_TONES, WEIGHTS } from '../commands/line.ts';
-import { checkbox, row, section, segmented, swatches, type Control, type Run } from './controls.ts';
+import { HEADS, KINDS, WEIGHTS } from '../commands/line.ts';
+import { checkbox, choice, rows, swatches, type Control, type Run } from './controls.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
-function glyphOf(heads: string, line = 'M3 6h22', width = 1.5): SVGSVGElement {
+export function lineGlyph(heads: string, line = 'M3 6h22', width = 1.5): SVGSVGElement {
   const svg = document.createElementNS(SVG, 'svg');
   svg.setAttribute('viewBox', '0 0 28 12');
   svg.setAttribute('width', '28');
@@ -24,15 +24,14 @@ function glyphOf(heads: string, line = 'M3 6h22', width = 1.5): SVGSVGElement {
   return svg;
 }
 
-export function linePane(app: App, run: Run): Control[] {
-  const heads = HEADS.map(([h, label]) => ({ command: `line.heads.${h}`, title: label, text: () => glyphOf(h) }));
-  const shapes: Record<string, string> = { straight: 'M3 9L25 3', curve: 'M3 10Q14-4 25 10', elbow: 'M3 10H14V2H25' };
-  const kinds = KINDS.map(([k, label]) => ({ command: `line.kind.${k}`, title: label, text: () => glyphOf('none', shapes[k]) }));
-  const weights = WEIGHTS.map((w) => ({ command: `line.weight.${w}`, title: `${w} px`, text: () => glyphOf('none', 'M3 6h22', w / 2 + 0.5) }));
-  return [
-    section('Color', [row([swatches(app, run, { label: 'Line color', tones: LINE_TONES, command: (tone) => `line.tone.${tone}` })])]),
-    section('Arrowheads', [segmented(app, run, heads, 'Arrowheads')]),
-    section('Kind', [segmented(app, run, kinds, 'Kind')]),
-    section('Weight', [segmented(app, run, weights, 'Weight'), checkbox(app, run, 'line.dashed', 'Dashed')]),
-  ];
-}
+const KIND_PATHS: Record<string, string> = { straight: 'M3 9L25 3', curve: 'M3 10Q14-4 25 10', elbow: 'M3 10H14V2H25' };
+
+export const linePane = (app: App, run: Run): Control[] => [
+  rows([
+    choice(app, 'Line', KINDS.map(([kind]) => ({ command: `line.kind.${kind}`, picture: () => lineGlyph('none', KIND_PATHS[kind]) }))),
+    choice(app, 'Arrowheads', HEADS.map(([heads]) => ({ command: `line.heads.${heads}`, picture: () => lineGlyph(heads) }))),
+    swatches(app, run, { label: 'Line color', command: (tone) => `line.tone.${tone}` }),
+    choice(app, 'Weight', WEIGHTS.map((w) => ({ command: `line.weight.${w}` }))),
+    checkbox(app, run, 'line.dashed', 'Dashed'),
+  ]),
+];

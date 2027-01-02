@@ -178,6 +178,7 @@ test('without a repository, Tag Version adds a mark with the message made from t
   await at.run(`${Q(GO)}.click()`);
   await at.until(`!!pointOf('Slide 3')?.matches('.marked')`);
   await at.shows('Tag Version', '', 'No changes');
+  await at.until(`!${Q(GO)}.hasAttribute('aria-busy')`);
   assert.equal(await at.run(PLACES, [...SHELL, MESSAGE, GO]), places);
   edit(talk, 'The text of slide 4', 'One more text');
   await at.shows('Tag Version', '', 'Slide 4');
@@ -185,6 +186,7 @@ test('without a repository, Tag Version adds a mark with the message made from t
   await at.page.send('Input.insertText', { text: 'For the rehearsal' });
   await key(at, 'Enter', 13, '\r');
   await at.until(`!!pointOf('For the rehearsal')?.matches('.marked')`);
+  await at.until(`!${Q(GO)}.hasAttribute('aria-busy')`);
   assert.equal(await at.run(`${Q(MESSAGE)}.value`), '');
   assert.deepEqual(at.page.errors, []);
   await at.page.close();
@@ -751,10 +753,10 @@ for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], 
     await at.shows('Commit and Sync', '', 'Slides 3 and 8');
     const before = await at.run(TEXT);
     const places = await at.run(PLACES, SHELL);
-    await at.run(`pointOf('First outline').click()`);
+    const made = await at.run(`(() => { const row = pointOf('First outline'); row.click(); const days = [...document.querySelectorAll('.beeson-session-history .timeline h3')]; return [days.findLast((day) => day.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).textContent, row.querySelector('.sub').textContent].join(', '); })()`);
     await at.until(`${FRAMES}.length === 2 && ${FRAMES}.every((d) => d?.querySelectorAll('.beeson-changed-frame').length === 1)`, 30_000);
     assert.deepEqual(await at.run(`${FRAMES}.map((d) => d.querySelector('section.present p').textContent)`), ['The text of slide 3', 'New text 3']);
-    assert.deepEqual(await at.run(`[...document.querySelectorAll('${VIEW} .label strong')].map((e) => e.textContent)`), [await at.run(`'Today, ' + pointOf('First outline').querySelector('.sub').textContent`), 'Current']);
+    assert.deepEqual(await at.run(`[...document.querySelectorAll('${VIEW} .label strong')].map((e) => e.textContent)`), [made, 'Current']);
     assert.deepEqual(await at.run(`[${Q(VIEW)}.querySelector('.info strong').textContent, ${Q(VIEW)}.querySelector('.info .sub').textContent]`), ['First outline', '2 slides changed since then']);
     assert.equal(await at.run(`(() => { const [a, b] = [...document.querySelectorAll('${VIEW} .box')].map((e) => e.getBoundingClientRect()); return a.bottom < b.top && a.left === b.left && a.width === b.width && b.right <= innerWidth; })()`), true, 'the slides are not one above the other');
     assert.equal(await at.run(PLACES, SHELL.filter((q) => mobile ? !/canvas/.test(q) : true)), mobile ? JSON.stringify(JSON.parse(places).filter((p) => !p.startsWith('.beeson-edit-canvas'))) : places, 'a part was moved by the open version');
@@ -1026,8 +1028,37 @@ test('a typed text is the name of the merge and is kept until the merge, and the
   await at.run(`${Q(GO)}.click()`);
   await at.shows('Commit and Sync', '', 'No changes');
   await settled(at, 'Last text 3');
+  await at.until(`!${Q(GO)}.hasAttribute('aria-busy')`);
   assert.equal(await at.run(`${Q(MESSAGE)}.value`), '');
   assert.deepEqual(subjects(talk, 4), ['The review with Ben', 'Slide 3', 'Mine', 'First outline']);
+  assert.deepEqual(at.page.errors, []);
+  await at.page.close();
+});
+
+test('the name of a merge is used once, also when the panel is closed before the merge is answered', TIME, async (t) => {
+  const talk = await conflicted(t);
+  await stopped(talk);
+  const at = await opened(talk, { script: `${FINDERS}${SLOW_PAGE}` });
+  await at.shows('Resolve', '1 conflict', 'Merge origin/main into main');
+  await at.run(`${Q(MESSAGE)}.value = 'The review with Ben'`);
+  await at.run(`${Q(GO)}.click()`);
+  await at.until(BOTH, 30_000, ['GitHub text 3', 'Current text 3']);
+  await tap(at, `versionOf('GitHub')`);
+  await at.shows('Commit and Sync', '', 'Merge origin/main into main');
+  await at.page.evaluate(`window.holdAnswer('/git/commit')`);
+  await at.run(`(window.button = ${Q(GO)}).click()`);
+  await at.page.waitFor(`window.answersHeld('/git/commit') === 1`, 15_000);
+  await at.run(`${Q('.beeson-session-clock')}.click()`);
+  await at.page.evaluate(`window.releaseAnswer('/git/commit')`);
+  await at.until(`!window.button.hasAttribute('aria-busy')`);
+  await at.run(`${Q('.beeson-session-clock')}.click()`);
+  await at.shows('Commit and Sync', '', 'No changes');
+  assert.equal(await at.run(`${Q(MESSAGE)}.value`), '');
+  edit(talk, 'The text of slide 5', 'Text 5');
+  await at.shows('Commit and Sync', '', 'Slide 5');
+  await at.run(`${Q(GO)}.click()`);
+  await at.shows('Commit and Sync', '', 'No changes');
+  assert.deepEqual(subjects(talk, 2), ['Slide 5', 'The review with Ben']);
   assert.deepEqual(at.page.errors, []);
   await at.page.close();
 });

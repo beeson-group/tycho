@@ -9,11 +9,13 @@ import { keepNextTap } from './touch.js';
 /**
  * A marked value of a `<tycho-slider>`, on which the thumb snaps, with a docking dot on the track and its label printed under the track. A
  * stop at `min` or at `max` gives that end its docking dot and its label, e.g. "S2BP". The label of a stop without one is its value, written
- * as the box writes it.
+ * as the box writes it. Its `at` is its place along the track, from 0 at the left end to 1 at the right end. The stops without one are placed
+ * at even distances between their neighbors.
  */
 export interface SliderStop {
   value: number;
   label?: string;
+  at?: number;
 }
 
 /** The colormap of the track of a `<tycho-slider>`, displayed from `range[0]` at `min` to `range[1]` at `max`, with `range` `[0, 1]` by default. */
@@ -103,7 +105,7 @@ const SLIDER_CSS = `
 :host([range]) .box { grid-row: 3; }
 :host([range]) .box.low { grid-column: 1; justify-self: start; }
 :host([range]) .below { grid-row: 4; }
-.below { grid-column: 2; grid-row: 2; position: relative; min-height: ${ROW_PX + 2}px; font-size: 11px; line-height: ${ROW_PX}px; }
+.below { grid-column: 2; grid-row: 2; position: relative; min-height: ${ROW_PX + 2}px; font-size: calc(11em / 12); line-height: ${ROW_PX}px; }
 .below:empty { display: none; }
 .below > span { position: absolute; top: 0; white-space: nowrap; color: var(--dim); font-variant-numeric: lining-nums tabular-nums; }
 .below > .on { color: var(--fg); }
@@ -127,10 +129,30 @@ interface Track {
   end: number;
   val(q: number): number;
   pos(v: number): number;
+  x(q: number): number;
+  q(x: number): number;
 }
 
-function track(values: number[], log: boolean): Track {
+function places(given: (number | undefined)[]): number[] {
+  const end = given.length - 1;
+  const x = given.map((at, i) => (i === 0 ? 0 : i === end ? 1 : at));
+  let last = 0;
+  for (let i = 1; i <= end; i++) {
+    const at = x[i];
+    if (at === undefined) continue;
+    if (!(at > x[last]! && at < 1) && i < end) {
+      x[i] = undefined;
+      continue;
+    }
+    for (let j = last + 1; j < i; j++) x[j] = x[last]! + ((at - x[last]!) * (j - last)) / (i - last);
+    last = i;
+  }
+  return x as number[];
+}
+
+function track(values: number[], log: boolean, given: (number | undefined)[] = []): Track {
   const end = values.length - 1;
+  const at = places(values.map((_, i) => given[i]));
   const geometric = (i: number) => log && values[i]! > 0;
   return {
     values,
@@ -154,6 +176,17 @@ function track(values: number[], log: boolean): Track {
       const a = values[i]!;
       const b = values[i + 1]!;
       return i + (geometric(i) ? (Math.log(v) - Math.log(a)) / (Math.log(b) - Math.log(a)) : (v - a) / (b - a));
+    },
+    x(q) {
+      const i = Math.min(end - 1, Math.floor(q));
+      return at[i]! + (q - i) * (at[i + 1]! - at[i]!);
+    },
+    q(x) {
+      if (!(x > 0)) return 0;
+      if (x >= 1) return end;
+      let i = 0;
+      while (x >= at[i + 1]!) i++;
+      return i + (x - at[i]!) / (at[i + 1]! - at[i]!);
     },
   };
 }
@@ -195,8 +228,8 @@ function decimalsOf(step: number): number {
  * for this form at any width, e.g. for a slider with many stops whose names need the full width. The sliders of a `<tycho-slider-group>` share the column of their labels, so that their tracks start at one place, and the group
  * decides the form of all of them together. An element with the attribute `slot="info"`, e.g. a `<tycho-info>`, is displayed after the label.
  *
- * The thumb snaps onto the stops, whose docking dots are placed at even distances along the track, and whose names are printed in a second
- * row under the track. The name of the stop on which the thumb is docked is bright. The ends have neither a docking dot nor a name, unless a
+ * The thumb snaps onto the stops, whose docking dots are placed at even distances along the track, unless a stop gives its place `at`, and
+ * whose names are printed in a second row under the track. The name of the stop on which the thumb is docked is bright. The ends have neither a docking dot nor a name, unless a
  * stop is given at `min` or at `max`. Between two neighboring docking points, the values are spaced evenly, or evenly in their logarithm when
  * `scale` is `log`. When the thumb comes onto a docking dot, the thumb and the dot are merged into one. The box is as wide as the widest value
  * that the slider can show, so that nothing moves while the thumb runs.
@@ -485,7 +518,7 @@ export class TychoSliderElement extends Base {
     return this._stops;
   }
   set stops(v: readonly SliderStop[]) {
-    this.change(() => (this._stops = v.map((s) => ({ value: s.value, label: s.label }))));
+    this.change(() => (this._stops = v.map((s) => ({ value: s.value, label: s.label, at: s.at }))));
   }
 
   /** The label, written at the left of the track. */
@@ -637,10 +670,11 @@ export class TychoSliderElement extends Base {
     const hi = this._max > lo ? this._max : lo + 1;
     const named = (s: SliderStop) => s.label ?? this.text(s.value);
     const inside = this._stops.filter((s) => s.value > lo && s.value < hi).sort((a, b) => a.value - b.value);
-    this.kept = inside.filter((s, i) => i === 0 || s.value > inside[i - 1]!.value).map((s) => ({ value: s.value, label: named(s) }));
+    const kept = inside.filter((s, i) => i === 0 || s.value > inside[i - 1]!.value);
+    this.kept = kept.map((s) => ({ value: s.value, label: named(s) }));
     const atEnd = (v: number) => this._stops.find((s) => s.value === v);
     this.ends = [atEnd(lo), atEnd(this._max)].map((s) => (s === undefined ? null : named(s))) as [string | null, string | null];
-    this.tr = track([lo, ...this.kept.map((s) => s.value), hi], this._scale === 'log');
+    this.tr = track([lo, ...this.kept.map((s) => s.value), hi], this._scale === 'log', [0, ...kept.map((s) => s.at), 1]);
     this._value = this.taken(this._value);
     this.q = this.tr.pos(this._value);
     const range = this.range;
@@ -687,7 +721,7 @@ export class TychoSliderElement extends Base {
       if (this.nameAt(j) === null) return [];
       const e = document.createElement('span');
       e.className = 'dk at';
-      e.style.setProperty('--x', String(j / this.tr.end));
+      e.style.setProperty('--x', String(this.tr.x(j)));
       e.append(document.createElement('b'));
       this.rail.insertBefore(e, this.thumb);
       return [{ j, el: e, d: NaN, to: NaN, from: 0, t0: 0, key: '' }];
@@ -759,7 +793,7 @@ export class TychoSliderElement extends Base {
       const s = this.names[j];
       if (s === null || s === undefined || s.textContent === '') continue;
       const sw = s.offsetWidth;
-      const c = this.r + (this.w - 2 * this.r) * (j / this.tr.end);
+      const c = this.r + (this.w - 2 * this.r) * this.tr.x(j);
       const left = Math.max(0, Math.min(this.w - sw, c - sw / 2));
       let row = 0;
       while ((rows[row] ?? []).some(([a, b]) => left < b + LABEL_GAP_PX && left + sw > a - LABEL_GAP_PX)) row++;
@@ -794,7 +828,7 @@ export class TychoSliderElement extends Base {
 
   private render(animate: boolean): void {
     const q = this.q;
-    const p = (this.tr.end > 0 ? q / this.tr.end : 0).toFixed(5);
+    const p = this.tr.x(q).toFixed(5);
     this.fill.style.setProperty('--p', p);
     this.thumb.style.setProperty('--x', p);
     const map = this._colormap;
@@ -812,7 +846,7 @@ export class TychoSliderElement extends Base {
     };
     told(this.thumb, this.box, this.editing[1]!, this._value, q);
     if (this.range) {
-      const p0 = (this.tr.end > 0 ? this.ql / this.tr.end : 0).toFixed(5);
+      const p0 = this.tr.x(this.ql).toFixed(5);
       this.fill.style.setProperty('--p0', p0);
       this.lowThumb.style.setProperty('--x', p0);
       told(this.lowThumb, this.lowBox, this.editing[0]!, this._low, this.ql);
@@ -829,11 +863,11 @@ export class TychoSliderElement extends Base {
   private aim(animate: boolean): void {
     const span = this.w - 2 * this.r;
     const R = this.r * 2.8;
-    const tx = (span * this.q) / this.tr.end;
+    const tx = span * this.tr.x(this.q);
     const at = Number.isInteger(this.q) ? this.q : -1;
     const still = this.reduced?.matches === true;
     for (const o of this.docks) {
-      let to = Math.max(-R, Math.min(R, tx - (span * o.j) / this.tr.end));
+      let to = Math.max(-R, Math.min(R, tx - span * this.tr.x(o.j)));
       if (still) to = o.j === at ? 0 : to < 0 ? -R : R;
       if (to === o.to) continue;
       o.to = to;
@@ -931,16 +965,17 @@ export class TychoSliderElement extends Base {
 
   private qAt(clientX: number): number {
     const b = this.rail.getBoundingClientRect();
-    return Math.max(0, Math.min(this.tr.end, ((clientX - b.left - this.r) / (b.width - 2 * this.r)) * this.tr.end));
+    return this.tr.q((clientX - b.left - this.r) / (b.width - 2 * this.r));
   }
 
   private fromX(clientX: number, first: boolean): void {
     const b = this.rail.getBoundingClientRect();
     const span = b.width - 2 * this.r;
-    const end = this.tr.end;
-    let to = Math.max(0, Math.min(end, ((clientX - b.left - this.r) / span) * end));
-    const j = Math.round(to);
-    if (Math.abs(to - j) * (span / end) <= this._snap) to = j;
+    const x = Math.max(0, Math.min(1, (clientX - b.left - this.r) / span));
+    let to = this.tr.q(x);
+    const gap = (j: number) => Math.abs(this.tr.x(j) - x) * span;
+    const near = gap(Math.floor(to)) < gap(Math.ceil(to)) ? Math.floor(to) : Math.ceil(to);
+    if (gap(near) <= this._snap) to = near;
     this.move(to, first || Number.isInteger(this.q) !== Number.isInteger(to), ['input']);
   }
 
@@ -965,11 +1000,10 @@ export class TychoSliderElement extends Base {
       const p = this.tr.pos(this.fit(value + sign * this._step * (shift ? 10 : 1)));
       return crossed > 0 && crossed < end && (sign > 0 ? p > crossed : p < crossed) ? crossed : p;
     }
-    const to = Math.max(0, Math.min(end, q + (sign * end) / (shift ? 10 : 100)));
-    const px = (this.w - 2 * this.r) / end;
-    if (crossed < 0 || crossed > end) return to;
-    const reached = sign > 0 ? crossed <= to || (crossed - to) * px <= this._snap : crossed >= to || (to - crossed) * px <= this._snap;
-    return reached ? crossed : to;
+    const x = Math.max(0, Math.min(1, this.tr.x(q) + sign / (shift ? 10 : 100)));
+    if (crossed < 0 || crossed > end) return this.tr.q(x);
+    const left = sign * (this.tr.x(crossed) - x) * (this.w - 2 * this.r);
+    return left <= this._snap ? crossed : this.tr.q(x);
   }
 
   private commitTyped(side: 0 | 1): void {

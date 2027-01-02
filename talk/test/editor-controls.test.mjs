@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { click, contrast, editorPage, frames, GROUND, panes, places, press, render, showPane, state, type, undo } from './helpers/editor.mjs';
+import { click, contrast, editorPage, frames, GROUND, panes, places, press, render, showPane, state, type, undo, VALUE } from './helpers/editor.mjs';
 
 const PANEL = '#beeson-edit-panel-format';
 const DECK = 'test/pages/editor-locks.html';
 const LONG = 'A value that is much longer than the column is wide, on one line';
 const PANES = [
   [null, ['Transition']],
-  ['.reveal .theorem', ['Paragraph Style', 'Kind', 'Step of the color']],
+  ['.reveal .theorem', ['Kind', 'Step of the color']],
   ['.reveal pre', ['Language', 'Paragraph Style', 'Step of the color']],
   ['.reveal .shape.loose', ['Shape', 'Paragraph Style', 'Step of the color']],
   ['.reveal .figure-box.pdf', []],
@@ -59,7 +59,7 @@ async function pick(page, name, label) {
 async function compareRows(page, about, names) {
   const found = await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-drop [aria-haspopup]')].map((b) => b.getAttribute('aria-label'))`);
   assert.deepEqual(found, names, `the dropdowns for ${about}`);
-  const before = await places(page, '.ed-drop .value');
+  const before = await places(page, VALUE);
   assert.ok(before.length > 20, `only ${before.length} parts are compared for ${about}`);
   for (const text of ['', 'None', LONG]) {
     await page.evaluate(`(() => {
@@ -67,7 +67,7 @@ async function compareRows(page, about, names) {
       for (const el of document.querySelectorAll('${PANEL} .ed-num input')) el.value = ${JSON.stringify(text && '-1234.56')};
       for (const el of document.querySelectorAll('${PANEL} .ed-check input')) el.checked = ${text === 'None'};
     })()`);
-    assert.deepEqual(await places(page, '.ed-drop .value'), before, `a part is moved by "${text}" for ${about}`);
+    assert.deepEqual(await places(page, VALUE), before, `a part is moved by "${text}" for ${about}`);
     const out = await page.evaluate(`[...document.querySelectorAll('${PANEL} :is(.ed-line, .ed-btn, .ed-seg button)')].filter((el) => {
       const right = (e) => e.getBoundingClientRect().right;
       return el.scrollWidth > el.clientWidth || el.getClientRects().length > 1 || right(el) > right(el.closest('.ed-sec, .ed-arrange')) - 8;
@@ -112,16 +112,16 @@ test('the pressed part of a segmented control is told apart from the others in b
 test('each choice of a dropdown is displayed in its row, and the other parts stay in place', async (t) => {
   const page = await open(t);
   for (const [selector, name, labels] of [
-    [null, 'Transition', ['None', 'Magic Move', 'Push', 'Fade']],
+    [null, 'Transition', ['None', 'Magic Move', 'Push ←', 'Push ↑', 'Fade']],
     ['.reveal .theorem', 'Kind', ['Lemma', 'Proposition', 'Theorem']],
     ['.reveal pre', 'Language', ['Automatic', 'Plain Text', 'Python']],
     ['.reveal .shape.loose', 'Shape', ['Ellipse', 'Double Block Arrow', 'Rounded Rectangle']],
   ]) {
     if (selector) await select(page, selector);
-    const before = await places(page, '.ed-drop .value');
+    const before = await places(page, VALUE);
     for (const label of labels) {
       await pick(page, name, label);
-      assert.deepEqual(await places(page, '.ed-drop .value'), before, `a part is moved by ${label}`);
+      assert.deepEqual(await places(page, VALUE), before, `a part is moved by ${label}`);
     }
   }
   assert.deepEqual(page.errors, []);
@@ -174,14 +174,14 @@ for (const [name, size] of [['a desktop', { width: 1440, height: 900 }], ['a pho
   const page = await open(t, size);
   const sentence = 'The kind conjecture is not defined in the preamble.';
   await select(page, '.reveal .theorem');
-  const before = await places(page, '.ed-drop .value, .ed-warn');
+  const before = await places(page, `${VALUE}, .ed-warn`);
   assert.equal(await warning(page), null);
   const kind = (to) => page.evaluate(`window.BeesonEditor.exec('theorem.kind', { el: document.querySelector('.reveal .theorem'), value: '${to}' }).then(() => true)`);
   await kind('conjecture');
   await frames(page);
   assert.equal(await value(page, 'Kind'), 'conjecture');
   assert.equal(await warning(page), sentence);
-  assert.deepEqual(await places(page, '.ed-drop .value, .ed-warn'), before, 'a part is moved by the icon');
+  assert.deepEqual(await places(page, `${VALUE}, .ed-warn`), before, 'a part is moved by the icon');
   const shown = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu')].map((m) => m.textContent)`);
   await click(page, `${PANEL} .ed-warn`);
   assert.deepEqual(await shown(), [sentence]);
@@ -194,8 +194,8 @@ for (const [name, size] of [['a desktop', { width: 1440, height: 900 }], ['a pho
   await kind('theorem');
   await frames(page);
   assert.equal(await warning(page), null);
-  assert.deepEqual(await places(page, '.ed-drop .value, .ed-warn'), before);
-  const low = await page.evaluate(`Math.min(...[...document.querySelectorAll('${PANEL} .ed-line')].map((el) => el.getBoundingClientRect().height))`);
+  assert.deepEqual(await places(page, `${VALUE}, .ed-warn`), before);
+  const low = await page.evaluate(`Math.min(...[...document.querySelectorAll('${PANEL} .ed-line')].filter((el) => el.checkVisibility()).map((el) => el.getBoundingClientRect().height))`);
   assert.ok(low >= (size.mobile ? 44 : 34), `a row is ${low} px high`);
   assert.deepEqual(page.errors, []);
 });
@@ -332,6 +332,31 @@ for (const [name, size] of [['a desktop', WIDE], ['a phone', PHONE]]) test(`a fi
   assert.equal(await render(page), page.source);
   assert.deepEqual(await shown(page), [['Width', ''], ['X', ''], ['Height', ''], ['Y', '']]);
   assert.deepEqual(await places(page), before, 'a part is moved by the undo');
+  assert.deepEqual(page.errors, []);
+});
+
+test('the arrow keys do not change a number field that is empty', async (t) => {
+  const page = await open(t, WIDE);
+  await select(page, `.reveal ${SHAPES[0]}`);
+  await showPane(page, 'arrange');
+  for (const [i, selector] of SHAPES.entries()) if (i) await add(page, `.reveal ${selector}`, i + 1);
+  const before = await places(page);
+  for (const label of ['width', 'x', 'height', 'y']) {
+    await click(page, `#beeson-edit-num-${label}`);
+    for (const keys of ['ArrowUp', 'ArrowDown', 'Shift+ArrowUp']) {
+      await press(page, keys);
+      await frames(page);
+      assert.equal(await page.evaluate('document.activeElement.value'), '', `${keys} in ${label}`);
+    }
+  }
+  assert.equal(await render(page), page.source);
+  assert.equal((await state(page, 'edit.undo')).enabled, false);
+  assert.deepEqual(await places(page), before);
+  await page.evaluate('document.activeElement.select()');
+  await type(page, '300');
+  await press(page, 'ArrowUp');
+  await frames(page);
+  assert.equal(await page.evaluate('document.activeElement.value'), '301', 'a typed number is not changed by the arrow keys');
   assert.deepEqual(page.errors, []);
 });
 

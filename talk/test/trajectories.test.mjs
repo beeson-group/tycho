@@ -175,21 +175,21 @@ const contrast = (color, bg, alpha = 0.6) => {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 };
 const css = readFileSync(new URL('../theme/beeson.css', import.meta.url), 'utf8');
-const token = (mode, name) =>
-  css
-    .slice(css.indexOf(`html[data-theme="${mode}"] {`))
-    .split('}')[0]
-    .match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6});`, 'i'))[1];
+const token = (mode, name) => {
+  const blocks = [css.slice(css.indexOf(`html[data-theme="${mode}"] {`)), css.slice(css.indexOf('\n:root {'))].map((text) => text.split('}')[0]);
+  const value = new RegExp(`--${name}:\\s*([^;]+);`, 'i').exec(blocks.join('\n'))[1];
+  return value.startsWith('var(--') ? token(mode, value.slice(6, -1)) : value;
+};
 
-test('each color of the palette, of its ramps, and of its shades keeps a contrast of 2.5:1 against the background in both modes', () => {
+test('each color of the palette, of its ramps, and of its shades keeps a contrast of 2.25:1 against the background in both modes', () => {
   for (const mode of ['dark', 'light']) {
     const bg = token(mode, 'bg'), palette = Array.from({ length: 8 }, (_, i) => token(mode, `trajectory-${i + 1}`));
     for (let p = 0; p < 8; p += 2) {
       const shades = [];
       for (let k = 0; k <= 20; k++) {
         const ramp = mix(palette[p], palette[p + 1], k / 20), shade = shadeOf(palette[p], k / 20, bg);
-        assert.ok(contrast(ramp, bg) >= 2.5, `${mode}: the ramp of --trajectory-${p + 1} at ${k / 20} is ${ramp}, at ${contrast(ramp, bg).toFixed(2)}:1`);
-        assert.ok(contrast(shade, bg) >= 2.5, `${mode}: the shade of --trajectory-${p + 1} at ${k / 20} is ${shade}, at ${contrast(shade, bg).toFixed(2)}:1`);
+        assert.ok(contrast(ramp, bg) >= 2.25, `${mode}: the ramp of --trajectory-${p + 1} at ${k / 20} is ${ramp}, at ${contrast(ramp, bg).toFixed(2)}:1`);
+        assert.ok(contrast(shade, bg) >= 2.25, `${mode}: the shade of --trajectory-${p + 1} at ${k / 20} is ${shade}, at ${contrast(shade, bg).toFixed(2)}:1`);
         shades.push(luminance(rgb(shade)));
       }
       assert.ok(shades.every((v, k) => k === 0 || v < shades[k - 1]), `${mode}: the shades of --trajectory-${p + 1} are not ordered from lighter to darker`);

@@ -34,6 +34,8 @@ import { checks as windowChecks } from './window.ts';
 
 const NEEDS_A_GPU = 'a talk below the home page keeps no graphics of the scenes on its other slides';
 const runnerWithoutGpu = !!process.env.CI && process.platform === 'darwin' && process.arch === 'x64';
+const ANSWER_MS = 1000;
+
 const listensOn = (host: string, port: number) =>
   new Promise<boolean>((done) => {
     const socket = connect({ host, port });
@@ -239,7 +241,11 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       cached.open(edited);
       await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(edited), 'the talk in front');
       await editorOf(window);
-      await inPage(window, `window.addEventListener('beforeunload', (window.unsaved = (event) => event.preventDefault()))`);
+      const answerLate = `(event) => {
+        for (const end = performance.now() + ${ANSWER_MS}; performance.now() < end; );
+        event.preventDefault();
+      }`;
+      await inPage(window, `window.addEventListener('beforeunload', (window.unsaved = ${answerLate}))`);
       let refused = 0;
       const refuse = () => void refused++;
       const loaded: string[] = [];
@@ -250,7 +256,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       cached.open(second);
       await until(() => refused === 1, 'the first refusal');
       cached.open(third);
-      await until(() => refused >= 4, 'more refusals');
+      await until(() => refused >= 4 || loaded.length, 'more refusals');
       assert.deepEqual(loaded, []);
       await inPage(window, `window.removeEventListener('beforeunload', window.unsaved)`);
       await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(third), 'the talk that was opened last');

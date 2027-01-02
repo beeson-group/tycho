@@ -31,6 +31,7 @@ export const COLOR_CSS = `
 .beeson-edit-inspector .ed-colored .at { color: var(--ed-muted); font-size: 11px; white-space: nowrap; }
 .beeson-edit-inspector .ed-colored button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--ed-muted); display: flex; align-items: center; justify-content: center; cursor: default; }
 .beeson-edit-inspector .ed-colored button:hover { background: var(--ed-pressed); color: var(--ed-text); }
+@media (hover: none) { .beeson-edit-inspector .ed-colored li { min-height: 44px; } .beeson-edit-inspector .ed-colored button { width: 40px; height: 40px; } }
 `;
 
 const swatchOf = (app: App, tone: Tone): string => {

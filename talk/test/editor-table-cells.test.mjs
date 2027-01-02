@@ -369,9 +369,9 @@ describe('popovers and cell frames', () => {
     });
   }
 
-  const TEXT_PANE = ['text.style.body', 'text.bold', 'text.italic', 'text.underline', 'text.code', 'text.tone.accent', 'text.link', 'text.clear'];
-  const dimmed = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} button:disabled')].map((b) => [b.dataset.command || b.textContent, b.title])`);
-  const UNUSED = /^text\.(indent|outdent|removeLink|list\.start)$|^(Remove Link|Increase Indent Level|Decrease Indent Level)$/;
+  const TEXT_PANE = ['text.style.body', 'text.bold', 'text.italic', 'text.underline', 'text.code', 'text.tone.accent', 'text.link'];
+  const dimmed = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} button:disabled')].filter((b) => b.checkVisibility({ visibilityProperty: true })).map((b) => [b.dataset.command || b.textContent, b.title])`);
+  const UNUSED = /^text\.(indent|outdent)$/;
 
   for (const platform of ['other']) {
     test(`the Text pane applies its formats to a list selected as a block, and a control dimmed for a block says why (${platform})`, async (t) => {

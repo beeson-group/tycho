@@ -1,7 +1,7 @@
 import type { ManifoldArc, ManifoldBranch } from '../cr3bp.js';
 import type { TychoObject } from '../objects.js';
 import type { Layer, Overlay, TrajectorySet } from '../scene.js';
-import { COLORS } from './colors.js';
+import { cssColor } from './colors.js';
 import { fixedChars, formatFixed, type FixedFormat } from './fixed.js';
 import { icon } from './icons.js';
 import { plainLabel, writeLabel } from './math.js';
@@ -284,8 +284,8 @@ select:disabled { opacity: 0.55; }
 .chip:disabled { opacity: 0.4; cursor: default; }
 @media (hover: hover) { .chip:hover:enabled { background: var(--raised); } }
 .sw { flex: none; width: 10px; height: 10px; border: 2px solid var(--c); border-radius: 50%; background: var(--c); }
-.stable { --c: ${COLORS.stable}; }
-.unstable { --c: ${COLORS.unstable}; }
+.stable { --c: ${cssColor('stable')}; }
+.unstable { --c: ${cssColor('unstable')}; }
 .w { display: inline-flex; align-items: center; font-family: ${MATH_FONT}; font-size: 15px; font-style: italic; }
 .ix { display: inline-grid; grid-template-rows: 1fr 1fr; width: 0.7em; margin-left: 1px; font-family: inherit; font-size: 10px; line-height: 1; text-align: left; }
 .ix span:last-child { font-style: normal; }

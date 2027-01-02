@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { applyOn, sessionPage } from './helpers/apply.mjs';
-import { byteExact, center, click, clickText, drag, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, LIVE_THUMBS, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 let browser;
 let server;
@@ -45,6 +45,7 @@ const WATCH = `(() => {
 async function load(t, platform, { deck = 'test-deck.html', n = 0, mode = 'light', width = 1600, height = 1000 } = {}) {
   const page = await browser.newPage({ width, height });
   t.after(() => page.close().catch(() => {}));
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: LIVE_THUMBS });
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode }] });
   const url = `${server.origin}/${deck}?edit&still&theme=${mode}&edit-platform=${platform}`;
   await page.goto(url);
@@ -142,7 +143,7 @@ const DRAWN_BEFORE_BLANK = `(() => {
 test('at the load of the deck on a late slide, the blank thumbnails in view are drawn before any thumbnail out of view and before any second drawing', async (t) => {
   const page = await browser.newPage({ width: 1600, height: 1000 });
   t.after(() => page.close().catch(() => {}));
-  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: LATE_OBSERVERS });
+  for (const source of [LIVE_THUMBS, LATE_OBSERVERS]) await page.send('Page.addScriptToEvaluateOnNewDocument', { source });
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: DRAWN_BEFORE_BLANK });
   await page.goto(`${server.origin}/test-deck.html?edit&still&theme=light&edit-platform=other#/14`);
   const count = `document.querySelectorAll('.beeson-edit-nav .row .pic').length`;

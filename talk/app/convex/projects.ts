@@ -197,6 +197,17 @@ export const restoreProject = mutation({
   },
 });
 
+export const expireProject = mutation({
+  args: { tokenHash: v.string(), projectId: v.id('projects') },
+  handler: async (ctx, args) => {
+    const user = await requireActiveUser(ctx.db, args.tokenHash);
+    const project = await ctx.db.get(args.projectId);
+    if (!project || project.ownerId !== user._id || !restorable(project, Date.now())) throw new Error('project not found');
+    await ctx.db.patch(args.projectId, { deletedAt: 0 });
+    return { ok: true };
+  },
+});
+
 export const listExpiredProjects = query({
   args: { secret: v.string() },
   handler: async (ctx, args) => {

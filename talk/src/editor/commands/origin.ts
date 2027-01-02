@@ -1,6 +1,7 @@
 import type { App } from '../app.ts';
 import { deckMacros } from '../math.ts';
 import { carryFiles, figureFiles, figuresIn, leaveFigures, listed, refsIn } from '../media/carry.ts';
+import { STORAGE_FULL } from '../../session/refused.ts';
 import { clean, LEFT_OUT } from './clean.ts';
 import { nameMacros } from './macros.ts';
 import { applyTextEdits, classesOf, tokenize } from '../tokens.ts';
@@ -203,7 +204,7 @@ export function originOf(text: string): Origin | null {
   }
 }
 
-export type Arrival = { origin: Origin; texts: string[]; notes: string[] };
+export type Arrival = { origin: Origin; texts: string[]; notes: string[]; full?: boolean };
 export type Step = (app: App, arrival: Arrival) => void | Promise<void>;
 
 const released = (version: string): string => (version.includes('-') ? version : `${version}-zz`);
@@ -244,11 +245,12 @@ export async function arrive<T>(app: App, text: string, texts: string[], insert:
     await leaveFigures(app, arrival);
     carryPlots(app, arrival);
   }
+  if (!arrival.texts.length) throw new Error(STORAGE_FULL);
   const out = await insert(arrival.texts.map(shortText));
   if (away) for (const step of AFTER) await step(app, arrival);
-  if (arrival.notes.length)
+  if (arrival.full || arrival.notes.length)
     void app.history.settle().then(() => {
-      app.note = { text: arrival.notes.join(' '), warn: true };
+      app.note = { text: arrival.full ? STORAGE_FULL : arrival.notes.join(' '), warn: true };
       app.report();
     });
   return out;

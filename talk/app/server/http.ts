@@ -992,13 +992,16 @@ export async function startAppServer(
         });
         let dir: string | null = null;
         try {
-          const logos = await withFileLock(`logos of ${auth.user.id}`, async () => logoFiles.forNewTalk((await store.whoami(auth.tokenHash)) ?? auth.user));
+          const { logos, ofLab } = await withFileLock(`logos of ${auth.user.id}`, async () => {
+            const me = (await store.whoami(auth.tokenHash)) ?? auth.user;
+            return { logos: logoFiles.forNewTalk(me), ofLab: isOfLab(me) };
+          });
           await storage.take(project.id, own ? await projectSizeBytes(own) : NEW_TALK_BYTES);
           dir = pool.projectDir(project.id);
           if (own) {
             const deck = Buffer.from(withPaper(withTitle(readChecked(join(own, 'index.html'), await storage.deckCheck(project.id)).toString('utf8'), title), paper!), 'utf8');
             await duplicateProjectFolder(own, dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, deck });
-          } else initProjectFolder(dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, template, poster, repoRoot: config.repoRoot, logos });
+          } else initProjectFolder(dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, template, poster, repoRoot: config.repoRoot, logos, ofLab });
         } catch (e) {
           log(`could not create the folder of ${project.id}: ${(e as Error).message}`);
           await rollbackCreation(project.id, dir && (e as NodeJS.ErrnoException).code !== 'EEXIST' ? dir : null);
@@ -1027,6 +1030,13 @@ export async function startAppServer(
       if (sub === 'restore' && method === 'POST') {
         await store.restoreProject(auth.tokenHash, projectId);
         pool.readmit(projectId);
+        writeJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (sub === 'purge' && method === 'POST') {
+        await store.expireProject(auth.tokenHash, projectId);
+        await purgeDeleted();
         writeJson(res, 200, { ok: true });
         return;
       }

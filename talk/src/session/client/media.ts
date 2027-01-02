@@ -3,6 +3,7 @@ import type { SrcEl } from '../../editor/source.ts';
 import { type Attr, LOGO_ATTRS, tokenize } from '../../editor/tokens.ts';
 import { bustLogos, bustMedia, renewal } from '../../media-bust.ts';
 import { diff } from '../patch.ts';
+import { type Former, formerOf, STORAGE_FULL, without } from '../refused.ts';
 import type { Client } from './client.ts';
 import { Failure } from './transport.ts';
 
@@ -75,6 +76,8 @@ export function install(client: Client): void {
   let moved = false;
   const stuck = new WeakSet<Element>();
   const given = new Map<MediaFile, string>();
+  let first = new Map<MediaFile, Former>();
+  const sent = new Set<MediaFile>();
   const former = new Map<string, MediaFile>();
   const named = new WeakMap<Element, { file: MediaFile; from: string }>();
   const pdfOf = (el: Element, live: string | null): string | null => {
@@ -152,8 +155,17 @@ export function install(client: Client): void {
     });
   }
 
+  const takenOut = (f: MediaFile) => (text: string): string => {
+    const base = client.base?.text ?? text;
+    const out = without(base, text, f.path, first.get(f) ?? formerOf(base, text, f.path), (path) => [...sent].some((s) => s.path === path));
+    if (unsaved(out).includes(f)) given.set(f, STORAGE_FULL);
+    else if (out !== text) client.app.fail(new Error(STORAGE_FULL));
+    return out;
+  };
+
   async function upload(files: MediaFile[]): Promise<void> {
     st.busy = true;
+    let full: MediaFile | null = null;
     let renamed = false;
     let f: MediaFile | null = null;
     try {
@@ -177,6 +189,10 @@ export function install(client: Client): void {
           clearTimeout(timer);
         }
         const error = typeof answer?.error === 'string' ? answer.error : `the upload was refused with status ${response.status}`;
+        if (error === STORAGE_FULL) {
+          full = f;
+          break;
+        }
         if (FINAL.has(response.status)) {
           given.set(f, error);
           continue;
@@ -202,13 +218,14 @@ export function install(client: Client): void {
       st.busy = false;
     }
     if (st.failed) client.refresh();
-    client.rewrite(renamed ? rename : undefined);
+    const write = renamed ? rename : undefined;
+    client.rewrite(full ? (text) => takenOut(full!)(write?.(text) ?? text) : write);
   }
 
   const lose = (named: MediaFile[]): void => {
     const lost = named.find((f) => given.has(f));
     const folder = lost ? lost.path.slice(0, lost.path.lastIndexOf('/') + 1) : '';
-    const line = lost ? `${lost.path} is not in the talk folder, since ${given.get(lost)}. Delete it from the deck, or ${client.host ? `add the file to ${folder} by hand and reload the page` : `ask the host to add the file to ${folder}, then reload the page`}.` : null;
+    const line = lost ? given.get(lost) === STORAGE_FULL ? STORAGE_FULL : `${lost.path} is not in the talk folder, since ${given.get(lost)}. Delete it from the deck, or ${client.host ? `add the file to ${folder} by hand and reload the page` : `ask the host to add the file to ${folder}, then reload the page`}.` : null;
     if (line === st.lost) return;
     st.lost = line;
     client.refresh();
@@ -226,6 +243,9 @@ export function install(client: Client): void {
     const named = unsaved(text);
     lose(named);
     const files = named.filter((f) => !given.has(f));
+    const base = client.base?.text ?? text;
+    first = new Map(files.map((f) => [f, first.get(f) ?? formerOf(base, text, f.path)]));
+    for (const f of files) sent.add(f);
     if (files.length) {
       if (!st.busy && !st.failed) void upload(files);
       return false;

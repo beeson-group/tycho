@@ -101,13 +101,12 @@ ${slides}
 `;
 }
 
-export function blankDeckHtml(title: string): string {
+export function blankDeckHtml(title: string, ofLab = false): string {
   const safe = escapeHtml(title.trim() || 'Your Title');
   return deckHtml(title, 'dark', '<body>', `<section class="title">
   <div class="backdrop" data-trajectories="brand/transfer.js" data-duration="20" data-cx="-0.84" data-cy="0" data-half="1.128"></div>
   <div class="title-text">
-    <h1>${safe}</h1>
-    <p class="sub">Beeson Group</p>
+    <h1>${safe}</h1>${ofLab ? '\n    <p class="sub">Beeson Group</p>' : ''}
   </div>
 </section>
 <section>
@@ -141,7 +140,7 @@ export const withTitle = (html: string, title: string): string => html.replace(/
 
 export function initProjectFolder(
   targetDir: string,
-  options: { title: string; kind: ProjectKind; themeVersion: string; template?: 'blank' | 'demo'; poster?: NewPoster; repoRoot: string; logos?: NewLogos },
+  options: { title: string; kind: ProjectKind; themeVersion: string; template?: 'blank' | 'demo'; poster?: NewPoster; repoRoot: string; logos?: NewLogos; ofLab?: boolean },
 ): void {
   mkdirSync(targetDir);
   makeFolders(targetDir);
@@ -162,7 +161,7 @@ export function initProjectFolder(
       const slide = posterSlide(options.poster, logo === 'none' ? null : logo === undefined || logo === 'default' ? undefined : newLogoFile('lockup', logo.ext));
       writeFileSync(join(targetDir, 'index.html'), deckHtml(options.title, 'light', bodyTag(paper), slide.html), 'utf8');
       placeFigures(options.repoRoot, targetDir, slide);
-    } else writeFileSync(join(targetDir, 'index.html'), blankDeckHtml(options.title), 'utf8');
+    } else writeFileSync(join(targetDir, 'index.html'), blankDeckHtml(options.title, options.ofLab), 'utf8');
     writeFileSync(join(targetDir, 'preamble.tex'), '', 'utf8');
     writeFileSync(join(targetDir, 'references.bib'), '', 'utf8');
     writeFileSync(join(targetDir, 'tex.js'), 'window.beesonTex = { macros: {}, references: {} };\n', 'utf8');

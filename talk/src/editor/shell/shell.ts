@@ -158,7 +158,7 @@ export function install(app: App): void {
     show(false);
     return { el: b, show };
   };
-  const treeButton = dockButton('left', 'Files', () => setTree(!treeShown()));
+  const treeButton = dockButton('left', 'File Tree', () => setTree(!treeShown()));
   const syncTabs = () => {
     for (const [id, command] of [['format', 'shell.format'], ['steps', 'view.steps']] as const) {
       const { name, button } = views[id];
@@ -255,7 +255,7 @@ export function install(app: App): void {
     return edge;
   };
   const edges = [
-    resizer('left', LEFT, 'Files', tree, treeShown, setTree),
+    resizer('left', LEFT, 'File Tree', tree, treeShown, setTree),
     resizer('right', RIGHT, 'Inspector', inspector, () => !!tab, (on) => (on ? reopen() : collapse())),
   ];
 

@@ -39,7 +39,7 @@ Name things after the Term column, and do not use a word of the Avoid column. A 
 | Backdrop | Orbits displayed behind the words of a slide or in its figure box. | `drawing`, `data-scene` |
 | Figure box | The box of a content slide in which one figure is placed. | `zone` |
 | Plate | The figure box over a whole figure slide, behind its heading and caption. | |
-| File Tree | The column with the files of a talk, shown in place of the Navigator. | `Files dialog`, `file browser`, `explorer` |
+| File Tree | The column at the left of the editor with the files of a talk. | `Files dialog`, `file browser`, `explorer` |
 | Text element | An element edited in place, such as a heading, paragraph, list item, or cell. | `block` |
 | Text box | A paragraph placed freely on a slide, as in PowerPoint and Keynote. | |
 | Formula | A math display or inline formula of a slide, typeset by MathJax. | `equation` |
@@ -68,7 +68,7 @@ Name things after the Term column, and do not use a word of the Avoid column. A 
 | Late step | An element shown a few seconds after the click of its step. | `delayed step` |
 | Speaker notes | The notes of a slide in its `aside.notes`, never shown on the slide. | `presenter notes` |
 | Slide Sorter | The editor's grid of slide thumbnails, grouped by section. | `Chapters Table` |
-| Navigator | The column at the left of the editor with the slide thumbnails. | `slide list` |
+| Navigator | The row of slide thumbnails below the slide. | `slide list` |
 | Version | A state of the deck kept by the edit command during a session. | `revision`, `snapshot`, `checkpoint` |
 
 ## Changes to tycho.talk

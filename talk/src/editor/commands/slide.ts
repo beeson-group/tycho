@@ -413,8 +413,8 @@ export function install(app: App): void {
     },
     {
       id: 'slide.moveUp',
-      label: 'Move Slide Up',
-      keys: { mac: ['Alt+ArrowUp'], other: ['Alt+ArrowUp'] },
+      label: 'Move Slide Left',
+      keys: { mac: ['Alt+ArrowLeft', 'Alt+ArrowUp'], other: ['Alt+ArrowLeft', 'Alt+ArrowUp'] },
       in: ['navigator'],
       menu: slideMenu(50, 'move'),
       context: ['slide'],
@@ -428,8 +428,8 @@ export function install(app: App): void {
     },
     {
       id: 'slide.moveDown',
-      label: 'Move Slide Down',
-      keys: { mac: ['Alt+ArrowDown'], other: ['Alt+ArrowDown'] },
+      label: 'Move Slide Right',
+      keys: { mac: ['Alt+ArrowRight', 'Alt+ArrowDown'], other: ['Alt+ArrowRight', 'Alt+ArrowDown'] },
       in: ['navigator'],
       menu: slideMenu(51, 'move'),
       context: ['slide'],

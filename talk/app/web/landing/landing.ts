@@ -138,7 +138,7 @@ async function dress(body: Body) {
   wake(true);
 }
 const ask = async (body: Body) => {
-  if (gpu && maps[body] === 'none') await dress(body).catch(() => {});
+  if (gpu && maps[body] === 'none') await dress(body).catch(() => (maps[body] = 'none'));
 };
 moon.onload = async () => {
   gpu?.moon(await createImageBitmap(moon));
@@ -288,7 +288,7 @@ function paint() {
   style.opacity = String(level);
 }
 
-const chores: (() => Promise<unknown>)[] = [files, mathjax, async () => frame.src || openDeck(), () => ask('earth')];
+const chores: (() => Promise<unknown>)[] = [files, mathjax, async () => frame.src || openDeck()];
 let working = false,
   resting: ReturnType<typeof setTimeout> | undefined;
 async function chore() {
@@ -811,6 +811,11 @@ function go(to: number) {
   reached = Math.max(reached, to);
   arrived = performance.now();
   if (to) dim();
+  else
+    chores.push(
+      () => ask('moon'),
+      () => ask('earth'),
+    );
   drift.x = drift.y = 0;
   if (from === LAST) rouse(false);
   thumbnails.forEach((button, i) => button.setAttribute('aria-current', String(i === to)));

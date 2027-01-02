@@ -616,6 +616,29 @@ test(
   },
 );
 
+test('the maps of the Earth are asked for again on the first slide after one of them could not be loaded', { timeout: 60_000 }, async (t) => {
+  const running = await boot(t);
+  const page = await open(t);
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  const source = `{
+    const load = window.fetch;
+    window.offline = true;
+    window.refused = 0;
+    window.fetch = (url, ...rest) => (offline && /earth-(day|relief)/.test(url) ? Promise.reject(new TypeError('offline ' + ++refused)) : load(url, ...rest));
+  }`;
+  const choose = (n) => page.evaluate(`document.querySelectorAll('nav > button')[${n}].click()`);
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source });
+  await page.goto(`${running.url}/`);
+  const loaded = `performance.getEntriesByType('resource').some((r) => r.name.includes('earth-relief'))`;
+  await page.waitFor(`refused === 3 && 'MathJax' in window`, 30_000);
+  await page.evaluate('offline = false');
+  await page.evaluate(`new Promise((done) => setTimeout(done, 1500))`);
+  assert.equal(await page.evaluate(loaded), false);
+  await choose(1);
+  await choose(0);
+  await page.waitFor(loaded, 15_000);
+});
+
 test('the Earth of the diagram has no line through its center when the canvas is painted on the processor', { timeout: 60_000 }, async (t) => {
   const running = await boot(t);
   const page = await open(t, { scale: 1.25 });

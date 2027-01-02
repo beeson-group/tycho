@@ -759,6 +759,7 @@ startDesktop(system).then(
         continue;
       }
       if (name === FIGURE && process.env.TYCHO_TALK_ENGINE === 'false') continue;
+      if (name === last[0] && !app.isPackaged) continue;
       const at = performance.now();
       try {
         await Promise.race([run(desktop), sleep(LIMIT_MS).then(() => assert.fail(`no end after ${LIMIT_MS} ms`))]);
@@ -777,15 +778,17 @@ startDesktop(system).then(
       false,
     );
     const server = desktop.server();
-    const blocked = await makeTalk(desktop.home, 'Blocked At The End');
-    desktop.cached.open(blocked);
-    await until(() => inFront(desktop) === 'talk' && desktop.window.webContents.getURL().endsWith(blocked), 'the last talk in front');
-    await editorOf(desktop.window);
-    desktop.cached.home();
-    await block(desktop.window);
+    if (!app.isPackaged) {
+      const blocked = await makeTalk(desktop.home, 'Blocked At The End');
+      desktop.cached.open(blocked);
+      await until(() => inFront(desktop) === 'talk' && desktop.window.webContents.getURL().endsWith(blocked), 'the last talk in front');
+      await editorOf(desktop.window);
+      desktop.cached.home();
+      await block(desktop.window);
+    }
     app.on('quit', () => {
       const ended = server.pid === undefined;
-      console.log(ended ? 'ok   the app ends with a blocked talk, and the server ends with it' : 'FAIL the server is still running');
+      console.log(ended ? `ok   the app ends ${app.isPackaged ? 'during an export' : 'with a blocked talk'}, and the server ends with it` : 'FAIL the server is still running');
       app.exit(failed || !ended ? 1 : 0);
     });
     app.quit();

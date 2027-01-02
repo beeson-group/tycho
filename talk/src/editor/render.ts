@@ -609,6 +609,8 @@ export const detached = new WeakSet<Element>();
 
 export const leadsBack = new WeakMap<Element, { parent: Element; lead: string }>();
 
+const linked = (parts: string[]): string => parts.reduce((text, part) => text + part, '');
+
 type Kid = { child: Child; node: SrcNode };
 
 function kidsOf(s: SrcEl): Kid[] {
@@ -776,7 +778,7 @@ class Renderer {
     }
     let tail = within ? text.slice(within.tail.start, within.tail.end) : '';
     if (!units.length && !tail && parts.length) tail = this.eol + this.indent(s);
-    let out = parts.join('') + tail;
+    let out = linked(parts) + tail;
     for (const aside of notes) {
       const inner = serializeNewChildren(this.source, aside, this.math);
       if (!inner.trim()) continue;
@@ -835,7 +837,7 @@ function fastDeck(source: Source, pairing: Pairing, math: MathLookup, tags: Map<
     parts.push(source.text.slice(at, s.start), s.html);
     at = s.end;
   }
-  const text = parts.join('') + source.text.slice(at);
+  const text = linked(parts) + source.text.slice(at);
   const body = source.body;
   const edit = body && tags.get(document.body);
   const tag = edit ? renderTag(source.text, body.open!, body.attrs, edit) : null;

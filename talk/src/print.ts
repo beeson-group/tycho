@@ -1,4 +1,6 @@
-type Viewer = HTMLElement & {
+import { finishViewer, type Viewer as Scene } from './viewers.ts';
+
+type Viewer = Scene & {
   canvas: HTMLCanvasElement | null;
   renderer: object | null;
   pause(): void;
@@ -32,6 +34,7 @@ async function still(viewer: Viewer): Promise<HTMLImageElement | null> {
   while (!viewer.renderer && !failed()) await sleep(50);
   if (!viewer.canvas || !viewer.renderer) return null;
   viewer.pause();
+  finishViewer(viewer);
   viewer.draw();
   const image = new Image();
   image.src = viewer.canvas.toDataURL('image/png');

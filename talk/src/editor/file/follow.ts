@@ -155,7 +155,7 @@ export function install(app: App): void {
       await remember(target).catch(() => {});
       const theirs = changedSlides(mine.text, result.text);
       app.dirty = false;
-      app.drafts.drop();
+      await app.drafts.drop();
       reload(theirs, `Saved ${plural(mine.edits.length, 'edit')} to ${target.name} at ${clock()}, merged with the changes of the file${onSlides(theirs)}${also ? `. ${also}` : ''}`);
       return 'merged';
     } finally {

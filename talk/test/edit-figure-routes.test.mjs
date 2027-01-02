@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { startRelay } from '../scripts/relay.mjs';
-import { findTools } from '../scripts/figures.mjs';
+import { figureScript, findTools, parseFigure } from '../scripts/figures.mjs';
 import { guestKey, post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const tools = findTools();
@@ -120,6 +120,45 @@ test('a preview is compiled without a write, and a saved source is compiled into
   assert.equal(again.figures.outputs.orbit, state.outputs.orbit);
 });
 
+const bytes = (files) => Object.fromEntries(Object.entries(files).map(([rel, text]) => [rel, text === null ? null : Buffer.from(text).toString('base64')]));
+const SVG = (inside) => ({ hash: 'abc', width: 1, height: 1, scale: 1, parts: [], inputs: [], dark: `<svg>${inside}</svg>`, light: '<svg/>' });
+const TAG = '<div class="tikz" data-figure="plot">';
+
+test('a figure of another talk is asked for its files and is written only where no file is', async (t) => {
+  const s = await session(t, { files: { 'tikz/shared.tex': '% of this talk' } });
+  const transfer = (files, name = 'plot') => s.send('figures/transfer', { name, tag: TAG, files: bytes(files) });
+  const source = '\\input{tikz/arrows.tex}\\addplot table {data/plot.csv}; \\addplot table {../../secret.csv};';
+  const figure = { ...SVG(''), inputs: ['tikz/arrows.tex', 'data/plot.csv', 'theme/beeson.js', 'src/run.js', '../secret.tex'] };
+  assert.deepEqual((await transfer({})).json(), { needs: ['tikz/plot.tex', 'tikz/plot.js', 'figures/plot.tex', 'figures/plot.js'] });
+  const own = { 'tikz/plot.tex': source, 'tikz/plot.js': figureScript('plot', figure) };
+  assert.deepEqual((await transfer(own)).json(), { needs: ['data/plot.csv', 'tikz/arrows.tex', 'preamble.tex'] });
+  const all = { ...own, 'data/plot.csv': '0,1', 'tikz/arrows.tex': '% arrows', 'preamble.tex': null, 'src/run.js': 'run()', 'theme/beeson.js': 'run()', '../secret.tex': 'x' };
+  assert.deepEqual((await transfer(all)).json(), { name: 'plot' });
+  assert.deepEqual(readdirSync(join(s.talk, 'tikz')).sort(), ['arrows.tex', 'plot.js', 'plot.tex', 'shared.tex']);
+  assert.ok(!existsSync(join(s.talk, 'src')));
+  assert.deepEqual((await transfer({ 'tikz/none.tex': null, 'tikz/none.js': null, 'figures/none.tex': null, 'figures/none.js': null }, 'none')).json(), { name: null });
+  assert.deepEqual((await transfer({ 'tikz/orbit.tex': DRAWING, 'tikz/orbit.js': null, 'preamble.tex': null }, 'orbit')).json(), { name: 'orbit-2' }, 'the deck names orbit, which has no file');
+
+  const clash = await transfer({ 'tikz/plot.tex': DRAWING, 'tikz/plot.js': figureScript('plot', { ...SVG(''), inputs: ['tikz/shared.tex', 'tikz/new.tex'].reverse() }), 'tikz/shared.tex': '% of another talk', 'tikz/new.tex': '% new', 'preamble.tex': null });
+  assert.equal(clash.status, 409);
+  assert.match(clash.json().error, /reads tikz\/shared\.tex, which the target project has with other contents/);
+  assert.equal(s.read('tikz/shared.tex'), '% of this talk');
+  assert.ok(!existsSync(join(s.talk, 'tikz', 'new.tex')), 'the files of a refused figure are left');
+  for (const body of [{ name: '../x', tag: TAG, files: {} }, { name: 'x', files: {} }, { name: 'x', tag: TAG }]) assert.equal((await s.send('figures/transfer', body)).status, 400, JSON.stringify(body));
+});
+
+test('a figure of another talk whose drawing could run code is written without its drawing', async (t) => {
+  const s = await session(t);
+  const inside = ['<script>run()</script>', '<g onclick="run()"/>', '<image href="x"/onerror=run()>', '<a href="java\nscript:run()"/>', '<a href="&#106;avascript:run()"/>', '<a href="javascript&colon;run()"/>', '<foreignObject/>'];
+  for (const [i, text] of [...inside, '<a href="https://example.org/?a=1&amp;b=2"><path d="M0 0"/></a>'].entries()) {
+    const name = `plot${i}`;
+    const made = await s.send('figures/transfer', { name, tag: TAG, files: bytes({ [`tikz/${name}.tex`]: DRAWING, [`tikz/${name}.js`]: figureScript(name, SVG(text)), 'preamble.tex': null }) });
+    assert.deepEqual(made.json(), { name }, text);
+    assert.equal(existsSync(join(s.talk, 'tikz', `${name}.js`)), i === inside.length, text);
+  }
+  assert.ok(parseFigure(s.read(`tikz/plot${inside.length}.js`), `plot${inside.length}`));
+});
+
 async function shared(t, { bin, files = {}, env = {} } = {}) {
   const { root, talk, config } = talkFolder(t, DECK);
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -158,6 +197,7 @@ test('a talk is locked to its files before the first text of a guest that TeX re
   const changes = {
     'a figure': (s) => s.guest('figures/source', { name: 'orbit', source: DRAWING, base: null }),
     'a new figure': (s) => s.guest('figures/source', { stem: 'new', source: DRAWING, base: null }),
+    'a figure of another talk': (s) => s.guest('figures/transfer', { name: 'plot', tag: TAG, files: bytes({ 'tikz/plot.tex': DRAWING, 'tikz/plot.js': null, 'preamble.tex': null }) }),
     'the data of a figure': (s) => s.guest('figures/data', { stem: 'data', text: '1\n' }),
     'an uploaded table': (s) => s.upload('table.csv', 'x,y\n0,1\n'),
     'the preamble': (s) => s.guest('source/preamble.tex', { text: '% by Ben\n', base: '% by Ann\n' }, 'PUT'),
@@ -190,6 +230,7 @@ test('the figures and the data that a guest adds count to the limit of new files
   assert.equal(await status('data', { stem: 'long', text: 'x'.repeat(2001) }), 413);
   assert.equal(await status('source', { stem: 'long', source: 'x'.repeat(2001), base: null }), 413);
   assert.equal(await status('source', { name: 'orbit', source: 'x'.repeat(2001), base: null }), 413);
+  assert.equal(await status('transfer', { name: 'long', tag: TAG, files: bytes({ 'tikz/long.tex': 'x'.repeat(2001), 'tikz/long.js': null, 'preamble.tex': null }) }), 413);
   assert.equal(s.locked(), false);
   assert.equal(await status('data', { stem: 'a', text: '1\n' }), 200);
   assert.equal(await status('source', { stem: 'b', source: DRAWING, base: null }), 200);

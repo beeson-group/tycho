@@ -15,10 +15,12 @@ const { version, author, name } = TALK_PACKAGE;
 const NEWER = '99.0.0';
 const OLDER = '0.0.1';
 const START_MS = 60_000;
+const CALL_MS = 120_000;
+const RUNNER_ANSWERS_NO_ICON = process.arch === 'x64';
 const DEBUGGING_PORT = 9222;
 const ONE_PROCESSOR = Buffer.from('cffaedfe', 'hex');
 const files = readdirSync(FOLDER);
-const read = (command, ...args) => execFileSync(command, args, { encoding: 'utf8' }).trim();
+const read = (command, ...args) => execFileSync(command, args, { encoding: 'utf8', timeout: CALL_MS, killSignal: 'SIGKILL' }).trim();
 const powershell = (command) => read('powershell.exe', '-NoProfile', '-Command', command);
 const until = async (check, what) => {
   for (const end = Date.now() + START_MS; !(await check()); await new Promise((done) => setTimeout(done, 500)))
@@ -63,7 +65,8 @@ function run([file, size, x, y, to]) {
   const [image, side] = [$.NSBitmapImageRep.alloc, Number(size)];
   const bits = image.initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(null, side, side, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0);
   $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(bits));
-  $.NSWorkspace.sharedWorkspace.iconForFile(file).drawInRect($.NSMakeRect(0, 0, side, side));
+  const icon = file.endsWith('.icns') ? $.NSImage.alloc.initWithContentsOfFile(file) : $.NSWorkspace.sharedWorkspace.iconForFile(file);
+  icon.drawInRect($.NSMakeRect(0, 0, side, side));
   $.NSGraphicsContext.currentContext.flushGraphics;
   bits.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({})).writeToFileAtomically(to, true);
   const color = bits.colorAtXY(Number(x), Number(y));
@@ -109,8 +112,10 @@ describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
     assert.deepEqual(inApp.flatMap((file) => /v8_context_snapshot\.(.+)\.bin$/.exec(file)?.[1] ?? []).toSorted(), names);
     const forOne = inApp.filter((file) => readFileSync(file).subarray(0, 4).equals(ONE_PROCESSOR));
     assert.equal(forOne.length === 0, kind === 'universal', forOne.join());
+    assert.equal(plist.CFBundleIconName, NAME);
+    const drawn = RUNNER_ANSWERS_NO_ICON ? join(app, 'Contents', 'Resources', plist.CFBundleIconFile) : app;
     const [red, green, blue, alpha] = JSON.parse(
-      read('/usr/bin/osascript', '-l', 'JavaScript', '-e', DRAW_ICON, app, DRAWN, ...BACKGROUND_AT, join(dir, 'icon.png')),
+      read('/usr/bin/osascript', '-l', 'JavaScript', '-e', DRAW_ICON, drawn, DRAWN, ...BACKGROUND_AT, join(dir, 'icon.png')),
     );
     const [isLilac, isBlack] = [blue > 240 && blue - green > 10 && red > green, Math.max(red, green, blue) < 10];
     assert.ok(alpha === 255 && (isLilac || isBlack), `the background of the icon has the color ${[red, green, blue, alpha]}`);

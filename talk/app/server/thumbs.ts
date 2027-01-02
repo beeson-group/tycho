@@ -10,13 +10,15 @@ export type Render = (talk: Talk, mode: Mode, slides: number[], keep: (slide: nu
 
 const COVER = 0;
 const DIALOG = 1;
-const LATER = 2;
-type Job = { talk: Talk; mode: Mode; rank: number };
+const LEFT = 2;
+const LATER = 3;
+type Job = { talk: Talk; mode: Mode; rank: number; asked?: number };
 type Deck = Pictured & { stamp: string };
 
 const KEY = /^[\w-]{22}\.[\w-]{22}$/;
 const QUIET_MS = 5000;
 const RETRY_MS = 30_000;
+const ASKED_MS = 5000;
 const BUSY_MS = 100;
 const PATIENCE_MS = 10_000;
 const TEMPLATE = 'template';
@@ -34,6 +36,7 @@ export class Thumbs {
   private readonly quietMs: number;
   private readonly retryMs: number;
   private readonly patienceMs: number;
+  private readonly askedMs: number;
   private readonly decks = new Map<string, Deck>();
   private readonly media = new Map<string, CodeMedia>();
   private readonly queue = new Map<string, Job>();
@@ -44,7 +47,7 @@ export class Thumbs {
   private since = 0;
   private closed = false;
 
-  constructor(dir: string, render: Render, talkAt: Thumbs['talkAt'], log: (message: string) => void = () => {}, { busy = (): boolean => false, quietMs = QUIET_MS, retryMs = RETRY_MS, patienceMs = PATIENCE_MS } = {}) {
+  constructor(dir: string, render: Render, talkAt: Thumbs['talkAt'], log: (message: string) => void = () => {}, { busy = (): boolean => false, quietMs = QUIET_MS, retryMs = RETRY_MS, patienceMs = PATIENCE_MS, askedMs = ASKED_MS } = {}) {
     this.dir = dir;
     this.render = render;
     this.talkAt = talkAt;
@@ -53,6 +56,7 @@ export class Thumbs {
     this.quietMs = quietMs;
     this.retryMs = retryMs;
     this.patienceMs = patienceMs;
+    this.askedMs = askedMs;
   }
 
   cover(talk: Talk): Shown | null {
@@ -88,7 +92,7 @@ export class Thumbs {
     const at = deck && this.keysOf(talk, deck)[deck.cover - 1];
     if (!at) return null;
     const current = this.picture(talk.id, mode, at);
-    if (!current) this.ask({ talk, mode, rank: COVER });
+    if (!current) this.ask({ talk, mode, rank: COVER, asked: Date.now() });
     return current;
   }
 
@@ -246,6 +250,10 @@ export class Thumbs {
     }
   }
 
+  private turnOf({ rank, asked = 0 }: Job): number {
+    return rank === COVER && Date.now() - asked >= this.askedMs ? LEFT : rank;
+  }
+
   private givesWay(): boolean {
     return this.busy() && Date.now() - this.since < this.patienceMs;
   }
@@ -260,7 +268,7 @@ export class Thumbs {
     while (this.queue.size) {
       await new Promise((done) => setImmediate(done));
       await this.idle(() => !!this.queue.size && [...this.queue.values()].every(({ rank }) => rank === LATER));
-      const first = [...this.queue.values()].sort((a, b) => a.rank - b.rank)[0];
+      const first = [...this.queue.values()].sort((a, b) => this.turnOf(a) - this.turnOf(b))[0];
       if (!first) break;
       this.queue.delete(keyOf(first.talk.id, first.mode));
       this.running = { job: { ...first }, stop: new AbortController(), keys: '' };

@@ -59,10 +59,18 @@ const MEDIA = `new Promise((done) => {
 })`;
 
 const KEYS = `Object.keys(localStorage).filter((k) => k.startsWith('beeson-draft:')).map((k) => k.endsWith(${PAGE_KEY}) ? k.slice(0, k.indexOf(':') + 1) + 'new' : k).sort()`;
-const NEW_DRAFT = `JSON.parse(localStorage.getItem('beeson-draft:' + ${PAGE_KEY})).text`;
+
+const REFUSE = `for (const name of ['get', 'put']) {
+  const ask = IDBObjectStore.prototype[name];
+  IDBObjectStore.prototype[name] = function (...args) {
+    if (args.some((a) => String(a).startsWith('beeson-draft:'))) throw new DOMException('the database is full', 'QuotaExceededError');
+    return ask.apply(this, args);
+  };
+}`;
 
 async function plant(entries) {
   const page = await browser.newPage({ drafts: true });
+  if (entries.refuse) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: REFUSE });
   await page.goto(`${server.origin}/theme/beeson.css`);
   await page.evaluate(CLEAR);
   await page.goto(`${server.origin}/${DECK}`);
@@ -89,11 +97,12 @@ const draftOf = (source, words) =>
   });
 
 test(
-  'a page moves its draft and its unsaved media from the earlier names to the new ones, uses them, and deletes the earlier names',
+  'a page offers a draft and unsaved media stored under the earlier names, also when its database refuses drafts, and deletes these names after the restore',
   { timeout: 120_000 },
   async (t) => {
     const source = readFileSync(DECK, 'utf8');
     const page = await plant({
+      refuse: true,
       local: {
         'beeson-draft:<href>': draftOf(source, 'A moved draft'),
       },
@@ -101,8 +110,6 @@ test(
     });
     t.after(() => page.close());
     await page.waitFor(`!!document.querySelector('dialog.recover[open]')`);
-    assert.deepEqual(await page.evaluate(KEYS), ['beeson-draft:new']);
-    assert.match(await page.evaluate(NEW_DRAFT), /A moved draft/);
     assert.deepEqual(await page.evaluate(MEDIA), [{ deck: 'new', path: PATH, size: OLD_BYTES }]);
     await page.evaluate(`(async () => {
     const root = await navigator.storage.getDirectory();
@@ -125,6 +132,7 @@ test(
     return { deck: (await (await (await dir.getFileHandle('deck.html')).getFile()).text()).includes('A moved draft'), size: (await (await media.getFileHandle('moved.png')).getFile()).size };
   })()`);
     assert.deepEqual(written, { deck: true, size: OLD_BYTES });
+    assert.deepEqual(await page.evaluate(KEYS), []);
     assert.deepEqual(page.errors, []);
   },
 );

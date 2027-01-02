@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,14 +9,13 @@ import { readProjectMeta } from '../../src/edit/project.ts';
 import { FOLDERS } from '../../src/layout.mjs';
 import { applyMove, describePlan, planMove } from '../cli/migrate.mjs';
 import { BOT_EMAIL, BOT_NAME, gitCommit } from '../server/git.ts';
-import { createStore } from '../server/store.ts';
+import { FileStore } from '../server/store.ts';
 import { previewThemeMigration, writeProjectMeta } from '../server/themes.ts';
 import { renderLaunchAgents } from './install-launchagents.mjs';
 
-const CONVEX = 'org.beeson.tycho-talk-convex';
 const SERVER = 'org.beeson.tycho-talk-server';
 const BACKUP = 'org.beeson.tycho-talk-backup';
-const LABELS = [CONVEX, SERVER, BACKUP];
+const LABELS = [SERVER, BACKUP];
 const MAIN = `${sep}${join('app', 'server', 'main.ts')}`;
 const VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$/;
 const DEPLOY_CHECKOUT = /^tycho-app-main-[0-9a-f]{7,40}$/;
@@ -63,61 +62,6 @@ function versionOf(checkout) {
     if (typeof version === 'string' && VERSION.test(version) && !version.includes('..')) return version;
   } catch {}
   throw new Stop(`${join(checkout, 'package.json')} does not give a theme version, hence ${checkout} is not a checkout of tycho.talk.`);
-}
-
-function filesOf(dir) {
-  const out = new Map();
-  const walk = (d, rel) => {
-    for (const name of readdirSync(d).sort()) {
-      const full = join(d, name);
-      if (statSync(full).isDirectory()) walk(full, `${rel}/${name}`);
-      else out.set(`${rel}/${name}`, readFileSync(full));
-    }
-  };
-  for (const name of ['theme', 'brand']) if (existsSync(join(dir, name))) walk(join(dir, name), name);
-  return out;
-}
-
-function sameRelease(source, target) {
-  const a = filesOf(source);
-  const b = filesOf(target);
-  return a.size === b.size && [...a].every(([rel, bytes]) => b.get(rel)?.equals(bytes));
-}
-
-function installRelease({ source, version, themesDir, dryRun, log, refresh = false }) {
-  const target = join(themesDir, version);
-  const partial = join(themesDir, `.${version}.partial`);
-  const replaced = join(themesDir, `.${version}.replaced`);
-  const movedAside = !existsSync(target) && existsSync(join(replaced, 'theme'));
-  if (movedAside) {
-    log(`Putting back release ${version}, which an interrupted deploy had moved aside in ${themesDir}`);
-    if (!dryRun) renameSync(replaced, target);
-  }
-  const current = movedAside && dryRun ? replaced : target;
-  const installed = existsSync(join(current, 'theme'));
-  if (installed && !refresh) {
-    log(`Release ${version} is installed in ${themesDir} already, and is kept as it is`);
-    return;
-  }
-  if (installed && sameRelease(source, current)) {
-    log(`Release ${version} in ${themesDir} has theme/ and brand/ of ${source} already`);
-    return;
-  }
-  log(`${installed ? 'Refreshing' : 'Installing'} theme/ and brand/ of ${source} as release ${version} in ${themesDir}`);
-  if (!installed && existsSync(target))
-    throw new Stop(`${target} exists but does not contain theme/, hence it is not a release: move it away and run the deploy again.`);
-  if (!existsSync(join(source, 'theme')) || !statSync(join(source, 'theme')).isDirectory())
-    throw new Stop(`${source} does not have theme/, hence release ${version} cannot be installed.`);
-  if (dryRun) return;
-  rmSync(partial, { recursive: true, force: true });
-  rmSync(replaced, { recursive: true, force: true });
-  mkdirSync(partial, { recursive: true });
-  for (const name of ['theme', 'brand']) {
-    if (existsSync(join(source, name))) cpSync(join(source, name), join(partial, name), { recursive: true, dereference: true });
-  }
-  if (installed) renameSync(target, replaced);
-  renameSync(partial, target);
-  rmSync(replaced, { recursive: true, force: true });
 }
 
 function planProjects(projectsDir, log) {
@@ -326,11 +270,6 @@ async function steps(options, log) {
       }
     }
   }
-  const themesDir = env.TYCHO_TALK_THEMES_DIR?.trim() ? resolve(checkout, env.TYCHO_TALK_THEMES_DIR.trim()) : join(dataDir, 'themes');
-
-  if (inPlace) log(`The update is made in place, hence the releases in ${themesDir} are left as they are`);
-  else if (previousVersion !== version) installRelease({ source: previous, version: previousVersion, themesDir, dryRun, log });
-  else log(`The previous checkout serves ${version} as well, hence a release of an older theme is not needed`);
 
   const app = join(checkout, 'app');
   const builds = [
@@ -346,14 +285,10 @@ async function steps(options, log) {
   }
 
   const nodeBin = serverArgs[0] ?? process.execPath;
-  const convexBin = programArgs(installed[CONVEX])[0];
-  const convex = !!env.TYCHO_TALK_CONVEX_URL?.trim();
-  const rendered = renderLaunchAgents({ repoRoot: checkout, dataDir, envFile, nodeBin, convex, ...(convexBin ? { convexBin } : {}) });
-  const plists = Object.fromEntries(LABELS.map((label) => [label, rendered[`${label}.plist`] ?? null]));
+  const rendered = renderLaunchAgents({ repoRoot: checkout, dataDir, envFile, nodeBin });
+  const plists = Object.fromEntries(LABELS.map((label) => [label, rendered[`${label}.plist`]]));
   const changed = LABELS.filter((label) => installed[label] !== plists[label]);
-  const written = changed.filter((label) => plists[label] !== null);
-  log(written.length ? `Writing the LaunchAgents ${written.join(', ')} into ${agentsDir}` : `The LaunchAgents in ${agentsDir} are up to date`);
-  if (changed.includes(CONVEX) && !convex) log(`Removing the LaunchAgent ${CONVEX} from ${agentsDir}, since TYCHO_TALK_CONVEX_URL is not set in ${envFile}`);
+  log(changed.length ? `Writing the LaunchAgents ${changed.join(', ')} into ${agentsDir}` : `The LaunchAgents in ${agentsDir} are up to date`);
   const write = (contents) => {
     mkdirSync(agentsDir, { recursive: true });
     for (const label of changed) {
@@ -368,7 +303,7 @@ async function steps(options, log) {
   const projectsDir = join(dataDir, 'projects');
   const plans = planProjects(projectsDir, log);
   log(`Setting the theme version in the store of each project whose project.json has ${version}, while the server is stopped`);
-  const store = () => createStore(env.TYCHO_TALK_CONVEX_URL?.trim() || null, env.TYCHO_TALK_INTERNAL_SECRET ?? '', dataDir);
+  const store = () => new FileStore(join(dataDir, 'store.json'));
   let pinned = null;
   const move = async () => {
     if (pinned) return;
@@ -437,10 +372,9 @@ async function steps(options, log) {
     answered = !!health.last;
   }
 
-  installRelease({ source: checkout, version, themesDir, dryRun, log, refresh: true });
   if (!inPlace && answered) {
     const served = OLD_CHECKOUT_SETTINGS.map((name) => resolve(checkout, env[name]?.trim() ?? ''));
-    removeCheckouts({ checkout, previous, used: [dataDir, envFile, themesDir, ...served], replaced, dryRun, log });
+    removeCheckouts({ checkout, previous, used: [dataDir, envFile, ...served], replaced, dryRun, log });
   }
   return 0;
 }

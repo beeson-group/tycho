@@ -1,4 +1,5 @@
 import { outlivesPage } from '../../../src/session/client/transport.ts';
+import type { Mark } from './desktop-labels.ts';
 
 export type User = {
   id: string;
@@ -34,6 +35,9 @@ export type Project = {
   updatedAt: number;
   role: ProjectRole;
   thumbRev?: string | null;
+  folder?: string;
+  mark?: Mark;
+  saved?: Saved | null;
   thumbOld?: string | null;
   paper?: boolean;
   owner: { name: string; avatarUrl?: string };
@@ -41,8 +45,10 @@ export type Project = {
   present: { name: string; color: number; avatarUrl?: string }[];
 };
 
+export type DeviceSettings = { location: string; name: string; autoBackupMinutes: number };
 export type Repository = { repo: string; time: number; private?: boolean };
 
+export type Repositories = { owner: string; repositories: Repository[] };
 export type Covers = { cover: number; slides: { slide: string; at: string; old?: string | null }[] };
 
 export type DeletedProject = { id: string; title: string; deletedAt: number };
@@ -91,7 +97,6 @@ export type AppConfig = {
   githubEnabled: boolean;
   devAuth: boolean;
   currentThemeVersion: string;
-  availableThemeVersions: string[];
   limits: {
     idleEvictMs: number;
     exportConcurrency: number;
@@ -108,6 +113,7 @@ export type GitStatusInfo = {
   dirty: boolean;
   ahead: number;
   behind: number;
+  staged: boolean;
   files: { path: string; status: string }[];
 };
 
@@ -122,7 +128,18 @@ export type GitCommitEntry = {
   pushed: boolean;
 };
 
-export type GitConflicts = { sha: string; person: string | null; authorName: string; date: string; slides: { slide: number; number: number }[] };
+export type GitConflicts = {
+  sha: string;
+  person: string | null;
+  authorName: string;
+  date: string;
+  slides: { slide: number; number: number }[];
+  files: string[];
+};
+
+export type Saved = 'saved' | 'waiting' | 'unsaved' | 'failed';
+
+export type FileVersion = { size: number; text: string | null };
 
 export type GitPullResult = {
   status: 'up-to-date' | 'fast-forward' | 'merged' | 'conflict' | 'no-remote';
@@ -202,7 +219,7 @@ export const api = {
   setLogo: (name: LogoName, choice: string) => request<Logos>(`/api/logos/${name}`, { method: 'POST', body: JSON.stringify({ choice }) }),
   uploadLogo: (name: LogoName, file: File) => request<Logos>(`/api/logos/${name}?name=${encodeURIComponent(file.name)}`, { method: 'PUT', body: file }),
   config: () => request<AppConfig>('/api/config'),
-  me: () => request<{ user: User | null }>('/api/auth/me'),
+  me: () => request<{ user: User | null; signedIn?: boolean }>('/api/auth/me'),
   devLogin: (body: { login: string; name?: string; inviteToken?: string; isOrgMember?: boolean }) =>
     request<{ user: User }>('/api/auth/dev-login', { method: 'POST', body: JSON.stringify(body) }),
   logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
@@ -210,17 +227,32 @@ export const api = {
   createCliToken: (name: string) => request<{ id: string; token: string }>('/api/auth/cli-tokens', { method: 'POST', body: JSON.stringify({ name }) }),
   revokeCliToken: (id: string) => request<{ ok: true }>(`/api/auth/cli-tokens/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
+  deviceSettings: () => request<DeviceSettings>('/api/device'),
+  hasGit: (id: string) => request<{ git: boolean; untrusted?: string }>(`/api/projects/${encodeURIComponent(id)}/git`),
+  trustFolder: (id: string) => request<{ git: boolean }>(`/api/projects/${encodeURIComponent(id)}/git/trust`, { method: 'POST', body: '{}' }),
+  changeDeviceSettings: (change: Partial<DeviceSettings>) => request<DeviceSettings>('/api/device', { method: 'PATCH', body: JSON.stringify(change) }),
+  signIn: () => request('/api/device/sign-in', { method: 'POST' }),
+  signOut: () => request('/api/device/sign-out', { method: 'POST' }),
+  saved: (again: boolean) => request<Record<string, Saved | null>>(`/api/device/saved${again ? '?again' : ''}`),
+  openFolder: (folder: string) => request<{ id: string; mark?: Mark }>('/api/device/open', { method: 'POST', body: JSON.stringify({ folder }) }),
+  cloneRepository: (repo: string, folder: string, signal: AbortSignal) =>
+    request<{ id: string }>('/api/device/clone', { method: 'POST', body: JSON.stringify({ repo, folder }), signal }),
+  deviceRepositories: (query: string) => request<Repositories>(`/api/device/repositories?q=${encodeURIComponent(query)}`),
+  findProject: (id: string, folder: string, isSure: boolean) =>
+    request<{ otherTitle?: string }>(`/api/projects/${encodeURIComponent(id)}/folder`, { method: 'POST', body: JSON.stringify({ folder, isSure }) }),
+  moveProject: (id: string, to: string) =>
+    request<{ folder: string }>(`/api/projects/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify({ to }) }),
+
   dashboard: () =>
-    request<{ projects: Project[]; launches?: Record<string, ProjectLaunch>; pendingInvites: PendingInvite[]; deleted: DeletedProject[]; currentThemeVersion: string }>('/api/projects'),
+    request<{ projects: Project[]; launches?: Record<string, ProjectLaunch>; pendingInvites: PendingInvite[]; deleted: DeletedProject[]; arriving?: boolean }>('/api/projects'),
   createProject: (body: { title: string; kind?: 'talk' | 'poster'; template?: string; paper?: string }) =>
     request<{ project: Project }>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
   getProject: (id: string) =>
     request<{
       project: Project;
+      missing: boolean;
       deckOrigin: string;
       showLinkUrl: string | null;
-      currentThemeVersion: string;
-      upgradeAvailable: boolean;
       sizeWarning: boolean;
     }>(
       `/api/projects/${encodeURIComponent(id)}`,
@@ -250,16 +282,6 @@ export const api = {
     request<{ showLinkEnabled: boolean; showLinkToken: string | null; url: string | null }>(
       `/api/projects/${encodeURIComponent(projectId)}/show-link`,
       { method: 'POST', body: JSON.stringify({ enabled }) },
-    ),
-
-  previewUpgrade: (projectId: string) =>
-    request<{ currentVersion: string; targetVersion: string; hits: { rule: string; count: number }[] }>(
-      `/api/projects/${encodeURIComponent(projectId)}/theme-upgrade`,
-    ),
-  runUpgrade: (projectId: string, targetVersion: string) =>
-    request<{ previousVersion: string; themeVersion: string; hits: { rule: string; count: number }[]; texUpdated: boolean }>(
-      `/api/projects/${encodeURIComponent(projectId)}/theme-upgrade`,
-      { method: 'POST', body: JSON.stringify({ targetVersion }) },
     ),
 
   listFiles: (projectId: string) =>
@@ -308,21 +330,34 @@ export const api = {
   listExports: (projectId: string) => request<{ jobs: ExportJob[] }>(`/api/projects/${encodeURIComponent(projectId)}/exports`),
   exportAgain: (projectId: string, jobId: string) =>
     request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports/${encodeURIComponent(jobId)}/again`, { method: 'POST' }),
-  startExport: (projectId: string, format: 'pdf' | 'pptx' | 'single' | 'zip', mode: 'dark' | 'light') =>
-    request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports`, { method: 'POST', body: JSON.stringify({ format, mode }) }),
+  startExport: (projectId: string, format: 'pdf' | 'pptx' | 'single' | 'zip', mode: 'dark' | 'light', to?: string) =>
+    request<{ job: ExportJob }>(`/api/projects/${encodeURIComponent(projectId)}/exports`, { method: 'POST', body: JSON.stringify({ format, mode, to }) }),
 
   gitStatus: (projectId: string, fetch = false) =>
-    request<{ status: GitStatusInfo; conflicts: GitConflicts | null; fetchError: string | null; offline: boolean; githubRepo: string | null; githubUrl: string | null; githubBranch: string; autoBackupMinutes: number; githubAppEnabled: boolean }>(
-      `/api/projects/${encodeURIComponent(projectId)}/git/status${fetch ? '?fetch=1' : ''}`,
-    ),
+    request<{
+      status: GitStatusInfo;
+      inProgress: string | null;
+      looseCommits: boolean;
+      backupError: string | null;
+      conflicts: GitConflicts | null;
+      fetchError: string | null;
+      offline: boolean;
+      githubRepo: string | null;
+      githubUrl: string | null;
+      githubBranch: string;
+      autoBackupMinutes: number;
+      githubAppEnabled: boolean;
+    }>(`/api/projects/${encodeURIComponent(projectId)}/git/status${fetch ? '?fetch=1' : ''}`),
   gitDiff: (projectId: string) => request<{ diff: string; truncated: boolean }>(`/api/projects/${encodeURIComponent(projectId)}/git/diff`),
   gitLog: (projectId: string) => request<{ commits: GitCommitEntry[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/log?limit=100`),
   gitBranches: (projectId: string) => request<{ branches: string[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/branches`),
   gitDeck: (projectId: string, ref: string) => request<{ text: string }>(`/api/projects/${encodeURIComponent(projectId)}/git/deck?ref=${encodeURIComponent(ref)}`),
-  gitResolve: (projectId: string, body: { sha: string; slide: number; use: string }) =>
+  gitFile: (projectId: string, sha: string, path: string) =>
+    request<Record<'current' | 'github', FileVersion | null>>(`/api/projects/${encodeURIComponent(projectId)}/git/file?${new URLSearchParams({ sha, path })}`),
+  gitResolve: (projectId: string, body: { sha: string; slide?: number; path?: string; use: string }) =>
     request<{ conflicts: GitConflicts | null }>(`/api/projects/${encodeURIComponent(projectId)}/git/resolve`, { method: 'POST', body: JSON.stringify(body) }),
   gitRepositories: (projectId: string, query: string) =>
-    request<{ owner: string; repositories: Repository[] }>(`/api/projects/${encodeURIComponent(projectId)}/git/repositories?q=${encodeURIComponent(query)}`),
+    request<Repositories>(`/api/projects/${encodeURIComponent(projectId)}/git/repositories?q=${encodeURIComponent(query)}`),
   gitLink: (projectId: string, body: { repo: string; branch?: string; autoBackupMinutes?: number }) =>
     request<{ githubRepo: string | null; githubBranch: string; autoBackupMinutes: number; status: GitStatusInfo }>(
       `/api/projects/${encodeURIComponent(projectId)}/git/link`,

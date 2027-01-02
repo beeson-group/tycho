@@ -64,22 +64,21 @@ function leaveProfile(profile, error) {
 
 export const sandboxRefused = (text) => /No usable sandbox|Running as root without --no-sandbox|SUID sandbox helper binary was found, but is not configured correctly/.test(text);
 
-export function chromeArgs({ profile, offline = true, proxy = null, trust = null, sandbox = true, platform = process.platform, ci = Boolean(process.env.CI) } = {}) {
+export function chromeArgs({ profile, offline = true, proxy = null, trust = null, sandbox = true, headless = true, platform = process.platform, ci = Boolean(process.env.CI) } = {}) {
   return [
-    '--headless=new',
-    '--remote-debugging-pipe',
+    ...(headless ? ['--headless=new', '--remote-debugging-pipe'] : []),
     `--user-data-dir=${profile}`,
     '--no-first-run',
     '--no-default-browser-check',
     '--hide-scrollbars',
     '--mute-audio',
     '--enable-unsafe-swiftshader',
-    ...(ci && platform === 'darwin' ? ['--use-angle=swiftshader'] : []),
-    ...(ci && platform === 'win32' ? ['--use-angle=d3d11-warp', '--disable-gpu-compositing'] : []),
+    ...(ci && headless && platform === 'darwin' ? ['--use-angle=swiftshader'] : []),
+    ...(ci && headless && platform === 'win32' ? ['--use-angle=d3d11-warp', '--disable-gpu-compositing'] : []),
     ...(sandbox ? [] : ['--no-sandbox']),
     ...(platform === 'darwin' ? ['--disable-features=MacAppCodeSignClone', '--use-mock-keychain'] : []),
     ...(platform === 'win32' ? ['--disable-features=TcpPortRandomizationWin'] : []),
-    `--host-resolver-rules=MAP * ~NOTFOUND${offline && !proxy ? '' : ', EXCLUDE 127.0.0.1'}`,
+    `--host-resolver-rules=MAP * ~NOTFOUND${offline && !proxy ? '' : ', EXCLUDE 127.0.0.1, EXCLUDE *.localhost'}`,
     ...(proxy ? [`--proxy-server=${proxy}`, '--proxy-bypass-list=<-loopback>'] : []),
     ...(trust ? [`--ignore-certificate-errors-spki-list=${trust}`] : []),
     '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
@@ -161,10 +160,10 @@ export const withoutDrafts = `(() => {
   };
 })()`;
 
-async function start({ offline = true, timeout = 120000, setup = 15000, proxy = null, trust = null, sandbox = true, low = false } = {}) {
-  const chrome = findChrome();
+async function start({ offline = true, timeout = 120000, setup = 15000, proxy = null, trust = null, sandbox = true, low = false, program = null } = {}) {
+  const chrome = program?.command ?? findChrome();
   const profile = mkdtempSync(join(tmpdir(), 'beeson-chrome-'));
-  const args = chromeArgs({ profile, offline, proxy, trust, sandbox });
+  const args = [...(program?.args ?? []), ...chromeArgs({ profile, offline, proxy, trust, sandbox, headless: !program })];
   const [command, ...rest] = process.platform === 'linux' ? ['/bin/sh', '-c', WITHOUT_CORE_DUMP, chrome, ...args] : [chrome, ...args];
   const child = spawn(command, rest, { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] });
   if (low && child.pid) setPriority(child.pid, constants.priority.PRIORITY_LOW);

@@ -3,14 +3,16 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { mirrorArgs, runBackup, runRestore, stageMetadataSnapshot } from '../ops/backup.mjs';
+import { mirrorArgs, runBackup, runRestore } from '../ops/backup.mjs';
 import { renderLaunchAgents } from '../ops/install-launchagents.mjs';
 import { migrateTalkFolder } from '../ops/migrate-talks.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BACKUP_CLI = fileURLToPath(new URL('../ops/backup.mjs', import.meta.url));
+const AGENTS_CLI = fileURLToPath(new URL('../ops/install-launchagents.mjs', import.meta.url));
 const MIGRATE_CLI = fileURLToPath(new URL('../ops/migrate-talks.mjs', import.meta.url));
 const IDENTITY = {
   GIT_AUTHOR_NAME: 'Test Author',
@@ -48,6 +50,8 @@ function dataFolder(root) {
   writeFileSync(join(dataDir, 'projects', 'prj_1', '.session', 'history.jsonl'), '{"kind":"base","time":1,"text":"hi"}\n');
   writeFileSync(join(dataDir, 'projects', 'prj_1', 'media', 'big.mp4'), Buffer.alloc(1024));
   writeFileSync(join(dataDir, 'exports', 'exp_1', 'out.pdf'), '%PDF-1.4');
+  mkdirSync(join(dataDir, 'templates', 'usr_1', 'a1'), { recursive: true });
+  writeFileSync(join(dataDir, 'templates', 'usr_1', 'a1', 'index.html'), 'kept');
   return dataDir;
 }
 
@@ -59,21 +63,18 @@ function bareRemote(root) {
 
 const trackedIn = (bare) => execFileSync('git', ['--git-dir', bare, 'ls-tree', '-r', '--name-only', 'main'], { encoding: 'utf8' });
 
-test('renderLaunchAgents runs node with argv and an env file, and gives all three jobs the same data folder', () => {
+test('renderLaunchAgents runs node with argv and an env file, and gives both jobs the same data folder', () => {
   const plists = renderLaunchAgents({
     repoRoot: '/srv/slides',
     dataDir: '/srv/tycho-talk-data',
     envFile: '/srv/config/server.env',
     nodeBin: '/opt/homebrew/bin/node',
-    convexBin: '/opt/homebrew/bin/convex-local-backend',
     logDir: '/srv/logs',
-    convex: true,
   });
-  assert.deepEqual(Object.keys(plists).sort(), ['org.beeson.tycho-talk-backup.plist', 'org.beeson.tycho-talk-convex.plist', 'org.beeson.tycho-talk-server.plist']);
+  assert.deepEqual(Object.keys(plists).sort(), ['org.beeson.tycho-talk-backup.plist', 'org.beeson.tycho-talk-server.plist']);
   const args = (xml) => [...xml.split('<key>ProgramArguments</key>')[1].split('</array>')[0].matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1]);
   assert.deepEqual(args(plists['org.beeson.tycho-talk-server.plist']), ['/opt/homebrew/bin/node', '--experimental-strip-types', '--env-file=/srv/config/server.env', '/srv/slides/app/server/main.ts']);
   assert.deepEqual(args(plists['org.beeson.tycho-talk-backup.plist']), ['/opt/homebrew/bin/node', '--env-file=/srv/config/server.env', '/srv/slides/app/ops/backup.mjs']);
-  assert.equal(args(plists['org.beeson.tycho-talk-convex.plist'])[0], '/opt/homebrew/bin/convex-local-backend');
   assert.match(plists['org.beeson.tycho-talk-backup.plist'], /<key>Hour<\/key>\s*<integer>3<\/integer>/);
   for (const xml of Object.values(plists)) {
     assert.doesNotMatch(xml, /\/bin\/sh/);
@@ -82,8 +83,19 @@ test('renderLaunchAgents runs node with argv and an env file, and gives all thre
   }
   assert.match(plists['org.beeson.tycho-talk-backup.plist'], /<key>PATH<\/key>\s*<string>\/opt\/homebrew\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin<\/string>/);
   assert.match(plists['org.beeson.tycho-talk-server.plist'], /<key>ProcessType<\/key>\s*<string>Interactive<\/string>/);
-  assert.match(plists['org.beeson.tycho-talk-convex.plist'], /<key>ProcessType<\/key>\s*<string>Interactive<\/string>/);
   assert.doesNotMatch(plists['org.beeson.tycho-talk-backup.plist'], /<key>ProcessType<\/key>/);
+});
+
+test('the installer writes the LaunchAgents only beside a settings file that exists', (t) => {
+  const root = scratch(t, 'agents');
+  const envFile = join(root, 'server.env');
+  const outDir = join(root, 'LaunchAgents');
+  const install = () => spawnSync(process.execPath, [AGENTS_CLI, '--data-dir', join(root, 'data'), '--env-file', envFile, '--out-dir', outDir, '--write'], { encoding: 'utf8' });
+  assert.notEqual(install().status, 0);
+  assert.equal(existsSync(outDir), false);
+  writeFileSync(envFile, 'TYCHO_TALK_INTERNAL_SECRET=very-secret-value\n');
+  assert.equal(install().status, 0);
+  assert.deepEqual(readdirSync(outDir).sort(), ['org.beeson.tycho-talk-backup.plist', 'org.beeson.tycho-talk-server.plist']);
 });
 
 test('the data folder of the LaunchAgents wins over the one in the env file', (t) => {
@@ -124,27 +136,9 @@ test('runBackup snapshots metadata and session history to git while skipping lar
   const tracked = trackedIn(bare);
   assert.match(tracked, /store\.json/);
   assert.match(tracked, /projects\/prj_1\/\.session\/history\.jsonl/);
+  assert.match(tracked, /templates\/usr_1\/a1\/index\.html/);
   assert.doesNotMatch(tracked, /big\.mp4/);
   assert.doesNotMatch(tracked, /out\.pdf/);
-});
-
-test('a sqlite3 failure records an error and never commits a copy of the live database', (t) => {
-  const root = scratch(t, 'sqlitefail');
-  const dataDir = dataFolder(root);
-  mkdirSync(join(dataDir, 'convex'), { recursive: true });
-  writeFileSync(join(dataDir, 'convex', 'db.sqlite3'), 'live-database-bytes');
-  const bare = bareRemote(root);
-  const bin = join(root, 'bin');
-  fakeBin(bin, 'sqlite3', 'echo "database is locked" >&2\nexit 1');
-
-  const res = runBackup({ dataDir, gitRemote: bare, env: withFakes(bin) });
-  assert.equal(res.sqliteFailed, true);
-  assert.equal(res.metadataGit, 'pushed');
-  assert.equal(res.errors.length, 1);
-  assert.match(res.errors[0], /^sqlite3 could not snapshot convex\/db\.sqlite3 \(database is locked\)/);
-  const tracked = trackedIn(bare);
-  assert.doesNotMatch(tracked, /db\.sqlite3/);
-  assert.match(tracked, /store\.json/);
 });
 
 test('failed restic and rsync runs are recorded, git still runs, and the command exits with 1', (t) => {
@@ -171,7 +165,7 @@ test('failed restic and rsync runs are recorded, git still runs, and the command
   assert.equal(JSON.parse(cli.stdout).rsync, 'failed');
 });
 
-test('the mirrors leave out only the exports and the live Convex database, refuse unsafe targets, and end their options before the paths', (t) => {
+test('the mirrors leave out only the exports and the live database, refuse unsafe targets, and end their options before the paths', (t) => {
   const root = scratch(t, 'mirrorargs');
   const dataDir = dataFolder(root);
   const bin = join(root, 'bin');
@@ -191,32 +185,10 @@ test('the mirrors leave out only the exports and the live Convex database, refus
   assert.equal(res.rsync, 'ok');
   assert.equal(res.restic, 'ok');
   const rsync = readFileSync(`${log}.rsync`, 'utf8').trim().split('\n');
-  assert.deepEqual(rsync, ['-az', '--delete', '--exclude', '/exports/', '--exclude', '/convex/db.sqlite3*', '--', `${dataDir}/`, target]);
+  assert.deepEqual(rsync, ['-az', '--delete', '--exclude', '/exports/', '--exclude', '/sync/sync.sqlite*', '--', `${dataDir}/`, target]);
   const restic = readFileSync(`${log}.restic`, 'utf8').trim().split('\n');
-  assert.deepEqual(restic, ['-r', repo, 'backup', dataDir, '--exclude', join(dataDir, 'exports'), '--exclude', join(dataDir, 'convex', 'db.sqlite3*')]);
+  assert.deepEqual(restic, ['-r', repo, 'backup', dataDir, '--exclude', join(dataDir, 'exports'), '--exclude', join(dataDir, 'sync', 'sync.sqlite*')]);
   assert.deepEqual(mirrorArgs(dataDir), { rsync: rsync.slice(0, -3), restic: restic.slice(2) });
-});
-
-test('the Convex database and the templates of people are snapshot into a folder whose path contains quotes and spaces', (t) => {
-  try {
-    execFileSync('sqlite3', ['-version'], { stdio: 'pipe' });
-  } catch {
-    t.skip('sqlite3 is not installed');
-    return;
-  }
-  const root = scratch(t, 'sqlite');
-  const dataDir = join(root, "Ann's data");
-  mkdirSync(join(dataDir, 'convex'), { recursive: true });
-  execFileSync('sqlite3', [join(dataDir, 'convex', 'db.sqlite3'), "CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('kept');"]);
-  mkdirSync(join(dataDir, 'templates', 'u1', 't1'), { recursive: true });
-  writeFileSync(join(dataDir, 'templates', 'u1', 't1', 'index.html'), 'kept');
-  const dest = join(root, "it's a \"stage\" ; .quit");
-
-  const counts = stageMetadataSnapshot(dataDir, dest);
-  assert.deepEqual(counts.errors, []);
-  assert.equal(counts.sqliteFailed, false);
-  assert.equal(execFileSync('sqlite3', [join(dest, 'convex', 'db.sqlite3'), 'SELECT v FROM t;'], { encoding: 'utf8' }).trim(), 'kept');
-  assert.equal(readFileSync(join(dest, 'templates', 'u1', 't1', 'index.html'), 'utf8'), 'kept');
 });
 
 function legacyTalk(src) {
@@ -328,37 +300,44 @@ for (const [name, fromGit] of [['project.json', true], ['.gitignore', true], ['i
   });
 }
 
-test('the mirrors keep the snapshot of the Convex database in place of the live one, and fail when the database cannot be snapshot', (t) => {
+test('the mirrors have a copy of the database without the sign-ins in place of the live one, and fail when it cannot be copied', (t) => {
   try {
-    execFileSync('sqlite3', ['-version'], { stdio: 'pipe' });
     execFileSync('rsync', ['--version'], { stdio: 'pipe' });
   } catch {
-    t.skip('sqlite3 or rsync is not installed');
+    t.skip('rsync is not installed');
     return;
   }
   const root = scratch(t, 'mirrordb');
   const dataDir = dataFolder(root);
-  mkdirSync(join(dataDir, 'convex'), { recursive: true });
-  execFileSync('sqlite3', [join(dataDir, 'convex', 'db.sqlite3'), 'CREATE TABLE t (v BLOB); INSERT INTO t VALUES (randomblob(100000));']);
+  const live = join(dataDir, 'sync', 'sync.sqlite');
+  mkdirSync(join(dataDir, 'sync', 'files'), { recursive: true });
+  writeFileSync(join(dataDir, 'sync', 'files', 'sealed'), 'sealed');
+  const server = new DatabaseSync(live);
+  server.exec("PRAGMA journal_mode = WAL; CREATE TABLE talks (id TEXT); INSERT INTO talks VALUES ('kept'); CREATE TABLE sign_ins (address TEXT); INSERT INTO sign_ins VALUES ('192.0.2.7');");
   const mirror = join(root, 'mirror');
   mkdirSync(mirror);
   const bin = join(root, 'bin');
-  const log = join(root, 'restic-argv');
-  fakeBin(bin, 'restic', `printf '%s\\n' "$@" -- >> "${log}"`);
+  fakeBin(bin, 'restic', 'exit 0');
+  const bare = bareRemote(root);
 
-  const res = runBackup({ dataDir, sshTarget: mirror, resticRepo: join(root, 'restic'), env: withFakes(bin) });
-  assert.deepEqual([res.rsync, res.restic, res.errors], ['ok', 'ok', []]);
-  assert.equal(execFileSync('sqlite3', [join(mirror, 'convex', 'backup-snapshot.sqlite3'), 'SELECT length(v) FROM t;'], { encoding: 'utf8' }).trim(), '100000');
-  assert.equal(existsSync(join(mirror, 'convex', 'db.sqlite3')), false);
+  const res = runBackup({ dataDir, sshTarget: mirror, resticRepo: join(root, 'restic'), gitRemote: bare, env: withFakes(bin) });
+  assert.deepEqual([res.rsync, res.restic, res.metadataGit, res.errors], ['ok', 'ok', 'pushed', []]);
+  assert.deepEqual(readdirSync(join(mirror, 'sync')).sort(), ['backup.sqlite', 'files']);
+  assert.equal(readFileSync(join(mirror, 'sync', 'files', 'sealed'), 'utf8'), 'sealed');
+  assert.doesNotMatch(readFileSync(join(mirror, 'sync', 'backup.sqlite'), 'latin1'), /192\.0\.2\.7/);
+  const copy = new DatabaseSync(join(mirror, 'sync', 'backup.sqlite'));
+  assert.equal(copy.prepare('SELECT id FROM talks').get().id, 'kept');
+  copy.close();
+  assert.equal(server.prepare('SELECT count(*) AS n FROM sign_ins').get().n, 1);
+  server.close();
+  assert.doesNotMatch(trackedIn(bare), /sync/);
   assert.equal(existsSync(join(mirror, 'projects', 'prj_1', 'media', 'big.mp4')), true);
   assert.equal(existsSync(join(mirror, 'exports')), false);
-  const calls = readFileSync(log, 'utf8').split('--\n').filter(Boolean).map((call) => call.trim().split('\n'));
-  assert.equal(calls.length, 1, JSON.stringify(calls));
-  assert.equal(calls[0].some((arg) => arg.includes('backup-snapshot')), false);
 
-  fakeBin(bin, 'sqlite3', 'echo "locked" >&2\nexit 1');
-  const failed = runBackup({ dataDir, sshTarget: mirror, resticRepo: join(root, 'restic'), env: withFakes(bin) });
-  assert.deepEqual([failed.rsync, failed.restic, failed.sqliteFailed], ['failed', 'failed', true]);
+  writeFileSync(live, 'not a database');
+  const failed = runBackup({ dataDir, sshTarget: mirror, resticRepo: join(root, 'restic'), gitRemote: bare, env: withFakes(bin) });
+  assert.deepEqual([failed.rsync, failed.restic, failed.metadataGit], ['failed', 'failed', 'unchanged']);
+  assert.match(failed.errors[0], /^sync\/sync\.sqlite was not copied \(/);
 });
 
 test('a restore writes the newest snapshot of the repository into an empty folder, whatever the path of the data folder was', (t) => {
@@ -373,7 +352,7 @@ test('a restore writes the newest snapshot of the repository into an empty folde
   fakeBin(
     bin,
     'restic',
-    `printf '%s\\n' "$@" -- >> "${log}"\nif [ "$3" = snapshots ]; then echo '${JSON.stringify(snapshots)}'; fi\nif [ "$3" = restore ]; then mkdir -p "$6/convex" && echo snapshot > "$6/convex/backup-snapshot.sqlite3"; fi`,
+    `printf '%s\\n' "$@" -- >> "${log}"\nif [ "$3" = snapshots ]; then echo '${JSON.stringify(snapshots)}'; fi\nif [ "$3" = restore ]; then mkdir -p "$6/sync" && echo copy > "$6/sync/backup.sqlite"; fi`,
   );
   const env = withFakes(bin);
   const repo = join(root, 'restic');
@@ -394,8 +373,8 @@ test('a restore writes the newest snapshot of the repository into an empty folde
     ['-r', repo, 'snapshots', '--json'],
     ['-r', repo, 'restore', 'newest:/Users/b/tycho-talk-data', '--target', target],
   ]);
-  assert.equal(readFileSync(join(target, 'convex', 'db.sqlite3'), 'utf8'), 'snapshot\n');
-  assert.equal(existsSync(join(target, 'convex', 'backup-snapshot.sqlite3')), false);
+  assert.equal(readFileSync(join(target, 'sync', 'sync.sqlite'), 'utf8'), 'copy\n');
+  assert.equal(existsSync(join(target, 'sync', 'backup.sqlite')), false);
 
   const cli = spawnSync(process.execPath, [BACKUP_CLI, '--restore', join(root, 'by-cli')], { env: { ...env, TYCHO_TALK_RESTIC_REPOSITORY: repo }, encoding: 'utf8' });
   assert.equal(cli.status, 0, cli.stderr);

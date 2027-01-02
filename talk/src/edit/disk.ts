@@ -1,5 +1,5 @@
 import { closeSync, constants, copyFileSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, watch, writeFileSync, type FSWatcher, type Stats } from 'node:fs';
-import { open, readFile, realpath, rename, stat } from 'node:fs/promises';
+import { access, open, readFile, realpath, rename, stat } from 'node:fs/promises';
 import { isUtf8 } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
@@ -16,6 +16,7 @@ const STABLE = 300;
 const SETTLE = 2000;
 const SETTLE_EMPTY = 5000;
 const SETTLE_AT_STOP = 7000;
+const REFUSALS = 2;
 const FILES_PER_DECK = 3;
 const READ_LEAST = 64 * 1024;
 
@@ -134,7 +135,7 @@ export function setAsideSync(file: string, aside: string, move = true): boolean 
   }
 }
 
-type Step = { stat: string } | { resolve: string } | { read: string } | { write: string; bytes: Buffer; mode: number | null } | { syncFolder: string } | { sleep: number };
+type Step = { stat: string } | { resolve: string } | { read: string } | { write: string; bytes: Buffer; mode: number | null } | { syncFolder: string } | { refused: string } | { sleep: number };
 type Task<T = void> = Generator<Step, T, any>;
 
 const missing = (e: NodeJS.ErrnoException) => {
@@ -148,7 +149,18 @@ function perform(step: Step): Promise<unknown> {
   if ('resolve' in step) return realpath(step.resolve).catch(() => step.resolve);
   if ('read' in step) return readFile(step.read);
   if ('syncFolder' in step) return syncFolder(step.syncFolder);
+  if ('refused' in step) return refused(step.refused);
   return writeSynced(step.write, step.bytes, step.mode);
+}
+
+async function refused(file: string): Promise<NodeJS.ErrnoException | null> {
+  try {
+    await access(file);
+    await access(dirname(file), constants.W_OK);
+    return null;
+  } catch (e) {
+    return e as NodeJS.ErrnoException;
+  }
 }
 
 async function writeSynced(file: string, bytes: Buffer, mode: number | null): Promise<void> {
@@ -180,7 +192,7 @@ function removeQuietly(file: string): void {
   } catch {}
 }
 
-export type WriteError = { message: string; unwritten: number };
+export type WriteError = { message: string; code?: string; unwritten: number };
 
 export type DiskOptions = {
   log?: (message: string) => void;
@@ -203,11 +215,13 @@ export class Disk {
   bom: boolean;
   private authority: Authority;
   private known = '';
+  private same = '';
   private written: string;
   private taken: string | null = null;
   private conflict: string | null = null;
   private writtenN: number;
   private failures = 0;
+  private refusals = 0;
   private retryAt = 0;
   private earlier: EarlierTexts;
   private firstUnwritten: number | null = null;
@@ -252,7 +266,7 @@ export class Disk {
     }
     try {
       const info = statSync(this.target);
-      this.known = signature(info);
+      this.known = this.same = signature(info);
       this.mode = modeOf(info);
     } catch {}
     const dir = dirname(this.target), prefix = `.${basename(this.target)}.`;
@@ -268,10 +282,15 @@ export class Disk {
     this.earlier = new EarlierTexts(base);
     this.written = base;
     this.writtenN = -1;
-    this.known = '';
+    this.known = this.same = '';
     let text = base;
     for (const patches of ops) this.earlier.remember((text = apply(text, patches)));
     this.schedule();
+  }
+
+  fileWith(text: string): string | null {
+    const now = statSync(this.target, { throwIfNoEntry: false });
+    return now && signature(now) === this.same && text === this.written ? this.target : null;
   }
 
   start(): void {
@@ -294,7 +313,7 @@ export class Disk {
       this.watcher = null;
     }
     this.poller = setInterval(() => {
-      void this.exclusive(() => this.check(Infinity));
+      void this.exclusive(() => this.look());
       this.onPoll();
     }, this.timing.poll);
   }
@@ -392,6 +411,23 @@ export class Disk {
     this.schedule();
   }
 
+  private *look(): Task {
+    yield* this.check(Infinity);
+    const error: NodeJS.ErrnoException | null = yield { refused: this.target };
+    if (error) {
+      if (++this.refusals === REFUSALS) this.fail(error);
+    } else if (this.refusals) {
+      const wasTold = this.refusals >= REFUSALS;
+      this.refusals = this.retryAt = 0;
+      if (this.failures) this.schedule();
+      else if (wasTold && this.conflict === null) this.onWriteError(null);
+    }
+  }
+
+  private fail(e: NodeJS.ErrnoException): void {
+    this.onWriteError({ message: reasonOf(e), code: e.code, unwritten: this.authority.n - this.writtenN });
+  }
+
   private *put(): Task<'changed' | void> {
     const text = this.authority.text, n = this.authority.n;
     if (this.conflict) return;
@@ -421,23 +457,22 @@ export class Disk {
       this.log(`could not write ${this.file}${this.stopped ? '' : ', trying again'}: ${message}`);
       this.failures++;
       this.retryAt = performance.now() + Math.min(5000, this.timing.quiet * 2 ** this.failures);
-      this.onWriteError({ message: reasonOf(e), unwritten: this.authority.n - this.writtenN });
+      this.fail(e as NodeJS.ErrnoException);
       this.schedule();
       return;
     } finally {
       if (!renamed) removeQuietly(tmp);
     }
     this.written = text;
+    this.known = this.same = signature(made!);
+    this.earlier.remember(text);
+    yield { syncFolder: dirname(this.target) };
     this.writtenN = n;
     this.onWritten(n, text);
-    this.known = signature(made!);
-    this.earlier.remember(text);
-    if (this.failures) {
-      this.failures = 0;
-      this.retryAt = 0;
+    if (this.failures || this.refusals) {
+      this.failures = this.refusals = this.retryAt = 0;
       this.onWriteError(null);
     }
-    yield { syncFolder: dirname(this.target) };
   }
 
   private refused(info: Stats): boolean {
@@ -507,10 +542,10 @@ export class Disk {
     }
     if (this.conflict !== null) {
       this.conflict = null;
-      if (!this.failures) this.onWriteError(null);
+      if (!this.failures && this.refusals < REFUSALS) this.onWriteError(null);
     }
     if (read.text === this.written && read.bom === this.bom) {
-      this.known = sig;
+      this.known = this.same = sig;
       return true;
     }
     try {
@@ -518,7 +553,7 @@ export class Disk {
     } catch (e) {
       this.log(`the change of ${this.file} was not taken: ${(e as Error).message}`);
     }
-    this.known = sig;
+    this.known = this.same = sig;
     this.bom = read.bom;
     this.written = this.taken = read.text;
     if (this.authority.text === read.text) this.onWritten((this.writtenN = this.authority.n), read.text);

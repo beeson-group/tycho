@@ -7,12 +7,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { deploy } from '../ops/deploy.mjs';
 import { renderLaunchAgents } from '../ops/install-launchagents.mjs';
-import { loadConfig } from '../server/config.ts';
-import { resolveTheme } from '../server/themes.ts';
 
 const SERVER = 'org.beeson.tycho-talk-server';
 const BACKUP = 'org.beeson.tycho-talk-backup';
-const CONVEX = 'org.beeson.tycho-talk-convex';
 
 function scratch(t, name) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), `talk-deploy-${name}-`)));
@@ -87,7 +84,7 @@ function olderProject(dir, themeVersion, extra = {}) {
   return dir;
 }
 
-async function setup(t, { previousVersion = '0.9.0-beta.2', version = '0.9.0-beta.3', loaded = [SERVER, BACKUP], env = '', answer, convexInstalled = false, names = ['tycho-talk-app', join('tycho-app', 'talk')], before = () => {} } = {}) {
+async function setup(t, { previousVersion = '0.9.0-beta.2', version = '0.9.0-beta.3', loaded = [SERVER, BACKUP], env = '', answer, names = ['tycho-talk-app', join('tycho-app', 'talk')], before = () => {} } = {}) {
   const root = scratch(t, 'run');
   await before(root);
   const previous = checkout(join(root, names[0]), previousVersion);
@@ -101,7 +98,7 @@ async function setup(t, { previousVersion = '0.9.0-beta.2', version = '0.9.0-bet
   writeFileSync(envFile, `TYCHO_TALK_INTERNAL_SECRET=very-secret-value\n${env}`);
   const agentsDir = join(root, 'LaunchAgents');
   mkdirSync(agentsDir);
-  const old = renderLaunchAgents({ repoRoot: previous, dataDir, envFile, nodeBin: '/opt/homebrew/bin/node', convexBin: '/opt/convex/convex-local-backend', convex: convexInstalled });
+  const old = renderLaunchAgents({ repoRoot: previous, dataDir, envFile, nodeBin: '/opt/homebrew/bin/node' });
   for (const [name, xml] of Object.entries(old)) writeFileSync(join(agentsDir, name), xml);
   const log = join(root, 'calls.log');
   writeFileSync(log, '');
@@ -109,12 +106,11 @@ async function setup(t, { previousVersion = '0.9.0-beta.2', version = '0.9.0-bet
   writeFileSync(loadedFile, loaded.map((label) => `gui/${process.getuid()}/${label}\n`).join(''));
   const bin = join(root, 'bin');
   const npm = recorder(bin, 'npm', log);
-  const release = join(dataDir, 'themes', previousVersion, 'theme', 'beeson.css');
   const launchctl = recorder(
     bin,
     'launchctl',
     log,
-    `if [ "$1" = print ]; then grep -qx "$2" "${loadedFile}" || exit 113; fi\nif [ "$1" = bootout ] && [ ! -f "${release}" ]; then echo "release missing" >> "${log}"; fi\nif [ -f "${join(dataDir, 'projects', 'prj_1', 'figures', 'a.png')}" ]; then echo "prj_1 moved" >> "${log}"; fi\nif grep -q '"themeVersion": "${version}"' "${join(dataDir, 'store.json')}"; then echo "store pinned" >> "${log}"; fi`,
+    `if [ "$1" = print ]; then grep -qx "$2" "${loadedFile}" || exit 113; fi\nif [ -f "${join(dataDir, 'projects', 'prj_1', 'figures', 'a.png')}" ]; then echo "prj_1 moved" >> "${log}"; fi\nif grep -q '"themeVersion": "${version}"' "${join(dataDir, 'store.json')}"; then echo "store pinned" >> "${log}"; fi`,
   );
   let served = previousVersion;
   const healthUrl = await healthServer(t, answer ?? (() => ({ ok: true, themeVersion: served })));
@@ -126,22 +122,13 @@ async function setup(t, { previousVersion = '0.9.0-beta.2', version = '0.9.0-bet
     lines.length = 0;
     return deploy({ ...options, ...extra });
   };
-  return { root, previous, current, dataDir, envFile, agentsDir, log, calls, lines, run, themesDir: join(dataDir, 'themes') };
+  return { root, previous, current, dataDir, envFile, agentsDir, log, calls, lines, run };
 }
 
-test('a deploy installs the theme of the previous version as a release before it reloads the agents', async (t) => {
+test('a deploy builds the checkout before it reloads the agents, and writes the agent of the server for it', async (t) => {
   const s = await setup(t);
   assert.equal(await s.run(), 0, s.lines.join('\n'));
-  const release = join(s.themesDir, '0.9.0-beta.2');
-  assert.equal(readFileSync(join(release, 'theme', 'beeson.css'), 'utf8'), '/* 0.9.0-beta.2 */\n');
-  assert.equal(readFileSync(join(release, 'theme', 'vendor', 'reveal.js'), 'utf8'), '0.9.0-beta.2\n');
-  assert.equal(readFileSync(join(release, 'brand', 'logo.svg'), 'utf8'), '<svg>0.9.0-beta.2</svg>\n');
-  assert.deepEqual(
-    readdirSync(s.themesDir).filter((name) => name.startsWith('.')),
-    [],
-  );
   const calls = s.calls();
-  assert.ok(!calls.includes('release missing'));
   const firstBootout = calls.findIndex((c) => c.includes('launchctl bootout'));
   assert.ok(firstBootout > 0);
   const npmCalls = calls.filter((c) => c.includes(' npm '));
@@ -161,27 +148,16 @@ test('a deploy installs the theme of the previous version as a release before it
   assert.equal(readFileSync(s.envFile, 'utf8'), 'TYCHO_TALK_INTERNAL_SECRET=very-secret-value\n');
 });
 
-test('an existing release is not overwritten', async (t) => {
-  const s = await setup(t);
-  const release = join(s.themesDir, '0.9.0-beta.2');
-  mkdirSync(join(release, 'theme'), { recursive: true });
-  writeFileSync(join(release, 'theme', 'beeson.css'), 'kept\n');
-  assert.equal(await s.run(), 0, s.lines.join('\n'));
-  assert.equal(readFileSync(join(release, 'theme', 'beeson.css'), 'utf8'), 'kept\n');
-  assert.equal(existsSync(join(release, 'brand')), false);
-});
-
 test('a dry run prints every step and writes nothing', async (t) => {
   const s = await setup(t);
   const before = [snapshot(s.agentsDir), snapshot(s.dataDir), snapshot(s.previous), snapshot(s.current)];
   assert.equal(await s.run({ dryRun: true }), 0, s.lines.join('\n'));
   assert.deepEqual([snapshot(s.agentsDir), snapshot(s.dataDir), snapshot(s.previous), snapshot(s.current)], before);
-  assert.equal(existsSync(s.themesDir), false);
   assert.deepEqual(
     s.calls().filter((c) => !c.includes('launchctl print')),
     [],
   );
-  for (const word of ['release', 'npm ci', 'LaunchAgents', 'bootout', '/api/health'])
+  for (const word of ['npm ci', 'LaunchAgents', 'bootout', '/api/health'])
     assert.ok(
       s.lines.some((line) => line.includes(word)),
       word,
@@ -198,33 +174,7 @@ test('a deploy stops when the env file points the server into the previous check
     assert.ok(!s.lines.join('\n').includes('very-secret-value'));
     assert.deepEqual(s.calls(), []);
     assert.deepEqual(snapshot(s.agentsDir), plists);
-    assert.equal(existsSync(s.themesDir), false);
   }
-});
-
-test('a deploy keeps the LaunchAgent of Convex, with its program, on a server whose settings file sets TYCHO_TALK_CONVEX_URL', async (t) => {
-  const s = await setup(t, { loaded: [SERVER, BACKUP, CONVEX], convexInstalled: true, env: 'TYCHO_TALK_CONVEX_URL=http://127.0.0.1:3210\n' });
-  assert.equal(await s.run(), 0, s.lines.join('\n'));
-  const xml = readFileSync(join(s.agentsDir, `${CONVEX}.plist`), 'utf8');
-  assert.match(xml, /<string>\/opt\/convex\/convex-local-backend<\/string>/);
-  assert.doesNotMatch(s.lines.join('\n'), /Removing the LaunchAgent/);
-});
-
-test('a failed health check puts the removed LaunchAgent of Convex back and loads it again', async (t) => {
-  const s = await setup(t, { loaded: [SERVER, BACKUP, CONVEX], convexInstalled: true, answer: () => ({ ok: true, themeVersion: '0.9.0-beta.2' }) });
-  const plists = snapshot(s.agentsDir).map((line) => line.replace(/ [\d.]+ /, ' '));
-  assert.notEqual(await s.run(), 0);
-  assert.deepEqual(
-    snapshot(s.agentsDir).map((line) => line.replace(/ [\d.]+ /, ' ')),
-    plists,
-  );
-  const uid = process.getuid();
-  const convexCalls = s.calls().filter((c) => c.includes(CONVEX) && !c.includes('print'));
-  assert.deepEqual(convexCalls, [
-    `${process.cwd()} launchctl bootout gui/${uid}/${CONVEX}`,
-    `${process.cwd()} launchctl bootout gui/${uid}/${CONVEX}`,
-    `${process.cwd()} launchctl bootstrap gui/${uid} ${join(s.agentsDir, `${CONVEX}.plist`)}`,
-  ]);
 });
 
 test('a failed health check writes the agents of the previous checkout back and exits nonzero', async (t) => {
@@ -243,18 +193,6 @@ test('a failed health check writes the agents of the previous checkout back and 
   assert.match(s.lines.join('\n'), /previous checkout/);
 });
 
-test('a project pinned to the previous version resolves to the installed release after a deploy', async (t) => {
-  const s = await setup(t);
-  const config = loadConfig({ TYCHO_TALK_DEV_AUTH: '1' }, { repoRoot: s.current, dataDir: s.dataDir });
-  assert.throws(() => resolveTheme(config, '0.9.0-beta.2'), /not installed/);
-  assert.equal(await s.run(), 0, s.lines.join('\n'));
-  const resolved = resolveTheme(config, '0.9.0-beta.2');
-  assert.equal(resolved.version, '0.9.0-beta.2');
-  assert.equal(resolved.overlays.theme, realpathSync(join(s.themesDir, '0.9.0-beta.2', 'theme')));
-  assert.equal(resolved.overlays.brand, realpathSync(join(s.themesDir, '0.9.0-beta.2', 'brand')));
-  assert.equal(config.currentThemeVersion, '0.9.0-beta.3');
-});
-
 test('a deploy stops when its data folder or its settings file is not the one of the installed LaunchAgent of the server', async (t) => {
   const s = await setup(t);
   const plists = snapshot(s.agentsDir);
@@ -268,22 +206,8 @@ test('a deploy stops when its data folder or its settings file is not the one of
     assert.ok(s.lines.join('\n').includes(flag), s.lines.join('\n'));
     assert.deepEqual(s.calls(), []);
     assert.deepEqual(snapshot(s.agentsDir), plists);
-    assert.equal(existsSync(s.themesDir), false);
     assert.equal(existsSync(join(s.root, 'other-data')), false);
   }
-});
-
-test('a release that an interrupted deploy had moved aside is put back and not installed again', async (t) => {
-  const s = await setup(t);
-  const aside = join(s.themesDir, '.0.9.0-beta.2.replaced');
-  mkdirSync(join(aside, 'theme'), { recursive: true });
-  writeFileSync(join(aside, 'theme', 'beeson.css'), '/* moved aside */\n');
-  assert.equal(await s.run({ dryRun: true }), 0, s.lines.join('\n'));
-  assert.ok(s.lines.some((line) => line.startsWith('Release 0.9.0-beta.2 is installed')) && !s.lines.some((line) => line.includes('as release 0.9.0-beta.2')), s.lines.join('\n'));
-  assert.equal(existsSync(aside), true);
-  assert.equal(await s.run(), 0, s.lines.join('\n'));
-  assert.equal(readFileSync(join(s.themesDir, '0.9.0-beta.2', 'theme', 'beeson.css'), 'utf8'), '/* moved aside */\n');
-  assert.equal(existsSync(aside), false);
 });
 
 const project = (s, id = 'prj_1') => join(s.dataDir, 'projects', id);
@@ -328,7 +252,7 @@ test('a project whose move fails is left as it was, and the deploy moves the oth
 
 function stored(s, versions) {
   const file = join(s.dataDir, 'store.json');
-  const record = { kind: 'talk', ownerId: 'usr_1', showLinkEnabled: false, sizeBytes: 0, archived: false, createdAt: 1, updatedAt: 1 };
+  const record = { kind: 'talk', ownerId: 'usr_1', showLinkEnabled: false, archived: false, createdAt: 1, updatedAt: 1 };
   const projects = Object.entries(versions).map(([id, themeVersion]) => ({ id, slug: id, title: id, themeVersion, ...record }));
   writeFileSync(file, JSON.stringify({ users: [], projects }, null, 2) + '\n');
   return () => Object.fromEntries(JSON.parse(readFileSync(file, 'utf8')).projects.map((p) => [p.id, `${p.themeVersion} ${p.updatedAt}`]));

@@ -9,6 +9,7 @@ import { startAppServer } from '../server/http.ts';
 import { entries } from '../../test/helpers/zip.mjs';
 import { outsideLayout, writtenRefusal } from '../../src/layout.mjs';
 import { dropped, droppedFolder, kindOf, made, moved, renamed } from '../../src/files/tree.ts';
+import { deckFrame } from './helpers/deck-frame.mjs';
 
 const FILES_ICON = `document.querySelector('.beeson-edit-bottom .dock.left')`;
 const SHOW_FILES = `(${FILES_ICON}.getAttribute('aria-expanded') === 'true' || ${FILES_ICON}.click())`;
@@ -210,16 +211,6 @@ test('a file is served in ranges for a video, and a script is read as text', asy
   }
 });
 
-async function deckFrame(page, origin) {
-  return async (expression) => {
-    const { frameTree } = await page.send('Page.getFrameTree', {});
-    const frame = (frameTree.childFrames ?? []).map((child) => child.frame).find((f) => f.securityOrigin === origin);
-    if (!frame) return undefined;
-    const { executionContextId } = await page.send('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'tree-test' });
-    return (await page.send('Runtime.evaluate', { contextId: executionContextId, expression, returnByValue: true })).result.value;
-  };
-}
-
 async function until(probe, what, ms = 60_000) {
   const end = Date.now() + ms;
   while (!(await probe())) {
@@ -229,7 +220,6 @@ async function until(probe, what, ms = 60_000) {
 }
 
 const SLIDE = `(() => { const r = document.querySelector('.reveal .slides').getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map((v) => Math.round(v - 0.25)).join(' '); })()`;
-const SWITCH = (label) => `[...document.querySelectorAll('.beeson-session-switch button')].find((b) => b.textContent === '${label}')`;
 const ROW = (path) => `document.querySelector('.beeson-file-tree .row[data-path="${path}"]')`;
 const SHOT = '/private/tmp/claude-501/ui-evidence/577';
 
@@ -239,7 +229,7 @@ async function openTalk(page, running, deck, title) {
     `fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: '${title}' }) }).then((r) => r.json()).then((d) => d.project.id)`,
   );
   await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const inDeck = await deckFrame(page, deck);
+  const inDeck = deckFrame(page, deck);
   await until(
     () => inDeck(`!!document.querySelector('.beeson-edit-bottom .dock.left:not(.waiting)') && !!document.querySelector('.reveal .slides section')`),
     'the switch of the Navigator to appear',
@@ -374,7 +364,7 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   const phone = await browser.newPage({ width: 390, height: 844, mobile: true });
   await scheme(phone);
   await phone.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const onPhone = await deckFrame(phone, deck);
+  const onPhone = deckFrame(phone, deck);
   await until(() => onPhone(`!!document.querySelector('.beeson-edit-bottom .dock.left:not(.waiting)')`), 'the editor on a phone');
   await onPhone(`${FILES_ICON}.click()`);
   await phone.waitFor(`!!${ROW('references.bib')}`, 10_000);
@@ -398,7 +388,7 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   const answered = page.next('Page.javascriptDialogOpening', 20_000).then(() => page.send('Page.handleJavaScriptDialog', { accept: true }));
   await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
   await answered;
-  const asViewer = await deckFrame(page, deck);
+  const asViewer = deckFrame(page, deck);
   await until(() => asViewer(`!!document.querySelector('.beeson-edit-bottom .dock.left:not(.waiting)')`), 'the switch for a viewer');
   await asViewer(SHOW_FILES);
   await page.waitFor(`!!${ROW('preamble.tex')}`, 10_000);
@@ -582,7 +572,7 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
   const phone = await browser.newPage({ width: 390, height: 844, mobile: true });
   await scheme(phone);
   await phone.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const onPhone = await deckFrame(phone, deck);
+  const onPhone = deckFrame(phone, deck);
   await until(
     () => onPhone(`!!document.querySelector('.beeson-edit-bottom .dock.left:not(.waiting)') && !!document.querySelector('.reveal .slides section')`),
     'the editor on a phone',
@@ -620,7 +610,7 @@ test('a file of the tree goes onto the slide from its menu or by a drag, as one 
     `fetch('/api/projects/${id}/invite/respond', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ action: 'accept' }) })`,
   );
   await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const asViewer = await deckFrame(page, deck);
+  const asViewer = deckFrame(page, deck);
   await until(() => asViewer(`!!document.querySelector('.beeson-edit-bottom .dock.left:not(.waiting)')`), 'the switch for a viewer');
   await asViewer(SHOW_FILES);
   await page.waitFor(`!!${ROW('figures')}`, 10_000);
@@ -749,7 +739,7 @@ test('a renamed file stays on its slide in each open editor and after a reload, 
   );
   const phone = await browser.newPage({ width: 390, height: 844, mobile: true });
   await phone.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const onPhone = await deckFrame(phone, deck);
+  const onPhone = deckFrame(phone, deck);
   await until(() => onPhone(`!!document.querySelector('.beeson-edit-bottom .dock.left:not(.waiting)') && !!document.querySelector('.reveal .slides section')`), 'the editor on a phone');
   const file = join(running.pool.projectDir(id), 'index.html');
   const named = (name) => readFileSync(file, 'utf8').includes(`src="figures/${name}.svg"`) && existsSync(join(file, '..', 'figures', `${name}.svg`));

@@ -1,0 +1,1 @@
+{ "name": "tycho-talk-desktop-kill", "type": "module", "main": "main.ts", "private": true }

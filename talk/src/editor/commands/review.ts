@@ -16,9 +16,17 @@ export function install(app: App): void {
   const presenter = new Presenter(app);
   const sorter = new Sorter(app);
   const play = (order: number) => ({ bar: 'Play', group: 'play', order });
+  const presentBeside = async (a: App, fromStart: boolean) => {
+    const from = fromStart ? null : a.current();
+    const shown = await presentAt(a, fromStart, true);
+    if (shown) void presenter.open('present', from, shown.win, async () => (await presentAt(a, false, true))?.win ?? null);
+  };
   for (const [id, order] of [['file.present', 10], ['file.presentStart', 11]] as const) {
     const command = c.get(id);
-    if (command) command.menu = play(order);
+    if (!command) continue;
+    const { run } = command;
+    command.menu = play(order);
+    command.run = (a) => (a.secondScreen() ? presentBeside(a, id === 'file.presentStart') : run(a));
   }
   const showing = () => presenter.isOpen;
 
@@ -29,11 +37,7 @@ export function install(app: App): void {
     in: OUTSIDE_DIALOGS,
     menu: play(20),
     enabled: (a) => ready(a) && !showing(),
-    run: async (a) => {
-      const from = a.current();
-      const shown = await presentAt(a, false, true);
-      if (shown) void presenter.open('present', from, shown.win, async () => (await presentAt(a, false, true))?.win ?? null);
-    },
+    run: (a) => presentBeside(a, false),
   });
   c.define({
     id: 'play.rehearse',

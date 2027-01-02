@@ -47,8 +47,8 @@ export type Hooks = {
 };
 
 export const RETRY = [1, 2, 4, 8, 16, 30];
+const SAVED = 200;
 const STORAGE_FULL = 507;
-const SAVING = 500;
 const LATE_CHANGE = 2000;
 const BOUNCE = 5000;
 const SUM_SLICE = 2;
@@ -131,7 +131,8 @@ export class Client {
   private joining: Promise<void> | null = null;
   private attempt = 0;
   private retry: { finish: () => void; promise: Promise<void> } | null = null;
-  private savingTimer = 0;
+  private savedTimer = 0;
+  private changedAt = -Infinity;
   private ackWaiters: { done: () => void; fail: (e: Error) => void }[] = [];
   private presenceState: unknown = null;
   private presenceDue = false;
@@ -332,6 +333,7 @@ export class Client {
 
   private onChange(): void {
     this.changes++;
+    this.changedAt = performance.now();
     for (const fn of this.changeWaiters.splice(0)) fn();
     if (this.readOnly) return;
     if (this.frozen) {
@@ -538,8 +540,7 @@ export class Client {
     if (unshown === null) this.handed = null;
     this.dirty = !this.capture();
     this.slides().inert = true;
-    clearTimeout(this.savingTimer);
-    this.savingTimer = 0;
+    clearTimeout(this.savedTimer);
     this.saving = true;
     this.emit('state');
     void this.reload();
@@ -757,7 +758,9 @@ export class Client {
     }
     this.texCount(answer.tex);
     this.takeFigures(answer.figures);
-    if (answer.writeError !== undefined) this.setWarning(answer.writeError ? `${answer.writeError.file ?? 'The deck'} cannot be written on the host machine: ${answer.writeError.message}` : null);
+    const { writeError } = answer;
+    if (writeError) this.setWarning(writeError.isSentence ? writeError.message : `${writeError.file ?? 'The deck'} cannot be written on the host machine: ${writeError.message}`);
+    else if (writeError === null) this.setWarning(null);
     this.people = answer.people;
     this.presence = answer.presence;
     this.emit('people');
@@ -851,7 +854,7 @@ export class Client {
     this.ended = ended;
     this.release();
     this.retry?.finish();
-    clearTimeout(this.savingTimer);
+    clearTimeout(this.savedTimer);
     this.saving = false;
     this.connection = 'ended';
     this.emit('state');
@@ -868,23 +871,22 @@ export class Client {
   private check(): void {
     const acked = this.acked();
     this.askBeforeUnload(this.unkept());
-    if (acked) {
-      clearTimeout(this.savingTimer);
-      this.savingTimer = 0;
-      const waiting = this.ackWaiters.splice(0);
-      if (this.frozen ? waiting.length : this.saving) {
-        this.saving = this.frozen;
-        this.emit('state');
-      }
-      for (const w of waiting) w.done();
-    } else if (!this.saving && !this.savingTimer && !this.ended) {
-      this.savingTimer = window.setTimeout(() => {
-        this.savingTimer = 0;
-        if (this.acked() || this.ended) return;
-        this.saving = true;
-        this.emit('state');
-      }, SAVING);
-    }
+    clearTimeout(this.savedTimer);
+    if (this.ended) return;
+    if (!acked) return this.setSaving(true);
+    const waiting = this.ackWaiters.splice(0);
+    const wait = waiting.length ? 0 : this.changedAt + SAVED - performance.now();
+    if (this.frozen) {
+      if (waiting.length) this.emit('state');
+    } else if (wait <= 0) this.setSaving(false);
+    else if (this.saving) this.savedTimer = window.setTimeout(() => this.setSaving(false), wait);
+    for (const w of waiting) w.done();
+  }
+
+  private setSaving(saving: boolean): void {
+    if (this.saving === saving) return;
+    this.saving = saving;
+    this.emit('state');
   }
 
   private async flushPresence(): Promise<void> {

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { checkAnchors, checkOf, moveAnchors, slideAnchorAt, startTagAt, type Anchored, type Check, type Kept, type Moved } from '../session/anchor.ts';
 import type { Authority } from '../session/authority.ts';
 import { apply, checksum, unsliced, type Patch } from '../session/patch.ts';
@@ -20,6 +21,7 @@ import {
   type CommentsEvent,
 } from '../session/protocol.ts';
 import { slidesOf, type Slide } from '../session/slides.ts';
+import { mergeOthers, mergeThreads, wordsOf } from '../session/threads.ts';
 import { readOwnFile, renameRetriedSync, setAsideSync } from './disk.ts';
 import { RELAY_BODY } from './relay.ts';
 
@@ -32,6 +34,8 @@ export type CommentsOptions = {
 };
 
 export type Failure = { status: number; error: string };
+export type SharedComments = { sum: string; comments: unknown[] };
+type Other = { id: string };
 
 const MENTIONS_MAX = 50;
 const LOG_MAX = 4000;
@@ -46,6 +50,7 @@ const isInt = (x: unknown): x is number => Number.isSafeInteger(x) && (x as numb
 const bytesOf = (x: unknown) => Buffer.byteLength(JSON.stringify(x));
 const headBytes = (t: Comment) => bytesOf({ ...t, replies: [] }) + 1;
 const replyBytes = (r: CommentReply) => bytesOf(r) + 1;
+const othersBytes = (others: Other[]) => others.reduce((n, other) => n + bytesOf(other) + 1, 0);
 const tooLarge = () => fail(413, 'the comments of the deck are too large');
 const copyKept = (k: Kept): Kept => (typeof k === 'string' ? unsliced(k) : { tag: unsliced(k.tag), sum: k.sum });
 const copyRemoved = (r: NonNullable<Anchored['removed']>) => (r.slide === undefined ? { text: r.text && copyKept(r.text) } : { text: r.text && copyKept(r.text), slide: copyKept(r.slide) });
@@ -90,18 +95,20 @@ function readThread(t: unknown): Comment | null {
   const c = t as Comment;
   if (!isCommentId(c.id) || !isPersonId(c.author) || !isNumber(c.time) || typeof c.text !== 'string') return null;
   if (!(c.anchor === null || isAnchor(c.anchor)) || !(c.slide === null || isAnchor(c.slide))) return null;
-  if (!Array.isArray(c.replies) || c.replies.length > REPLIES_MAX || !c.replies.every(isReply)) return null;
+  if (!Array.isArray(c.replies) || !c.replies.every(isReply)) return null;
   if (!Array.isArray(c.mentions) || !c.mentions.every(isPersonId)) return null;
   if (c.edited !== undefined && !isNumber(c.edited)) return null;
   if (c.resolved !== undefined && !(c.resolved && isPersonId(c.resolved.by) && isNumber(c.resolved.time))) return null;
   if (c.removed !== undefined && !(c.removed && (c.removed.text === null || isKept(c.removed.text)) && (c.removed.slide === undefined || isKept(c.removed.slide)))) return null;
-  const out: Comment = { id: c.id, anchor: c.anchor, slide: c.slide, author: c.author, time: c.time, text: c.text, replies: c.replies.map((r) => ({ ...r })), mentions: [] };
-  out.mentions = mentionsOf(out);
+  const { check: _, ...known } = c as Comment & { check?: unknown };
+  const out: Comment = { ...known, replies: c.replies.map((r) => ({ ...r })), mentions: mentionsOf(c) };
   if (c.removed) out.removed = copyRemoved(c.removed);
-  if (c.edited !== undefined) out.edited = c.edited;
-  if (c.resolved) out.resolved = { by: c.resolved.by, time: c.resolved.time };
   return out;
 }
+
+const threadsIn = (comments: unknown[]): Comment[] => comments.map(readThread).filter((t) => t !== null);
+const isOther = (t: unknown): t is Other => !!t && isCommentId((t as Other).id) && !readThread(t);
+const moreIn = ({ sum: _, comments: __, seen: ___, read: ____, ...more }: Record<string, unknown>) => more;
 
 export class Comments {
   v = 0;
@@ -113,6 +120,8 @@ export class Comments {
   private readonly maxBytes: number;
   private readonly maxThreads: number;
   private threads = new Map<string, Comment>();
+  private others: Other[] = [];
+  private more: Record<string, unknown> = {};
   private seenBy = new Map<string, number>();
   private bytes = 0;
   private heads = new Map<string, number>();
@@ -193,7 +202,7 @@ export class Comments {
     const text = withMentions(body.text);
     if (isFailure(text)) return text;
     if (this.locked) return readOnly();
-    if (this.threads.size >= this.maxThreads) return fail(409, `a deck has at most ${this.maxThreads} threads`);
+    if (this.threads.size + this.others.length >= this.maxThreads) return fail(409, `a deck has at most ${this.maxThreads} threads`);
     if (this.bytes + bytesOf(text) > this.maxBytes) return tooLarge();
     const n = typeof body.base === 'string' ? this.authority.reach(body.base) : null;
     if (n === null) return fail(409, 'base is not in the log, read the deck again');
@@ -332,6 +341,49 @@ export class Comments {
     return this.commit([id], undo, resolved ? 'The host could not resolve the thread' : 'The host could not reopen the thread') ?? thread;
   }
 
+  shared(): SharedComments {
+    return { ...this.more, sum: this.sum, comments: [...this.checked(), ...this.others] };
+  }
+
+  words(): string {
+    return wordsOf([...this.threads.values()], this.others);
+  }
+
+  static wordsOf({ comments }: SharedComments): string {
+    return wordsOf(threadsIn(comments), comments.filter(isOther));
+  }
+
+  merge(base: SharedComments | null, theirs: SharedComments): void {
+    if (this.locked) throw new Error('the comments of this talk are read only');
+    const others = mergeOthers((base?.comments ?? []).filter(isOther), this.others, theirs.comments.filter(isOther));
+    const isOwn = new Set(others.map(({ id }) => id));
+    const merged = mergeThreads(threadsIn(base?.comments ?? []), [...this.threads.values()], threadsIn(theirs.comments)).filter(({ id }) => !isOwn.has(id));
+    const more = moreIn(theirs);
+    const fresh = merged.filter((t) => !this.threads.has(t.id));
+    const checks = new Map(theirs.comments.map((t) => [(t as Comment).id, readCheck(t)]));
+    const placed = theirs.sum === this.sum ? fresh : checkAnchors(this.text, fresh, undefined, fresh.map((t) => checks.get(t.id))).items;
+    const before = { threads: this.threads, heads: this.heads, bytes: this.bytes, others: this.others, more: this.more };
+    const { threads } = this;
+    const kept = new Set(merged.map((t) => t.id));
+    const gone = [...threads.keys()].filter((id) => !kept.has(id));
+    const changed = merged.filter((t) => threads.get(t.id) !== t);
+    if (!gone.length && !changed.length && isDeepStrictEqual([others, more], [this.others, this.more])) return;
+    Object.assign(this, { others, more });
+    for (const t of changed) t.mentions = mentionsOf(t);
+    this.threads = new Map(merged.map((t) => [t.id, t]));
+    this.heads = new Map();
+    this.bytes = othersBytes(others);
+    for (const t of merged) {
+      this.recount(t);
+      for (const r of t.replies) this.bytes += replyBytes(r);
+    }
+    fresh.forEach((t, k) => this.setAnchors(t, placed[k]));
+    const undo = () => Object.assign(this, before);
+    const failed = merged.length + others.length > this.maxThreads || this.bytes > this.maxBytes ? (undo(), tooLarge()) : this.commit([...changed.map((t) => t.id), ...gone], undo, NOT_SAVED);
+    if (failed) throw new Error(failed.error);
+    for (const id of gone) this.checks.delete(id);
+  }
+
   seen(person: string, time: unknown): number | Failure {
     if (!isNumber(time) || time < 0) return fail(400, 'time must be a time in ms');
     const seen = Math.max(this.seenBy.get(person) ?? 0, Math.min(time, this.now()));
@@ -453,10 +505,12 @@ export class Comments {
     const d = data as { sum?: unknown; comments?: unknown; seen?: unknown };
     if (!d || typeof d !== 'object' || typeof d.sum !== 'string' || !Array.isArray(d.comments) || d.comments.length > Math.max(THREADS_MAX, this.maxThreads) || !d.seen || typeof d.seen !== 'object') return this.unreadable();
     let bad = 0;
+    this.more = moreIn(d as Record<string, unknown>);
     for (const raw of d.comments) {
       const t = readThread(raw);
       if (!t) {
-        bad++;
+        if (isOther(raw)) this.others.push(raw);
+        else bad++;
         continue;
       }
       this.threads.set(t.id, t);
@@ -464,6 +518,7 @@ export class Comments {
       if (check) this.checks.set(t.id, check);
       else this.checks.delete(t.id);
     }
+    this.bytes = othersBytes(this.others);
     for (const t of this.threads.values()) {
       this.recount(t);
       for (const r of t.replies) this.bytes += replyBytes(r);
@@ -581,15 +636,18 @@ export class Comments {
     return lo < patches.length && patches[lo].start <= start + parseInt(c.sum, 16);
   }
 
-  private serialize(): string {
+  private checked(): (Comment & { check?: Check })[] {
     const checked = (t: Comment) => {
       let c = this.checks.get(t.id);
       if (!c) this.checks.set(t.id, (c = checkOf(this.text, t.anchor!)));
       return c;
     };
-    const comments = [...this.threads.values()].map((t) => (t.anchor ? { ...t, check: checked(t) } : t));
+    return [...this.threads.values()].map((t) => (t.anchor ? { ...t, check: checked(t) } : t));
+  }
+
+  private serialize(): string {
     const read = Object.fromEntries([...this.readBy].map(([person, times]) => [person, Object.fromEntries(times)]));
-    return JSON.stringify({ sum: this.sum, comments, seen: Object.fromEntries(this.seenBy), read });
+    return JSON.stringify({ ...this.shared(), seen: Object.fromEntries(this.seenBy), read });
   }
 
   private tmpName(): string {

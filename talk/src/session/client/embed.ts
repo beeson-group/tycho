@@ -1,7 +1,7 @@
 import type { Client } from './client.ts';
 import { Column, defineTree } from './column.ts';
 import { style } from './dom.ts';
-import { connectGit } from './history.ts';
+import { connectGit, openHistory } from './history.ts';
 import { keepRename } from './renames.ts';
 
 const CSS = `
@@ -15,7 +15,6 @@ type Item = { id: string; label: string; order: number; group?: string; submenu?
 const ITEMS: Item[] = [
   { id: 'template', label: 'Save as Template', order: 22, group: 'save' },
   { id: 'slides', label: 'Import Slide From…', order: 37 },
-  { id: 'theme', label: 'Update Theme…', order: 37.4 },
   { id: 'exports', label: 'On the Server…', order: 45, group: 'server', submenu: 'Export To' },
 ];
 
@@ -25,6 +24,11 @@ const pointOf = (v: unknown): { x: number; y: number } | null => {
   const p = v as { x?: unknown; y?: unknown } | null;
   return p && typeof p.x === 'number' && typeof p.y === 'number' && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: p.x, y: p.y } : null;
 };
+
+type Viewer = HTMLElement & { readonly renderer?: { release(): void } | null };
+function releaseUnshownViewers(): void {
+  for (const v of document.querySelectorAll<Viewer>('.reveal .slides tycho-viewer')) if (!v.offsetWidth) v.renderer?.release();
+}
 
 const strings = (value: unknown): Set<string> => new Set(Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
 
@@ -102,6 +106,7 @@ export function install(client: Client): void {
   window.addEventListener('message', (ev) => {
     if (ev.source !== window.parent) return;
     if (ev.data?.type === 'slides:ticket') return answer(ev.data.ticket);
+    if (ev.data?.type === 'slides:covered') return releaseUnshownViewers();
     if (ev.data?.type === 'slides:git') {
       const { id, ok, value, error } = ev.data as { id?: unknown; ok?: unknown; value?: unknown; error?: unknown };
       const w = typeof id === 'number' ? waiting.get(id) : undefined;
@@ -114,6 +119,7 @@ export function install(client: Client): void {
       return void keepRename(client.app, (from, to, folder) => call('rename', { path: from, to, folder }), String(path), String(to), folder === true);
     }
     if (ev.data?.type === 'slides:history') return void client.app.commands.run(ev.data.redo === true ? 'edit.redo' : 'edit.undo').catch((e: unknown) => client.app.fail(e));
+    if (ev.data?.type === 'slides:open-history') return openHistory();
     if (ev.data?.type === 'slides:insert-hint') return client.shell.tree.hint(String(ev.data.path), pointOf(ev.data.at));
     if (ev.data?.type === 'slides:insert') {
       const { id, path, near, slide } = ev.data as { id?: unknown; path?: unknown; near?: unknown; slide?: unknown };
@@ -134,12 +140,19 @@ export function install(client: Client): void {
       return;
     }
     if (ev.data?.type !== 'slides:app') return;
-    const { title, shown, sheet } = ev.data as { title?: unknown; shown?: unknown; sheet?: unknown };
+    const { title, shown, sheet, share, showPlace, exportTo } = ev.data as { title?: unknown; shown?: unknown; sheet?: unknown; share?: unknown; showPlace?: unknown; exportTo?: unknown };
+    if (typeof showPlace === 'string') {
+      client.app.showPlace = showPlace;
+      client.app.secondScreen = () => (screen as Screen & { isExtended?: boolean }).isExtended === true;
+    }
+    if (exportTo === true) client.app.exportTo = (format, mode) => post({ type: 'slides:export', format, mode });
     state.title = typeof title === 'string' ? title : '';
     column.sheet = sheet === true;
     state.shown = strings(shown);
     if (state.shown.has('git')) connectGit(call);
     column.enable(state.shown.has('files'));
+    const shareButton = client.shell.bar.querySelector<HTMLElement>('.beeson-session-share');
+    if (shareButton && share === false) shareButton.hidden = true;
     named();
     tell();
   });

@@ -14,7 +14,7 @@ const refuse = (ev: Event) => {
 };
 for (const type of ['paste', 'cut', 'drop', 'dragover']) window.addEventListener(type, refuse, true);
 
-const FREE = ['file.history', 'file.save'];
+const FREE = ['app.home', 'file.history', 'file.save'];
 
 export function historyShell(app: App): HistoryShell {
   const run = app.commands.run.bind(app.commands);

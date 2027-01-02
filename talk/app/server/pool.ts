@@ -1,11 +1,14 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { openProject, type ProjectSession } from '../../src/edit/project.ts';
+import type { EditJournals } from '../../src/edit/journal.ts';
 import type { DeckCheck } from '../../src/session/authority.ts';
 import type { Person } from '../../src/session/protocol.ts';
+import { DELETED_KEPT_DAYS } from './limits.ts';
 import type { ServerConfig } from './config.ts';
+import { cannotWrite, type Device } from './device.ts';
 import { deleteProjectFolder, projectFolder } from './files.ts';
-import { resolveTheme, themeFingerprint } from './themes.ts';
+import { resolveTheme, themeFingerprint, type ResolvedTheme } from './themes.ts';
 
 export type Guard = {
   checkDeck?: (projectId: string) => Promise<DeckCheck>;
@@ -15,13 +18,15 @@ export type Guard = {
 
 type Entry = {
   projectId: string;
-  themeVersion: string;
   session: ProjectSession;
+  asked: boolean;
 };
 
 export class ProjectPool {
   private readonly config: ServerConfig;
   private readonly log: (message: string) => void;
+  private readonly device: Device | null;
+  private readonly journals: EditJournals | null;
   private readonly engine: () => string | null;
   private readonly guard: Guard;
   private readonly active = new Map<string, Entry>();
@@ -30,21 +35,25 @@ export class ProjectPool {
   private readonly leases = new Map<string, number>();
   private readonly holders = new Map<string, number>();
   private readonly drains = new Map<string, (() => void)[]>();
-  private readonly pins = new Map<string, string>();
   private readonly sweeper: ReturnType<typeof setInterval> | null;
   private closed = false;
   private readonly evicted = new Set<(projectId: string) => void>();
   private readonly edited = new Set<(projectId: string, themeVersion: string) => void>();
+  private readonly opened = new Set<(projectId: string) => void>();
   private readonly returned = new Set<(projectId: string, themeVersion: string) => void>();
 
   constructor(
     config: ServerConfig,
     log: (message: string) => void = (m) => process.stderr.write(`${m}\n`),
+    device: Device | null = null,
+    journals: EditJournals | null = null,
     engine: () => string | null = () => null,
     guard: Guard = {},
   ) {
     this.config = config;
     this.log = log;
+    this.device = device;
+    this.journals = journals;
     this.engine = engine;
     this.guard = guard;
     if (config.idleEvictMs > 0) {
@@ -57,15 +66,38 @@ export class ProjectPool {
   }
 
   projectDir(projectId: string): string {
+    if (this.device) return this.device.dirOf(projectId);
     return projectFolder(join(this.config.dataDir, 'projects'), projectId);
+  }
+
+  get onDevice(): boolean {
+    return this.device !== null;
+  }
+
+  get theme(): ResolvedTheme {
+    return resolveTheme(this.config);
+  }
+
+  newProjectDir(projectId: string, title: string): string {
+    return this.device ? this.device.addNew(projectId, title) : this.projectDir(projectId);
+  }
+
+  async relocate(projectId: string, work: () => string): Promise<string> {
+    if (this.deleting.has(projectId)) throw new Error('project not found');
+    this.deleting.add(projectId);
+    try {
+      await this.evict(projectId);
+      return await this.serial(projectId, async () => {
+        await this.drained(projectId);
+        return work();
+      });
+    } finally {
+      this.deleting.delete(projectId);
+    }
   }
 
   leased(projectId: string): number {
     return this.leases.get(projectId) ?? 0;
-  }
-
-  repin(projectId: string, themeVersion: string): void {
-    this.pins.set(projectId, themeVersion);
   }
 
   private hold(projectId: string): void {
@@ -99,7 +131,7 @@ export class ProjectPool {
       const left = this.leased(projectId) - 1;
       if (left > 0) this.leases.set(projectId, left);
       else this.leases.delete(projectId);
-      if (!light) for (const fn of this.returned) fn(projectId, this.pins.get(projectId) ?? themeVersion);
+      if (!light) for (const fn of this.returned) fn(projectId, themeVersion);
     }
   }
 
@@ -128,25 +160,55 @@ export class ProjectPool {
     return this.acquire(projectId, name, themeVersion, false);
   }
 
-  private async acquire(projectId: string, name: string, requested: string, hold: boolean): Promise<ProjectSession> {
-    const found = (session: ProjectSession) => (hold && this.hold(projectId), session);
+  current(projectId: string): ProjectSession | null {
+    if (this.closed || this.inFlight.has(projectId) || this.deleting.has(projectId)) return null;
+    return this.active.get(projectId)?.session ?? null;
+  }
+
+  isAsked(projectId: string): boolean {
+    return this.active.get(projectId)?.asked === true;
+  }
+
+  async quietly<T>(projectId: string, name: string, themeVersion: string, work: (session: ProjectSession) => Promise<T>): Promise<T> {
+    try {
+      return await work(await this.acquire(projectId, name, themeVersion, false, true));
+    } finally {
+      await this.closeIf(projectId, (entry) => !entry.asked && !this.leased(projectId) && entry.session.activeClients() === 0);
+    }
+  }
+
+  private closeIf(projectId: string, allowed: (entry: Entry) => boolean): Promise<boolean> {
+    return this.serial(projectId, async () => {
+      const entry = this.active.get(projectId);
+      if (!entry || !allowed(entry)) return false;
+      await entry.session.close();
+      if (this.active.get(projectId) === entry) this.active.delete(projectId);
+      this.dropped(projectId);
+      return true;
+    });
+  }
+
+  private async acquire(projectId: string, name: string, themeVersion: string, hold: boolean, quiet = false): Promise<ProjectSession> {
+    const found = (entry: Entry) => {
+      if (hold) this.hold(projectId);
+      if (!quiet && !entry.asked) {
+        entry.asked = true;
+        for (const fn of this.opened) fn(projectId);
+      }
+      return entry.session;
+    };
     const existing = this.active.get(projectId);
-    if (existing && existing.themeVersion === (this.pins.get(projectId) ?? requested) && !this.inFlight.has(projectId) && !this.closed && !this.deleting.has(projectId)) return found(existing.session);
+    if (existing && !this.inFlight.has(projectId) && !this.closed && !this.deleting.has(projectId)) return found(existing);
     return this.serial(projectId, async () => {
       if (this.closed) throw new Error('the server is shutting down');
       if (this.deleting.has(projectId)) throw new Error('project not found');
-      const themeVersion = this.pins.get(projectId) ?? requested;
-      let current = this.active.get(projectId);
-      if (current && current.themeVersion === themeVersion) return found(current.session);
+      const current = this.active.get(projectId);
+      if (current) return found(current);
       const root = this.projectDir(projectId);
       if (!existsSync(join(root, 'index.html'))) throw new Error('project not found');
-      const resolved = resolveTheme(this.config, themeVersion);
+      const resolved = this.theme;
       const fingerprint = await themeFingerprint(resolved.overlays);
-      if (current) {
-        await this.drained(projectId);
-        await current.session.close();
-        this.active.delete(projectId);
-      }
+      const journal = this.journals?.of(projectId);
       const { room, turn } = this.guard;
       const checkDeck = await this.guard.checkDeck?.(projectId);
       const session = openProject({
@@ -163,12 +225,15 @@ export class ProjectPool {
         comments: { maxThreads: this.config.commentThreadsMax },
         log: (m) => this.log(`[${projectId}] ${m}`),
         liveShow: join(realpathSync.native(this.config.repoRoot), 'theme', 'live-show.js'),
+        journal,
+        cannotWrite: this.device ? (code) => cannotWrite(root, code, !!journal && !journal.failed) : undefined,
       });
       session.authority.observe(() => {
         for (const fn of this.edited) fn(projectId, themeVersion);
       });
-      this.active.set(projectId, { projectId, themeVersion, session });
-      return found(session);
+      const entry = { projectId, session, asked: false };
+      this.active.set(projectId, entry);
+      return found(entry);
     });
   }
 
@@ -176,12 +241,19 @@ export class ProjectPool {
     return this.isLoaded(projectId) ? this.get(projectId, name, themeVersion) : undefined;
   }
 
-  onEvict(fn: (projectId: string) => void): void {
+  onEvict(fn: (projectId: string) => void): () => void {
     this.evicted.add(fn);
+    return () => void this.evicted.delete(fn);
   }
 
-  onEdit(fn: (projectId: string, themeVersion: string) => void): void {
+  onEdit(fn: (projectId: string, themeVersion: string) => void): () => void {
     this.edited.add(fn);
+    return () => void this.edited.delete(fn);
+  }
+
+  onOpen(fn: (projectId: string) => void): () => void {
+    this.opened.add(fn);
+    return () => void this.opened.delete(fn);
   }
 
   onReturn(fn: (projectId: string, themeVersion: string) => void): void {
@@ -206,7 +278,6 @@ export class ProjectPool {
   async withdraw(projectId: string): Promise<void> {
     this.deleting.add(projectId);
     await this.evict(projectId);
-    this.pins.delete(projectId);
   }
 
   readmit(projectId: string): void {
@@ -224,13 +295,33 @@ export class ProjectPool {
       await this.evict(projectId);
       await this.serial(projectId, async () => {
         await this.drained(projectId);
-        await deleteProjectFolder(this.projectDir(projectId));
+        if (!this.device || this.device.owns(projectId)) {
+          await deleteProjectFolder(this.projectDir(projectId));
+          this.inJournals(`could not remove the journal of ${projectId}`, (journals) => journals.forget(projectId));
+        }
+        this.device?.forget(projectId);
       });
       this.dropped(projectId);
     } finally {
       this.deleting.delete(projectId);
-      this.pins.delete(projectId);
     }
+  }
+
+  private inJournals(failure: string, work: (journals: EditJournals) => void): void {
+    try {
+      if (this.journals) work(this.journals);
+    } catch (e) {
+      this.log(`${failure}: ${(e as Error).message}`);
+    }
+  }
+
+  renameJournal(from: string, to: string): void {
+    this.inJournals(`could not give the journal of ${from} to ${to}`, (journals) => journals.rename(from, to));
+  }
+
+  removeOldJournals(): void {
+    const known = this.device?.projects();
+    if (known) this.inJournals('could not remove the journals of deleted talks', (journals) => journals.removeUnknown(known, Date.now() - DELETED_KEPT_DAYS * 86_400_000));
   }
 
   isDeleting(projectId: string): boolean {
@@ -252,15 +343,7 @@ export class ProjectPool {
     const idle = (entry: Entry) => !this.leased(entry.projectId) && entry.session.activeClients() === 0 && now - entry.session.lastActiveAt() >= this.config.idleEvictMs;
     const evicted: string[] = [];
     for (const [id, entry] of [...this.active.entries()]) {
-      if (!idle(entry)) continue;
-      const done = await this.serial(id, async () => {
-        if (this.active.get(id) !== entry || !idle(entry)) return false;
-        await entry.session.close();
-        if (this.active.get(id) === entry) this.active.delete(id);
-        this.dropped(id);
-        return true;
-      });
-      if (done) evicted.push(id);
+      if (idle(entry) && (await this.closeIf(id, (found) => found === entry && idle(entry)))) evicted.push(id);
     }
     return evicted;
   }

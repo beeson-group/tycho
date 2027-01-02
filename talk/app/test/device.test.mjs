@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { loadConfig } from '../server/config.ts';
+import { Device } from '../server/device.ts';
+import { ask, atEnd, boot, folder, REPO_ROOT, talkIn } from './helpers/device.mjs';
+
+test('a new talk is a normal folder in the data folder of the app, with -2 for the same title, and a renamed talk keeps its folder', { timeout: 60_000 }, async (t) => {
+  const { app, create, talks, dataDir } = await boot(t);
+  const first = await create('Low Energy');
+  const second = await create('Low Energy');
+  assert.equal(first.folder, join(dataDir, 'talks', 'talk-low-energy'));
+  assert.equal(second.folder, join(dataDir, 'talks', 'talk-low-energy-2'));
+  assert.ok(existsSync(join(first.folder, 'index.html')));
+  assert.equal((await app.patch(`/api/projects/${first.id}`, { title: 'Weak Stability' })).status, 200);
+  const renamed = (await talks()).find((p) => p.id === first.id);
+  assert.deepEqual([renamed.title, renamed.folder], ['Weak Stability', first.folder]);
+  const copy = (await app.post(`/api/projects/${first.id}/duplicate`, { title: 'Weak Stability (Copy)' })).data.project;
+  assert.equal((await talks()).find((p) => p.id === copy.id).folder, join(dataDir, 'talks', 'talk-weak-stability-copy'));
+});
+
+test('the settings name the place and the name of new talks and are kept over a restart, and talks made before stay where they are', { timeout: 60_000 }, async (t) => {
+  const { app, create, dataDir, close } = await boot(t);
+  assert.deepEqual((await app.get('/api/device')).data, { location: join(dataDir, 'talks'), name: 'talk-<title>', autoBackupMinutes: 15 });
+  const before = await create('Before');
+  const place = folder(t);
+  assert.deepEqual((await app.patch('/api/device', { location: place, name: '2026 <title>' })).data, {
+    location: place,
+    name: '2026 <title>',
+    autoBackupMinutes: 15,
+  });
+  assert.equal((await app.patch('/api/device', { autoBackupMinutes: 60 })).data.autoBackupMinutes, 60);
+  assert.equal((await app.patch('/api/device', { autoBackupMinutes: -1 })).data.autoBackupMinutes, 60);
+  assert.equal((await create('After')).folder, join(place, '2026 after'));
+  assert.equal((await app.patch('/api/device', { location: join(place, 'missing') })).status, 404);
+  await close();
+  const again = await boot(t, dataDir);
+  assert.deepEqual((await again.app.get('/api/device')).data, { location: place, name: '2026 <title>', autoBackupMinutes: 60 });
+  assert.deepEqual((await again.talks()).map((p) => basename(p.folder)).sort(), ['2026 after', 'talk-before']);
+  assert.equal((await again.talks()).find((p) => p.id === before.id).folder, before.folder);
+  renameSync(place, `${place}-away`);
+  const refused = await again.app.post('/api/projects', { title: 'No place' });
+  renameSync(`${place}-away`, place);
+  assert.equal(refused.status, 500);
+  assert.match(refused.data.error, /was not found/);
+  assert.equal((await again.talks()).length, 2);
+  assert.equal((await again.app.patch('/api/device', { name: '  ' })).data.name, 'talk-<title>');
+});
+
+test('Open Folder… takes a folder as it is, once', { timeout: 60_000 }, async (t) => {
+  const { app, talks } = await boot(t);
+  const place = folder(t);
+  const plain = talkIn(place, 'mine');
+  const version = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).version;
+  const templated = talkIn(place, 'templated', { kind: 'talk', themeVersion: version, title: 'Generals' });
+  const files = readdirSync(plain);
+  const first = await app.post('/api/device/open', { folder: plain });
+  assert.equal(first.status, 200, first.text);
+  assert.equal((await app.post('/api/device/open', { folder: `${plain}/` })).data.id, first.data.id);
+  assert.equal((await app.post('/api/device/open', { folder: templated })).status, 200);
+  assert.deepEqual(readdirSync(plain), files);
+  assert.deepEqual((await talks()).map((p) => [p.title, p.folder]).sort(), [['From the page', plain], ['Generals', templated]]);
+  mkdirSync(join(place, 'other'));
+  const other = await app.post('/api/device/open', { folder: join(place, 'other') });
+  assert.equal(other.status, 400);
+  assert.equal(other.data.error, 'other is not a talk');
+  assert.equal((await app.remove(`/api/projects/${first.data.id}`)).status, 200);
+  assert.equal((await app.post('/api/device/open', { folder: plain })).data.id, first.data.id);
+  assert.equal((await talks()).length, 2);
+});
+
+test('a folder that names another version is opened with the newest theme, and nothing in it is changed', { timeout: 60_000 }, async (t) => {
+  const { app, talks } = await boot(t);
+  const place = folder(t);
+  const newest = readFileSync(join(REPO_ROOT, 'theme', 'beeson.css'), 'utf8');
+  const named = (name, themeVersion) => talkIn(place, name, { kind: 'talk', themeVersion, title: name, quiz: 1 });
+  const brought = named('brought', '0.1.0');
+  mkdirSync(join(brought, 'theme'));
+  writeFileSync(join(brought, 'theme', '.version'), '0.1.0\n');
+  writeFileSync(join(brought, 'theme', 'beeson.css'), 'brought {}');
+  for (const dir of [named('earlier', '0.1.0'), named('later', '99.0.0'), brought]) {
+    const kept = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name));
+    const contents = () => kept.map((file) => readFileSync(file, 'utf8'));
+    const before = contents();
+    const opened = await app.post('/api/device/open', { folder: dir });
+    assert.equal(opened.status, 200, opened.text);
+    assert.equal((await app.get(`/api/projects/${opened.data.id}/theme/theme/beeson.css`)).text, newest);
+    assert.equal((await app.get(`/api/projects/${opened.data.id}/files/index.html`)).status, 200);
+    assert.deepEqual(contents(), before);
+  }
+  assert.deepEqual((await talks()).map((p) => p.themeVersion).sort(), ['0.1.0', '0.1.0', '99.0.0']);
+});
+
+test('Move To… moves the folder with every file, and the talk is edited from its new place', { timeout: 60_000 }, async (t) => {
+  const { app, create, talks, running } = await boot(t);
+  const place = folder(t);
+  const talk = await create('Moved');
+  writeFileSync(join(talk.folder, 'figures', 'orbit.bin'), Buffer.from([0, 1, 255]));
+  await running.pool.lease(talk.id, talk.slug, talk.themeVersion, async (session) => {
+    const at = session.authority.text.indexOf('Moved');
+    assert.equal(session.authority.enter([{ start: at, end: at + 5, text: 'Taken' }], 'p').answer.ok, true);
+  });
+  const res = await app.post(`/api/projects/${talk.id}/move`, { to: place });
+  assert.deepEqual([res.status, res.data], [200, { folder: join(place, 'talk-moved') }]);
+  assert.equal(existsSync(talk.folder), false);
+  assert.deepEqual([...readFileSync(join(place, 'talk-moved', 'figures', 'orbit.bin'))], [0, 1, 255]);
+  assert.match(readFileSync(join(place, 'talk-moved', 'index.html'), 'utf8'), /Taken/);
+  assert.equal((await talks())[0].folder, join(place, 'talk-moved'));
+  assert.match((await running.pool.get(talk.id, talk.slug, talk.themeVersion)).authority.text, /Taken/);
+  const second = await create('Moved');
+  const kept = await app.post(`/api/projects/${second.id}/move`, { to: place });
+  assert.equal(kept.status, 409);
+  assert.ok(existsSync(join(second.folder, 'index.html')));
+  assert.equal((await app.post(`/api/projects/${second.id}/move`, { to: join(second.folder, 'figures') })).status, 400);
+  assert.equal((await app.get(`/api/projects/${second.id}`)).status, 200);
+});
+
+test('30 days after Delete only a folder in the data folder of the app is removed', { timeout: 60_000 }, async (t) => {
+  const { app, create, dataDir, close } = await boot(t);
+  const place = folder(t);
+  const inside = await create('Inside');
+  const outside = await create('Outside');
+  const moved = (await app.post(`/api/projects/${outside.id}/move`, { to: place })).data.folder;
+  for (const talk of [inside, outside]) assert.equal((await app.remove(`/api/projects/${talk.id}`)).status, 200);
+  await close();
+  const file = join(dataDir, 'store.json');
+  const state = JSON.parse(readFileSync(file, 'utf8'));
+  for (const p of state.projects) p.deletedAt = Date.now() - 31 * 86_400_000;
+  writeFileSync(file, JSON.stringify(state));
+  const { running } = await boot(t, dataDir);
+  await running.purgeDeleted();
+  assert.equal(existsSync(inside.folder), false);
+  assert.ok(existsSync(join(moved, 'index.html')));
+  assert.deepEqual(new Device(dataDir).idOf(moved), null);
+});
+
+test('the server on the device answers only a request with the key of this start, on every address and every path', { timeout: 60_000 }, async (t) => {
+  const { ports, key, create, as, close, dataDir, origin, running } = await boot(t);
+  const talk = await create('Guarded');
+  for (const server of [running.server, running.deckServer]) assert.equal(server.address().address, '127.0.0.1');
+  assert.equal(running.showServer, null);
+  const { 'x-tycho-app': _, ...withoutKey } = as;
+  const wrong = [withoutKey, { ...withoutKey, 'x-tycho-app': '' }, { ...withoutKey, 'x-tycho-app': `${key}x` }, {}];
+  const paths = ['/', '/api/config', '/api/health', '/api/projects', `/p/${talk.id}/index.html`, '/s/any/', '/sw.js'];
+  for (const port of [ports.home, ports.decks])
+    for (const path of paths)
+      for (const headers of wrong) {
+        const res = await ask(port, path, { headers });
+        assert.deepEqual([res.status, res.data], [403, { error: 'access denied' }], `${port} ${path}`);
+      }
+  assert.equal((await ask(ports.home, '/api/projects', { headers: as })).status, 200);
+  assert.equal((await ask(ports.home, '/api/projects', { headers: { ...as, cookie: '' } })).status, 401);
+  assert.equal((await ask(ports.home, '/api/device/open', { method: 'POST', body: { folder: '/' }, headers: { ...as, origin: 'http://evil.example', 'content-type': 'application/json' } })).status, 403);
+  for (const name of readdirSync(dataDir)) if (name.endsWith('.json')) assert.ok(!readFileSync(join(dataDir, name), 'utf8').includes(key));
+  await close();
+  const next = await boot(t, dataDir);
+  assert.notEqual(next.key, key);
+  assert.equal(next.origin, origin);
+  assert.equal((await ask(next.ports.home, '/api/projects', { headers: as })).status, 403);
+});
+
+test('a web server has no routes and no fields of the device', { timeout: 60_000 }, async (t) => {
+  const { startAppServer } = await import('../server/http.ts');
+  const dataDir = folder(t);
+  const running = await startAppServer(loadConfig({}, { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, dataDir, devAuth: true, secureCookies: false, idleEvictMs: 0 }), { log: () => {} });
+  atEnd(t, () => running.close());
+  const own = { origin: running.url, 'x-slides-app': '1', 'content-type': 'application/json' };
+  const login = await ask(running.port, '/api/auth/dev-login', { method: 'POST', headers: own, body: { login: 'ann', isOrgMember: true } });
+  const cookie = login.headers['set-cookie'].find((c) => c.startsWith('slides_session=')).split(';')[0];
+  const { id } = (await ask(running.port, '/api/projects', { method: 'POST', headers: { ...own, cookie }, body: { title: 'Web' } })).data.project;
+  for (const [method, path] of [['GET', '/api/device'], ['GET', `/api/projects/${id}/git`], ['PATCH', '/api/device'], ['POST', '/api/device/open'], ['POST', `/api/projects/${id}/move`]])
+    assert.equal((await ask(running.port, path, { method, headers: { ...own, cookie }, body: method === 'GET' ? undefined : { folder: dirname(dataDir), to: dataDir } })).status, 404, path);
+  assert.equal('folder' in (await ask(running.port, '/api/projects', { headers: { cookie } })).data.projects[0], false);
+});

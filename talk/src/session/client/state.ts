@@ -55,7 +55,7 @@ function view(client: Client, done: Compile): View {
       const restored = restoredLine(client);
       if (restored) return { text: restored, warn: false, action: null };
       if (client.readOnly) return { text: 'View only (can comment)', warn: false, action: null };
-      return { text: client.host ? 'Saved to index.html' : 'Saved', warn: false, action: null };
+      return { text: 'Saved', warn: false, action: null };
   }
 }
 

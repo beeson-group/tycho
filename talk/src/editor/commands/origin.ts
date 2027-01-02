@@ -3,6 +3,7 @@ import { deckMacros } from '../math.ts';
 import { carryFiles, figureFiles, figuresIn, leaveFigures, listed, refsIn } from '../media/carry.ts';
 import { clean, LEFT_OUT } from './clean.ts';
 import { nameMacros } from './macros.ts';
+import { ROLE_FOLDERS } from '../../layout.mjs';
 import { applyTextEdits, classesOf, tokenize } from '../tokens.ts';
 import { LOADING, shortText, unloaded } from '../scenes.ts';
 import { MARK } from './slide.ts';
@@ -68,7 +69,7 @@ function ownFile(url: string | null | undefined): string | null {
   const base = new URL('.', location.href).href;
   const href = new URL(url, location.href).href.split(/[?#]/)[0];
   const rel = href.startsWith(base) ? href.slice(base.length) : '';
-  return rel && !/^(theme|brand)\/|^tex\.js$/.test(rel) ? decodeURIComponent(rel) : null;
+  return rel && !/^(@[0-9a-f]{12}\/)?(theme|brand)\/|^tex\.js$/.test(rel) ? decodeURIComponent(rel) : null;
 }
 
 function selectorClasses(sheet: CSSStyleSheet): Set<string> {
@@ -87,7 +88,8 @@ function selectorClasses(sheet: CSSStyleSheet): Set<string> {
   return out;
 }
 
-const ownScripts = (): string[] => [...document.scripts].map((s) => ownFile(s.getAttribute('src') && s.src)).filter((f): f is string => !!f);
+const loadedByTheme = (file: string): boolean => [ROLE_FOLDERS.tikz, ROLE_FOLDERS.backdrop].some((folder) => file.startsWith(`${folder}/`));
+const ownScripts = (): string[] => [...document.scripts].map((s) => ownFile(s.getAttribute('src') && s.src)).filter((f): f is string => !!f && !loadedByTheme(f));
 
 function ownOf(text: string): Own | undefined {
   const sheets = [...document.styleSheets].filter((s) => s.href);

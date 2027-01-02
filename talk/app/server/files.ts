@@ -173,7 +173,7 @@ export function initProjectFolder(
   writeFileSync(createdTreeFile(targetDir), `${JSON.stringify(Object.fromEntries(treePaths(targetDir).map((path) => [path, digestOf(targetDir, path)])))}\n`, 'utf8');
 }
 
-const makeFolders = (dir: string): void => {
+export const makeFolders = (dir: string): void => {
   for (const folder of FOLDERS) mkdirSync(join(dir, folder), { recursive: true });
 };
 

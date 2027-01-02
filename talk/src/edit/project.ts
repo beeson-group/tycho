@@ -22,7 +22,7 @@ import { MoveWatcher } from './moves.ts';
 import { followMoves, renameInProject } from './rename.ts';
 import { ENGINE_FOLDER, ENGINE_WORKER, isWritten, ROLE_FOLDERS, writtenRefusal } from '../layout.mjs';
 import { History, operationOf, type HistoryOptions } from './history.ts';
-import { Journal } from './journal.ts';
+import { Journal, type EditJournal } from './journal.ts';
 import { isEarlier, Lineage, merged, type Fork } from './lineage.ts';
 import { error, fileInside, hiddenSegment, json, paramNames, reasonOf, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
 import { hostPolicy, refusedScripts, workerPolicy } from './policy.ts';
@@ -46,6 +46,7 @@ const MEDIA_ROLES: Record<string, keyof typeof ROLE_FOLDERS> = {
   js: 'backdrop',
 };
 const WINDOWS_DEVICES = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+const WITH_JOURNAL = { quiet: 800, latest: 30_000 };
 const DEVICE_EXPORT = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?= *\.|$)/i;
 const FIGURE_NAME = /^[\w-]+$/;
 const SOURCES = ['preamble.tex', 'references.bib'];
@@ -101,6 +102,8 @@ export type ProjectOptions = {
   log?: (message: string) => void;
   onShare?: (request: Request) => Promise<Response>;
   liveShow?: string;
+  journal?: EditJournal;
+  cannotWrite?: (error: NodeJS.ErrnoException['code']) => string | null;
   room?: FigureOptions['room'];
   turn?: FigureOptions['turn'];
 };
@@ -123,6 +126,7 @@ export type ProjectSession = {
   figures: FigureWatcher;
   mediaWatcher: MediaWatcher;
   handle: (request: Request, rest: string, caller?: Caller) => Promise<Response>;
+  saved: () => Promise<void>;
   short: (text: string) => string;
   disconnectUser: (userId: string, by?: string | null) => Promise<void>;
   activeClients: () => number;
@@ -601,14 +605,20 @@ export function openProject(options: ProjectOptions): ProjectSession {
   } catch {}
   const index = join(root, 'index.html');
   const { text: onDisk, bom } = readText(index, options.limits?.checkDeck);
-  const journal = new Journal(join(sessionDir, 'journal.jsonl'), onDisk, log);
+  const journalFile = new Journal(join(sessionDir, 'journal.jsonl'), onDisk, log);
+  const journal: EditJournal = options.journal ?? journalFile;
+  const emptyJournals = () => {
+    journal.empty();
+    if (journal !== journalFile) journalFile.empty();
+  };
   const lineageFile = join(sessionDir, 'lineage.jsonl');
-  let unwrittenEdits = journal.read();
+  let unwrittenEdits = journal.read(onDisk, (text) => disk.fileWith(text));
+  if (journal !== journalFile) unwrittenEdits ??= journalFile.read();
   if (unwrittenEdits && unwrittenEdits.base !== onDisk && isEarlier(lineageFile, onDisk)) {
     const kept = keepUnwritten(root, bom ? `\ufeff${unwrittenEdits.text}` : unwrittenEdits.text);
-    if (kept) journal.empty();
-    log(kept ? `the text of the session is kept in ${kept}` : 'the text of the session could not be kept in any file');
-    unwrittenEdits = null;
+    if (kept) emptyJournals();
+    log(kept ? `the text of the session is kept in ${kept}` : 'the text of the session could not be kept in any file, hence it is written into index.html');
+    unwrittenEdits = kept ? null : { ...unwrittenEdits, base: onDisk, ops: [operationOf(onDisk, unwrittenEdits.text)] };
   }
   const text = unwrittenEdits?.text ?? onDisk;
   const zipName = exportName(options.name ?? basename(root));
@@ -636,10 +646,12 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (authority.written(n)) appliedTable.write(authority.table());
     lineage.written(formatVersion(authority.epoch, n), written);
     journal.written(written, authority.text);
+    if (journal !== journalFile) journalFile.written(written, authority.text);
     tex.written(written);
     figures.written(written);
   };
   const disk = new Disk(index, authority, bom, {
+    ...(options.journal && WITH_JOURNAL),
     log,
     onWritten,
     onTaken: (taken) => journal.taken(taken, authority.text),
@@ -648,7 +660,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
       figures.poll();
       lookForMoves();
     },
-    onWriteError: (e) => people.writeFailed(e),
+    onWriteError: (e) => {
+      const sentence = e && options.cannotWrite?.(e.code);
+      people.writeFailed(sentence ? { ...e, message: sentence, isSentence: true } : e);
+    },
   });
   const people = new People(shared, join(sessionDir, 'people.json'), log);
   const ownEngine = managed ? null : engineIn(root);
@@ -744,10 +759,13 @@ export function openProject(options: ProjectOptions): ProjectSession {
   };
   if (unwrittenEdits) {
     appliedTable.write(authority.table());
-    if (text === onDisk) journal.empty();
+    if (text === onDisk) emptyJournals();
     else disk.recover(unwrittenEdits.base, unwrittenEdits.ops);
   }
   disk.start();
+  const saved = async (): Promise<void> => {
+    if (options.journal?.failed) await disk.flush();
+  };
 
   let closed = false;
   const zips = new Map<string, { id: string; zip: Zip | Single; timer: ReturnType<typeof setTimeout> }>();
@@ -1331,7 +1349,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (caller.role === 'show') return error(403, 'this show link is view only');
     }
     if (route.startsWith('media/')) return media(route.slice(6), request, caller);
-    if (route === 'history' || route.startsWith('history/') || route === 'aside') return historyApi(route, request, caller);
+    if (route === 'history' || route.startsWith('history/') || route === 'aside') {
+      const answer = historyApi(route, request, caller);
+      if (request.method === 'POST') await saved();
+      return answer;
+    }
     if (route === 'comments' || route.startsWith('comments/')) return commentsApi(route, request, caller);
     if (route === 'share') return options.onShare ? options.onShare(request) : error(404, 'not found');
     if (/^(zip|single)(\/|$)/.test(route)) return zipApi(route, request, caller);
@@ -1381,6 +1403,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (fork && hello.newer?.fork === fork.v && hello.newer.sum === checksum(fork.text)) {
         apart = !restore(fork, past, hello.newer, member.person, was);
         fork = null;
+        await saved();
       }
       const applied = fork ? lost?.seq : authority.applied(was);
       const answer = {
@@ -1414,9 +1437,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (Array.isArray(body.patches) && body.patches.length > 100_000) return json(200, { ok: false, reason: 'invalid', v: authority.version });
       const { seq, base, patches } = body as Partial<OpPost>;
       const post = { client, seq, base, patches } as OpRequest;
-      if (!split) return json(200, authority.submit(post, person).answer);
-      if (Array.isArray(patches)) recall(patches.flatMap((p) => files.missing(String(p?.text ?? ''))));
-      return json(200, split.submit(post, person));
+      if (split && Array.isArray(patches)) recall(patches.flatMap((p) => files.missing(String(p?.text ?? ''))));
+      const answer = split ? split.submit(post, person) : authority.submit(post, person).answer;
+      await saved();
+      return json(200, answer);
     }
     if (!isToken(body.token)) return error(400, 'token is missing');
     if (route === 'bye') {
@@ -1620,6 +1644,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     figures,
     mediaWatcher,
     handle,
+    saved,
     short: shortOf,
     disconnectUser: (userId, by = null) => people.disconnectPerson(userId, by),
     activeClients: () => people.activeCount(),
@@ -1636,9 +1661,9 @@ export function openProject(options: ProjectOptions): ProjectSession {
         const unwrittenCount = await disk.stop();
         await tex.stop();
         await appliedTable.stop();
-        if (unwrittenCount) {
+        if (unwrittenCount && (options.journal?.failed ?? true)) {
           const kept = keepUnwritten(root, disk.bom ? `\ufeff${authority.text}` : authority.text);
-          if (kept) journal.empty();
+          if (kept) emptyJournals();
           log(kept ? `the text of the session is kept in ${kept}` : 'the text of the session could not be kept in any file');
         }
         history.stopSync();

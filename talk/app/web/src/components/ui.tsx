@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { BAN, CHECK, CIRCLE_ARROW_UP, EYE, GLOBE, type Glyph, GLYPHS, HOUSE, ICON_GRID, ICON_LINE_WIDTH, OCTICONS, PEOPLE } from '../../../../../web/src/runtime/icons.ts';
+import { BAN, CHECK, CIRCLE_ARROW_UP, CLOUD_ALERT, DATABASE, EYE, GLOBE, type Glyph, GLYPHS, HOUSE, ICON_GRID, ICON_LINE_WIDTH, OCTICONS, PEOPLE } from '../../../../../web/src/runtime/icons.ts';
 
 export const NOTE_MS = 4000;
 const UNDO_MS = 8000;
@@ -21,22 +21,38 @@ type DialogProps = {
   children: ReactNode;
 };
 
+const keepFramesBehind = () => document.querySelectorAll('iframe').forEach((frame) => (frame.inert = !!document.querySelector('.dialog')));
+
 export function Dialog({ title, icon, onClose, size, onSubmit, children }: DialogProps) {
   const ref = useRef<HTMLDivElement & HTMLFormElement>(null);
   const close = useLatest(onClose);
   useEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const box = ref.current;
-    const first = box?.querySelector<HTMLElement>('input:not([type=hidden]):not([readonly]), textarea, select, button:not([aria-pressed])');
-    (first ?? box)?.focus();
+    const first = box?.querySelector<HTMLElement>(':is(input:not([type=hidden], [readonly]), textarea, select, button:not([aria-pressed])):enabled');
+    let focused: HTMLElement | null = first ?? box;
+    const onFocus = (ev: FocusEvent) => (focused = ev.target as HTMLElement);
+    const onBlur = () =>
+      setTimeout(() => {
+        if (!box?.isConnected || !(document.activeElement instanceof HTMLIFrameElement)) return;
+        const control = focused;
+        box.focus();
+        control?.focus();
+      });
+    keepFramesBehind();
+    focused?.focus();
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key !== 'Escape') return;
       ev.preventDefault();
       close.current();
     };
     window.addEventListener('keydown', onKey);
+    window.addEventListener('blur', onBlur);
+    box?.addEventListener('focusin', onFocus);
     return () => {
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('blur', onBlur);
+      keepFramesBehind();
       if (before?.isConnected) before.focus();
     };
   }, []);
@@ -343,6 +359,7 @@ export function Toast({ text, error, undo, onDone }: ToastProps) {
   );
 }
 
+const RESTART = { d: ['M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8', 'M21 3v5h-5'] };
 const ICONS = {
   people: PEOPLE,
   eye: EYE,
@@ -355,6 +372,12 @@ const ICONS = {
   check: CHECK,
   cross: GLYPHS.x,
   chevron: GLYPHS.chevronDown,
+  database: DATABASE,
+  settings: GLYPHS.settings,
+  download: GLYPHS.download,
+  external: GLYPHS.externalLink,
+  restart: RESTART,
+  'cloud-alert': CLOUD_ALERT,
   ...OCTICONS,
 };
 
@@ -377,9 +400,10 @@ export function Icon({ name, label }: { name: IconName; label?: string }) {
 type AvatarProps = { name: string; url?: string; tone?: string; ink?: string };
 
 export function Avatar({ name, url, tone, ink }: AvatarProps) {
+  const [missing, setMissing] = useState('');
   return (
     <span className="avatar" role="img" aria-label={name} style={tone ? ({ '--tone': tone, '--tone-ink': ink } as CSSProperties) : undefined}>
-      {url ? <img src={url} alt="" /> : initials(name)}
+      {url && url !== missing ? <img src={url} alt="" onError={() => setMissing(url)} /> : initials(name)}
     </span>
   );
 }
@@ -417,6 +441,14 @@ export function Picture({ src, at, old }: { src: string; at: string; old?: strin
     };
   }, [url]);
   return shown ? <img src={shown} alt="" /> : null;
+}
+
+export function Cog() {
+  return (
+    <span className="avatar cog">
+      <Icon name="settings" />
+    </span>
+  );
 }
 
 export function HomeLogo() {

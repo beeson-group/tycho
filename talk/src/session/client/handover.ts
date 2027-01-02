@@ -4,7 +4,7 @@ import type { Edit } from '../../editor/merge.ts';
 import type { MediaStore } from '../../editor/media/store.ts';
 import type { TreeHooks } from '../../editor/media/tree.ts';
 import type { Port } from '../../editor/session/port.ts';
-import type { PresenceHooks, Shape } from '../../editor/session/presence.ts';
+import type { PresenceHooks } from '../../editor/session/presence.ts';
 import type { SlideHooks } from '../../editor/session/slides.ts';
 import type { Dock, SidePanel } from '../../editor/shell/shell.ts';
 import type { Dialog, DialogOptions, ExportMode, ModePicker } from '../../editor/ui/dialog.ts';

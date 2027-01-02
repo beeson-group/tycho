@@ -742,6 +742,7 @@ function layOutAllWhileReady(slides: Element): void {
 async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   const deck = window.Reveal;
   if (COVERED) document.body.dataset.unfinished = '';
+  if (PLAYED) await Promise.race([new Promise((done) => requestAnimationFrame(() => setTimeout(done))), new Promise((done) => setTimeout(done, 100))]);
   const plugins = [...(options.plugins ?? [])];
   if (window.RevealNotes && !plugins.includes(window.RevealNotes)) plugins.push(window.RevealNotes);
   if (window.RevealHighlight && !EDITING && !plugins.includes(window.RevealHighlight)) plugins.push(window.RevealHighlight);

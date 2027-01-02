@@ -15,6 +15,6 @@
     "checkJs": false,
     "types": ["node"]
   },
-  "include": ["server/**/*.ts", "convex/**/*.ts"],
-  "exclude": ["node_modules", "web", "convex/_generated"]
+  "include": ["server/**/*.ts"],
+  "exclude": ["node_modules", "web"]
 }

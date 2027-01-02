@@ -1,0 +1,310 @@
+import { app, Menu, session, webContents } from 'electron';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
+import { join } from 'node:path';
+import { LABELS } from '../../../app/web/src/desktop-labels.ts';
+import { checksum } from '../../../src/session/patch.ts';
+import { startDesktop, type Desktop } from '../../app.ts';
+import { openJournals } from '../../journal.ts';
+import {
+  answers, block, calls, dir, editorOf, inDeck, inFront, inPage, makeTalk, originOf, picture, pictures, press, sleep, system, until,
+} from '../stand-in.ts';
+import { checks as menuBarChecks } from './menu-bar.ts';
+import { checks as updateChecks } from './update.ts';
+
+const ANSWER_MS = 1000;
+const LIMIT_MS = 60_000;
+const UNSENT = ' Not sent yet.';
+const WRITE_UNSENT = `(() => {
+  const text = [...document.querySelectorAll('.reveal .slides p')].find((p) => p.textContent.includes('Start editing here.'));
+  const { h, v } = Reveal.getIndices(text.closest('.slides section'));
+  Reveal.slide(h, v);
+  text.focus();
+  getSelection().selectAllChildren(text);
+  getSelection().collapseToEnd();
+  return document.activeElement === text && document.execCommand('insertText', false, '${UNSENT}');
+})()`;
+const KEPT_UNSENT = `(async () => {
+  const answerOf = (asked) => new Promise((done, fail) => Object.assign(asked, { onsuccess: () => done(asked.result), onerror: () => fail(asked.error) }));
+  if (!(await indexedDB.databases()).some(({ name }) => name === 'beeson-session')) return false;
+  const copies = await answerOf(indexedDB.open('beeson-session'));
+  const rows = await answerOf(copies.transaction('copies').objectStore('copies').getAll());
+  copies.close();
+  return rows.some(({ mine }) => mine.includes('${UNSENT}'));
+})()`;
+const FIGURE = 'a TikZ figure is compiled without LaTeX and without a request to another computer';
+
+const listensOn = (host: string, port: number) =>
+  new Promise<boolean>((done) => {
+    const socket = connect({ host, port });
+    socket.once('connect', () => (socket.destroy(), done(true)));
+    socket.once('error', () => done(false));
+  });
+
+const fromMenu = (label: string) =>
+  Menu.getApplicationMenu()!
+    .items.flatMap((i) => i.submenu?.items ?? [])
+    .find((i) => i.label === label)!
+    .click();
+
+const checks: [string, (desktop: Desktop) => Promise<void>][] = [
+  [
+    'a request from outside the app is refused',
+    async ({ origin }) => {
+      const port = Number(new URL(origin()).port);
+      for (const path of ['/', '/api/projects', '/api/config']) assert.equal((await fetch(`http://127.0.0.1:${port}${path}`)).status, 403, path);
+      assert.equal(await listensOn('::1', port), false);
+    },
+  ],
+  [
+    'New Talk makes a folder and opens the editor, and an edit is saved into the folder',
+    async (desktop) => {
+      const { window, home } = desktop;
+      await press(home, 'button', 'New Talk');
+      await until(() => inPage(home, `!!document.querySelector('.dialog input[name=title]')`), 'the dialog');
+      await inPage(home, `document.querySelector('.dialog input[name=title]').focus()`);
+      await home.webContents.insertText('Low Energy');
+      await press(home, '.dialog button', 'Create');
+      const folder = join(dir, 'data', 'talks', 'talk-low-energy');
+      await until(() => existsSync(join(folder, 'index.html')), 'the folder');
+      await until(() => inFront(desktop) === 'talk', 'the talk in front');
+      await editorOf(window);
+      await until(() => inDeck(window, `document.querySelector('.beeson-session-share')?.checkVisibility() === false`), 'the editor without Share');
+      assert.equal(await inDeck(window, `typeof window.tychoDesktop`), 'undefined');
+      await sleep(500);
+      await picture(window, 'editor');
+      const file = join(folder, 'index.html');
+      writeFileSync(file, readFileSync(file, 'utf8').replace('Start editing here.', 'Written by an agent.'));
+      await until(
+        () => inDeck(window, `document.querySelector('.reveal .slides').textContent.includes('Written by an agent.')`),
+        'the edit of the file in the editor',
+      );
+    },
+  ],
+  [
+    'a change is written through to the disk in the journal, on each system',
+    async () => {
+      const [before, after] = ['<p>Before</p>', '<p>After</p>'];
+      const folder = join(dir, 'journal-of-the-check');
+      const messages: string[] = [];
+      const journals = openJournals(folder, (message) => messages.push(message));
+      const journal = journals.of('talk');
+      journal.read(before, () => null);
+      journal.record({ v: '1:0', client: 'ann', author: 'Ann', seq: 1, time: 0, patches: [{ start: 3, end: 9, text: 'After' }], sum: checksum(after) }, after);
+      assert.deepEqual([messages, journal.failed], [[], false]);
+      assert.equal(journals.of('talk').read(before, () => null)?.text, after);
+      journals.close();
+    },
+  ],
+  [
+    FIGURE,
+    async ({ window, home, cached }) => {
+      const others: string[] = [];
+      session.defaultSession.webRequest.onBeforeRequest(({ url }, answer) => {
+        const { protocol, hostname } = new URL(url);
+        const other = /^(?:http|ws)s?:$/.test(protocol) && !/^(?:127\.0\.0\.1|(?:.+\.)?localhost)$/.test(hostname);
+        if (other) others.push(url);
+        answer({ cancel: other });
+      });
+      const id = await makeTalk(home, 'Figures', 'demo');
+      cached.open(id);
+      await until(() => window.webContents.getURL().endsWith(id), 'the talk');
+      await editorOf(window);
+      const figure = join(dir, 'data', 'talks', 'talk-figures', 'tikz', 'cr3bp');
+      const before = readFileSync(`${figure}.js`, 'utf8');
+      writeFileSync(`${figure}.tex`, '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n');
+      await until(() => readFileSync(`${figure}.js`, 'utf8') !== before, 'the figure', 60_000);
+      session.defaultSession.webRequest.onBeforeRequest(null);
+      assert.deepEqual(others, []);
+      cached.home();
+    },
+  ],
+  [
+    'a talk is not left before its edits are saved, and the talk that was opened last is then displayed once',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const page = window.webContents;
+      const [edited, second, third] = [await makeTalk(home, 'Edited'), await makeTalk(home, 'Second'), await makeTalk(home, 'Third')];
+      cached.open(edited);
+      await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(edited), 'the talk in front');
+      await editorOf(window);
+      const answerLate = `(event) => {
+        for (const end = performance.now() + ${ANSWER_MS}; performance.now() < end; );
+        event.preventDefault();
+      }`;
+      await inPage(window, `window.addEventListener('beforeunload', (window.unsaved = ${answerLate}))`);
+      let refused = 0;
+      const refuse = () => void refused++;
+      const loaded: string[] = [];
+      const load = (_event: unknown, url: string) => void loaded.push(url.split('/').at(-1)!);
+      page.on('will-prevent-unload', refuse);
+      page.on('did-navigate', load);
+      cached.home();
+      cached.open(second);
+      await until(() => refused === 1, 'the first refusal');
+      cached.open(third);
+      await until(() => refused === 2, 'the second refusal');
+      let dropped = false;
+      page.loadURL = async () => {
+        delete (page as Partial<typeof page>).loadURL;
+        await sleep(10);
+        dropped = page.emit('did-stop-loading');
+        throw new Error('dropped');
+      };
+      await until(() => dropped, 'the load that the browser drops');
+      await until(() => refused >= 4 || loaded.length, 'more refusals');
+      assert.deepEqual(loaded, []);
+      await inPage(window, `window.removeEventListener('beforeunload', window.unsaved)`);
+      await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(third), 'the talk that was opened last');
+      await sleep(500);
+      assert.deepEqual(loaded, [third]);
+      page.off('will-prevent-unload', refuse);
+      page.off('did-navigate', load);
+      cached.home();
+    },
+  ],
+  [
+    'a talk is displayed after the page below the home page was blocked, and the edits that this page could not send are back',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const page = window.webContents;
+      const [blocked, next] = [await makeTalk(home, 'Blocked'), await makeTalk(home, 'Next')];
+      const openTile = async (title: string, id: string) => {
+        cached.home();
+        await press(home, `[aria-label="Open ${title}"]`);
+        await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(id), title);
+      };
+      await openTile('Blocked', blocked);
+      await editorOf(window);
+      session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*/.session/op*'] }, () => {});
+      await until(() => inDeck(window, WRITE_UNSENT), 'the edit');
+      await until(() => inDeck(window, KEPT_UNSENT), 'the copy of the edit in the browser');
+      await block(window);
+      await openTile('Next', next);
+      session.defaultSession.webRequest.onBeforeRequest(null);
+      await openTile('Blocked', blocked);
+      const file = join(dir, 'data', 'talks', 'talk-blocked', 'index.html');
+      await until(() => readFileSync(file, 'utf8').includes(UNSENT), 'the edit in the file');
+      await until(() => inDeck(window, `document.querySelector('.reveal .slides').textContent.includes('${UNSENT}')`), 'the edit in the talk');
+      cached.home();
+    },
+  ],
+  [
+    'Clone Repository… clones a repository, and its talk is committed, fetched, and pushed, by the git inside the packaged app',
+    async (desktop) => {
+      const { cached, home, window } = desktop;
+      const [elsewhere, cloned] = ['elsewhere', 'cloned'].map((name) => join(dir, name)) as [string, string];
+      const git = (cwd: string, ...args: string[]) => execFileSync(process.env.TYCHO_DESKTOP_TEST_GIT!, args, { cwd, env: { ...process.env, PATH: process.env.TYCHO_DESKTOP_TEST_PATH }, encoding: 'utf8' }).trim();
+      const commit = (message: string) => ['add -A', `commit -q -m ${message}`, 'push -q origin main'].forEach((line) => git(elsewhere, ...line.split(' ')));
+      for (const folder of [elsewhere, cloned]) mkdirSync(folder);
+      cpSync(join(import.meta.dirname, '..', '..', '..', 'index.html'), join(elsewhere, 'index.html'));
+      git(elsewhere, 'init', '-q', '-b', 'main');
+      git(elsewhere, 'remote', 'add', 'origin', process.env.TYCHO_DESKTOP_TEST_REMOTE!);
+      commit('First');
+      cached.home();
+      answers.folder = cloned;
+      const before = window.webContents.getURL();
+      fromMenu('Clone Repository…');
+      await until(() => inPage(home, `document.activeElement?.matches('.connect-dialog input')`), 'the search box');
+      await home.webContents.insertText('ann/orbits');
+      await until(() => inPage(home, `!document.querySelector('.connect-dialog .primary').disabled`), 'the repository');
+      await press(home, '.connect-dialog .primary');
+      await until(() => window.webContents.getURL() !== before && window.webContents.getURL().includes('/project/'), 'the cloned talk');
+      await until(() => inFront(desktop) === 'talk', 'the cloned talk in front');
+      await editorOf(window);
+      writeFileSync(join(elsewhere, 'elsewhere.txt'), 'Elsewhere');
+      commit('Elsewhere');
+      writeFileSync(join(cloned, 'orbits', 'here.txt'), 'Here');
+      const go = `document.querySelector('.beeson-session-history button.go')`;
+      await inDeck(window, `document.querySelector('.beeson-session-clock').click()`);
+      await until(() => inDeck(window, `${go}?.textContent === 'Commit and Sync' && !${go}.disabled`), 'Commit and Sync');
+      await inDeck(window, `${go}.click()`);
+      await until(() => existsSync(join(cloned, 'orbits', 'elsewhere.txt')), 'the commit from elsewhere');
+      await until(() => git(elsewhere, 'ls-remote', 'origin', 'main') !== `${git(elsewhere, 'rev-parse', 'HEAD')}\trefs/heads/main`, 'the push');
+      git(elsewhere, 'pull', '-q', 'origin', 'main');
+      assert.equal(readFileSync(join(elsewhere, 'here.txt'), 'utf8'), 'Here');
+      cached.home();
+    },
+  ],
+  [
+    'Sign In… opens GitHub in the browser, the talks of the account arrive, and Sign Out leaves them on the device',
+    async ({ home, server }) => {
+      const label = () => inPage<string>(home, `document.querySelector('.me').getAttribute('aria-label')`);
+      const titles = () => inPage<string[]>(home, `[...document.querySelectorAll('.tile .title')].map((e) => e.textContent)`);
+      const failed = () => inPage<string>(home, `document.querySelector('.toast.error')?.innerText.replace(/\\s+/g, ' ') ?? ''`);
+      const asks = () =>
+        calls.filter(([name, url]) => name === 'external' && String(url).includes('/login/oauth/authorize')).map(([, url]) => new URL(String(url)));
+      const before = await inPage<string[]>(home, `fetch('/api/projects').then((r) => r.json()).then(({ projects }) => projects.map((p) => p.title))`);
+      assert.equal(await label(), 'Settings');
+      await press(home, '.me');
+      await press(home, '.menu [role=menuitem]', LABELS.signIn);
+      const refused = await until(() => asks()[0], 'the page of GitHub');
+      const back = new URL(refused!.searchParams.get('redirect_uri')!);
+      back.search = String(new URLSearchParams({ error: 'access_denied', state: refused!.searchParams.get('state')! }));
+      await fetch(back);
+      await until(async () => (await failed()) === `${LABELS.signInFailed} Dismiss`, 'the message of the failed sign-in');
+      await picture(home, 'sign-in-failed');
+      await press(home, '.me');
+      await press(home, '.menu [role=menuitem]', LABELS.signIn);
+      const asked = await until(() => asks()[1], 'the page of GitHub');
+      assert.match(await (await fetch(asked!)).text(), /tycho\.talk/);
+      await until(async () => (await label()) === 'Account', 'the picture of the account');
+      assert.equal(await failed(), '');
+      const wanted = [...process.env.TYCHO_DESKTOP_TEST_TALKS!.split(','), ...before].sort();
+      await until(async () => (await titles()).length === wanted.length, 'the talks of the other device');
+      assert.deepEqual((await titles()).sort(), wanted);
+      await press(home, '.me');
+      const pid = server().pid;
+      await press(home, '.menu [role=menuitem]', 'Sign Out');
+      await until(async () => (await label()) === 'Settings', 'the cog');
+      assert.deepEqual((await titles()).sort(), wanted);
+      assert.equal(server().pid, pid);
+    },
+  ],
+];
+
+const only = process.argv.at(-1)!.startsWith('--only=') ? process.argv.at(-1)!.slice(7) : '';
+startDesktop(system).then(
+  async (desktop) => {
+    let failed = 0;
+    for (const [name, run] of [...checks, ...menuBarChecks, ...updateChecks]) {
+      if (only && !name.includes(only)) continue;
+      if (name === FIGURE && process.env.TYCHO_TALK_ENGINE === 'false') continue;
+      const at = performance.now();
+      try {
+        await Promise.race([run(desktop), sleep(LIMIT_MS).then(() => assert.fail(`no end after ${LIMIT_MS} ms`))]);
+        console.log(`ok   ${name} (${Math.round(performance.now() - at)} ms)`);
+      } catch (e) {
+        failed++;
+        console.log(`FAIL ${name}\n${(e as Error).stack}`);
+        if (pictures) {
+          await picture(desktop.window, `failed-${failed}-talk`).catch(() => {});
+          await picture(desktop.home, `failed-${failed}-home`).catch(() => {});
+        }
+      }
+    }
+    assert.equal(
+      webContents.getAllWebContents().some((c) => originOf(c) === 'https://example.org'),
+      false,
+    );
+    const server = desktop.server();
+    const blocked = await makeTalk(desktop.home, 'Blocked At The End');
+    desktop.cached.open(blocked);
+    await until(() => inFront(desktop) === 'talk' && desktop.window.webContents.getURL().endsWith(blocked), 'the last talk in front');
+    await editorOf(desktop.window);
+    desktop.cached.home();
+    await block(desktop.window);
+    app.on('quit', () => {
+      const ended = server.pid === undefined;
+      console.log(ended ? 'ok   the app ends with a blocked talk, and the server ends with it' : 'FAIL the server is still running');
+      app.exit(failed || !ended ? 1 : 0);
+    });
+    app.quit();
+  },
+  (e: Error) => {
+    console.log(`FAIL the start\n${e.stack}`);
+    app.exit(1);
+  },
+);

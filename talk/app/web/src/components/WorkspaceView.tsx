@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
+import { desktop, type Desktop, type TalkPart } from '../desktop.ts';
+import { MISSING, SHOW_PLACE } from '../desktop-labels.ts';
 import { api, HttpError, type ExportJob, type FileEntry, type GitPullResult, type PreloadedProject, type Project, type User } from '../api.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
 import { editsOf } from '../drafts.ts';
 import { uncovered } from '../tree.ts';
 import { ConnectDialog } from './ConnectDialog.tsx';
+import { useDeviceExports } from './DeviceExports.tsx';
+import { ExportRow, NOT_STARTED } from './ExportRow.tsx';
+import { TrustDialog } from './TrustDialog.tsx';
 import { Files } from './Files.tsx';
 import { FileView } from './FileView.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
@@ -17,17 +22,18 @@ type Props = {
   user: User;
   projectId: string;
   preloaded?: PreloadedProject;
-  updateTheme?: boolean;
+  part?: TalkPart;
   onBack: () => void;
 };
 
 const COPY_ATTEMPTS = 3;
+const AWAY_MS = 1000;
 
 type DrawerKind = null | 'exports';
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
-type FromDeck = { type?: unknown; poster?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; covers?: unknown; ok?: unknown; error?: unknown; inserts?: unknown };
+type FromDeck = { type?: unknown; poster?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; covers?: unknown; ok?: unknown; error?: unknown; inserts?: unknown; format?: unknown; mode?: unknown };
 
 const PHONE = '(max-width: 599.98px)';
 
@@ -85,64 +91,18 @@ function far(): string {
   return trips.length && Math.min(...trips) >= FAR_MS ? '&far' : '';
 }
 
-function directFrameUrl(projectId: string, deckOrigin: string, ticket: string, themeVersion: string): string {
-  return `${deckOrigin}/p/${encodeURIComponent(projectId)}/index.html?ticket=${encodeURIComponent(ticket)}&edit&session&tv=${encodeURIComponent(themeVersion)}${far()}`;
+function directFrameUrl(projectId: string, deckOrigin: string, ticket: string): string {
+  return `${deckOrigin}/p/${encodeURIComponent(projectId)}/index.html?ticket=${encodeURIComponent(ticket)}&edit&session${far()}`;
 }
 
-const EXPORT_STATES = { queued: 'Waiting', running: 'Building' } as const;
-
-function ExportRow({ job, href, onAgain }: { job: ExportJob; href: string; onAgain: () => Promise<null> }) {
-  const name = (
-    <span className="grow">
-      {job.format.toUpperCase()}, {job.mode}
-    </span>
-  );
-  if (job.status === 'failed')
-    return (
-      <details className="export">
-        <summary className="row">
-          {name}
-          <span className="btn plain danger">Failed…</span>
-        </summary>
-        <p className="error">{job.error}</p>
-      </details>
-    );
-  return (
-    <div className="export">
-      <div className="row">
-        {name}
-        {job.status === 'done' && (
-          <a className="btn primary" href={href}>
-            Download
-          </a>
-        )}
-        {job.status === 'expired' && (
-          <>
-            <span className="muted">Expired</span>
-            <Action run={onAgain}>Export Again</Action>
-          </>
-        )}
-        {(job.status === 'queued' || job.status === 'running') && <span className="muted">{EXPORT_STATES[job.status]}</span>}
-      </div>
-      {job.status === 'running' && (
-        <div className="progress">
-          <div style={{ width: `${Math.round(job.progress)}%` }} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-const KEEPS_BAR = /^0\.([0-8]\.|9\.0-beta\.[12]\b)/;
-
-export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack }: Props) {
+export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Props) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const slidesRequest = useRef(0);
   const initialLaunch = useRef<string | null | undefined>(undefined);
   if (initialLaunch.current === undefined) {
     initialLaunch.current =
       preloaded && preloaded.ticket && Date.now() - preloaded.issuedAt < 45_000
-        ? directFrameUrl(projectId, new URL(preloaded.deckOrigin).origin, preloaded.ticket, preloaded.project.themeVersion)
+        ? directFrameUrl(projectId, new URL(preloaded.deckOrigin).origin, preloaded.ticket)
         : null;
   }
   const usedInitial = useRef(false);
@@ -151,8 +111,6 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const [slidesLoading, setSlidesLoading] = useState(false);
   const [copying, setCopying] = useState(false);
   const [project, setProject] = useState<Project | null>(() => preloaded?.project ?? null);
-  const [upgradeAvailable, setUpgradeAvailable] = useState(false);
-  const [currentThemeVersion, setCurrentThemeVersion] = useState('');
   const [sizeWarning, setSizeWarning] = useState(false);
   const [drawer, setDrawer] = useState<DrawerKind>(null);
   const [files, setFiles] = useState<FileEntry[]>([]);
@@ -165,8 +123,6 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const [showShare, setShowShare] = useState(false);
   const [showConnect, setShowConnect] = useState(false);
   const choosing = useRef<(() => void)[]>([]);
-  const [showUpgrade, setShowUpgrade] = useState(false);
-  const [upgradeHits, setUpgradeHits] = useState<{ rule: string; count: number }[]>([]);
   const [showTransfer, setShowTransfer] = useState(false);
   const [otherProjects, setOtherProjects] = useState<Project[]>([]);
   const [sourceProjectId, setSourceProjectId] = useState('');
@@ -175,11 +131,15 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const [exportJobs, setExportJobs] = useState<ExportJob[]>([]);
   const [statusNote, setStatusNote] = useState('');
   const [error, setError] = useState('');
-  const [frameKey, setFrameKey] = useState(0);
   const [missing, setMissing] = useState(false);
+  const [away, setAway] = useState(false);
   const [ready, setReady] = useState(false);
+  const [hasGit, setHasGit] = useState(!desktop);
+  const [untrusted, setUntrusted] = useState('');
   const [poster, setPoster] = useState(false);
   const [waited, setWaited] = useState(false);
+  const [historyAsked, askHistory] = useState(part === 'history');
+  const deviceExports = useDeviceExports(projectId, { tell: setStatusNote, fail: setError });
   const fromDeck = useRef<(data: FromDeck) => void>(() => {});
   const insertsSlides = useRef(false);
   const inserts = useRef({ asked: 0, waiting: new Map<number, { done(): void; fail(e: Error): void }>() });
@@ -187,14 +147,14 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const canEdit = project ? project.role === 'owner' || project.role === 'editor' : false;
   const canManage = project ? project.role === 'owner' : false;
 
+  const fallbackTicket = useRef<Promise<{ launchUrl: string; ticket: string }> | null>(null);
   const loadMeta = async () => {
     try {
       const res = await api.getProject(projectId);
       setProject(res.project);
-      setUpgradeAvailable(res.upgradeAvailable);
-      setCurrentThemeVersion(res.currentThemeVersion);
       setSizeWarning(res.sizeWarning);
       setDeckOrigin(new URL(res.deckOrigin).origin);
+      setAway(res.missing);
     } catch (err) {
       if (err instanceof HttpError && (err.status === 403 || err.status === 404)) setMissing(true);
       else setError(err instanceof Error ? err.message : 'Could not open project');
@@ -215,8 +175,32 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     return () => window.removeEventListener('message', onMessage);
   }, [deckOrigin]);
 
-  const themeVersion = project?.themeVersion ?? null;
-  const fallbackTicket = useRef<Promise<{ launchUrl: string; ticket: string }> | null>(null);
+  useEffect(() => {
+    if (!away) return;
+    fallbackTicket.current = null;
+    const timer = window.setInterval(() => void loadMeta(), AWAY_MS);
+    return () => window.clearInterval(timer);
+  }, [projectId, away]);
+
+  const find = async (on: Desktop, { id, title, folder }: Project) => {
+    const found = await on.chooseFolder(folder?.slice(0, folder.lastIndexOf('/')) ?? '');
+    if (!found) return null;
+    const { otherTitle } = await api.findProject(id, found, false);
+    if (otherTitle !== undefined) {
+      if (!window.confirm(MISSING.isOther(otherTitle, title))) return null;
+      await api.findProject(id, found, true);
+    }
+    await loadMeta();
+    return null;
+  };
+
+  const remove = async (on: Desktop, { id }: Project) => {
+    await api.deleteProject(id);
+    on.showHome();
+    return null;
+  };
+
+  const loaded = !!project && !away;
   useEffect(() => {
     if (!initialLaunch.current) {
       fallbackTicket.current = api.createProjectTicket(projectId);
@@ -225,32 +209,31 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   }, [projectId]);
 
   useEffect(() => {
-    if (!themeVersion || !deckOrigin) return;
-    if (frameKey === 0 && !usedInitial.current && initialLaunch.current && preloaded && preloaded.project.themeVersion === themeVersion && new URL(preloaded.deckOrigin).origin === deckOrigin) {
+    if (!loaded || !deckOrigin) return;
+    if (!usedInitial.current && initialLaunch.current && preloaded && new URL(preloaded.deckOrigin).origin === deckOrigin) {
       usedInitial.current = true;
       return;
     }
     let live = true;
-    const tv = `&tv=${encodeURIComponent(themeVersion)}${far()}`;
     setFrameSrc(null);
     setReady(false);
     setWaited(false);
-    const pending = frameKey === 0 && fallbackTicket.current ? fallbackTicket.current : api.createProjectTicket(projectId);
+    const pending = fallbackTicket.current ?? api.createProjectTicket(projectId);
     fallbackTicket.current = null;
     pending.then(
       ({ launchUrl, ticket }) => {
-        if (live) setFrameSrc(ticket ? directFrameUrl(projectId, deckOrigin, ticket, themeVersion) : `${launchUrl}&edit&session${tv}`);
+        if (live) setFrameSrc(ticket ? directFrameUrl(projectId, deckOrigin, ticket) : `${launchUrl}&edit&session${far()}`);
       },
       (err: unknown) => {
         if (!live) return;
-        if (deckOrigin === window.location.origin && !(err instanceof HttpError)) setFrameSrc(`/p/${encodeURIComponent(projectId)}/index.html?edit&session${tv}`);
+        if (deckOrigin === window.location.origin && !(err instanceof HttpError)) setFrameSrc(`/p/${encodeURIComponent(projectId)}/index.html?edit&session${far()}`);
         else setError(err instanceof Error ? err.message : 'The deck could not be opened');
       },
     );
     return () => {
       live = false;
     };
-  }, [projectId, themeVersion, frameKey, deckOrigin]);
+  }, [projectId, loaded, deckOrigin]);
 
   const loadFiles = async () => {
     try {
@@ -263,33 +246,6 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       setError(err instanceof Error ? err.message : 'Could not load files');
       return null;
     }
-  };
-
-  const openUpgrade = async () => {
-    setShowUpgrade(true);
-    try {
-      const res = await api.previewUpgrade(projectId);
-      setUpgradeHits(res.hits);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not preview theme upgrade');
-    }
-  };
-
-  const asked = useRef(false);
-  useEffect(() => {
-    if (!updateTheme || !upgradeAvailable || !canEdit || asked.current) return;
-    asked.current = true;
-    void openUpgrade();
-  }, [upgradeAvailable, canEdit]);
-
-  const confirmUpgrade = async () => {
-    await api.runUpgrade(projectId, currentThemeVersion);
-    setShowUpgrade(false);
-    setFrameSrc(null);
-    await loadMeta();
-    setFrameKey((k) => k + 1);
-    setStatusNote(`The theme is now ${currentThemeVersion}`);
-    return null;
   };
 
   const loadCopySourceSlides = async (id: string) => {
@@ -385,7 +341,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       await api.exportAgain(projectId, jobId);
       setExportJobs((await api.listExports(projectId)).jobs);
     } catch (err) {
-      setError(failure(err, 'The export could not be started'));
+      setError(failure(err, NOT_STARTED));
     }
     return null;
   };
@@ -442,7 +398,10 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const appState = () => ({
     type: 'slides:app',
     title: project?.title ?? '',
-    shown: [canEdit && 'slides', 'files', 'git', upgradeAvailable && canEdit && 'theme', poster && 'template', 'exports'].filter(Boolean),
+    shown: [canEdit && 'slides', 'files', hasGit && 'git', poster && 'template', !desktop && 'exports'].filter(Boolean),
+    share: !desktop,
+    showPlace: desktop ? SHOW_PLACE : undefined,
+    exportTo: !!desktop,
     sheet: phone,
   });
   const toDeck = (message: object) => {
@@ -453,12 +412,19 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   };
   useEffect(() => {
     if (ready) tellDeck();
-  }, [ready, project, upgradeAvailable, phone, poster]);
+  }, [ready, project, phone, hasGit, poster]);
+  useEffect(() => desktop?.onCommand(({ name }) => name === 'history' && askHistory(true)), []);
+  useEffect(() => {
+    if (!ready || !historyAsked) return;
+    toDeck({ type: 'slides:open-history' });
+    askHistory(false);
+  }, [ready, historyAsked]);
+  useEffect(() => {
+    if (ready && desktop) void api.hasGit(projectId).then((found) => setHasGit(found.git), () => {});
+  }, [ready]);
 
   const COMMANDS: Record<string, () => unknown> = {
     slides: openTransfer,
-    git: openUpgrade,
-    theme: openUpgrade,
     template: () => api.saveTemplate(projectId).catch((err) => setError(failure(err, 'That did not work'))),
     exports: openExports,
   };
@@ -469,11 +435,15 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       tellDeck();
       inserts.current.waiting.forEach((w) => w.fail(new Error('That did not work')));
       inserts.current.waiting.clear();
-    } else if (data.type === 'slides:back') onBack();
+    } else if (data.type === 'slides:back') {
+      onBack();
+      if (desktop) toDeck({ type: 'slides:covered' });
+    }
     else if (data.type === 'slides:files' && typeof data.shown === 'boolean') {
       const covers = Array.isArray(data.covers) ? data.covers.map(rectOf).filter((r): r is Rect => !!r) : [];
       setTree({ shown: data.shown, rect: rectOf(data.rect), main: rectOf(data.main), covers });
     } else if (data.type === 'slides:share') setShowShare(true);
+    else if (data.type === 'slides:export' && desktop && project) void deviceExports.start(desktop, project.title, data.format === 'pptx' ? 'pptx' : 'pdf', data.mode === 'light' ? 'light' : 'dark');
     else if (data.type === 'slides:renew')
       void api.createProjectTicket(projectId).then(
         ({ ticket }) => toDeck({ type: 'slides:ticket', ticket }),
@@ -496,14 +466,23 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     }
   };
 
+  const untrustedFolder = async () => (desktop && (await api.hasGit(projectId)).untrusted) || '';
+  const untilClosed = (show: () => void) =>
+    new Promise<void>((done) => {
+      choosing.current.push(done);
+      show();
+    });
   const closeConnect = () => {
     setShowConnect(false);
+    setUntrusted('');
     for (const done of choosing.current.splice(0)) done();
   };
 
   const conflictOf = (pull?: GitPullResult) => (pull?.status === 'conflict' ? pull.message : null);
   const GIT: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {
     load: async ({ fetch }) => {
+      if (await untrustedFolder())
+        return { changes: [], ahead: 0, behind: 0, fetchError: null, repo: '', linkedBranch: 'main', autoBackupMinutes: 0, linked: false, commits: [], canEdit, canManage };
       const [st, lg] = await Promise.all([api.gitStatus(projectId, fetch === true), api.gitLog(projectId)]);
       return {
         branch: st.status.branch || st.githubBranch || 'main',
@@ -519,6 +498,10 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
         linked: !!st.githubRepo,
         url: st.githubUrl,
         conflicts: st.conflicts,
+        inProgress: st.inProgress,
+        looseCommits: st.looseCommits,
+        backupError: st.backupError,
+        staged: st.status.staged,
         commits: lg.commits,
         canEdit,
         canManage,
@@ -532,14 +515,18 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     diff: () => api.gitDiff(projectId),
     branches: () => api.gitBranches(projectId),
     deck: ({ ref }) => api.gitDeck(projectId, String(ref)),
-    resolve: ({ sha, slide, use }) => api.gitResolve(projectId, { sha: String(sha), slide: Number(slide), use: String(use) }),
+    file: ({ sha, path }) => api.gitFile(projectId, String(sha), String(path)),
+    resolve: ({ sha, slide, path, use }) =>
+      api.gitResolve(projectId, { sha: String(sha), use: String(use), ...(typeof path === 'string' ? { path } : { slide: Number(slide) }) }),
     choose: async () => {
       if (!canManage) throw new Error('owner permission required to link a repository');
+      const folder = await untrustedFolder();
+      if (folder) {
+        await untilClosed(() => setUntrusted(folder));
+        if ((await untrustedFolder()) || (await api.gitStatus(projectId)).githubRepo) return;
+      }
       await loadMeta();
-      await new Promise<void>((done) => {
-        choosing.current.push(done);
-        setShowConnect(true);
-      });
+      await untilClosed(() => setShowConnect(true));
     },
     connect: async ({ repo, branch, autoBackupMinutes }) => {
       const body = { repo: String(repo), branch: typeof branch === 'string' && branch ? branch : 'main', autoBackupMinutes: typeof autoBackupMinutes === 'number' && autoBackupMinutes >= 0 ? autoBackupMinutes : undefined };
@@ -578,19 +565,12 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     },
   };
 
-  const over = !missing && !KEEPS_BAR.test(themeVersion ?? '');
-  const titled = !over || waited;
   const titlebar = (
-    <header className={over ? 'titlebar over' : 'titlebar'}>
+    <header className={missing || away ? 'titlebar' : 'titlebar over'}>
       <button type="button" className="back" onClick={onBack} title="Back to the talks" aria-label="Back to the talks">
         <HomeLogo />
       </button>
-      {titled && project && <strong>{project.title}</strong>}
-      {titled && upgradeAvailable && canEdit && (
-        <button type="button" className="btn plain" onClick={() => void openUpgrade()}>
-          Update theme…
-        </button>
-      )}
+      {(missing || away || waited) && project && <strong>{project.title}</strong>}
     </header>
   );
 
@@ -599,6 +579,28 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       <div className="workspace">
         {titlebar}
         <p className="center muted">This project does not exist, or it is not shared with you.</p>
+      </div>
+    );
+
+  if (away && desktop && project)
+    return (
+      <div className="workspace">
+        {titlebar}
+        <div className="center">
+          <div className="stack">
+            <p>{MISSING.text}</p>
+            <p className="muted">{project.folder}</p>
+            <div className="row">
+              <Action run={() => remove(desktop!, project)} failed={MISSING.notRemoved}>
+                {MISSING.remove}
+              </Action>
+              <Action className="btn primary" run={() => find(desktop!, project)} failed={MISSING.notFound}>
+                {MISSING.find}
+              </Action>
+            </div>
+          </div>
+        </div>
+        {error && <Toast text={error} error onDone={() => setError('')} />}
       </div>
     );
 
@@ -612,7 +614,10 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     <div className="workspace">
       {!ready && titlebar}
       {frameSrc ? (
-        <iframe key={frameKey} ref={iframeRef} src={frameSrc} title={project?.title ?? 'Slides editor'} sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" allow={`focus-without-user-activation; fullscreen; clipboard-write${project?.readsClipboard ? '; clipboard-read' : ''}`} onLoad={({ currentTarget: frame }) => void setTimeout(() => frame.isConnected && setWaited(true), 5000)} />
+        <iframe ref={iframeRef} src={frameSrc} title={project?.title ?? 'Slides editor'} sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" allow={`focus-without-user-activation; fullscreen; clipboard-write${project?.readsClipboard ? '; clipboard-read' : ''}${desktop ? '; window-management' : ''}`} onLoad={({ currentTarget: frame }) => {
+          if (desktop && document.activeElement === document.body) frame.focus();
+          setTimeout(() => frame.isConnected && setWaited(true), 5000);
+        }} />
       ) : (
         <div className="frame" />
       )}
@@ -669,7 +674,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
             ).map(([format, name]) => (
               <div key={format}>
                 <span className="grow">{name}</span>
-                <Action run={() => triggerExport(format)} failed="The export could not be started">
+                <Action run={() => triggerExport(format)} failed={NOT_STARTED}>
                   Export
                 </Action>
               </div>
@@ -698,35 +703,13 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
         </Dialog>
       )}
 
+      {deviceExports.rows}
+
       {showShare && project && <ShareDialog projectId={projectId} title={project.title} canManage={canManage} onShowLink={loadMeta} onError={setError} onClose={() => setShowShare(false)} />}
 
-      {showConnect && project && <ConnectDialog user={user} project={project} onConnected={loadMeta} onError={setError} onClose={closeConnect} />}
+      {untrusted && <TrustDialog projectId={projectId} folder={untrusted} onError={setError} onClose={closeConnect} />}
 
-      {showUpgrade && (
-        <Dialog title="Update Theme" onClose={() => setShowUpgrade(false)}>
-          <p>
-            Updates this talk to theme {currentThemeVersion}. The current version stays in History.
-          </p>
-          {upgradeHits.length > 0 && (
-            <div className="list">
-              {upgradeHits.map((h) => (
-                <div key={h.rule}>
-                  <span className="grow mono">{h.rule}</span>
-                  <span className="muted">{h.count}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          <div className="end">
-            <button type="button" className="btn" onClick={() => setShowUpgrade(false)}>
-              Cancel
-            </button>
-            <Action className="btn primary" run={confirmUpgrade} failed="The theme could not be updated">
-              Update
-            </Action>
-          </div>
-        </Dialog>
-      )}
+      {showConnect && project && <ConnectDialog user={user} project={project} onConnected={loadMeta} onError={setError} onClose={closeConnect} />}
 
       {showTransfer && (
         <Dialog title="Import a slide from another talk" onClose={() => setShowTransfer(false)}>

@@ -1,3 +1,4 @@
+import { computed } from './computed.ts';
 import { smooth, type Colors, type Frame, type Kind } from './dotkind.ts';
 import { MAP_CONTRAST, colormapEnds } from './trajectories.ts';
 
@@ -80,7 +81,7 @@ function carry(points: Float32Array, sign: number): Float32Array[] {
 
 const turned = (q: number, p: number): [number, number] => [(q - p) / Math.SQRT2, (q + p) / Math.SQRT2];
 
-function prepare(): State {
+function groupsOf(): Group[] {
   const groups: Group[] = [];
   for (let k = 1; k <= LEVELS; k++) {
     const c = 0.5 * (k / LEVELS) ** 2, root = Math.sqrt(c), span = Math.log(REACH / root);
@@ -117,7 +118,7 @@ function prepare(): State {
     }
   }
   groups.unshift({ kind: 'grid', level: 0, lines: grid });
-  return { groups, mask: null };
+  return groups;
 }
 
 const viridisEnds = new WeakMap<Colors, [number, number]>();
@@ -210,7 +211,7 @@ export const normalForm: Kind<null, State> = {
   margin: 0,
   endless: true,
   file: () => null,
-  prepare,
+  prepare: () => ({ groups: computed('normalForm', groupsOf), mask: null }),
   extent: () => ({ x0: -HALF_WIDTH, x1: HALF_WIDTH, y0: -1, y1: 1 }),
   span: () => TRACE + CYCLE,
   draw,

@@ -165,7 +165,7 @@ test('a page without IndexedDB edits offline, says that its changes cannot be ke
   assert.equal(await page.evaluate(ACTION), 'Try now');
   await goOnline(page);
   assert.equal(await converge(server, [page]), TALK.replace('<p>First slide</p>', '<p>First slide kept in memory</p>'));
-  assert.equal(await page.evaluate(STATE), 'Saved to index.html');
+  assert.equal(await page.evaluate(STATE), 'Saved');
   clean(page);
 });
 

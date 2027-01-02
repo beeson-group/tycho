@@ -2,27 +2,58 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { opens } from '../../../../src/image-file.ts';
 import { DEFAULT_LOGOS, LOGO_LABELS } from '../../../../src/layout.mjs';
 import { api, copyText, type CliToken, type DeletedProject, type LogoName, type Logos, type User } from '../api.ts';
-import { Action, ago, Avatar, Dialog, Dropdown, failure, Home, Menu, useMenu } from './ui.tsx';
+import { desktop, type Desktop } from '../desktop.ts';
+import { LABELS, SYSTEM_LABELS } from '../desktop-labels.ts';
+import { Action, ago, Avatar, Cog, Dialog, Dropdown, failure, Home, Menu, type MenuEntry, useMenu } from './ui.tsx';
+import { UpdateButton } from './UpdateButton.tsx';
 
 export type Section = 'talks' | 'admin';
 
 export const SECTION_PATHS: Record<Section, string> = { talks: '/', admin: '/admin' };
 
+export type Account = { user: User; signedIn?: boolean; onSignIn: () => void; onLogout: () => void };
+
+const withoutMenuBar = ({ run }: Desktop): MenuEntry[] => [
+  null,
+  { label: LABELS.openFolder, onSelect: () => run('openFolder') },
+  { label: LABELS.cloneRepository, onSelect: () => run('cloneRepository') },
+  { label: SYSTEM_LABELS.settings, onSelect: () => run('settings') },
+  { label: SYSTEM_LABELS.checkForUpdates, onSelect: () => run('checkForUpdates') },
+  null,
+  { label: SYSTEM_LABELS.quit, onSelect: () => run('quit') },
+];
+
 type Props = {
-  user: User;
+  account: Account;
   deleted: DeletedProject[];
   onRestored: () => Promise<void>;
   onGo: (section: Section) => void;
-  onLogout: () => void;
   tools?: ReactNode;
   children: ReactNode;
 };
 
-export function Shell({ user, deleted, onRestored, onGo, onLogout, tools, children }: Props) {
+export function Shell({ account: { user, signedIn, onSignIn, onLogout }, deleted, onRestored, onGo, tools, children }: Props) {
   const me = useMenu();
   const [shown, setShown] = useState<'logos' | 'tokens' | 'deleted' | null>(null);
   const name = user.name || user.login;
   const close = () => setShown(null);
+  const hasAccount = !desktop || signedIn;
+  const label = hasAccount ? 'Account' : SYSTEM_LABELS.settingsWindow;
+  const logos: MenuEntry = { label: 'Logos…', onSelect: () => setShown('logos') };
+  const recent: MenuEntry[] = deleted.length ? [{ label: 'Recently Deleted', onSelect: () => setShown('deleted') }] : [];
+  const web: MenuEntry[] = [
+    { label: 'CLI tokens…', onSelect: () => setShown('tokens') },
+    ...(user.role === 'admin' ? [{ label: 'Administration', onSelect: () => onGo('admin') }] : []),
+  ];
+  const signIn: MenuEntry[] = signedIn === undefined ? [] : [null, { label: LABELS.signIn, onSelect: onSignIn }];
+  const items: MenuEntry[] = [
+    ...(hasAccount ? [null] : []),
+    logos,
+    ...(desktop ? [] : web),
+    ...recent,
+    ...(hasAccount ? [null, { label: 'Sign Out', onSelect: onLogout }] : signIn),
+    ...(desktop && desktop.platform !== 'darwin' ? withoutMenuBar(desktop) : []),
+  ];
   return (
     <div className="browser">
       <header className="tool">
@@ -32,30 +63,25 @@ export function Shell({ user, deleted, onRestored, onGo, onLogout, tools, childr
         {tools}
       </header>
       <main className="content">{children}</main>
-      <button type="button" className="me" aria-label="Account" aria-haspopup="menu" aria-expanded="false" onClick={(e) => me.toggle(e.currentTarget)}>
-        <Avatar name={name} url={user.avatarUrl} />
+      <button type="button" className="me" aria-label={label} aria-haspopup="menu" aria-expanded="false" onClick={(e) => me.toggle(e.currentTarget)}>
+        {hasAccount ? <Avatar name={name} url={user.avatarUrl} /> : <Cog />}
       </button>
+      {desktop && <UpdateButton desktop={desktop} />}
       {me.anchor && (
         <Menu
           anchor={me.anchor}
-          label="Account"
+          label={label}
           gap={12}
           onClose={me.close}
           head={
-            <div className="head">
-              <strong>{name}</strong>
-              {user.email && <span>{user.email}</span>}
-            </div>
+            hasAccount && (
+              <div className="head">
+                <strong>{name}</strong>
+                {user.email && <span>{user.email}</span>}
+              </div>
+            )
           }
-          items={[
-            null,
-            { label: 'Logos…', onSelect: () => setShown('logos') },
-            { label: 'CLI tokens…', onSelect: () => setShown('tokens') },
-            ...(user.role === 'admin' ? [{ label: 'Administration', onSelect: () => onGo('admin') }] : []),
-            ...(deleted.length ? [{ label: 'Recently Deleted', onSelect: () => setShown('deleted') }] : []),
-            null,
-            { label: 'Sign Out', onSelect: onLogout },
-          ]}
+          items={items}
         />
       )}
       {shown === 'logos' && <LogosDialog onClose={close} />}

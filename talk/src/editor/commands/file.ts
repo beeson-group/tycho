@@ -128,7 +128,7 @@ export function install(app: App): void {
     id: 'file.export.pptx',
     label: 'PowerPoint…',
     get menu() {
-      return inApp() ? undefined : exportTo(42);
+      return inApp() && !app.exportTo ? undefined : exportTo(42);
     },
     enabled: (a) => a.state === 'loaded',
     run: () => fileActions().exportPptx(),

@@ -12,7 +12,6 @@ import type { ProjectSession } from '../../src/edit/project.ts';
 import type { ProjectPool } from './pool.ts';
 import { offline, projectTex } from './exports.ts';
 import { stage, stageProxy, type Staged } from './stage.ts';
-import { resolveTheme } from './themes.ts';
 
 export type VerifyProblem = {
   slide: number;
@@ -43,6 +42,7 @@ export type VerifyResult = {
 };
 
 type BrowserHandle = Awaited<ReturnType<typeof launch>>;
+export type LaunchBrowser = (options: { proxy: string; low?: boolean }) => Promise<Pick<BrowserHandle, 'newPage' | 'close'>>;
 type Warm = { browser: BrowserHandle | null; launching: Promise<BrowserHandle> | null };
 type PageHandle = Awaited<ReturnType<BrowserHandle['newPage']>>;
 
@@ -244,6 +244,7 @@ export class WarmVerifier {
   private readonly stepGuard: number;
   private readonly checkMs: number;
   private readonly thumbnailMs: number;
+  private readonly launchBrowser: LaunchBrowser;
 
   constructor(
     config: ServerConfig,
@@ -253,6 +254,7 @@ export class WarmVerifier {
     stepGuard = STEP_GUARD,
     checkMs = CHECK_MS,
     thumbnailMs = THUMBNAIL_MS,
+    launchBrowser: LaunchBrowser = launch as LaunchBrowser,
   ) {
     this.config = config;
     this.pool = pool;
@@ -261,6 +263,7 @@ export class WarmVerifier {
     this.stepGuard = stepGuard;
     this.checkMs = checkMs;
     this.thumbnailMs = thumbnailMs;
+    this.launchBrowser = launchBrowser;
   }
 
   evictProject(projectId: string): void {
@@ -337,16 +340,15 @@ export class WarmVerifier {
     if (this.closed) throw new Error('verifier closing');
     if (warm.browser) return warm.browser;
     if (!warm.launching) {
-      const launchBrowser = launch as (opts?: { proxy?: string; low?: boolean }) => ReturnType<typeof launch>;
       warm.launching = stageProxy()
-        .then((proxy) => launchBrowser({ proxy, low: warm === this.previewing }))
+        .then((proxy) => this.launchBrowser({ proxy, low: warm === this.previewing }))
         .then(async (b) => {
           warm.launching = null;
           if (this.closed) {
             await b.close().catch(() => {});
             throw new Error('verifier closing');
           }
-          warm.browser = offline(b);
+          warm.browser = offline(b as BrowserHandle);
           return warm.browser;
         })
         .catch((err) => {
@@ -416,7 +418,7 @@ export class WarmVerifier {
         const stopped = new Promise<never>((_, refuse) => stop.addEventListener('abort', () => refuse(new Error('the thumbnail was stopped'))));
         stopped.catch(() => {});
         stop.throwIfAborted();
-        staged = stage(root, withLeaves(html), projectTex(root, html, check), resolveTheme(this.config, themeVersion).overlays);
+        staged = stage(root, withLeaves(html), projectTex(root, html, check), this.pool.theme.overlays);
         opening = this.getBrowser(this.previewing).then((browser) => browser.newPage(pictureSize(html, poster)));
         const draw = async ({ url, open }: Staged) => {
           page = await opening!;
@@ -524,7 +526,7 @@ export class WarmVerifier {
     const hit = this.recall(cacheKey);
     if (hit) return { ...hit, cached: true, durationMs: Math.round(performance.now() - t0) };
 
-    const resolved = resolveTheme(this.config, options.themeVersion);
+    const resolved = this.pool.theme;
     await this.acquire();
     let staged: Staged | null = null;
     let page: PageHandle | null = null;

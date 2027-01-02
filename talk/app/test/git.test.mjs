@@ -613,7 +613,7 @@ function pausingGit(t, root) {
   const [armed, reached, go] = ['armed', 'reached', 'go'].map((f) => join(root, f));
   writeFileSync(
     join(bin, 'git'),
-    `#!/bin/sh\np=$(cat '${armed}' 2>/dev/null)\nif [ -n "$p" ]; then\n  case "$*" in\n    "$p"*) if rm '${armed}' 2>/dev/null; then : > '${reached}'; while [ ! -e '${go}' ]; do sleep 0.05; done; rm -f '${go}'; fi;;\n  esac\nfi\nexec '${realGit}' "$@"\n`,
+    `#!/bin/sh\np=$(cat '${armed}' 2>/dev/null)\nif [ -n "$p" ]; then\n  case " $*" in\n    *" $p"*) if rm '${armed}' 2>/dev/null; then : > '${reached}'; while [ ! -e '${go}' ]; do sleep 0.05; done; rm -f '${go}'; fi;;\n  esac\nfi\nexec '${realGit}' "$@"\n`,
   );
   chmodSync(join(bin, 'git'), 0o755);
   const path = process.env.PATH;
@@ -786,7 +786,6 @@ test('the first pull into a new project imports the remote talk and its theme pi
   const bare = join(root, 'remote.git');
   const talk = join(root, 'talk');
   const dataDir = join(root, 'data');
-  mkdirSync(join(dataDir, 'themes', '0.8.0', 'theme'), { recursive: true });
   execFileSync('git', ['init', '--bare', '-b', 'main', bare]);
   mkdirSync(join(talk, 'figures'), { recursive: true });
   writeFileSync(join(talk, 'index.html'), '<!doctype html>\n<html><body><div class="reveal"><div class="slides"><section><h2>Migrated talk</h2></section></div></div></body></html>\n');

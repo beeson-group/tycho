@@ -67,7 +67,7 @@ test('letters typed while a page waits to load again after a change of the head 
   });
   assert.equal(await page.evaluate(`${el(0, 'p')}.textContent`), shown);
   assert.equal(await page.evaluate(COPIES), 0);
-  assert.equal(await page.evaluate(STATE), 'Saved to index.html');
+  assert.equal(await page.evaluate(STATE), 'Saved');
   clean(page);
 });
 
@@ -532,7 +532,7 @@ test('Save and Saving… wait for the answer and the broadcast of every operatio
   await page.waitFor(`__net.count('/.session/presence', 'POST', 200) > 0`);
   assert.equal(await page.evaluate(`window.__saved`), false);
   await page.evaluate(`__net.release('/.session/op')`);
-  await page.waitFor(`window.__saved && ${STATE} === 'Saved to index.html'`);
+  await page.waitFor(`window.__saved && ${STATE} === 'Saved'`);
   const saved = TALK.replace('<p>First slide</p>', '<p>First slide saved</p>');
   assert.equal(await converge(server, [page]), saved);
   await type(page, ' undone');
@@ -687,6 +687,34 @@ test('a formula is saved once when an edit of the same paragraph arrives while i
   assert.equal(server.read(), deck.replace('First slide', () => String.raw`The First slide \(x\)w`));
   clean(ann);
   clean(ben);
+});
+
+test('an edit is not displayed as saved before it is confirmed, and is displayed as saved after it', { timeout: 60_000 }, async (t) => {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await talk(t);
+  const page = await open(browser, sessionUrl(server.edit), { script: NET });
+  await converge(server, [page]);
+  await show(page, 'One');
+  await caretAtEnd(page, el(0, 'p'));
+  await page.evaluate(`(() => {
+    const p = ${el(0, 'p')};
+    window.__early = [];
+    const look = () => {
+      if (window.__confirmed) return;
+      if (p.textContent !== 'First slide') window.__early.push(${STATE});
+      requestAnimationFrame(look);
+    };
+    look();
+    return __net.rule('/.session/op', 'hold');
+  })()`);
+  await type(page, ' slow');
+  await page.waitFor(`__net.held.length === 1 && window.__early.length > 3`);
+  assert.deepEqual(await page.evaluate(`((window.__confirmed = true), [...new Set(window.__early)])`), ['Saving…']);
+  await page.evaluate(`__net.clear() && __net.release()`);
+  await page.waitFor(`${STATE} === 'Saved'`, 5000);
+  await converge(server, [page]);
+  clean(page);
 });
 
 const SUMS = `{

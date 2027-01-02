@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { inInches, LONGEST, PAPERS, paperText, parsePaper, SHORTEST } from '../../../../src/paper.ts';
 import { inkOf, toneOf } from '../../../../src/session/protocol.ts';
-import { api, HttpError, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch, type User } from '../api.ts';
+import { api, copyText, HttpError, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch } from '../api.ts';
+import { cacheTalk, desktop, type Desktop, type TalkPart } from '../desktop.ts';
+import { LABELS } from '../desktop-labels.ts';
 import { CoverDialog, useCovers } from './CoverDialog.tsx';
+import { DeviceMark } from './DeviceMark.tsx';
+import { GitHubMark, useMarks } from './GitHubMark.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
-import { Shell, type Section } from './Shell.tsx';
+import { Shell, type Account, type Section } from './Shell.tsx';
 import { Action, ago, Avatar, Dialog, Dropdown, failure, Icon, type MenuEntry, Picture, Segmented, Toast, useLatest } from './ui.tsx';
 
-export type OpenTalk = { preloaded?: PreloadedProject; updateTheme?: boolean };
+export type OpenTalk = { preloaded?: PreloadedProject; part?: TalkPart };
 
 type Props = {
-  user: User;
+  account: Account;
   first: typeof api.dashboard;
   onGo: (section: Section) => void;
   onOpenProject: (id: string, talk?: OpenTalk) => void;
-  onLogout: () => void;
 };
 
 type Start = 'blank' | 'demo' | 'poster';
@@ -23,13 +26,16 @@ const POSTERS: PosterTemplate[] = [{ id: 'better', name: 'Better Poster' }, { id
 type Shown = { kind: 'share' | 'cover' | 'rename'; project: Project };
 type Note = { id: number; text: string; error?: boolean; undo?: string };
 
-export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Props) {
+const isNewer = (p: Project) => p.mark === 'update';
+
+export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
   const [projects, setProjects] = useState<Project[]>([]);
   const [launches, setLaunches] = useState<Record<string, { launch: ProjectLaunch; issuedAt: number }>>({});
   const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [deleted, setDeleted] = useState<DeletedProject[]>([]);
-  const [currentThemeVersion, setCurrentThemeVersion] = useState('');
   const [loading, setLoading] = useState(true);
+  const [arriving, setArriving] = useState(false);
+  const [listed, setListed] = useState<object | null>(null);
   const [note, setNote] = useState<Note | null>(null);
   const [duplicating, setDuplicating] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
@@ -54,7 +60,10 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
       setLaunches(Object.fromEntries(Object.entries(data.launches ?? {}).map(([id, launch]) => [id, { launch, issuedAt }])));
       setInvites(data.pendingInvites);
       setDeleted(data.deleted);
-      setCurrentThemeVersion(data.currentThemeVersion);
+      setArriving(data.arriving === true);
+      if (!desktop) return;
+      setListed(data);
+      cacheTalk(desktop, data.projects.filter((p) => !isNewer(p)));
     } catch (err) {
       fail(failure(err, 'The talks could not be loaded'));
     } finally {
@@ -62,6 +71,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
     }
   };
 
+  useMarks(listed, setProjects);
   const reload = useLatest(load);
   useEffect(() => {
     void load(first);
@@ -69,7 +79,14 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
       if (document.visibilityState === 'visible') void reload.current();
     };
     document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
+    const quiet = desktop?.onCommand(({ name }) => {
+      if (name === 'home') void reload.current();
+      if (name === 'signInFailed') fail(LABELS.signInFailed);
+    });
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      quiet?.();
+    };
   }, []);
 
   const attempt = async (run: () => Promise<unknown>, failed: string) => {
@@ -119,22 +136,43 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
     if (await attempt(() => api.restoreProject(id), 'The talk could not be restored')) await restored();
   };
 
-  const openProject = (p: Project, updateTheme = false) => {
+  const openProject = (p: Project, part?: TalkPart) => {
+    if (isNewer(p)) return;
     const entry = launches[p.id];
-    onOpenProject(p.id, { preloaded: entry && { project: p, ...entry.launch, issuedAt: entry.issuedAt }, updateTheme });
+    onOpenProject(p.id, { preloaded: entry && { project: p, ...entry.launch, issuedAt: entry.issuedAt }, part });
   };
 
   const menuItems = (p: Project): MenuEntry[] => [
-    ...(p.role === 'viewer'
+    ...(p.role === 'viewer' || isNewer(p)
       ? []
       : [
           { label: 'Rename', onSelect: () => setShown({ kind: 'rename', project: p }) },
           { label: 'Set Cover…', onSelect: () => setShown({ kind: 'cover', project: p }) },
         ]),
-    { label: 'Share', onSelect: () => setShown({ kind: 'share', project: p }) },
+    ...(desktop ? [] : [{ label: 'Share', onSelect: () => setShown({ kind: 'share', project: p }) }]),
     { label: 'Duplicate', onSelect: () => void duplicate(p) },
+    ...(desktop && p.folder ? folderItems(desktop, p, p.folder) : []),
     ...(p.role === 'owner' ? [{ label: 'Delete', danger: true, onSelect: () => void remove(p) }] : []),
   ];
+
+  const folderItems = (on: Desktop, p: Project, folder: string): MenuEntry[] => [
+    null,
+    { label: LABELS.showInFinder, onSelect: () => void attempt(() => on.showInFinder(folder), 'The folder could not be shown') },
+    { label: LABELS.copyPath, onSelect: () => void attempt(() => copyText(folder), 'The path could not be copied') },
+    { label: LABELS.moveTo, onSelect: () => void attempt(() => move(on, p, folder), 'The talk could not be moved') },
+  ];
+
+  const move = async (on: Desktop, p: Project, folder: string) => {
+    const to = await on.chooseFolder(folder);
+    if (!to) return;
+    await api.moveProject(p.id, to);
+    await load();
+  };
+
+  const signIn = () => {
+    setNote(null);
+    account.onSignIn();
+  };
 
   const newTalk = (
     <button type="button" className="btn primary" onClick={() => setShowNew(true)}>
@@ -143,7 +181,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
   );
 
   return (
-    <Shell user={user} deleted={deleted} onRestored={restored} onGo={onGo} onLogout={onLogout} tools={newTalk}>
+    <Shell account={{ ...account, onSignIn: signIn }} deleted={deleted} onRestored={restored} onGo={onGo} tools={newTalk}>
       {invites.length > 0 && (
         <section className="invites" aria-label="Invitations">
           {invites.map((inv) => (
@@ -171,7 +209,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
         </section>
       )}
 
-      {!loading && projects.length === 0 && (
+      {!loading && !arriving && projects.length === 0 && (
         <div className="empty">
           <p>You have no talks yet.</p>
           {newTalk}
@@ -184,7 +222,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
             .sort((a, b) => b.updatedAt - a.updatedAt)
             .map((p) => (
               <article className="tile" key={p.id}>
-                <button type="button" className="thumb" onClick={() => openProject(p)} aria-label={`Open ${p.title}`}>
+                <button type="button" className="thumb" onClick={() => openProject(p)} aria-label={`Open ${p.title}`} aria-disabled={isNewer(p) || undefined}>
                   <Picture src={`/api/projects/${encodeURIComponent(p.id)}/thumb`} at={p.thumbRev ?? String(p.updatedAt)} old={p.thumbOld} />
                 </button>
                 <div className="people">
@@ -195,22 +233,21 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
                 <div className="cap">
                   <div className="name">
                     <span className="title">{p.title}</span>
-                    {p.ownerId !== user.id ? p.owner.name && <Avatar name={p.owner.name} url={p.owner.avatarUrl} /> : p.shared && <Icon name="people" label="Shared" />}
+                    {p.ownerId !== account.user.id ? p.owner.name && <Avatar name={p.owner.name} url={p.owner.avatarUrl} /> : p.shared && <Icon name="people" label="Shared" />}
                     {p.role === 'viewer' && <Icon name="eye" label="View only" />}
-                    {currentThemeVersion && p.themeVersion !== currentThemeVersion && p.role !== 'viewer' && (
-                      <button type="button" className="update" aria-label="Update Theme" onClick={() => openProject(p, true)}>
-                        <Icon name="update" />
-                      </button>
-                    )}
                   </div>
                   {shown?.kind === 'rename' && shown.project.id === p.id && <NameField name={p.title} onDone={(title) => void rename(p, title)} />}
-                  {duplicating === p.id ? (
-                    <span className="meta result busy" role="status">
-                      Duplicating…
-                    </span>
-                  ) : (
-                    <span className="meta">{ago(p.updatedAt)}</span>
-                  )}
+                  <div className="meta">
+                    {desktop && p.githubRepo && <GitHubMark saved={p.saved} onOpen={() => openProject(p, 'history')} />}
+                    {desktop && p.mark && <DeviceMark mark={p.mark} onClick={() => openProject(p)} />}
+                    {duplicating === p.id ? (
+                      <span className="result busy" role="status">
+                        Duplicating…
+                      </span>
+                    ) : (
+                      ago(p.updatedAt)
+                    )}
+                  </div>
                 </div>
                 <Dropdown label={`Actions on ${p.title}`} items={menuItems(p)} onOpen={(open) => p.role !== 'viewer' && setMenuOf((id) => (open ? p.id : id === p.id ? null : id))} />
               </article>
@@ -233,7 +270,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
 
       {choosing && <CoverDialog project={shown.project} {...covers} onSet={() => void load()} onError={fail} onClose={() => setShown(null)} />}
 
-      {showNew && <NewTalkDialog onError={fail} onCreated={(id) => onOpenProject(id)} onClose={() => setShowNew(false)} />}
+      {showNew && <NewTalkDialog onError={fail} onCreated={(id) => { setShowNew(false); onOpenProject(id); }} onClose={() => setShowNew(false)} />}
 
       {note && <Toast key={note.id} text={note.text} error={note.error} undo={note.undo ? () => void undo(note.undo!) : undefined} onDone={() => setNote(null)} />}
     </Shell>

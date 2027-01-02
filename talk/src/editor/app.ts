@@ -149,6 +149,9 @@ export class App {
   state: State = 'starting';
   dirty = false;
   session: { status: string | null; warning: Warning | null; shown: string | null; save(): Promise<void> | void; sent(): Promise<void> } | null = null;
+  secondScreen: () => boolean = () => false;
+  showPlace = 'tab';
+  exportTo: ((format: 'pdf' | 'pptx', mode: string) => void) | null = null;
   autosave = false;
   readOnly = false;
   overflow = 0;

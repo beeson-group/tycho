@@ -2,7 +2,6 @@ import { mkdirSync, readdirSync, renameSync, statSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { basename, join } from 'node:path';
-import { MAX_TALKS } from '../convex/lib.ts';
 import { readProjectMeta } from '../../src/edit/project.ts';
 import { paperIn, paperText } from '../../src/paper.ts';
 import type { DeckCheck } from '../../src/session/authority.ts';
@@ -15,10 +14,12 @@ const ID = /^[0-9a-f]{16}$/;
 
 export class OwnTemplates {
   private readonly root: string;
+  private readonly most: number;
   private readonly known = new Map<string, Promise<OwnTemplate | null>>();
 
-  constructor(root: string) {
+  constructor(root: string, most: number) {
     this.root = root;
+    this.most = most;
   }
 
   find(userId: string, id: unknown): string | null {
@@ -56,7 +57,7 @@ export class OwnTemplates {
   ): Promise<string> {
     const own = join(this.root, basename(userId));
     mkdirSync(own, { recursive: true });
-    if (readdirSync(own).length >= MAX_TALKS) throw new StorageFull();
+    if (readdirSync(own).length >= this.most) throw new StorageFull();
     const id = randomBytes(8).toString('hex');
     const unfinished = join(own, `${id}.partial`);
     try {

@@ -71,13 +71,13 @@ export type Joined = { member: Member; token: string } | { taken: { name: string
 
 const newId = () => randomBytes(16).toString('base64url');
 
+const isRecord = (r: PersonRecord | null): boolean =>
+  !!r && isPersonId(r.person) && !!cleanPersonName(r.name) && Number.isInteger(r.color) && r.color >= 0 && Number.isFinite(r.first) && Number.isFinite(r.last);
+
 function readPeople(file: string): PersonRecord[] {
   try {
     const value = JSON.parse(readOwnFile(file));
-    if (!Array.isArray(value)) return [];
-    return value.filter(
-      (r) => r && isPersonId(r.person) && cleanPersonName(r.name) && Number.isInteger(r.color) && r.color >= 0 && r.color < COLORS.length && Number.isFinite(r.first) && Number.isFinite(r.last),
-    );
+    return Array.isArray(value) ? value : [];
   } catch {
     return [];
   }
@@ -91,6 +91,7 @@ export class People {
   private clients = new Map<string, { person: string; host: boolean; role?: Role; token: string; left?: true }>();
   private tokens = new Map<string, string>();
   private records = new Map<string, PersonRecord>();
+  private others: unknown[] = [];
   private ends = new Map<string, Ended>();
   private untold = new Set<string>();
   private toldWaiters: (() => void)[] = [];
@@ -116,7 +117,11 @@ export class People {
     this.authority = authority;
     this.file = file;
     this.log = log;
-    if (file) for (const r of readPeople(file)) this.records.set(r.person, r);
+    if (file)
+      for (const r of readPeople(file)) {
+        if (isRecord(r)) this.records.set(r.person, r);
+        else this.others.push(r);
+      }
     authority.observe(() => this.wake());
     this.sweeper = setInterval(() => this.sweep(), 1000);
     this.sweeper.unref?.();
@@ -342,7 +347,7 @@ export class People {
 
   writeFailed(error: WriteError | null): void {
     if (JSON.stringify(error) === JSON.stringify(this.writeError)) return;
-    this.writeError = error && { message: error.message, unwritten: error.unwritten };
+    this.writeError = error && { message: error.message, unwritten: error.unwritten, isSentence: error.isSentence };
     this.writeRev++;
     this.changed();
   }
@@ -443,7 +448,7 @@ export class People {
     const present = new Set([...this.members.values()].map((m) => m.person));
     for (const person of present) {
       const color = this.records.get(person)?.color;
-      if (color !== undefined) count[color]++;
+      if (color !== undefined && color < count.length) count[color]++;
     }
     return count.indexOf(Math.min(...count));
   }
@@ -576,7 +581,7 @@ export class People {
   }
 
   private json(): string {
-    return `${JSON.stringify([...this.records.values()], null, 1)}\n`;
+    return `${JSON.stringify([...this.others, ...this.records.values()], null, 1)}\n`;
   }
 
   private save(): void {

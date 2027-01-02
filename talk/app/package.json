@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "type": "module",
   "bin": {
     "tycho-talk": "./cli/tycho-talk.mjs"
@@ -26,7 +29,6 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.5",
     "@lezer/highlight": "^1.2.5",
-    "convex": "^1.52.0",
     "pdfjs-dist": "6.5.438",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

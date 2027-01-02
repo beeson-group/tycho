@@ -14,6 +14,7 @@ import { conflictGroups, decide, install, rebaseChoice, resolvePerConflict, snap
 import { Client } from '../../src/session/client/client.ts';
 import { Sync } from '../../src/session/client/sync.ts';
 import { checksum } from '../../src/session/patch.ts';
+import { deckFrame } from './helpers/deck-frame.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const ORIGIN = 'https://slides.test';
@@ -115,16 +116,6 @@ test('a sign-out in one tab sends the other tabs to the sign-in page, and a sign
   await second.waitFor(SIGNED_IN, 10000);
 });
 
-async function deckFrame(page, origin) {
-  return async (expression) => {
-    const { frameTree } = await page.send('Page.getFrameTree', {});
-    const frame = (frameTree.childFrames ?? []).map((child) => child.frame).find((f) => f.securityOrigin === origin);
-    if (!frame) return undefined;
-    const { executionContextId } = await page.send('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'app-test' });
-    return (await page.send('Runtime.evaluate', { contextId: executionContextId, expression, returnByValue: true })).result.value;
-  };
-}
-
 async function until(probe, what, ms = 60_000) {
   const end = Date.now() + ms;
   while (!(await probe())) {
@@ -146,7 +137,7 @@ test('an editor open past the life of its project cookie is given a new cookie b
   assert.equal(await pageSignIn(page, 'claudio'), 200);
   const id = await page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: 'Long day' }) }).then((r) => r.json()).then((d) => d.project.id)`);
   await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
-  const inDeck = await deckFrame(page, deck);
+  const inDeck = deckFrame(page, deck);
   await until(() => inDeck(`document.readyState === 'complete' && !!document.querySelector('.beeson-edit-bottom .dock.left:not(.waiting)')`), 'the editor to join its session');
   await inMainWorld(inDeck, `{ const mark = () => { if (BeesonSession.client().connection === 'online') document.documentElement.dataset.joined = '1'; }; BeesonSession.client().on('state', mark); mark(); }`);
   await until(() => inDeck(`document.documentElement.dataset.joined === '1'`), 'the session to be online');

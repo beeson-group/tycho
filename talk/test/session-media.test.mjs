@@ -396,7 +396,7 @@ for (const [width, height, mobile] of [[390, 844, true], [768, 1024, true], [128
     const p = await proxy(t, server.edit);
     const ann = await open(browser, p.url, { name: 'Ann', width, height, mobile });
     await show(ann, 'Two');
-    await ann.waitFor(`${STATE} === 'Saved to index.html'`);
+    await ann.waitFor(`${STATE} === 'Saved'`);
     const places = await ann.evaluate(PLACES);
     const refused = async () => {
       await dropFiles(ann, [file(server, 'a', 'IMG_2041.heic', Buffer.alloc(16))]);
@@ -404,7 +404,7 @@ for (const [width, height, mobile] of [[390, 844, true], [768, 1024, true], [128
       const reason = await ann.evaluate(`${C}.app.note.text`);
       assert.equal(await ann.evaluate(SAID), reason);
       assert.equal(await ann.evaluate(SEEN(reason)), 1);
-      assert.equal(await ann.evaluate(STATE), 'Saved to index.html');
+      assert.equal(await ann.evaluate(STATE), 'Saved');
       if (mobile) assert.ok(await ann.evaluate(`${NOTE}.getBoundingClientRect().top >= Reveal.getCurrentSlide().getBoundingClientRect().bottom`), 'the message covers the slide');
       assert.deepEqual(await ann.evaluate(PLACES), places);
       return reason;
@@ -457,7 +457,7 @@ test('an upload that stalls fails at its deadline, and Try again sends the pictu
   assert.match(text, /<p>Second slide typed<\/p>/);
   assert.deepEqual(sources(text)[0], ['figures/plot.png']);
   assert.equal(p.puts, 2);
-  assert.equal(await ann.evaluate(STATE), 'Saved to index.html');
+  assert.equal(await ann.evaluate(STATE), 'Saved');
   clean(ann, PROXIED);
 });
 
@@ -520,7 +520,7 @@ for (const who of ['host', 'guest']) {
     await ann.waitFor(`${IMAGES} === 0`);
     await edit(ann, 0, 'p', ' typed');
     await until(() => server.read().includes('<p>First slide typed</p>'), 'the edit in index.html');
-    await ann.waitFor(`${STATE} === ${JSON.stringify(who === 'host' ? 'Saved to index.html' : 'Saved')}`, 10_000);
+    await ann.waitFor(`${STATE} === 'Saved'`, 10_000);
     clean(ann, [/status of 413/]);
   });
 }
@@ -580,7 +580,7 @@ test('an upload cut on the network is sent again once the page is online again, 
   const text = await converge(server, [ann]);
   assert.deepEqual(sources(text)[0], ['figures/plot.png']);
   assert.ok(disk(server, 'figures/plot.png').equals(LIGHT));
-  assert.equal(await ann.evaluate(STATE), 'Saved to index.html');
+  assert.equal(await ann.evaluate(STATE), 'Saved');
   clean(ann, PROXIED);
 });
 

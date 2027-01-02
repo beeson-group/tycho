@@ -27,6 +27,8 @@ export function connectGit(calls: GitCalls): void {
   onGit();
 }
 
+export const openHistory = (): void => opener?.();
+
 export async function setAside(text: string, reason: string): Promise<AsideInfo> {
   const client = current;
   if (!client?.token) throw new Error('The page is not in a session');

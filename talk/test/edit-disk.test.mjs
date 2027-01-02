@@ -130,7 +130,7 @@ test('a stop while a write is in flight writes the newest text, and the older wr
   assert.deepEqual(temporary(dir), []);
 });
 
-test('a write of index.html syncs the temporary file before the rename, and the folder after it where the system allows', { timeout: 60_000 }, async (t) => {
+test('a write of index.html syncs the temporary file before the rename and the folder after it where the system allows, and only then counts as written', { timeout: 60_000 }, async (t) => {
   const { open } = fsp, { renameSync: rename } = fs;
   const events = [];
   t.after(() => {
@@ -144,10 +144,10 @@ test('a write of index.html syncs the temporary file before the rename, and the 
   };
   fs.renameSync = (from, to) => (events.push('rename'), rename(from, to));
   syncBuiltinESMExports();
-  const { file, authority } = setup(t, DECK, { quiet: 5, latest: 20 });
+  const { file, authority } = setup(t, DECK, { quiet: 5, latest: 20, onWritten: () => events.push('written') });
   insert(authority, '<h2>One', 'ONE ');
-  await until(() => readFileSync(file, 'utf8').includes('ONE ') && events.length >= (process.platform === 'win32' ? 2 : 3), 'the write', 5000);
-  assert.deepEqual(events, process.platform === 'win32' ? ['sync tmp', 'rename'] : ['sync tmp', 'rename', 'sync folder']);
+  await until(() => readFileSync(file, 'utf8').includes('ONE ') && events.includes('written'), 'the write', 5000);
+  assert.deepEqual(events, process.platform === 'win32' ? ['sync tmp', 'rename', 'written'] : ['sync tmp', 'rename', 'sync folder', 'written']);
 });
 
 test('a stop right after another program wrote the file keeps the change of this program and the last operation', { timeout: 60_000 }, async (t) => {
@@ -314,6 +314,22 @@ test('a file with the conflict markers of git is not taken nor written over, the
 });
 
 const noChmod = process.platform === 'win32' || process.getuid?.() === 0 ? 'chmod does not refuse a read or a write on Windows or to root' : false;
+
+test('a folder that is moved away is told before anybody edits, and the edit made meanwhile is written once the folder is back', { timeout: 60_000 }, async (t) => {
+  const told = [];
+  const { dir, file, authority, disk } = setup(t, DECK, { onWriteError: (error) => told.push(error) });
+  disk.start();
+  const away = `${dir} away`;
+  renameSync(dir, away);
+  await until(() => told.length > 0);
+  assert.deepEqual([told[0].code, told[0].unwritten], ['ENOENT', 0]);
+  insert(authority, '</body>', '<p>LATER</p>');
+  await until(() => told.at(-1)?.unwritten === 1);
+  assert.equal(existsSync(dir), false, 'the folder was made again');
+  renameSync(away, dir);
+  await until(() => told.at(-1) === null);
+  assert.ok(readFileSync(file, 'utf8').includes('<p>LATER</p>'));
+});
 
 test('a write that keeps failing is reported with the number of unwritten operations, and the stop of the command exits nonzero', { timeout: 120_000, skip: noChmod }, async (t) => {
   const reports = [];

@@ -264,6 +264,13 @@ textarea.field {
   padding: 8px;
 }
 
+.field.path {
+  overflow: hidden;
+  line-height: 26px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .field[readonly] {
   color: var(--muted);
 }
@@ -313,6 +320,7 @@ textarea.field {
 }
 
 .dialog .end > .error {
+  order: -1;
   flex: 1;
   height: 2lh;
   overflow: auto;
@@ -626,6 +634,18 @@ textarea.field {
 
 .connect-dialog .new:hover {
   text-decoration: underline;
+}
+
+.connect-dialog .btn[aria-busy="true"] {
+  position: relative;
+  color: transparent;
+}
+
+.connect-dialog .btn[aria-busy="true"]::before {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  color: var(--on-ink);
 }
 
 .dialog.share-dialog {
@@ -946,6 +966,18 @@ textarea.field {
   box-shadow: 0 0 0 1px var(--focus);
 }
 
+.stack > .pick.boxed {
+  height: 28px;
+  padding: 0 8px;
+  font-weight: inherit;
+}
+
+.share-dialog .pick.boxed {
+  width: 6.6em;
+  height: 36px;
+  padding: 0 9px 0 12px;
+}
+
 .share-dialog .pick.where {
   margin: 6px 0 0 -10px;
 }
@@ -1009,6 +1041,10 @@ textarea.field {
   margin: 0;
 }
 
+.dialog .path {
+  overflow-wrap: anywhere;
+}
+
 .dialog .names {
   max-height: 40vh;
   margin: 0;
@@ -1063,7 +1099,15 @@ textarea.field {
 }
 
 .export .row {
-  min-height: 28px;
+  min-height: 36px;
+}
+
+.export .left-out {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: normal;
 }
 
 .export .btn {
@@ -1086,6 +1130,32 @@ textarea.field {
 .export > .progress {
   position: absolute;
   inset: auto 0 0;
+}
+
+.exports {
+  position: fixed;
+  inset: auto max(100px, calc(50% - 176px)) 0 max(168px, calc(50% - 176px));
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  height: 27px;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.exports .export {
+  position: relative;
+}
+
+.exports .row {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+.exports .grow {
+  flex: 1;
 }
 
 .dialog .error {
@@ -1261,7 +1331,8 @@ textarea.field {
   color: var(--text);
 }
 
-.login label.check {
+.login label.check,
+.dialog label.check {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -1344,6 +1415,171 @@ button:focus-visible > .home-logo .home {
   cursor: default;
 }
 
+.update {
+  position: fixed;
+  left: 58px;
+  bottom: 20px;
+  z-index: 40;
+}
+
+.update > button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--control);
+  cursor: default;
+}
+
+.update > button > * {
+  pointer-events: none;
+}
+
+.update > button > .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.update .ring {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+
+.update .dot,
+.update .done {
+  position: absolute;
+  border-radius: 50%;
+  background: var(--text);
+  box-shadow: 0 0 0 2px var(--control);
+}
+
+.update .dot {
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+}
+
+.update .done {
+  right: 3px;
+  bottom: 3px;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  color: var(--control);
+  box-shadow: 0 0 0 1.5px var(--control);
+}
+
+.update .done .icon {
+  width: 8px;
+  height: 8px;
+}
+
+.update .done path {
+  vector-effect: non-scaling-stroke;
+}
+
+.update .above {
+  position: absolute;
+  left: -38px;
+  bottom: 100%;
+  z-index: 1;
+  padding-bottom: 10px;
+}
+
+.update .notes {
+  width: 340px;
+  max-height: calc(100vh - 82px);
+  overflow: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--menu-line);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.28);
+}
+
+.notes h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.notes .version {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.notes h3,
+.notes .version {
+  font-variant-numeric: tabular-nums;
+}
+
+.changes h4 {
+  margin: 12px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.changes ul {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.changes li::marker {
+  color: var(--muted);
+}
+
+.changes a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.changes a:hover {
+  color: var(--text);
+}
+
+.changes a .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.dialog.install {
+  gap: 0;
+  width: 440px;
+}
+
+.install h3 {
+  font-size: 15px;
+  line-height: 21px;
+}
+
+.install .changes {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 2px;
+}
+
+.install .end {
+  margin-top: 18px;
+}
+
 .avatar {
   display: grid;
   flex: none;
@@ -1364,6 +1600,20 @@ button:focus-visible > .home-logo .home {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.me .cog {
+  background: var(--bg);
+  color: var(--muted);
+}
+
+.me:has(.cog) {
+  box-shadow: none;
+}
+
+.me .cog .icon {
+  width: 18px;
+  height: 18px;
 }
 
 .me .avatar {
@@ -1641,12 +1891,72 @@ button:focus-visible > .home-logo .home {
   color: var(--guide);
 }
 
+.cap .mark {
+  position: relative;
+  flex: none;
+  margin: -4px;
+  padding: 4px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+  pointer-events: auto;
+}
+
+.cap .mark .icon {
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  color: inherit;
+}
+
+.cap .mark.failed {
+  color: var(--guide);
+}
+
+.cap .mark:is(.waiting, .unsaved)::after {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--guide);
+  box-shadow: 0 0 0 1.5px var(--deck-bg);
+  content: '';
+}
+
 .cap .meta {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   height: 20px;
   color: var(--muted);
   font-size: 13px;
   line-height: 20px;
+}
+
+.cap .meta .result {
+  font-size: inherit;
+}
+
+.device-mark {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: -3px;
+  padding: 3px;
+  pointer-events: auto;
+}
+
+.device-mark .icon {
+  width: 100%;
+  height: 100%;
+}
+
+.device-mark:is([data-mark="full"], [data-mark="update"]) .icon {
+  color: var(--guide);
 }
 
 .tile .more {
@@ -1777,6 +2087,20 @@ button:focus-visible > .home-logo .home {
   flex: 1;
   height: auto;
   margin: 0;
+}
+
+.workspace .center .stack {
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.workspace .center .stack p {
+  margin: 0;
+  max-width: 100%;
+}
+
+.workspace .center .row {
+  margin-top: 8px;
 }
 
 .titlebar .back:hover {
@@ -1936,6 +2260,10 @@ button:focus-visible > .home-logo .home {
     width: 100%;
     max-height: calc(100dvh - 24px);
     padding: 16px;
+  }
+
+  .dialog .export .row {
+    min-height: 52px;
   }
 
   .dialog.share-dialog {

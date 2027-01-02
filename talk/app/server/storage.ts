@@ -1,7 +1,7 @@
 import { statfsSync } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { STORAGE_FULL } from '../convex/lib.ts';
+import { STORAGE_FULL } from './limits.ts';
 import type { ServerConfig } from './config.ts';
 import type { DeckCheck } from '../../src/session/authority.ts';
 import type { AccountStorage, AppStore } from './store.ts';

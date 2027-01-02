@@ -1,10 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { ConvexHttpClient } from 'convex/browser';
-import { makeFunctionReference } from 'convex/server';
-import type { ProjectKind } from '../../src/edit/project.ts';
-import { capped, CLI_TOKEN_EXPIRED, cliTokenExpired, expired, MAX_NAME, MAX_NOTE, MAX_OPEN_INVITES, MAX_TALKS, MAX_TITLE, newCliTokenName, onDisk, restorable, STORAGE_FULL } from '../convex/lib.ts';
+import { dirname } from 'node:path';
+import { cleanStem, type ProjectKind } from '../../src/edit/project.ts';
+import { capped, CLI_TOKEN_EXPIRED, cliTokenExpired, expired, MAX_NAME, MAX_NOTE, MAX_OPEN_INVITES, MAX_TALKS, MAX_TITLE, newCliTokenName, onDisk, restorable, STORAGE_FULL } from './limits.ts';
 import type { Role } from '../../src/session/protocol.ts';
 
 export type UserRecord = {
@@ -21,8 +19,11 @@ export type UserRecord = {
   lastLoginAt: number;
   isOrgMember?: boolean;
   logos?: { lockup?: string; logo?: string };
+  account?: number;
   storageLimitBytes?: number;
 };
+
+export type DeviceProfile = { id: number; login: string; name: string; email: string; avatarUrl: string };
 
 export type ProjectRecord = {
   id: string;
@@ -174,7 +175,7 @@ export interface AppStore {
   updateProject(
     tokenHash: string,
     projectId: string,
-    patch: { title?: string; themeVersion?: string },
+    patch: { title?: string },
   ): Promise<ProjectRecord>;
   setGitBinding(projectId: string, binding: GitBinding): Promise<void>;
   setThemeVersion(projectId: string, themeVersion: string): Promise<string | null>;
@@ -195,6 +196,7 @@ export interface AppStore {
   listUsers(tokenHash: string): Promise<UserRecord[]>;
   listAllProjects(tokenHash: string): Promise<ListedProject[]>;
   setUserStatus(tokenHash: string, targetUserId: string, status: 'active' | 'disabled'): Promise<{ by: string }>;
+  isDisabled(githubId: number): boolean;
   reassignProjectOwner(tokenHash: string, projectId: string, newOwnerId: string): Promise<void>;
   listAllowlist(tokenHash: string): Promise<AllowlistRecord[]>;
   addAllowlist(tokenHash: string, login: string, note?: string): Promise<{ id: string }>;
@@ -212,7 +214,7 @@ export interface AppStore {
 
 export const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 
-const newId = (prefix: string) => `${prefix}_${randomBytes(12).toString('base64url')}`;
+export const newId = (prefix: string) => `${prefix}_${randomBytes(12).toString('base64url')}`;
 
 const shown = (p: ProjectRecord): ShownProject => ({ id: p.id, slug: p.slug, title: p.title, kind: p.kind, themeVersion: p.themeVersion, showLinkEnabled: p.showLinkEnabled });
 
@@ -223,14 +225,6 @@ const EXPORTS_STORED = 100;
 
 const UNSHARED_OWNER = 'the talk must be shared with its new owner';
 export const AMBIGUOUS_LOGIN = 'several active accounts use this login, an admin has to disable the stale ones first';
-
-function clean<T>(raw: unknown): T {
-  if (!raw || typeof raw !== 'object') return raw as T;
-  const { _id, _creationTime, ...rest } = raw as Record<string, unknown>;
-  return { ...rest, ...(_id !== undefined || rest.id !== undefined ? { id: String(rest.id ?? _id) } : {}) } as T;
-}
-
-const cleanAll = <T>(rows: unknown[]): T[] => rows.map((row) => clean<T>(row));
 
 type SessionRow = { tokenHash: string; userId: string; expiresAt: number; createdAt: number };
 type CliTokenRow = Omit<CliTokenSummary, 'expired'> & { tokenHash: string; userId: string; revoked: boolean };
@@ -259,6 +253,7 @@ const emptyState = (): PersistedState => ({
 });
 
 export class FileStore implements AppStore {
+  onSave: (() => void) | null = null;
   private file: string | null;
   private state: PersistedState;
 
@@ -277,6 +272,7 @@ export class FileStore implements AppStore {
   }
 
   private save(): void {
+    this.onSave?.();
     if (!this.file) return;
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = `${this.file}.${randomBytes(4).toString('hex')}.tmp`;
@@ -451,6 +447,51 @@ export class FileStore implements AppStore {
     });
   }
 
+  private deviceUser(): UserRecord | undefined {
+    return this.state.users.find((u) => u.provider === 'local' && u.externalId === 'device');
+  }
+
+  signInDevice(tokenHash: string, name: string): UserRecord {
+    const now = Date.now();
+    let user = this.deviceUser();
+    if (!user) {
+      user = { id: newId('usr'), provider: 'local', externalId: 'device', login: 'device', name, role: 'member', status: 'active', createdAt: now, lastLoginAt: now, isOrgMember: false };
+      this.state.users.push(user);
+    }
+    if (user.account === undefined) user.name = name;
+    user.lastLoginAt = now;
+    this.state.sessions = [{ tokenHash, userId: user.id, expiresAt: Number.MAX_SAFE_INTEGER, createdAt: now }];
+    this.save();
+    return { ...user };
+  }
+
+  deviceAccount(): number | undefined {
+    return this.deviceUser()?.account;
+  }
+
+  setDeviceAccount(name: string, account?: DeviceProfile): void {
+    const { id, login = 'device', email, avatarUrl } = account ?? {};
+    Object.assign(this.deviceUser()!, { account: id, login, name: account?.name ?? name, email, avatarUrl });
+    this.save();
+  }
+
+  records(): ProjectRecord[] {
+    return this.state.projects.map((project) => ({ ...project }));
+  }
+
+  addRecord(record: Omit<ProjectRecord, 'ownerId' | 'slug' | 'showLinkEnabled' | 'archived'>): void {
+    const slug = `${cleanStem(record.title, 'talk')}-${randomBytes(3).toString('hex')}`;
+    this.state.projects.push({ ...record, slug, ownerId: this.deviceUser()!.id, showLinkEnabled: false, archived: record.deletedAt !== undefined });
+    this.save();
+  }
+
+  changeRecord(projectId: string, change: Partial<Pick<ProjectRecord, 'title' | 'themeVersion' | 'deletedAt'>>): void {
+    const project = this.state.projects.find((p) => p.id === projectId)!;
+    Object.assign(project, change);
+    if ('deletedAt' in change) project.archived = change.deletedAt !== undefined;
+    this.save();
+  }
+
   async listDashboard(tokenHash: string): Promise<Dashboard> {
     const user = this.activeUser(tokenHash);
     const byId = new Map<string, ProjectWithRole>();
@@ -515,7 +556,7 @@ export class FileStore implements AppStore {
     input: { slug: string; title: string; kind: ProjectKind; themeVersion: string },
   ): Promise<ProjectRecord> {
     const user = this.activeUser(tokenHash);
-    if (this.ownedOnDisk(user.id).length >= MAX_TALKS) throw new Error(STORAGE_FULL);
+    if (user.externalId !== 'device' && this.ownedOnDisk(user.id).length >= MAX_TALKS) throw new Error(STORAGE_FULL);
     const now = Date.now();
     const project: ProjectRecord = {
       id: newId('prj'),
@@ -537,7 +578,7 @@ export class FileStore implements AppStore {
   async updateProject(
     tokenHash: string,
     projectId: string,
-    patch: { title?: string; themeVersion?: string },
+    patch: { title?: string },
   ): Promise<ProjectRecord> {
     const user = this.activeUser(tokenHash);
     const role = this.roleOf(user, projectId);
@@ -545,10 +586,8 @@ export class FileStore implements AppStore {
     const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
     if (!project) throw new Error('project not found');
     const title = patch.title === undefined ? undefined : capped(patch.title.trim() || 'Your Title', MAX_TITLE, 'the title');
-    if (patch.themeVersion !== undefined) capped(patch.themeVersion, MAX_NAME, 'the theme version');
     const before = { ...project };
     if (title !== undefined) project.title = title;
-    if (patch.themeVersion !== undefined) project.themeVersion = patch.themeVersion;
     project.updatedAt = Date.now();
     try {
       this.save();
@@ -770,6 +809,10 @@ export class FileStore implements AppStore {
     return { by: admin.name };
   }
 
+  isDisabled(githubId: number): boolean {
+    return this.state.users.some((u) => u.provider === 'github' && u.externalId === String(githubId) && u.status === 'disabled');
+  }
+
   async reassignProjectOwner(tokenHash: string, projectId: string, newOwnerId: string): Promise<void> {
     this.adminUser(tokenHash);
     const target = this.state.users.find((u) => u.id === newOwnerId && u.status === 'active');
@@ -874,242 +917,4 @@ export class FileStore implements AppStore {
     if (stale.length) this.save();
     return stale.length;
   }
-}
-
-export class ConvexStore implements AppStore {
-  private client: ConvexHttpClient;
-  private secret: string;
-  private touched = new Map<string, number>();
-
-  constructor(url: string, internalSecret: string) {
-    this.client = new ConvexHttpClient(url);
-    this.secret = internalSecret;
-  }
-
-  private q<T>(name: string, args: Record<string, unknown>): Promise<T> {
-    return this.client.query(makeFunctionReference<'query'>(name), args) as Promise<T>;
-  }
-
-  private m<T>(name: string, args: Record<string, unknown>): Promise<T> {
-    return this.client.mutation(makeFunctionReference<'mutation'>(name), args) as Promise<T>;
-  }
-
-  private normalizeUser(raw: unknown): UserRecord {
-    return clean<UserRecord>(raw);
-  }
-
-  private access(res: { project: unknown; role: Exclude<Role, 'show'>; user: unknown } | null): ProjectAccess | null {
-    return res ? { project: clean<ProjectRecord>(res.project), role: res.role, user: this.normalizeUser(res.user) } : null;
-  }
-
-  async authenticateOAuth(input: OAuthAuthInput): Promise<{ user: UserRecord }> {
-    const res = await this.m<{ user: Record<string, unknown> }>('auth:authenticateOAuth', { secret: this.secret, ...input });
-    return { user: this.normalizeUser(res.user) };
-  }
-
-  async whoami(tokenHash: string): Promise<UserRecord | null> {
-    const raw = await this.q<Record<string, unknown> | null>('auth:whoami', { tokenHash });
-    if (raw?.expired === true) throw new Error(CLI_TOKEN_EXPIRED);
-    return raw ? this.normalizeUser(raw) : null;
-  }
-
-  async touchCliToken(tokenHash: string): Promise<void> {
-    const now = Date.now();
-    if (now - (this.touched.get(tokenHash) ?? 0) < CLI_TOUCH_MS) return;
-    this.touched.set(tokenHash, now);
-    if (this.touched.size > 10_000) this.touched.delete(this.touched.keys().next().value!);
-    await this.m('auth:touchCliToken', { tokenHash });
-  }
-
-  async signOut(tokenHash: string): Promise<void> {
-    await this.m('auth:signOut', { tokenHash });
-  }
-
-  async setLogo(tokenHash: string, name: 'lockup' | 'logo', choice: string): Promise<void> {
-    await this.m('auth:setLogo', { tokenHash, name, choice });
-  }
-
-  storageOf(projectOrUserId: string): Promise<AccountStorage | null> {
-    return this.q('projects:storageOf', { secret: this.secret, projectOrUserId });
-  }
-
-  async setStorageLimit(userId: string, limitBytes: number): Promise<void> {
-    await this.m('projects:setStorageLimit', { secret: this.secret, userId, limitBytes });
-  }
-
-  createCliToken(sessionTokenHash: string, cliTokenHash: string, name: string): Promise<{ id: string }> {
-    return this.m('auth:createCliToken', { sessionTokenHash, cliTokenHash, name });
-  }
-
-  listCliTokens(tokenHash: string): Promise<CliTokenSummary[]> {
-    return this.q('auth:listCliTokens', { tokenHash });
-  }
-
-  async revokeCliToken(tokenHash: string, id: string): Promise<void> {
-    await this.m('auth:revokeCliToken', { tokenHash, id });
-  }
-
-  async listDashboard(tokenHash: string): Promise<Dashboard> {
-    const res = await this.q<{ projects: object[]; pendingInvites: PendingInvite[]; deleted?: DeletedProject[] }>('projects:listDashboard', { tokenHash });
-    return { projects: cleanAll(res.projects.map((p) => ({ people: [], ...p }))), pendingInvites: res.pendingInvites, deleted: res.deleted ?? [] };
-  }
-
-  async getAccess(tokenHash: string, projectId: string): Promise<ProjectAccess | null> {
-    return this.access(await this.q('projects:getAccess', { tokenHash, projectId }));
-  }
-
-  async getAccessForUser(userId: string, projectId: string): Promise<ProjectAccess | null> {
-    return this.access(await this.q('projects:getAccessForUser', { secret: this.secret, userId, projectId }));
-  }
-
-  getByShowToken(showToken: string): Promise<ShownProject | null> {
-    return this.q('projects:getByShowToken', { showToken });
-  }
-
-  async createProject(
-    tokenHash: string,
-    input: { slug: string; title: string; kind: ProjectKind; themeVersion: string },
-  ): Promise<ProjectRecord> {
-    return clean<ProjectRecord>(await this.m('projects:createProject', { tokenHash, ...input }));
-  }
-
-  async updateProject(
-    tokenHash: string,
-    projectId: string,
-    patch: { title?: string; themeVersion?: string },
-  ): Promise<ProjectRecord> {
-    return clean<ProjectRecord>(await this.m('projects:updateProject', { tokenHash, projectId, ...patch }));
-  }
-
-  async setGitBinding(projectId: string, binding: GitBinding): Promise<void> {
-    await this.m('projects:setGitBinding', { secret: this.secret, projectId, repo: binding.repo ?? '', branch: binding.branch, minutes: binding.minutes });
-  }
-
-  setThemeVersion(projectId: string, themeVersion: string): Promise<string | null> {
-    return this.m('projects:setThemeVersion', { secret: this.secret, projectId, themeVersion });
-  }
-
-  async touchProject(projectId: string): Promise<void> {
-    await this.m('projects:touchProject', { secret: this.secret, projectId });
-  }
-
-  listScheduledBackups(): Promise<ScheduledBackup[]> {
-    return this.q('projects:listScheduledBackups', { secret: this.secret });
-  }
-
-  scheduledBackup(projectId: string): Promise<ScheduledBackup | null> {
-    return this.q('projects:scheduledBackup', { secret: this.secret, projectId });
-  }
-
-  async deleteProject(tokenHash: string, projectId: string): Promise<void> {
-    await this.m('projects:deleteProject', { tokenHash, projectId, restorable: true });
-  }
-
-  async restoreProject(tokenHash: string, projectId: string): Promise<void> {
-    await this.m('projects:restoreProject', { tokenHash, projectId });
-  }
-
-  listExpiredProjects(): Promise<string[]> {
-    return this.q('projects:listExpiredProjects', { secret: this.secret });
-  }
-
-  async forgetProject(projectId: string): Promise<void> {
-    await this.m('projects:forgetProject', { secret: this.secret, projectId });
-  }
-
-  async rollbackProjectCreation(projectId: string): Promise<void> {
-    await this.m('projects:rollbackProjectCreation', { secret: this.secret, projectId });
-  }
-
-  shareProject(tokenHash: string, projectId: string, targetLogin: string, role: 'editor' | 'viewer'): Promise<{ status: string; targetUserId: string }> {
-    return this.m('projects:shareProject', { tokenHash, projectId, targetLogin, role });
-  }
-
-  respondInvite(tokenHash: string, projectId: string, action: 'accept' | 'decline'): Promise<{ status: 'accepted' | 'declined' }> {
-    return this.m('projects:respondInvite', { tokenHash, projectId, action });
-  }
-
-  async revokeMember(tokenHash: string, projectId: string, targetUserId: string): Promise<{ revokedBy: string }> {
-    const { revokedBy } = await this.m<{ revokedBy: string }>('projects:revokeMember', { tokenHash, projectId, targetUserId });
-    return { revokedBy };
-  }
-
-  listMembers(tokenHash: string, projectId: string): Promise<MemberSummary[]> {
-    return this.q('projects:listMembers', { tokenHash, projectId });
-  }
-
-  setShowLink(tokenHash: string, projectId: string, enabled: boolean, token?: string): Promise<{ showLinkEnabled: boolean; showLinkToken: string | null }> {
-    return this.m('projects:setShowLink', { tokenHash, projectId, enabled, ...(token ? { token } : {}) });
-  }
-
-  async listUsers(tokenHash: string): Promise<UserRecord[]> {
-    return cleanAll<UserRecord>(await this.q('admin:listUsers', { tokenHash }));
-  }
-
-  async listAllProjects(tokenHash: string): Promise<ListedProject[]> {
-    return cleanAll(await this.q('admin:listAllProjects', { tokenHash }));
-  }
-
-  async setUserStatus(tokenHash: string, targetUserId: string, status: 'active' | 'disabled'): Promise<{ by: string }> {
-    const { by } = await this.m<{ by: string }>('admin:setUserStatus', { tokenHash, targetUserId, status });
-    return { by };
-  }
-
-  async reassignProjectOwner(tokenHash: string, projectId: string, newOwnerId: string): Promise<void> {
-    await this.m('admin:reassignProjectOwner', { tokenHash, projectId, newOwnerId });
-  }
-
-  async listAllowlist(tokenHash: string): Promise<AllowlistRecord[]> {
-    return cleanAll<AllowlistRecord>(await this.q('admin:listAllowlist', { tokenHash }));
-  }
-
-  addAllowlist(tokenHash: string, login: string, note?: string): Promise<{ id: string }> {
-    return this.m('admin:addAllowlist', { tokenHash, login, ...(note ? { note } : {}) });
-  }
-
-  async removeAllowlist(tokenHash: string, id: string): Promise<void> {
-    await this.m('admin:removeAllowlist', { tokenHash, id });
-  }
-
-  async listInvites(tokenHash: string): Promise<InviteRecord[]> {
-    return cleanAll<InviteRecord>(await this.q('admin:listInvites', { tokenHash }));
-  }
-
-  createInvite(tokenHash: string, token: string, maxUses: number, expiresAt?: number): Promise<{ id: string; token: string }> {
-    return this.m('admin:createInvite', { tokenHash, token, maxUses, ...(expiresAt ? { expiresAt } : {}) });
-  }
-
-  async revokeInvite(tokenHash: string, id: string): Promise<void> {
-    await this.m('admin:revokeInvite', { tokenHash, id });
-  }
-
-  async enqueueExport(tokenHash: string, projectId: string, format: 'pdf' | 'pptx' | 'single' | 'zip', mode: 'dark' | 'light'): Promise<ExportJobRecord> {
-    return clean<ExportJobRecord>(await this.m('exports:enqueue', { tokenHash, projectId, format, mode }));
-  }
-
-  async updateExportJob(
-    jobId: string,
-    patch: { status: 'queued' | 'running' | 'done' | 'failed'; progress: number; message?: string; fileName?: string; error?: string },
-  ): Promise<void> {
-    await this.m('exports:updateJob', { secret: this.secret, jobId, ...patch });
-  }
-
-  async listExportJobs(tokenHash: string, projectId: string): Promise<ExportJobRecord[]> {
-    return cleanAll<ExportJobRecord>(await this.q('exports:listForProject', { tokenHash, projectId }));
-  }
-
-  async getExportJob(tokenHash: string, projectId: string, jobId: string): Promise<ExportJobRecord | null> {
-    const job = await this.q<unknown>('exports:getForProject', { tokenHash, projectId, jobId });
-    return job ? clean<ExportJobRecord>(job) : null;
-  }
-
-  async failStaleExports(error: string): Promise<number> {
-    const { count } = await this.m<{ count: number }>('exports:failStale', { secret: this.secret, error });
-    return count;
-  }
-}
-
-export function createStore(convexUrl: string | null, internalSecret: string, dataDir: string): AppStore {
-  if (convexUrl) return new ConvexStore(convexUrl, internalSecret);
-  return new FileStore(join(dataDir, 'store.json'));
 }

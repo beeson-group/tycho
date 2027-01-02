@@ -7,6 +7,21 @@ export function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = 
   return el;
 }
 
+export function arrange(parent: HTMLElement, want: HTMLElement[]): void {
+  const keep = new Set<Element>(want);
+  for (const child of [...parent.children]) if (!keep.has(child)) child.remove();
+  const put = (nodes: HTMLElement[], at: Element | null) => {
+    for (const node of nodes) {
+      if (node === at) at = at.nextElementSibling;
+      else parent.insertBefore(node, at);
+    }
+  };
+  const pin = want.findIndex((n) => n.parentNode === parent && n.contains(document.activeElement));
+  if (pin < 0) return put(want, parent.firstElementChild);
+  put(want.slice(0, pin), parent.firstElementChild);
+  put(want.slice(pin + 1), want[pin].nextElementSibling);
+}
+
 export const handheld = (): boolean =>
   (matchMedia('(any-pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches && !/Win/.test(navigator.platform)) ||
   /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||

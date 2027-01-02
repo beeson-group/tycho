@@ -30,7 +30,7 @@ html.beeson-editor .reveal .slides :is(td,th):empty{height:1.4em;width:3.5em}
 html.beeson-editing .reveal .slides :is(td,th)[contenteditable="true"]:focus{outline:none}
 .beeson-table-picker{position:fixed;z-index:90;inset:auto;margin:0;padding:8px 10px 10px;border:1px solid var(--ed-menu-line);border-radius:10px;background:var(--ed-menu);color:var(--ed-text);font:13px/1.25 var(--ed-font);box-shadow:0 10px 32px #0003;-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);user-select:none;-webkit-user-select:none}
 .beeson-table-picker .size{margin:0 1px 8px;font-weight:600}
-.beeson-table-picker .grid{display:grid;grid-template-columns:repeat(${GRID.columns},20px);grid-auto-rows:20px;gap:3px;outline:none}
+.beeson-table-picker .grid{display:grid;width:max-content;grid-template-columns:repeat(${GRID.columns},20px);grid-auto-rows:20px;gap:3px;outline:none}
 .beeson-table-picker .grid:focus-visible{outline:2px solid var(--ed-focus);outline-offset:3px}
 .beeson-table-picker .grid>div{border:1px solid var(--ed-control-line);border-radius:3px;background:var(--ed-control)}
 .beeson-table-picker .grid>div:nth-child(-n+${GRID.columns}){border-top-width:3px}

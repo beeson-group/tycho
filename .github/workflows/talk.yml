@@ -44,6 +44,7 @@ jobs:
         working-directory: .
     outputs:
       talk: ${{ steps.paths.outputs.talk }}
+      desktop: ${{ steps.paths.outputs.desktop }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -57,6 +58,9 @@ jobs:
           talk=true
           if [ "$EVENT" = pull_request ] && git diff --quiet HEAD^1 HEAD -- talk .github/workflows/talk.yml .github/workflows/talk-release.yml web/src/runtime/icons.ts web/src/runtime/colors.ts; then talk=false; fi
           echo "talk=$talk" >> "$GITHUB_OUTPUT"
+          desktop=$talk
+          if [ "$EVENT" = pull_request ] && git diff --quiet HEAD^1 HEAD -- talk .github/workflows/talk.yml web/src/runtime/icons.ts ':!talk/test' ':!talk/app/test' ':!talk/app/cli' ':!talk/app/ops' ':!talk/app/perf' ':!talk/.agents' ':!talk/README.md'; then desktop=false; fi
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
 
   test:
     needs: [changes]
@@ -89,7 +93,7 @@ jobs:
 
   pass:
     name: tycho.talk checks pass
-    needs: [changes, test, check, formulas, tex, app]
+    needs: [changes, test, check, formulas, tex, app, desktop]
     if: ${{ always() && github.repository == 'beeson-group/tycho' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -98,9 +102,9 @@ jobs:
       run:
         working-directory: .
     steps:
-      - name: Fail the required check when a job failed or was cancelled, or was skipped on a pull request that changes talk/
+      - name: Fail the required check when a job failed or was cancelled, or was skipped on a pull request that changes a path that it reads
         run: exit 1
-        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || (github.event_name == 'pull_request' && needs.changes.outputs.talk == 'true' && contains(needs.*.result, 'skipped')) }}
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || (github.event_name == 'pull_request' && ((needs.changes.outputs.talk == 'true' && (needs.test.result == 'skipped' || needs.check.result == 'skipped' || needs.formulas.result == 'skipped' || needs.tex.result == 'skipped' || needs.app.result == 'skipped')) || (needs.changes.outputs.desktop == 'true' && needs.desktop.result == 'skipped'))) }}
 
   tex:
     needs: [changes]
@@ -260,6 +264,34 @@ jobs:
       - run: npm --prefix app run build
       - run: npm --prefix app run typecheck
       - run: npm test -- app/test/*.test.mjs test/engine/*.test.mjs app/test/engine/*.test.mjs
+
+  desktop:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.desktop == 'true' && github.event_name == 'pull_request' }}
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            talk/package-lock.json
+            talk/app/package-lock.json
+            talk/desktop/package-lock.json
+      - run: npm ci
+      - name: Vendor and build theme/, which is a part of the desktop app
+        run: npm run vendor && npm run build
+      - run: npm --prefix app ci
+      - run: npm --prefix app run build
+      - run: npm --prefix desktop ci
+      - run: npm --prefix desktop run typecheck
+      - run: npm --prefix desktop test
 
   load-time:
     needs: [changes]

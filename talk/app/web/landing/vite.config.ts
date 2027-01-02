@@ -50,8 +50,9 @@ const deck = new Map(
 deck.set('index.html', Buffer.from(embed(deck.get('index.html')!.toString('utf8'))));
 
 async function typeset(): Promise<[string, string][]> {
-  const mathjax = await createRequire(join(talk, 'package.json'))('mathjax').init({
-      loader: { load: ['input/tex', 'output/svg', 'adaptors/liteDOM'] },
+  const load = createRequire(join(talk, 'package.json')),
+    mathjax = await load('mathjax').init({
+      loader: { load: ['input/tex', 'output/svg', 'adaptors/liteDOM'], require: load },
       output: { font: 'mathjax-tex', linebreaks: { inline: false } },
       svg: { fontCache: 'local' },
     }),

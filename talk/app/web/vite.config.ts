@@ -28,7 +28,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    fs: { allow: [searchForWorkspaceRoot(here), resolve(here, '..', '..', 'src', 'layout.mjs'), resolve(here, '..', '..', 'src', 'codemirror.ts'), resolve(here, '..', '..', 'src', 'shared-icons.ts'), resolve(here, '..', '..', 'src', 'files'), resolve(here, '..', '..', '..', 'web', 'src', 'runtime', 'icons.ts')] },
+    fs: { allow: [searchForWorkspaceRoot(here), resolve(here, '..', '..', 'src', 'layout.mjs'), resolve(here, '..', '..', 'src', 'codemirror.ts'), resolve(here, '..', '..', 'src', 'shared-icons.ts'), resolve(here, '..', '..', 'src', 'files'), resolve(here, '..', '..', '..', 'web', 'src', 'runtime')] },
     proxy: {
       '/api': 'http://127.0.0.1:8787',
       '/p': 'http://127.0.0.1:8787',

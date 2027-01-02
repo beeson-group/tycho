@@ -35,7 +35,7 @@ test('a page goes offline when the edit command stops, and Try now sends its edi
   await page.waitFor(ONLINE, 2500);
   const text = await converge(server, [page]);
   assert.equal(text, TALK.replace('<p>First slide</p>', '<p>First slide offline</p>'));
-  assert.equal(await page.evaluate(STATE), 'Saved to index.html');
+  assert.equal(await page.evaluate(STATE), 'Saved');
   assert.equal(await page.evaluate(ACTION), null);
   clean(page, [...REFUSED, /status of 400 .*\/\.session\/hello/]);
 });
@@ -90,7 +90,7 @@ test('a guest is told that the host is not running, and the end of the session b
     await caretAtEnd(host, el(0, 'p'));
     await type(host, ', still');
     await until(() => server.read().includes('<p>First slide, still</p>'), 'the edit of the host to reach the file');
-    assert.equal(await host.evaluate(STATE), 'Saved to index.html');
+    assert.equal(await host.evaluate(STATE), 'Saved');
   });
 
   await t.test('the host is told that the session has ended when the edit command stops', { skip: process.platform === 'win32' && 'signals' }, async () => {

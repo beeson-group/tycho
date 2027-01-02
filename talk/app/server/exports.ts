@@ -6,18 +6,19 @@ import { finished } from 'node:stream/promises';
 import { deckUrl, launch, printView, showStep } from '../../scripts/chrome.mjs';
 import { listAnimations, recordAnimation } from '../../scripts/animations.mjs';
 import { notesOf, pptx } from '../../scripts/pptx.mjs';
-import { recorder } from '../../scripts/record.mjs';
+import { NoEncoder, recorder } from '../../scripts/record.mjs';
 import { recordScenes, showFirstFrames } from '../../scripts/scenes.mjs';
 import { externalOf, singleOf, SingleTooLarge } from '../../src/edit/single.ts';
 import { deriveTex } from '../../src/edit/tex.ts';
 import type { DeckCheck } from '../../src/session/authority.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
+import { LEFT_OUT } from '../../src/left-out.ts';
 import type { ServerConfig } from './config.ts';
+import { deliver } from './deliver.ts';
 import { Busy, SharedTurns } from './limits.ts';
 import type { ProjectPool } from './pool.ts';
 import { stage, stageProxy, type Staged } from './stage.ts';
 import type { AppStore, ExportJobRecord } from './store.ts';
-import { resolveTheme } from './themes.ts';
 import { told } from './told.ts';
 
 const EXPORTS_EACH = 4;
@@ -30,6 +31,7 @@ type QueuedTask = {
   projectSlug: string;
   themeVersion: string;
   still?: boolean;
+  to?: string;
 };
 
 export type ListedExport = Omit<ExportJobRecord, 'status'> & { status: ExportJobRecord['status'] | 'expired' };
@@ -191,9 +193,12 @@ function refuseNetwork(external: string[]): void {
   if (external.length) throw new Error(`This export would fetch from the network at show time, so it was not made.${listed('addresses need the network at show time', external)} Put these files into the project and link them from there.`);
 }
 
-export function readyMessage(missing: string[], external: string[]): string {
-  return `Ready to download.${listed('files could not be included', missing)}${listed('addresses need the network at show time', external)}`;
+export function readyMessage(missing: string[], external: string[], leftOut = false): string {
+  return `Ready to download.${listed('files could not be included', missing)}${listed('addresses need the network at show time', external)}${leftOut ? ` ${LEFT_OUT}` : ''}`;
 }
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const reasonOf = (e: unknown): string => (messageOf(e).includes('no space left on device') ? 'There is not enough disk space.' : messageOf(e));
 
 async function writePieces(path: string, size: number, piece: (at: number, length: number) => Promise<Buffer>): Promise<void> {
   const part = `${path}.part`;
@@ -217,8 +222,12 @@ async function writePieces(path: string, size: number, piece: (at: number, lengt
 }
 
 type Browser = Awaited<ReturnType<typeof launch>>;
+export type Program = { command: string; args: string[] };
+export type LaunchExport = (options: { proxy: string; program?: Program; low?: boolean }) => Promise<Browser>;
 
 type Progress = (progress: number, message: string) => Promise<unknown>;
+
+const LEFT_OUT_SCENES = `document.querySelectorAll('tycho-viewer, [data-left-out]').length`;
 
 async function blockNetwork(page: { send: (method: string, params?: Record<string, unknown>) => Promise<unknown> }): Promise<void> {
   await page.send('Network.enable');
@@ -263,12 +272,15 @@ export class ExportQueue {
   private closed = false;
   private admitting = new Set<Promise<unknown>>();
   private readonly again = new Set<string>();
+  private readonly stops = new Set<() => Promise<unknown>>();
+  private readonly launchExport: LaunchExport;
 
-  constructor(config: ServerConfig, store: AppStore, pool: ProjectPool, log: (message: string) => void = () => {}) {
+  constructor(config: ServerConfig, store: AppStore, pool: ProjectPool, log: (message: string) => void = () => {}, launchExport: LaunchExport = launch as LaunchExport) {
     this.config = config;
     this.store = store;
     this.pool = pool;
     this.log = log;
+    this.launchExport = launchExport;
     this.turns = new SharedTurns(config.exportConcurrency, EXPORTS_EACH - 1);
   }
 
@@ -314,7 +326,7 @@ export class ExportQueue {
   private fail(jobId: string, error: string): Promise<void> {
     return this.store
       .updateExportJob(jobId, { status: 'failed', progress: 0, error })
-      .catch((e: unknown) => this.log(`export ${jobId}: could not mark it failed: ${e instanceof Error ? e.message : String(e)}`));
+      .catch((e: unknown) => this.log(`export ${jobId}: could not mark it failed: ${messageOf(e)}`));
   }
 
   async reconcile(): Promise<void> {
@@ -362,7 +374,9 @@ export class ExportQueue {
     if (this.closed) return Promise.resolve(null);
     if (this.turns.full(rest.person)) return Promise.reject(new Busy());
     const admitted = (async () => {
-      const job = await create();
+      const job = await create().catch((e: unknown) => {
+        throw new Error(reasonOf(e));
+      });
       if (this.closed) {
         await this.fail(job.id, 'Server shutting down');
         return null;
@@ -378,8 +392,9 @@ export class ExportQueue {
     return admitted;
   }
 
-  async drain(): Promise<void> {
+  async drain({ stop = false } = {}): Promise<void> {
     this.closed = true;
+    if (stop) await Promise.all([...this.stops].map((end) => end()));
     await Promise.allSettled([...this.admitting]);
     await Promise.all(this.unfinished.values());
   }
@@ -393,6 +408,13 @@ export class ExportQueue {
     const outPath = join(outDir, fileName);
 
     let staged: Staged | null = null;
+    const ended = new AbortController();
+    const browsers: Browser[] = [];
+    const stop = async () => {
+      ended.abort(new Error('the export was stopped'));
+      await Promise.all(browsers.map((browser) => browser.close().catch(() => {})));
+    };
+    this.stops.add(stop);
     const limit = this.config.exportMaxBytes;
     try {
       mkdirSync(outDir, { recursive: true });
@@ -402,7 +424,7 @@ export class ExportQueue {
       const root = session.root;
       const { check } = session.authority;
       const tex = projectTex(root, html, check);
-      const resolved = resolveTheme(this.config, themeVersion);
+      const resolved = this.pool.theme;
 
       if (job.format === 'single') {
         await this.store.updateExportJob(job.id, { status: 'running', progress: 45, message: 'Inlining theme and media' });
@@ -439,46 +461,56 @@ export class ExportQueue {
       const deck = stage(root, html, tex, resolved.overlays);
       staged = deck;
       const proxy = await stageProxy();
-      let stopped = false;
-      const browsers: Browser[] = [];
       const open = async (): Promise<Browser> => {
-        const launchBrowser = launch as (opts?: { proxy?: string }) => ReturnType<typeof launch>;
-        const browser = offline(await launchBrowser({ proxy }), deck);
+        ended.signal.throwIfAborted();
+        const browser = offline(await this.launchExport({ proxy }), deck);
         browsers.push(browser);
-        if (stopped) {
-          await browser.close();
-          throw new Error('the export was stopped');
-        }
+        if (ended.signal.aborted) await browser.close();
+        ended.signal.throwIfAborted();
         return browser;
       };
       const progress = (progress: number, message: string) =>
-        stopped ? Promise.resolve() : this.store.updateExportJob(job.id, { status: 'running', progress, message });
-      const rendering = job.format === 'pdf' ? this.renderPdf(job, deck, open, progress, outPath) : this.renderPptx(task, deck, open, progress, outPath);
+        ended.signal.aborted ? Promise.resolve() : this.store.updateExportJob(job.id, { status: 'running', progress, message });
+      let withoutRecordings = false;
+      const render = async (): Promise<number> => {
+        if (job.format === 'pdf') return this.renderPdf(job, deck, open, progress, outPath);
+        try {
+          return await this.renderPptx(job, task.still === true, deck, open, progress, outPath);
+        } catch (e) {
+          if (!(e instanceof NoEncoder)) throw e;
+          withoutRecordings = true;
+          return this.renderPptx(job, true, deck, open, progress, outPath);
+        }
+      };
       const seconds = Math.round(this.config.exportTimeoutMs / 1000);
-      await deadline(
-        rendering,
+      const scenes = await deadline(
+        render(),
         this.config.exportTimeoutMs,
-        async () => {
-          stopped = true;
-          await Promise.all(browsers.map((browser) => browser.close().catch(() => {})));
-        },
+        stop,
         `the export did not finish within ${seconds} s, hence it was stopped`,
       );
-      await this.finish(task, fileName, readyMessage([], await externalOf(root, html, resolved.overlays, check)));
+      const message = readyMessage([], await externalOf(root, html, resolved.overlays, check), withoutRecordings || scenes > 0);
+      if (scenes) this.log(`export ${job.id}: ${scenes} scenes were left out`);
+      if (task.to !== undefined) {
+        await deliver(outPath, task.to, ended.signal);
+        await this.remove(job.id);
+      }
+      await this.finish(task, fileName, message);
     } catch (e) {
-      this.log(`export ${job.id} failed: ${e instanceof Error ? e.stack : String(e)}`);
+      this.log(`export ${job.id} failed: ${messageOf(e)}`);
       await this.remove(job.id);
-      await this.fail(job.id, told(e, [this.config.dataDir, this.config.repoRoot]) ?? 'request failed');
+      await this.fail(job.id, this.pool.onDevice ? reasonOf(e) : (told(e, [this.config.dataDir, this.config.repoRoot]) ?? 'request failed'));
     } finally {
+      this.stops.delete(stop);
       try {
         staged?.cleanup();
       } catch (e) {
-        this.log(`export staging cleanup failed for ${job.id}: ${e instanceof Error ? e.message : String(e)}`);
+        this.log(`export staging cleanup failed for ${job.id}: ${messageOf(e)}`);
       }
     }
   }
 
-  private async renderPdf(job: ExportJobRecord, deck: Staged, open: () => Promise<Browser>, progress: Progress, outPath: string): Promise<void> {
+  private async renderPdf(job: ExportJobRecord, deck: Staged, open: () => Promise<Browser>, progress: Progress, outPath: string): Promise<number> {
     await progress(30, `Rendering ${job.mode} mode PDF in Chrome`);
     const browser = await open();
     try {
@@ -488,21 +520,22 @@ export class ExportQueue {
       const pdf = await page.pdf();
       const limit = this.config.exportMaxBytes;
       if (pdf.length > limit) throw new Error(`the PDF is ${pdf.length} bytes, over ${limit}, the limit of TYCHO_TALK_EXPORT_MAX_BYTES`);
+      const scenes = number(await page.evaluate(LEFT_OUT_SCENES));
       await writeFile(outPath, pdf);
+      return scenes;
     } finally {
       await browser.close();
     }
   }
 
   private async renderPptx(
-    task: QueuedTask,
+    job: ExportJobRecord,
+    still: boolean,
     deck: Staged,
     open: () => Promise<Browser>,
     progress: Progress,
     outPath: string,
-  ): Promise<void> {
-    const { job } = task;
-    const still = task.still === true;
+  ): Promise<number> {
     const { exportMaxBytes: limit, exportSize: size } = this.config;
     let captured = 0;
     const keep = (bytes: number) => {
@@ -589,6 +622,7 @@ export class ExportQueue {
       }
       await progress(95, 'Writing PowerPoint file');
       await writeFile(outPath, pptx(slides));
+      return number(await page.evaluate(LEFT_OUT_SCENES));
     } finally {
       await browser.close();
     }

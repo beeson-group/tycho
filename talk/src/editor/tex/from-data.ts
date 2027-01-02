@@ -53,8 +53,14 @@ export function fromHeader(data: string, columns: string[]): DataFigure {
 
 const line = (text: string): string => text.replace(/\s*\r?\n\s*/g, ' ');
 
-export function writeFigure(f: DataFigure): string {
-  const out = [MARK, '\\begin{tikzpicture}', '\\begin{axis}[', '  clip mode=individual,'];
+const INSIDE = '\\p2=(rel axis cs:0,0), \\p3=(rel axis cs:1,1), \\p4=({max(\\x2,min(\\x1,\\x3))},{max(\\y2,min(\\y1,\\y3))}), \\n1={abs(\\x1-\\x4)+abs(\\y1-\\y4)}';
+const endLabel = ({ part, color }: Curve, label: string, limited: boolean): string =>
+  `\\begin{scope}[part=${part}] \\path \\ifcsname pgf@sh@ns@${part}\\endcsname ${limited ? `let \\p1=(${part}), ${INSIDE} in node[${color}, anchor=west] at (\\p4) {\\ifdim\\n1<1pt ${label}\\fi}` : `node[${color}, anchor=west] at (${part}) {${label}}`} \\fi; \\end{scope}`;
+
+export function writeFigure(f: DataFigure, onPath = false): string {
+  const labeled = f.labels === 'curves';
+  const limited = labeled && !onPath && Object.values(f.axes).some((a) => a.min || a.max);
+  const out = [MARK, ...(limited ? ['\\usetikzlibrary{calc}'] : []), '\\begin{tikzpicture}', '\\begin{axis}[', '  clip mode=individual,'];
   for (const key of ['x', 'y'] as const) {
     const a = f.axes[key];
     out.push(`  ${key}label={${line(a.label)}},`);
@@ -65,14 +71,16 @@ export function writeFigure(f: DataFigure): string {
   out.push(']');
   for (const c of f.curves) {
     const label = line(c.label);
-    out.push(`\\addplot+[part=${c.part}, ${c.color}, ${KINDS[c.kind]}] table[x index=${f.x}, y index=${c.column}, col sep=comma, header=false, skip first n=1] {${f.data}}${f.labels === 'curves' ? ` node[pos=1, anchor=west] {${label}}` : ''};`);
+    out.push(`\\addplot+[part=${c.part}, ${c.color}, ${KINDS[c.kind]}] table[x index=${f.x}, y index=${c.column}, col sep=comma, header=false, skip first n=1] {${f.data}}${!labeled ? '' : onPath ? ` node[pos=1, anchor=west] {${label}}` : ` coordinate[pos=1] (${c.part})`};`);
+    if (labeled && !onPath) out.push(endLabel(c, label, limited));
     if (f.labels === 'legend') out.push(`\\addlegendentry{${label}}`);
   }
   out.push('\\end{axis}', '\\end{tikzpicture}', '');
   return out.join('\n');
 }
 
-const PLOT = /^\\addplot\+\[part=([\w-]+), (\w+), (mark=none|only marks, mark=\*|mark=\*)\] table\[x index=(\d+), y index=(\d+), col sep=comma, header=false, skip first n=1\] \{([^{}]*)\}(?: node\[pos=1, anchor=west\] \{(.*)\})?;$/;
+const PLOT = /^\\addplot\+\[part=([\w-]+), (\w+), (mark=none|only marks, mark=\*|mark=\*)\] table\[x index=(\d+), y index=(\d+), col sep=comma, header=false, skip first n=1\] \{([^{}]*)\}(?: node\[pos=1, anchor=west\] \{(.*)\}| coordinate\[pos=1\] \([\w-]+\))?;$/;
+const END_LABEL = /^\\begin\{scope\}\[part=[\w-]+\] \\path \\ifcsname pgf@sh@ns@[\w-]+\\endcsname (?:node\[\w+, anchor=west\] at \([\w-]+\) \{|let .* at \(\\p4\) \{\\ifdim\\n1<1pt )(.*?)(?:\\fi)?\} \\fi; \\end\{scope\}$/;
 
 export function readFigure(source: string): DataFigure | null {
   const lines = source.split('\n');
@@ -93,6 +101,12 @@ export function readFigure(source: string): DataFigure | null {
       f.curves[f.curves.length - 1].label = legend[1];
       continue;
     }
+    const end = END_LABEL.exec(text);
+    if (end && f.curves.length) {
+      f.labels = 'curves';
+      f.curves[f.curves.length - 1].label = end[1];
+      continue;
+    }
     const plot = PLOT.exec(text);
     if (!plot) continue;
     const [, part, color, marks, x, column, data, label] = plot;
@@ -101,5 +115,5 @@ export function readFigure(source: string): DataFigure | null {
     if (label !== undefined) f.labels = 'curves';
     f.curves.push({ part, column: Number(column), color, kind: (Object.keys(KINDS) as Kind[]).find((k) => KINDS[k] === marks)!, label: label ?? '' });
   }
-  return writeFigure(f) === source ? f : null;
+  return [false, true].some((onPath) => writeFigure(f, onPath) === source) ? f : null;
 }

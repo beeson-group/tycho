@@ -2,15 +2,13 @@ import type { MenuItem, OpenMenu } from '../../editor/ui/menu.ts';
 import type { Client } from './client.ts';
 import { make, style } from './dom.ts';
 import type { GitCalls } from './history.ts';
-import type { GitView } from './history-types.ts';
+import { every, MINUTES, type GitView } from './history-types.ts';
 
 const CSS = `
 .beeson-session-github svg { stroke: none; }
 .beeson-edit-menu.beeson-session-github-menu > .note:first-child { padding: 4px 8px 4px 26px; color: var(--ed-text); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 `;
 
-const MINUTES = [0, 5, 15, 30, 60];
-const every = (minutes: number) => (minutes ? (minutes === 60 ? 'Every hour' : `Every ${minutes} min`) : 'No backups');
 type Options = { client: Client; git: GitCalls; tools: HTMLElement; view(): GitView | null; reload(): Promise<void>; fail(title: string, e: unknown): void };
 
 export function installGithub({ client, git, tools, view, reload, fail }: Options): void {
@@ -43,7 +41,16 @@ export function installGithub({ client, git, tools, view, reload, fail }: Option
       { note: repo },
       { rule: true },
       { label: 'Open on GitHub', disabled: !v.url, run: () => window.open(v.url!, '_blank', 'noopener') },
-      { label: 'Branch', value: branch, items: names.map((name) => ({ label: name, checked: name === branch, disabled: off, run: ask('Branch', 'connect', { repo, branch: name, autoBackupMinutes }) })) },
+      {
+        label: 'Branch',
+        value: branch,
+        items: names.map((name) => ({
+          label: name,
+          checked: name === branch,
+          disabled: off || !!v.looseCommits,
+          run: ask('Branch', 'connect', { repo, branch: name, autoBackupMinutes }),
+        })),
+      },
       { label: 'Auto-Backup', value: every(autoBackupMinutes), items: minutes.map((n) => ({ label: every(n), checked: n === autoBackupMinutes, disabled: off, run: ask('Auto-Backup', 'connect', { repo, branch, autoBackupMinutes: n }) })) },
       { label: 'Change Repository…', disabled: off, run: () => void choose() },
       { label: 'Disconnect', disabled: off, run: ask('Disconnect', 'disconnect') },

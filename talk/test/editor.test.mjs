@@ -481,8 +481,8 @@ test('Save as writes a chosen file, autosave saves after a pause, and unsaved ed
   await page.waitFor('window.BeesonEditor.status().draft', LIMIT);
   await leave();
   await load();
+  await page.waitFor('window.BeesonEditor.status().recover', LIMIT);
   s = await status();
-  assert.equal(s.recover, true);
   assert.equal(s.dirty, false);
   assert.match(await page.evaluate(`document.querySelector('.beeson-edit-dialog.recover p').textContent`), /^Edits of test-deck\.html from .* were kept in this browser/);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-dialog.recover button')].map((b) => b.textContent)`), ['Restore and save', 'Download a copy', 'Discard']);
@@ -493,7 +493,7 @@ test('Save as writes a chosen file, autosave saves after a pause, and unsaved ed
   await page.waitFor('window.BeesonEditor.status().draft', LIMIT);
   await leave();
   await load();
-  assert.equal((await status()).recover, true);
+  await page.waitFor('window.BeesonEditor.status().recover', LIMIT);
   await page.evaluate(`(async () => { window.__before = true; const root = await navigator.storage.getDirectory(); window.BeesonEditor.attach(await root.getFileHandle('restored.html', { create: true })); })()`);
   await page.evaluate(`[...document.querySelectorAll('.beeson-edit-dialog.recover button')].find((b) => b.textContent === 'Restore and save').click()`);
   await untilAcrossNavigation(page, '!window.__before && !!window.BeesonEditor && window.BeesonEditor.status().texts > 0', LIMIT);

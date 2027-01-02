@@ -10,6 +10,7 @@ type Row = { at: number; text: Blob };
 
 const DRAFT_KEY = `beeson-draft:${pageKey()}`;
 const EARLIER_KEY = `beeson-draft:${location.href.split(/[?#]/)[0]}`;
+const DROPPED_KEY = `beeson-draft-dropped:${pageKey()}`;
 const DRAFT_DELAY = 900;
 const PIECE = 1_000_000;
 
@@ -27,7 +28,7 @@ async function inPieces(text: string, current: () => boolean): Promise<Blob | nu
   return new Blob(pieces);
 }
 
-function readEarlier(): Draft | null {
+function readLocal(): Draft | null {
   const raw = stored(DRAFT_KEY) ?? stored(EARLIER_KEY);
   if (!raw) return null;
   try {
@@ -38,14 +39,13 @@ function readEarlier(): Draft | null {
   }
 }
 
-const readRow = (): Promise<Row | undefined> => run<Row | undefined>('readonly', (s) => s.get(DRAFT_KEY));
-const putRow = (row: Row): Promise<unknown> => run('readwrite', (s) => s.put(row, DRAFT_KEY));
+function clearLocal(): void {
+  for (const key of [DRAFT_KEY, EARLIER_KEY, DROPPED_KEY]) store(key, null);
+}
 
-async function moveEarlier(): Promise<void> {
-  const earlier = readEarlier();
-  if (earlier && earlier.at > ((await readRow())?.at ?? 0)) await putRow({ at: earlier.at, text: new Blob([earlier.text]) });
-  store(DRAFT_KEY, null);
-  store(EARLIER_KEY, null);
+async function readRow(): Promise<Row | null> {
+  const row = await run<Row | undefined>('readonly', (s) => s.get(DRAFT_KEY));
+  return row && row.at > Number(stored(DROPPED_KEY)) ? row : null;
 }
 
 export function install(app: App): void {
@@ -69,6 +69,7 @@ export function install(app: App): void {
   let draftTimer = 0;
   let turn = 0;
   let has = false;
+  let unread = false;
   let last: Promise<unknown> = Promise.resolve();
   let asked: Promise<void> = Promise.resolve();
 
@@ -78,32 +79,48 @@ export function install(app: App): void {
     return done;
   }
 
-  const found = next(async () => {
-    await moveEarlier();
-    return (has = (await readRow()) !== undefined);
-  }).catch(() => false);
+  const found = next(async () => (has = (readLocal() ?? (await readRow())) !== null)).catch(() => true);
+
+  function tell(e: unknown): void {
+    app.note = { text: `The edits could not be kept in this browser: ${e instanceof Error ? e.message : String(e)}`, warn: true };
+    app.report();
+  }
 
   async function keepDraft(): Promise<void> {
     await asked;
+    if (unread) {
+      unread = false;
+      await (asked = offer().catch(() => {}));
+    }
     if (!app.dirty || !app.source || !app.pairing || app.session || !recover.el.hidden) return;
     const mine = ++turn;
     const current = () => mine === turn;
     try {
-      const text = await inPieces(app.files.render(), current);
+      const text = app.files.render();
+      const blob = await inPieces(text, current);
       await next(async () => {
-        if (!text || !current()) return;
-        await putRow({ at: Date.now(), text });
+        if (!blob || !current()) return;
+        const at = Date.now();
+        const kept = await run('readwrite', (s) => s.put({ at, text: blob } satisfies Row, DRAFT_KEY)).then(() => true, () => false);
+        if (!current()) return;
+        if (kept) clearLocal();
+        else localStorage.setItem(DRAFT_KEY, JSON.stringify({ at, text } satisfies Draft));
         has = true;
       });
     } catch (e) {
-      app.note = { text: `The edits could not be kept in this browser: ${e instanceof Error ? e.message : String(e)}`, warn: true };
-      app.report();
+      tell(e);
     }
   }
 
   async function readDraft(): Promise<Draft | null> {
-    const row = await next(readRow).catch(() => undefined);
-    return row ? { at: row.at, text: await row.text.text() } : null;
+    const local = readLocal();
+    try {
+      const row = await next(readRow);
+      if (row && row.at > (local?.at ?? 0)) return { at: row.at, text: await row.text.text() };
+    } catch (e) {
+      if (!local) throw e;
+    }
+    return local;
   }
 
   function stop(): void {
@@ -114,7 +131,13 @@ export function install(app: App): void {
   function drop(): Promise<void> {
     stop();
     has = false;
-    return next(() => run('readwrite', (s) => s.delete(DRAFT_KEY))).catch(() => undefined);
+    clearLocal();
+    store(DROPPED_KEY, String(Date.now()));
+    const mine = turn;
+    return next(async () => {
+      await run('readwrite', (s) => s.delete(DRAFT_KEY));
+      if (mine === turn) store(DROPPED_KEY, null);
+    }).catch(() => undefined);
   }
 
   async function offer(): Promise<void> {
@@ -179,7 +202,10 @@ export function install(app: App): void {
     found,
     hasDraft: () => has,
     offer: () => {
-      asked = offer();
+      asked = offer().catch((e) => {
+        unread = true;
+        tell(e);
+      });
     },
     offered: () => !recover.el.hidden,
     restore,

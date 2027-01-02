@@ -7,7 +7,6 @@ import { front } from './helpers/apply.mjs';
 import { C, clean, converge, sessionUrl, talk, TALK } from './helpers/client.mjs';
 import { tab } from './helpers/offline.mjs';
 import { PAGE_KEY } from './helpers/page-key.mjs';
-import { draftText } from './helpers/session-mode.mjs';
 import { post } from './helpers/session.mjs';
 
 const DECK = 'test/pages/editor-layouts.html';
@@ -62,8 +61,17 @@ const MEDIA = `new Promise((done) => {
 
 const KEYS = `Object.keys(localStorage).filter((k) => k.startsWith('beeson-draft:')).map((k) => k.endsWith(${PAGE_KEY}) ? k.slice(0, k.indexOf(':') + 1) + 'new' : k).sort()`;
 
+const REFUSE = `for (const name of ['get', 'put']) {
+  const ask = IDBObjectStore.prototype[name];
+  IDBObjectStore.prototype[name] = function (...args) {
+    if (args.some((a) => String(a).startsWith('beeson-draft:'))) throw new DOMException('the database is full', 'QuotaExceededError');
+    return ask.apply(this, args);
+  };
+}`;
+
 async function plant(entries) {
   const page = await browser.newPage({ drafts: true });
+  if (entries.refuse) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: REFUSE });
   await page.goto(`${server.origin}/theme/beeson.css`);
   await page.evaluate(CLEAR);
   await page.goto(`${server.origin}/${DECK}`);
@@ -89,23 +97,8 @@ const draftOf = (source, words) =>
     text: source.replace('</h2>', `</h2><p>${words} <img src="${PATH}" alt=""></p>`),
   });
 
-test(
-  'a page moves its draft and its unsaved media from the earlier names to the new ones, uses them, and deletes the earlier names',
-  { timeout: 120_000 },
-  async (t) => {
-    const source = readFileSync(DECK, 'utf8');
-    const page = await plant({
-      local: {
-        'beeson-draft:<href>': draftOf(source, 'A moved draft'),
-      },
-      media: [['old', OLD_BYTES]],
-    });
-    t.after(() => page.close());
-    await page.waitFor(`!!document.querySelector('dialog.recover[open]')`);
-    assert.deepEqual(await page.evaluate(KEYS), []);
-    assert.match(await page.evaluate(draftText), /A moved draft/);
-    assert.deepEqual(await page.evaluate(MEDIA), [{ deck: 'new', path: PATH, size: OLD_BYTES }]);
-    await page.evaluate(`(async () => {
+async function restored(page) {
+  await page.evaluate(`(async () => {
     const root = await navigator.storage.getDirectory();
     const dir = await root.getDirectoryHandle('moved', { create: true });
     const deck = await dir.getFileHandle('deck.html', { create: true });
@@ -115,23 +108,41 @@ test(
     window.BeesonEditor.restoreDraft();
     return true;
   })()`);
-    const reloaded = () => page.evaluate(`!window.__restoring && document.readyState === 'complete' && !!window.BeesonEditor`).catch(() => false);
-    for (let i = 0; !(await reloaded()); i++) {
-      assert.ok(i < 600, 'the page was not loaded again after the restore');
-      await new Promise((done) => setTimeout(done, 50));
-    }
-    const written = await page.evaluate(`(async () => {
+  const reloaded = () => page.evaluate(`!window.__restoring && document.readyState === 'complete' && !!window.BeesonEditor`).catch(() => false);
+  for (let i = 0; !(await reloaded()); i++) {
+    assert.ok(i < 600, 'the page was not loaded again after the restore');
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  return page.evaluate(`(async () => {
     const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('moved');
     const media = await dir.getDirectoryHandle('media');
-    return { deck: (await (await (await dir.getFileHandle('deck.html')).getFile()).text()).includes('A moved draft'), size: (await (await media.getFileHandle('moved.png')).getFile()).size };
+    return { deck: (await (await (await dir.getFileHandle('deck.html')).getFile()).text()).match(/An? \\w+ draft/)?.[0], size: (await (await media.getFileHandle('moved.png')).getFile()).size };
   })()`);
-    assert.deepEqual(written, { deck: true, size: OLD_BYTES });
+}
+
+test(
+  'a page offers a draft and unsaved media stored under the earlier names, also when its database refuses drafts, and deletes these names after the restore',
+  { timeout: 120_000 },
+  async (t) => {
+    const source = readFileSync(DECK, 'utf8');
+    const page = await plant({
+      refuse: true,
+      local: {
+        'beeson-draft:<href>': draftOf(source, 'A moved draft'),
+      },
+      media: [['old', OLD_BYTES]],
+    });
+    t.after(() => page.close());
+    await page.waitFor(`!!document.querySelector('dialog.recover[open]')`);
+    assert.deepEqual(await page.evaluate(MEDIA), [{ deck: 'new', path: PATH, size: OLD_BYTES }]);
+    assert.deepEqual(await restored(page), { deck: 'A moved draft', size: OLD_BYTES });
+    assert.deepEqual(await page.evaluate(KEYS), []);
     assert.deepEqual(page.errors, []);
   },
 );
 
 test(
-  'a page keeps the draft and the unsaved media stored under the new names, and deletes those under the earlier names',
+  'a page offers the draft and the unsaved media stored under the new names, and deletes those under the earlier names',
   { timeout: 120_000 },
   async (t) => {
     const source = readFileSync(DECK, 'utf8');
@@ -147,9 +158,9 @@ test(
     });
     t.after(() => page.close());
     await page.waitFor(`!!document.querySelector('dialog.recover[open]')`);
-    assert.deepEqual(await page.evaluate(KEYS), []);
-    assert.match(await page.evaluate(draftText), /A newer draft/);
     assert.deepEqual(await page.evaluate(MEDIA), [{ deck: 'new', path: PATH, size: NEW_BYTES }]);
+    assert.deepEqual(await restored(page), { deck: 'A newer draft', size: NEW_BYTES });
+    assert.deepEqual(await page.evaluate(KEYS), []);
     assert.deepEqual(page.errors, []);
   },
 );

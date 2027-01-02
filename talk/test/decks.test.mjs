@@ -13,6 +13,9 @@ test('the changes of a deck name each modified, added, and deleted slide', () =>
   assert.deepEqual(slides.map((c) => [c.kind, c.number]), [['M', 2], ['D', 3], ['A', 4]]);
   assert.equal(outside, false);
   assert.deepEqual(deckChanges(base, base), { slides: [], outside: false });
+  const named = (names) => deck(names.split(' ').map((n) => `<section>\n  <h2>${n}</h2>\n</section>`));
+  const kinds = deckChanges(named('gone xray moved lost yoke zulu whis two three'), named('moved newone two three xray yoke zulu whis')).slides.filter((c) => c.kind !== 'M');
+  assert.deepEqual(kinds.map((c) => [c.kind, c.number]), [['D', 1], ['D', 4], ['A', 2]]);
   assert.deepEqual(deckChanges(base, base.replace('Talk', 'Other talk')), { slides: [], outside: true });
 });
 
@@ -25,9 +28,10 @@ test('one slide of an earlier deck replaces the current slide, or is put back at
   assert.equal(withSlide(now, base, 1, 1), deck([slide(1), slide(2), slide(3), slide(4, 'Also changed.')]));
   assert.equal(withSlide(deck([slide(1), slide(3), slide(4)]), base, 1, -1), base);
   assert.equal(withSlide(deck([slide(2), slide(3), slide(4)]), base, 0, -1), base);
-  const rewritten = deck([slide(1), slide(2), '<section>\n  <h2>Quite different</h2>\n  <ul><li>New content</li></ul>\n</section>', slide(4)]);
-  const [{ before, after }] = deckChanges(base, rewritten).slides;
-  assert.equal(withSlide(rewritten, base, before, after), base);
+  const old = deck([slide(1), slide('before', 'The fuel that is left after the burn.'), slide(3)]);
+  const rewritten = deck([slide(1), slide('after', 'All the fuel left, once the burn is over.'), slide(3)]);
+  const [{ before, after }] = deckChanges(old, rewritten).slides;
+  assert.equal(withSlide(rewritten, old, before, after), old);
 });
 
 test('changes to different slides are merged, in one deck, with the changes outside the slides', () => {

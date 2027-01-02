@@ -1,3 +1,4 @@
+import { computed } from './computed.ts';
 import { MU, closed, lagrange, lyapunovFamily, open, propagate, step } from './orbits.ts';
 import type { Member, Trajectory, Tone } from './orbits.ts';
 
@@ -115,13 +116,4 @@ const BUILT_IN = {
 export type BuiltInName = keyof typeof BUILT_IN;
 export const BUILT_IN_NAMES = Object.keys(BUILT_IN) as BuiltInName[];
 
-const cache = new Map<string, Trajectory[]>();
-
-export function builtIn(name: string): Trajectory[] {
-  let out = cache.get(name);
-  if (!out) {
-    out = name in BUILT_IN ? BUILT_IN[name as BuiltInName]() : [];
-    cache.set(name, out);
-  }
-  return out;
-}
+export const builtIn = (name: string): Trajectory[] => (name in BUILT_IN ? computed(name, BUILT_IN[name as BuiltInName]) : []);

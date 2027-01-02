@@ -217,6 +217,96 @@ for (const [name, options] of [['at 1280 px', {}], ['on a phone of 390 px', { wi
 }
 
 for (const [name, options] of [['at 1280 px', {}], ['on a phone of 390 px', { width: 390, height: 844, mobile: true }]]) {
+  test(`${name}, every thread and the Reply field stay in place when replies of another person arrive, which are counted beside the time until the thread is pressed`, { timeout: 300_000 }, async (t) => {
+    const { pages: [a, b] } = await session(t, ['Ann', 'Maximiliane Alexandra Schwarzenberger'], undefined, options);
+    const closed = await post(b, 0, 'Closed');
+    const opened = await post(b, 0, 'Opened');
+    const mine = await post(a, 0, 'Of Ann');
+    await act(b, opened, 'reply', { text: 'Before' });
+    await post(b, 0, 'Below');
+    await act(b, await post(b, 1, 'Done'), 'resolve');
+    await openPane(a);
+    await sees(a, `document.querySelectorAll('${PANE} article').length`, 4);
+    const count = (id) => `document.querySelector('${ARTICLE(id)} .replies')?.textContent ?? null`;
+    await sees(a, count(opened), '1 reply');
+    await sees(a, `document.querySelector('${PANE} .fold')?.textContent ?? null`, '1 resolved');
+    await click(a, `${ARTICLE(opened)} .text`);
+    await a.waitFor(`!!document.querySelector('${ARTICLE(opened)} .reply')`);
+    const at = async () => {
+      await frame(a);
+      const reply = await a.evaluate(`(() => { const r = document.querySelector('${ARTICLE(opened)} .reply').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
+      return { ...(await a.evaluate(PLACES)), reply };
+    };
+    const line = (id) => a.evaluate(`(() => {
+      const [who, time, count, tools] = ['.who', '.time', '.replies', '.tools'].map((s) => document.querySelector('${ARTICLE(id)}').querySelector(s));
+      const r = (e) => e.getBoundingClientRect();
+      return {
+        name: who.scrollWidth > who.clientWidth,
+        time: time.scrollWidth > time.clientWidth,
+        count: count.scrollWidth > count.clientWidth || r(count).height > 1.5 * r(time).height,
+        overlap: r(time).right > r(count).left || r(count).right > (tools ? r(tools).left : r(count.parentElement).right),
+        level: r(count).top === r(time).top,
+      };
+    })()`);
+    const unread = (id) => a.evaluate(`(() => { const n = document.querySelector('${ARTICLE(id)}'); return [getComputedStyle(n.querySelector('.avatar'), '::before').width, n.getAttribute('aria-label').endsWith(', unread')]; })()`);
+    const texts = `[...document.querySelectorAll('${ARTICLE(opened)} .text')].map((p) => p.textContent)`;
+    const was = await at();
+    assert.deepEqual(await unread(opened), ['auto', false]);
+
+    for (const [k, text] of [[1, '1 reply'], [2, '2 replies']]) {
+      for (const id of [opened, mine, closed]) await act(b, id, 'reply', { text: `After ${k}` });
+      await sees(a, count(closed), text);
+      assert.deepEqual(await at(), was);
+      assert.deepEqual([await a.evaluate(count(opened)), await a.evaluate(count(mine))], [text, text]);
+    }
+    assert.deepEqual(await unread(opened), ['6px', true]);
+    for (const id of [opened, closed]) assert.deepEqual(await line(id), { name: true, time: false, count: false, overlap: false, level: true });
+    assert.deepEqual(await line(mine), { name: false, time: false, count: false, overlap: false, level: true });
+
+    await click(a, `${ARTICLE(opened)} .reply textarea`);
+    await a.waitFor(`document.activeElement?.matches('${ARTICLE(opened)} .reply textarea')`);
+    assert.deepEqual(await unread(opened), ['6px', true], 'a reply that is only counted is read by a press in the field');
+    await click(a, `${ARTICLE(opened)} .text`);
+    await sees(a, texts, ['Opened', 'Before', 'After 1', 'After 2']);
+    assert.equal(await a.evaluate(count(opened)), null);
+    assert.deepEqual(await unread(opened), ['auto', false]);
+
+    await act(b, opened, 'reply', { text: 'After 3' });
+    await sees(a, count(opened), '1 reply');
+    await click(a, `${ARTICLE(opened)} .reply textarea`);
+    await a.waitFor(`document.activeElement?.matches('${ARTICLE(opened)} .reply textarea')`);
+    await type(a, 'Mine');
+    await pressAt(a, `document.querySelector('${ARTICLE(opened)} .reply .primary')`);
+    await sees(a, texts, ['Opened', 'Before', 'After 1', 'After 2', 'After 3', 'Mine']);
+    assert.equal(await a.evaluate(count(opened)), null);
+    clean(a);
+    clean(b);
+  });
+
+  test(`${name}, a press on a long thread displays the reply that arrived inside the panel`, { timeout: 300_000 }, async (t) => {
+    const { pages: [a, b] } = await session(t, ['Ann', 'Ben'], undefined, options);
+    const id = await post(b, 0, 'Long');
+    for (let k = 0; k < 20; k++) await act(b, id, 'reply', { text: `Reply ${k}` });
+    await openPane(a);
+    await sees(a, `document.querySelector('${ARTICLE(id)} .replies')?.textContent ?? null`, '20 replies');
+    await click(a, `${ARTICLE(id)} .text`);
+    await sees(a, `document.querySelectorAll('${ARTICLE(id)} .item').length`, 21);
+    for (const block of ['start', 'end']) {
+      await act(b, id, 'reply', { text: `New from ${block}` });
+      await sees(a, `document.querySelector('${ARTICLE(id)} .replies')?.textContent ?? null`, '1 reply');
+      await a.evaluate(`document.querySelector('${ARTICLE(id)}').scrollIntoView({ block: '${block}' })`);
+      await frame(a);
+      const press = await a.evaluate(`(() => { const list = document.querySelector('${PANE} .list').getBoundingClientRect(); return [...document.querySelectorAll('${ARTICLE(id)} .text')].map((p) => p.getBoundingClientRect()).filter((r) => r.top > list.top && r.bottom < list.bottom).map((r) => ({ x: r.left + 4, y: r.top + r.height / 2 }))[0]; })()`);
+      await click(a, press);
+      const shown = `(() => { const list = document.querySelector('${PANE} .list').getBoundingClientRect(); const p = [...document.querySelectorAll('${ARTICLE(id)} .text')].find((n) => n.textContent === 'New from ${block}')?.getBoundingClientRect(); return p ? p.top > list.top - 1 && p.bottom < list.bottom + 1 : null; })()`;
+      await sees(a, shown, true, `the reply after a press from the ${block} of the thread`);
+    }
+    clean(a);
+    clean(b);
+  });
+}
+
+for (const [name, options] of [['at 1280 px', {}], ['on a phone of 390 px', { width: 390, height: 844, mobile: true }]]) {
   test(`${name}, the title bar, the toolbar, and the status row are not changed by the styles of the panel`, { timeout: 300_000 }, async (t) => {
     const { pages: [a, b] } = await session(t, ['Ann', 'Ben'], undefined, options);
     await post(b, 0, 'A comment');

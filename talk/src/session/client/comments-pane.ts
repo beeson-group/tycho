@@ -28,19 +28,24 @@ const CSS = `
 .beeson-comments-pane .threads { border-top: 1px solid var(--ed-line); border-radius: 0 0 9px 9px; background: var(--ed-bg); }
 .beeson-comments-pane .empty { margin: 16px 8px; color: var(--ed-muted); }
 .beeson-comments-pane article, .beeson-comments-pane .draft { padding: 7px 10px 10px 11px; border-radius: 9px; outline: none; }
+.beeson-comments-pane article { position: relative; }
 .beeson-comments-pane article:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
 .beeson-comments-pane .item { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 9px; align-items: start; }
 .beeson-comments-pane .item + .item { margin-top: 15px; }
 .beeson-comments-pane .head { display: flex; gap: 7px; }
 .beeson-comments-pane .item.one .head { padding-right: 24px; }
 .beeson-comments-pane .item.two .head { padding-right: 56px; }
+.beeson-comments-pane article > .item:first-child .head::after { content: ''; flex: none; width: calc(8ch - 7px); }
 .beeson-comments-pane .tools { position: absolute; top: -2px; right: -5px; display: flex; gap: 8px; }
 .beeson-comments-pane .avatar { --person-frame: 0px; font: 600 10px/1 var(--ed-font); }
 .beeson-comments-pane .item > .avatar { position: relative; margin-top: 3px; outline: 1.5px solid var(--tone); outline-offset: 1.5px; }
 .beeson-comments-pane article.unread > .item:first-child > .avatar::before { content: ''; position: absolute; left: -7px; top: 8px; width: 6px; height: 6px; border-radius: 50%; background: var(--ed-focus); }
 .beeson-comments-pane .who { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.beeson-comments-pane .time { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ed-muted); font-variant-numeric: tabular-nums; }
-.beeson-comments-pane .resolved-by, .beeson-comments-pane .replies { margin: 0 0 0 31px; color: var(--ed-muted); overflow-wrap: anywhere; }
+.beeson-comments-pane .time { flex: 1 1 auto; min-width: 8ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ed-muted); font-variant-numeric: tabular-nums; }
+.beeson-comments-pane .resolved-by { margin: 0 0 0 31px; color: var(--ed-muted); overflow-wrap: anywhere; }
+.beeson-comments-pane .replies { position: absolute; top: 7px; right: 10px; margin: 0; color: var(--ed-muted); font-variant-numeric: tabular-nums; }
+.beeson-comments-pane .item.one:first-child:has(.tools) ~ .replies { right: 34px; }
+.beeson-comments-pane .item.two:first-child:has(.tools) ~ .replies { right: 66px; }
 .beeson-comments-pane .text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .beeson-comments-pane .mention { color: var(--ed-guide); font-weight: 600; }
 @media (prefers-color-scheme: light) { .beeson-comments-pane .mention { color: color-mix(in srgb, var(--ed-guide) 82%, #000); } }
@@ -94,6 +99,7 @@ class Pane {
   private unfolded = false;
   private focused: string | null = null;
   private opened: string | null = null;
+  private shown = new Set<string>();
   private known = '';
   private draft: { el: Element | null; slide: Element; box: HTMLElement; label: HTMLElement; avatar: HTMLElement; field: Field } | null = null;
   private editing: { id: string; reply: string | null; field: Field } | null = null;
@@ -347,7 +353,7 @@ class Pane {
     const d = saved?.draft;
     if (!d?.text || this.draft?.field.area.value) {
       const id = Object.keys(saved?.replies ?? {}).find((key) => this.comments.threads.has(key));
-      if (id && !this.draft) this.opened = id;
+      if (id && !this.draft) this.show(id);
       this.render();
       return;
     }
@@ -379,15 +385,17 @@ class Pane {
     const opened = this.opened === t.id;
     const answering = opened && (!t.resolved || this.busy(t));
     const names = itemsOf(t).map((i) => `${this.nameOf(i.author)}|${this.colorOf(i.author)}`).join(',');
-    const { anchor: _a, slide: _s, ...shown } = t;
-    const sign = JSON.stringify([shown, !!t.anchor, names, this.known, this.label(t, p), unsent(this.client), opened, answering, dayLabel(t.time)]);
+    const { anchor: _a, slide: _s, ...content } = t;
+    const waiting = this.waiting(t);
+    const more = opened ? waiting.length : t.replies.length;
+    const sign = JSON.stringify([content, !!t.anchor, names, this.known, this.label(t, p), unsent(this.client), opened, more, answering, dayLabel(t.time)]);
     if (this.signs.get(t.id) === sign && !force) return node;
     if (this.editing?.id === t.id && !force) return node;
     this.signs.set(t.id, sign);
     const reply = answering ? this.replyField(t) : null;
     const parts: HTMLElement[] = [this.item(t, t, true, opened)];
-    if (opened) for (const r of t.replies) parts.push(this.item(t, r, false, true));
-    else if (t.replies.length) parts.push(make('p', 'replies', t.replies.length === 1 ? '1 reply' : `${t.replies.length} replies`));
+    if (opened) for (const r of t.replies) if (!waiting.includes(r)) parts.push(this.item(t, r, false, true));
+    if (more) parts.push(make('p', 'replies', more === 1 ? '1 reply' : `${more} replies`));
     if (t.resolved) {
       const by = make('p', 'resolved-by', 'Resolved by ');
       by.append(...named(this.nameOf(t.resolved.by), `, ${whenOf(t.resolved.time)}`));
@@ -504,6 +512,10 @@ class Pane {
       };
       f = this.field('Reply', 'Reply', async (text) => {
         await this.comments.act(t.id, 'reply', { text });
+        if (this.opened === t.id) {
+          this.show(t.id);
+          this.render();
+        }
         if (this.comments.threads.get(t.id)?.resolved) await this.comments.act(t.id, 'reopen', {});
         this.comments.markRead(t.id);
       }, () => {
@@ -839,7 +851,7 @@ class Pane {
     }, done, { text, marks });
     field.box.classList.add('edit');
     this.editing = { id: t.id, reply, field };
-    this.opened = t.id;
+    this.show(t.id);
     this.thread(t, this.comments.places().get(t.id) ?? null, true);
     field.area.focus();
     field.area.setSelectionRange(field.area.value.length, field.area.value.length);
@@ -854,6 +866,15 @@ class Pane {
     }
   }
 
+  private waiting(t: Comment): Item[] {
+    return this.opened === t.id ? t.replies.filter((r) => r.author !== this.client.person && !this.shown.has(r.id)) : [];
+  }
+
+  private show(id: string): void {
+    this.opened = id;
+    this.shown = new Set(this.comments.threads.get(id)?.replies.map((r) => r.id));
+  }
+
   open(id: string): void {
     const t = this.comments.threads.get(id);
     if (!t || inHistory()) return;
@@ -864,7 +885,8 @@ class Pane {
       return node?.isConnected ? node.getBoundingClientRect().top : null;
     };
     const was = top();
-    this.opened = id;
+    const [arrived] = this.waiting(t);
+    this.show(id);
     if (t.resolved && !this.busy(t)) this.unfolded = true;
     this.focus(id, true);
     this.render();
@@ -875,6 +897,7 @@ class Pane {
     const node = this.nodes.get(id);
     node?.focus({ preventScroll: true });
     node?.scrollIntoView({ block: 'nearest' });
+    if (arrived) node?.querySelector(`[data-id="${arrived.id}"]`)?.scrollIntoView({ block: 'nearest' });
   }
 
   private focus(id: string, read: boolean): void {
@@ -882,7 +905,8 @@ class Pane {
       this.focused = id;
       for (const [k, node] of this.nodes) node.tabIndex = k === id ? 0 : -1;
     }
-    if (read || this.shell.tab.shown()) this.comments.markRead(id);
+    const t = this.comments.threads.get(id);
+    if (read || (this.shell.tab.shown() && t && !this.waiting(t).length)) this.comments.markRead(id);
   }
 
   openMine(): void {

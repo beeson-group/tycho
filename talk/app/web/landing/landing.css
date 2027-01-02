@@ -959,7 +959,8 @@ h2 {
   right: -5px;
 }
 .object b[data-handle='nw'],
-.object b[data-handle='n'] {
+.object b[data-handle='n'],
+.object b[data-handle='ne'] {
   top: -5px;
 }
 .object b[data-handle='sw'],
@@ -972,6 +973,7 @@ h2 {
 .object b[data-handle='sw'] {
   left: -5px;
 }
+.object b[data-handle='ne'],
 .object b[data-handle='e'],
 .object b[data-handle='se'] {
   right: -5px;
@@ -988,7 +990,7 @@ h2 {
   margin-top: -5px;
   cursor: ew-resize;
 }
-.object b[data-handle='sw'] {
+.object b:is([data-handle='ne'], [data-handle='sw']) {
   cursor: nesw-resize;
 }
 .object b:is([data-handle='n'], [data-handle='s'], [data-handle='e'], [data-handle='w']):after {
@@ -1272,34 +1274,6 @@ nav.navigator button:not([aria-current='true'], :focus-visible):hover {
   opacity: 1;
   pointer-events: auto;
 }
-.delete {
-  position: absolute;
-  z-index: 1;
-  top: -11px;
-  right: -11px;
-  width: 22px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  color: #444;
-  background: #fff;
-  border: 1px solid #444;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
-  border-radius: 50%;
-  visibility: hidden;
-}
-.delete:after {
-  content: '';
-  position: absolute;
-  inset: -11px -11px -5px -5px;
-}
-.delete:hover {
-  color: #fff;
-  background: #444;
-}
-.selected .delete {
-  visibility: inherit;
-}
 .object [contenteditable] {
   outline: none;
   min-width: 0.5em;
@@ -1338,8 +1312,10 @@ nav.navigator button:not([aria-current='true'], :focus-visible):hover {
 }
 .shape {
   position: relative;
-  width: 5.6em;
-  height: 3.5em;
+  width: 7.2em;
+  min-height: 3em;
+  display: grid;
+  align-items: center;
   --weight: 0.11em;
   --fill: color-mix(in srgb, currentColor 20%, var(--paper));
   color: var(--violet);
@@ -1349,12 +1325,26 @@ nav.navigator button:not([aria-current='true'], :focus-visible):hover {
 .shape.rounded {
   border-radius: 0.5em;
 }
-.shape.ellipse {
-  border-radius: 50%;
-}
-.shape:is(.triangle, .arrow) {
+.shape:is(.arrow, .arrow-both, .brace) {
   border: 0;
   background: none;
+}
+.shape:is(.arrow, .arrow-both) {
+  min-height: 2.2em;
+}
+.shape.brace {
+  width: 1.1em;
+  min-height: 4.4em;
+}
+.shape [contenteditable] {
+  padding: 0 0.4em;
+  color: var(--ink);
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.shape:not(.rounded) [contenteditable] {
+  display: none;
 }
 .shape > svg {
   position: absolute;
@@ -1368,7 +1358,15 @@ nav.navigator button:not([aria-current='true'], :focus-visible):hover {
   stroke-linejoin: miter;
   stroke-linecap: butt;
 }
+.shape.brace > svg {
+  fill: none;
+}
+#panel:not([hidden]) {
+  display: grid;
+}
 #panel {
+  column-gap: 6px;
+  align-items: start;
   position: absolute;
   left: 0;
   top: 0;
@@ -1385,7 +1383,8 @@ nav.navigator button:not([aria-current='true'], :focus-visible):hover {
 }
 .pick,
 .field,
-.menu {
+.menu,
+.bin {
   background: light-dark(rgba(255, 255, 255, 0.97), rgba(44, 44, 46, 0.94));
   border: 1px solid light-dark(rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.12));
   border-radius: 8px;
@@ -1415,7 +1414,13 @@ nav.navigator button:not([aria-current='true'], :focus-visible):hover {
   align-items: center;
   gap: 8px;
 }
-#panel .pick:hover {
+#panel .bin {
+  grid-area: 1 / 2;
+  width: calc(var(--touch) + 2px);
+  height: calc(var(--touch) + 2px);
+  justify-content: center;
+}
+#panel :is(.pick, .bin):hover {
   background: light-dark(#f3f3f5, #39393c);
 }
 .menu {
@@ -1446,13 +1451,13 @@ nav.navigator button:not([aria-current='true'], :focus-visible):hover {
 .item:not([aria-checked='true']) .check svg {
   visibility: hidden;
 }
-#panel :is(.pick, .field):focus-visible {
+#panel :is(.pick, .field, .bin):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 0;
 }
 .field {
   display: block;
-  width: min(264px, calc(100vw - 24px));
+  width: min(264px, calc(100vw - 84px));
   height: calc(2.667em + 18px);
   margin: 0;
   padding: 8px 10px;
@@ -1478,6 +1483,7 @@ nav.navigator button:not([aria-current='true'], :focus-visible):hover {
   outline-color: light-dark(#b8450f, #f08050);
 }
 .note {
+  grid-area: 2 / 1;
   width: max-content;
   margin: 6px 0 0 auto;
   padding: 1px 7px;

@@ -1,5 +1,4 @@
 import { resizeBox, type Handle } from '../../../src/editor/canvas/snap.ts';
-import { icon } from '../../../src/editor/ui/icons.ts';
 import { mountQr } from '../../../src/qr.ts';
 import { mountShapes } from '../../../src/shapes.ts';
 import type { Kind } from './bodies.ts';
@@ -27,9 +26,10 @@ type Hosts = {
 
 const DEFAULT = 'https://github.com/beeson-group/tycho/commit/b555f90ad';
 const KEPLER_ROWS = [60, 120, 180];
-const CORNERS: Handle[] = ['nw', 'sw', 'se'];
+const CORNERS: Handle[] = ['nw', 'ne', 'sw', 'se'];
 const ALL_HANDLES: Handle[] = ['n', 'e', 's', 'w', ...CORNERS];
 const MIN_SHAPE = 24;
+const DOUBLE = 450;
 const degrees = (angle: number) => ((angle * 180) / Math.PI).toFixed(2).padStart(6, '0');
 
 let mediaCache: HTMLImageElement[] | null = null;
@@ -82,6 +82,7 @@ export class Objects {
         hosts.edited();
       },
       () => this.chosen?.el.focus({ preventScroll: true }),
+      () => this.chosen && this.remove(this.chosen),
       hosts.formula,
     );
     this.guides = guides;
@@ -109,7 +110,7 @@ export class Objects {
       if (thing.kind === 'shape') {
         const content = thing.el.querySelector<HTMLElement>('.content')!;
         if (content.style.width) content.style.width = `${Math.min(parseFloat(content.style.width), Math.max(MIN_SHAPE, w - 16))}px`;
-        if (content.style.height) content.style.height = `${Math.min(parseFloat(content.style.height), Math.max(MIN_SHAPE, h - 16))}px`;
+        if (content.style.minHeight) content.style.minHeight = `${Math.min(parseFloat(content.style.minHeight), Math.max(MIN_SHAPE, h - 16))}px`;
         mountShapes(content);
       }
       Object.assign(thing, { x: x + thing.share.x * w, y: y + thing.share.y * h });
@@ -128,13 +129,7 @@ export class Objects {
     el.dataset.kind = kind;
     el.tabIndex = 0;
     content.className = 'content';
-    const bin = document.createElement('button');
-    bin.className = 'delete';
-    bin.ariaLabel = 'Delete';
-    bin.append(icon('close', 11));
-    for (const name of ['pointerdown', 'keydown'] as const) bin.addEventListener(name, (ev) => ev.stopPropagation());
-    bin.onclick = () => this.remove(thing);
-    el.append(content, ...grips(kind === 'shape' ? ALL_HANDLES : CORNERS), bin);
+    el.append(content, ...grips(kind === 'shape' ? ALL_HANDLES : CORNERS));
     this.fill(kind, content);
     this.host.append(el);
     const thing: Thing = { el, kind, x, y, scale: 1, share: { x: 0, y: 0 } };
@@ -196,7 +191,13 @@ export class Objects {
         this.with.changed();
       });
     } else if (kind === 'shape') {
+      const words = document.createElement('div');
+      words.contentEditable = 'plaintext-only';
+      words.spellcheck = false;
+      words.setAttribute('role', 'textbox');
+      words.setAttribute('aria-label', 'Text of the shape');
       content.classList.add('shape', 'rounded');
+      content.append(words);
       mountShapes(content);
     } else if (kind === 'table') {
       const table = document.createElement('table'),
@@ -228,7 +229,7 @@ export class Objects {
 
   private beside() {
     const { chosen } = this;
-    if (this.moving || (chosen?.kind !== 'shape' && chosen?.kind !== 'qr' && chosen?.kind !== 'formula')) return this.panel.close();
+    if (this.moving || !chosen) return this.panel.close();
     const { el, x, y } = chosen,
       a = el.offsetWidth / 2,
       b = el.offsetHeight / 2;
@@ -236,7 +237,7 @@ export class Objects {
   }
 
   private write(thing: Thing, all: boolean) {
-    const text = thing.el.querySelector<HTMLElement>('.content')!;
+    const text = thing.el.querySelector<HTMLElement>('[contenteditable]')!;
     text.focus({ preventScroll: true });
     getSelection()?.selectAllChildren(text);
     if (!all) getSelection()?.collapseToEnd();
@@ -319,7 +320,7 @@ export class Objects {
       h = Math.round(height),
       content = thing.el.querySelector<HTMLElement>('.content')!;
     content.style.width = `${w}px`;
-    content.style.height = `${h}px`;
+    content.style.minHeight = `${h}px`;
     mountShapes(content);
     thing.x = left + w / 2;
     thing.y = top + h / 2;
@@ -327,7 +328,8 @@ export class Objects {
 
   private listen(thing: Thing) {
     const { el, kind } = thing,
-      text = kind === 'text' ? el.querySelector<HTMLElement>('.content')! : null;
+      text = el.querySelector<HTMLElement>('[contenteditable]');
+    let tapped = -Infinity;
     let drag:
       | (Spot & {
           px: number;
@@ -345,7 +347,7 @@ export class Objects {
       this.select(thing);
       if (text && document.activeElement === text && text.contains(ev.target as Node)) return;
       const grip = (ev.target as Element).localName === 'b' ? ((ev.target as HTMLElement).dataset.handle as Handle) : null;
-      if (!text?.contains(ev.target as Node)) el.focus({ preventScroll: true });
+      if (kind !== 'text' || !text!.contains(ev.target as Node)) el.focus({ preventScroll: true });
       ev.preventDefault();
       drag = {
         x: thing.x,
@@ -381,7 +383,11 @@ export class Objects {
       this.seat(thing);
     };
     el.onlostpointercapture = () => {
-      if (text && drag && !drag.moved) this.write(thing, false);
+      if (text && drag && !drag.moved) {
+        const now = performance.now();
+        if (kind === 'text' || now - tapped < DOUBLE) this.write(thing, false);
+        tapped = now;
+      }
       this.moving = false;
       if (drag?.moved) {
         el.focus({ preventScroll: true });
@@ -423,7 +429,7 @@ export class Objects {
     text.oninput = () => this.fit(thing);
     text.onblur = () => {
       getSelection()?.removeAllRanges();
-      if (!text.textContent?.trim() && this.things.includes(thing)) this.remove(thing);
+      if (kind === 'text' && !text.textContent?.trim() && this.things.includes(thing)) this.remove(thing);
       else this.with.changed();
     };
   }

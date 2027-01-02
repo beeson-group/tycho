@@ -5,10 +5,9 @@ import { clamp } from './kepler.ts';
 
 const SHAPES: [string, string][] = [
   ['rounded', 'Rounded Rectangle'],
-  ['rectangle', 'Rectangle'],
-  ['ellipse', 'Ellipse'],
-  ['triangle', 'Triangle'],
   ['arrow', 'Block Arrow'],
+  ['arrow-both', 'Double Block Arrow'],
+  ['brace', 'Brace'],
 ];
 const LIMIT = 84,
   GAP = 18,
@@ -31,18 +30,21 @@ export class Panel {
   private control: HTMLElement | null = null;
   private menu: HTMLElement | null = null;
   private readonly host: HTMLElement;
+  private readonly bin = make('button', 'bin', glyph('trash', 18));
   private readonly changed: () => void;
   private readonly leave: () => void;
   private readonly typeset: (text: string) => Promise<HTMLElement>;
 
-  constructor(host: HTMLElement, changed: () => void, leave: () => void, typeset: (text: string) => Promise<HTMLElement>) {
+  constructor(host: HTMLElement, changed: () => void, leave: () => void, remove: () => void, typeset: (text: string) => Promise<HTMLElement>) {
     this.host = host;
     this.changed = changed;
     this.leave = leave;
     this.typeset = typeset;
+    this.bin.ariaLabel = 'Delete';
+    this.bin.onclick = remove;
     for (const name of ['pointerdown', 'wheel'] as const) host.addEventListener(name, (ev) => ev.stopPropagation());
     host.addEventListener('keydown', (ev) => {
-      if (this.menu && (ev.key === 'Delete' || ev.key === 'Backspace')) return;
+      if (!(ev.target instanceof HTMLTextAreaElement) && (ev.key === 'Delete' || ev.key === 'Backspace')) return;
       ev.stopPropagation();
       if (ev.key === 'Escape' && this.menu && !this.menu.hidden) this.toggle(false);
       else if (ev.key === 'Escape') this.leave();
@@ -55,13 +57,15 @@ export class Panel {
     const fresh = this.content !== content;
     if (fresh) {
       this.content = content;
-      this.menu = null;
+      this.menu = this.control = null;
+      this.host.replaceChildren();
       if (content.matches('.shape')) this.shape(content);
       else if (content.querySelector('.qr')) this.code(content);
-      else this.tex(content);
+      else if (content.dataset.tex) this.tex(content);
+      this.host.append(this.bin);
     }
     if (this.menu) this.menu.hidden = true;
-    this.control!.ariaExpanded = this.menu && 'false';
+    if (this.control) this.control.ariaExpanded = this.menu && 'false';
     if (this.host.hidden) {
       this.host.hidden = false;
       this.host.animate([{ opacity: 0 }, { opacity: 1 }], 140);
@@ -91,7 +95,7 @@ export class Panel {
 
   focus() {
     if (this.host.hidden) return false;
-    this.control!.focus({ preventScroll: true });
+    (this.control ?? this.bin).focus({ preventScroll: true });
     return true;
   }
 

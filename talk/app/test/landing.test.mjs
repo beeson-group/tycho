@@ -437,6 +437,26 @@ test('the objects of the slide designed around you are pulled off the orbit, cha
         assert.deepEqual(await rest(), placed, `${label} ${at}`);
       }
       const field = `document.querySelector('#panel textarea')`;
+      const press = async (target) => {
+        const [x, y] = await page.evaluate(`(() => { const r = ${target}.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+        for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+      };
+      await press(object('shape'));
+      await press(object('shape'));
+      await page.send('Input.insertText', { text: 'Initial guess' });
+      assert.equal(await page.evaluate(`${object('shape')}.innerText.trim()`), 'Initial guess', `a shape takes text after a double-click ${at}`);
+      await page.evaluate(`document.querySelector('#panel .pick').click()`);
+      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('#panel .item')].map((item) => item.textContent)`), [
+        'Rounded Rectangle',
+        'Block Arrow',
+        'Double Block Arrow',
+        'Brace',
+      ]);
+      await page.evaluate(`document.querySelector('#panel [data-shape=arrow-both]').click()`);
+      assert.equal(await page.evaluate(`!!${object('shape')}.querySelector('svg path')`), true);
+      assert.deepEqual(await rest(), placed, `a text and another shape move nothing ${at}`);
+      await page.evaluate(`${object('qr')}.focus()`);
+      await page.waitFor(`!!${field}`);
       const write = (text) => page.evaluate(`${field}.value = String.raw\`${text}\`, ${field}.dispatchEvent(new Event('input', { bubbles: true })), true`);
       const note = `document.querySelector('#panel .note').textContent`;
       const drawn = (kind) => page.evaluate(`${object(kind)}.querySelector('svg').outerHTML`);
@@ -468,11 +488,9 @@ test('the objects of the slide designed around you are pulled off the orbit, cha
       await page.waitFor(`!${object('formula')} && getComputedStyle(${body('Formula')}).visibility !== 'hidden'`);
       await page.evaluate(`${body('Table')}.click()`);
       await page.waitFor(`${object('table')}?.classList.contains('selected') && ${QUIET}`);
-      const [x, y] = await page.evaluate(
-        `(() => { const r = ${object('table')}.querySelector('.delete').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`,
-      );
-      for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+      await press(`document.querySelector('#panel [aria-label=Delete]')`);
       await page.waitFor(`!${object('table')} && getComputedStyle(${body('Table')}).visibility !== 'hidden'`);
+      assert.equal(await page.evaluate(`document.querySelector('#panel').getClientRects().length`), 0, `the bar leaves with its object ${at}`);
       await page.evaluate(`document.querySelector('#prev').click()`);
       await page.waitFor(`${SLIDE(3)} && ${QUIET}`);
       await page.evaluate(`document.querySelector('#next').click()`);

@@ -104,7 +104,7 @@ jobs:
     steps:
       - name: Fail the required check when a job failed or was cancelled, or was skipped on a pull request that changes a path that it reads
         run: exit 1
-        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || (github.event_name == 'pull_request' && ((needs.changes.outputs.talk == 'true' && (needs.test.result == 'skipped' || needs.check.result == 'skipped' || needs.formulas.result == 'skipped' || needs.tex.result == 'skipped' || needs.app.result == 'skipped' || needs.load-time.result == 'skipped')) || (needs.changes.outputs.desktop == 'true' && needs.desktop.result == 'skipped'))) }}
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || (github.event_name == 'pull_request' && ((needs.changes.outputs.talk == 'true' && (needs.test.result == 'skipped' || needs.check.result == 'skipped' || needs.formulas.result == 'skipped' || needs.tex.result == 'skipped' || needs.engine.result == 'skipped' || needs.app.result == 'skipped' || needs.load-time.result == 'skipped')) || (needs.changes.outputs.desktop == 'true' && needs.desktop.result == 'skipped'))) }}
 
   tex:
     needs: [changes]

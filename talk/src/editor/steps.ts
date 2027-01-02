@@ -3,7 +3,7 @@ import type { Entry } from './history.ts';
 import type { Pairing } from './render.ts';
 import type { TagEdit, TagState } from './tags.ts';
 import { stepViewers } from '../viewers.ts';
-import { CHILD, OFF, childrenOf, fragmentIndex, fragmentsOf, type ShownSteps, itemsOf, moveTo, planOf, remapKeep, setStep, showRange, shownAt, startOf, stepAt, type Item, type Plan, type Start } from './shown-steps.ts';
+import { CHILD, OFF, childrenOf, fragmentIndex, fragmentsOf, type ShownSteps, itemsOf, moveTo, planOf, remapKeep, setStep, showRange, shownAt, stepAt, type Item, type Plan } from './shown-steps.ts';
 import { setPreview } from './canvas/frames.ts';
 import { twinOf } from './canvas/hit.ts';
 import { mathIn } from './math.ts';
@@ -50,8 +50,8 @@ export function itemOf(state: TagState): Item {
 }
 
 const EFFECT_CLASSES = ['fade-in', 'fade-out', 'fade-up', 'fade-down', 'fade-left', 'fade-right', 'fade-in-then-out', 'fade-in-then-semi-out', 'semi-fade-out', 'current-visible', 'play'];
-export type Effect = 'in' | 'play' | 'out' | 'only' | 'dim';
-export const EFFECTS: [Effect, string][] = [['in', 'Fade In'], ['play', 'Play'], ['out', 'Fade Out'], ['only', 'Only at Its Step'], ['dim', 'Dim']];
+export type Effect = 'in' | 'play' | 'out';
+export const EFFECTS: [Effect, string][] = [['in', 'Fade In'], ['play', 'Play'], ['out', 'Fade Out']];
 
 export const PLAYED = 'video, tycho-viewer';
 
@@ -60,8 +60,8 @@ export const effectsFor = (el: Element | undefined): [Effect, string][] => EFFEC
 export function effectOf(classes: string[]): { id: Effect | null; label: string } {
   if (classes.includes('play')) return { id: 'play', label: 'Play' };
   if (classes.includes('fade-out')) return { id: 'out', label: 'Fade Out' };
-  if (classes.includes('current-visible')) return { id: 'only', label: 'Only at Its Step' };
-  if (classes.includes('semi-fade-out')) return { id: 'dim', label: 'Dim' };
+  if (classes.includes('current-visible')) return { id: null, label: 'Only at Its Step' };
+  if (classes.includes('semi-fade-out')) return { id: null, label: 'Dim' };
   const other = EFFECT_CLASSES.find((c) => c !== 'fade-in' && classes.includes(c));
   if (other) return { id: null, label: other.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ') };
   return { id: 'in', label: 'Fade In' };
@@ -191,56 +191,14 @@ export function deliverPlan(plan: Plan, list: number, items: number[], by: Deliv
   return { groups, finals };
 }
 
-export function carryDelays(before: Plan, after: Plan, delays: Map<number, number>, standIn: Map<number, number>): Map<number, number> {
-  const out = new Map<number, number>();
-  const end = delays.get(-1);
-  if (end !== undefined) out.set(-1, end);
-  const seen = new Set<number>();
-  for (const g of before.groups) {
-    const d = delays.get(Math.min(...g));
-    for (const x of g) {
-      const k = after.groups.findIndex((h) => h.includes(standIn.get(x) ?? x));
-      if (k < 0) continue;
-      if (!seen.has(k) && d !== undefined && k > 0) out.set(Math.min(...after.groups[k]), d);
-      seen.add(k);
-      break;
-    }
-  }
-  return out;
-}
+const AUTOSLIDE = 'data-autoslide';
+const lastStep = (p: Plan): number[] => (p.finals.length ? p.finals.slice(-1) : p.groups.at(-1) ?? []);
 
-export type StartKind = Start | 'after';
-export const AUTOSLIDE = 'data-autoslide';
-export const MIN_DELAY = 100;
-export const AFTER_DEFAULT = 500;
-
-function autoslideOf(app: App, m: Model, i: number): number | null {
-  if (m.lines[i] || m.kept[i]) return null;
-  const raw = m.locked[i] ? m.els[i].getAttribute(AUTOSLIDE) : app.doc.tagState(m.els[i]).attrs[AUTOSLIDE];
-  return raw != null && /^\s*\d+\s*$/.test(raw) ? Number(raw) : null;
-}
-
-export function delaysOf(app: App, m: Model): Map<number, number> {
-  const out = new Map<number, number>();
-  m.plan.groups.forEach((g, k) => {
-    const ms = g.map((i) => autoslideOf(app, m, i)).find((v) => v !== null);
-    if (ms === undefined || ms === null) return;
-    const next = m.plan.groups[k + 1];
-    out.set(next ? Math.min(...next) : -1, ms);
-  });
-  return out;
-}
-
-export function startAt(app: App, m: Model, i: number, delays: Map<number, number> = delaysOf(app, m)): { start: StartKind | null; delay: number | null } {
-  const start = startOf(m.plan, i);
-  const g = m.plan.groups.findIndex((g) => g.includes(i));
-  const delay = start === 'click' && g > 0 ? delays.get(i) : undefined;
-  return delay === undefined ? { start, delay: null } : { start: 'after', delay };
-}
-
-export function writePlan(app: App, m: Model, plan: Plan, extra: Map<Element, TagEdit> = new Map(), delays: Map<number, number> = delaysOf(app, m)): boolean {
+export function writePlan(app: App, m: Model, plan: Plan, extra: Map<Element, TagEdit> = new Map()): boolean {
   const after = itemsOf(m.items, plan, m.kept);
-  const { groups } = planOf(after);
+  const planned = planOf(after);
+  const { groups } = planned;
+  const [last, lastBefore] = [lastStep(planned), lastStep(m.plan)];
   const closed = (i: number) => m.locked[i] || m.kept[i];
   const moved = m.els.find((_, i) => m.locked[i] && !m.lines[i] && (after[i].index !== m.items[i].index || after[i].fragment !== m.items[i].fragment || after[i].final !== m.items[i].final));
   if (moved) throw new Error(`The step of the ${describe(moved, () => null).kind.toLowerCase()} in a text element cannot be changed here, and it would be renumbered by this change`);
@@ -254,6 +212,8 @@ export function writePlan(app: App, m: Model, plan: Plan, extra: Map<Element, Ta
     if (a.fragment !== b.fragment) e.fragment = a.fragment;
     if (a.index !== b.index) e.index = a.index;
     if (a.final !== b.final) e.attrs = { 'data-final': a.final ? '' : null };
+    const ends = a.fragment ? last.includes(i) && !lastBefore.includes(i) : b.fragment;
+    if (ends && AUTOSLIDE in app.doc.tagState(el).attrs) e.attrs = { ...e.attrs, [AUTOSLIDE]: null };
     if (!a.fragment && b.fragment) {
       const classes = app.doc.tagState(el).classes.filter((c) => EFFECT_CLASSES.includes(c));
       if (classes.length) e.classes = Object.fromEntries(classes.map((c) => [c, false]));
@@ -268,23 +228,6 @@ export function writePlan(app: App, m: Model, plan: Plan, extra: Map<Element, Ta
     const n = remapKeep(Number(value), m.items, after);
     if (n !== Number(value)) add(el, { attrs: { 'data-keep': String(n) } });
   }
-  const want = new Map<number, number>();
-  const firstTagged = (g: number[]) => [...g].sort((a, b) => a - b).find((i) => !closed(i));
-  groups.forEach((g, k) => {
-    const d = k ? delays.get(Math.min(...g)) : undefined;
-    const at = d === undefined ? undefined : firstTagged(groups[k - 1]);
-    if (d !== undefined && at !== undefined) want.set(at, d);
-  });
-  const end = delays.get(-1);
-  const lastAt = groups.length ? firstTagged(groups[groups.length - 1]) : undefined;
-  if (end !== undefined && lastAt !== undefined) want.set(lastAt, end);
-  const touched = new Set([...m.plan.groups.flat(), ...groups.flat()]);
-  m.els.forEach((el, i) => {
-    if (closed(i) || !touched.has(i)) return;
-    const now = app.doc.tagState(el).attrs[AUTOSLIDE] ?? null;
-    const w = want.has(i) ? String(want.get(i)) : null;
-    if (now !== w) add(el, { attrs: { [AUTOSLIDE]: w } });
-  });
   for (const [code, run] of lineRuns(m)) {
     if (isKept(code)) continue;
     const want = codeIndex(app, m, groups, after, code, run);
@@ -301,12 +244,13 @@ export function writePlan(app: App, m: Model, plan: Plan, extra: Map<Element, Ta
   return true;
 }
 
+export function withEffect(state: TagState, effect: string[]): TagEdit {
+  const changed = EFFECT_CLASSES.filter((c) => state.classes.includes(c) !== effect.includes(c));
+  return changed.length ? { classes: Object.fromEntries(changed.map((c) => [c, effect.includes(c)])) } : {};
+}
+
 export function effectEdit(state: TagState, effect: Effect): TagEdit {
-  const want = effect === 'out' ? 'fade-out' : effect === 'only' ? 'current-visible' : effect === 'dim' ? 'semi-fade-out' : effect === 'play' ? 'play' : null;
-  const classes: Record<string, boolean> = {};
-  for (const c of state.classes) if (EFFECT_CLASSES.includes(c) && c !== want) classes[c] = false;
-  if (want && !state.classes.includes(want)) classes[want] = true;
-  const out: TagEdit = Object.keys(classes).length ? { classes } : {};
+  const out = withEffect(state, effect === 'out' ? ['fade-out'] : effect === 'play' ? ['play'] : []);
   if (effect === 'play' && 'data-autoplay' in state.attrs) out.attrs = { 'data-autoplay': null };
   return out;
 }
@@ -355,13 +299,6 @@ export function describeLines(l: LineStep): { kind: string; text: string } {
   const text = (l.code.textContent ?? '').split('\n')[first - 1]?.trim() ?? '';
   const kind = `${/[-,]/.test(l.lines) ? 'Lines' : 'Line'} ${l.lines.replace(/-/g, '–').replace(/,/g, ', ')}`;
   return { kind, text: text.length > 90 ? `${text.slice(0, 90)}…` : text };
-}
-
-export function afterable(m: Model, i: number): boolean {
-  const g = m.plan.groups.findIndex((g) => g.includes(i));
-  if (g < 0) return false;
-  const before = Math.min(...m.plan.groups[g]) === i ? m.plan.groups[g - 1] : m.plan.groups[g].filter((x) => x < i);
-  return !!before?.some((x) => !m.locked[x]);
 }
 
 const P = 'html.beeson-editor .beeson-edit-side';
@@ -465,7 +402,6 @@ const SLOP = 4;
 const EDGE = 8;
 const HOLD_MS = 350;
 const LONGEST = 80;
-const MENU_EFFECTS: readonly Effect[] = ['in', 'out', 'play'];
 const MARKERS = '[data-part], [data-plot-show], [data-plot-hide], [data-plot-tab], [data-surface-state]';
 const GLYPHS: [string, string][] = [['table, tr', 'table'], ['svg.line', 'line-arrow'], ['video, :has(> video)', 'video'], ['.qr', 'qr'], ['pre', 'code'], ['tycho-viewer', 'orbit'], [`.tikz, ${MARKERS}`, 'plot']];
 
@@ -834,7 +770,7 @@ export class Steps {
     const final = m.plan.finals.includes(r.i);
     const now = effectOf(classesOf(app, r.el)).id;
     const entry = (label: string, checked: boolean, id: string, arg: Record<string, unknown>): MenuItem => ({ label, checked, run: () => this.run(id, arg) });
-    const effects = at < 0 ? [] : effectsFor(r.el).filter(([id]) => MENU_EFFECTS.includes(id));
+    const effects = at < 0 ? [] : effectsFor(r.el);
     const around = listOf(r.el);
     const list = around && app.pairing?.elements.get(around)?.open ? around : null;
     const by = list && deliveryOf(app, list);

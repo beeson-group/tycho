@@ -134,9 +134,12 @@ describe.skipIf(chromePath === null || !built)('the landing page of tycho.observ
 
 const buildable = existsSync(join(root, 'web/dist/tycho.js')) && spawnSync('uv', ['--version']).status === 0;
 
+const PHRASES = ['natural dynamics exploration', 'periodic orbit discovery', 'rigorous stability analysis', 'optimal trajectory design'];
 const LOCKED = 'For holders of a DyLAN license.';
 const HEADER = '.observer-mark, .observer-logo, .observer-tools li, .observer-tools a, .observer-elsewhere a, .observer-menu';
 const PREVIEW = '.preview, .preview h2, .preview h2 a, .preview p, .preview tycho-viewer';
+const LANDING = `${HEADER}, .stage, h1, .tile, .tile .pv, .tile h2, .tile h2 a, .tile p, ${PREVIEW}, .install, .pip, .install p, .foot, .foot p`;
+const PREVIEWS = `.pv, .pv-pill, .tile, .tile h2, .tile h2 a, .tile p, .observer-lock, ${PREVIEW}, .install`;
 const OUTSIDE_MENU = `.observer-mark, .observer-logo, .observer-menu, .stage, h1, .tile, .tile .pv, .tile h2, .tile p, ${PREVIEW}, .install, .pip, .foot`;
 const VIEWS = [
   { name: 'a desktop', width: 1440, height: 900, phone: false },
@@ -405,6 +408,102 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
   });
 
   for (const { name, width, height, phone } of VIEWS) {
+    for (const reduced of phone ? [false, true] : [false]) {
+      it(`keeps the claim, the bar, the tiles, the pip line, and the footer in place on ${name} while the phrase is ${reduced ? 'replaced at once under reduced motion' : 'typed, kept, deleted, and replaced'}`, async () => {
+        await emulate(width, height, phone, reduced);
+        await open('public/');
+        const seen = await run<{ moved: string[]; texts: string[]; lead: string[]; blink: string }>(`
+          const before = places(${JSON.stringify(LANDING)});
+          const lead = () => { const r = document.querySelector('.lead').getBoundingClientRect(); return [r.left, r.top, r.height].map(Math.round).join(' '); };
+          const leadBefore = lead();
+          const moved = new Set(), texts = [], leads = new Set();
+          const typed = document.querySelector('.typed');
+          const look = () => {
+            const text = typed.textContent;
+            if (texts.at(-1) !== text) texts.push(text);
+            places(${JSON.stringify(LANDING)}).forEach((place, k) => place !== before[k] && moved.add(place));
+            if (lead() !== leadBefore) leads.add(lead());
+          };
+          const everyChange = new MutationObserver(look);
+          everyChange.observe(typed, { childList: true, characterData: true, subtree: true });
+          const t0 = Date.now();
+          while (typed.textContent !== ${JSON.stringify(PHRASES[1])} && Date.now() - t0 < 45000) {
+            look();
+            await new Promise((r) => setTimeout(r, 20));
+          }
+          look();
+          everyChange.disconnect();
+          return { moved: [...moved], texts, lead: [...leads], blink: getComputedStyle(document.querySelector('.caret')).animationName };`);
+        expect(seen.moved).toEqual([]);
+        expect(seen.lead).toEqual([]);
+        expect(seen.texts[0]).toBe(PHRASES[0]);
+        expect(seen.texts).toContain(PHRASES[1]);
+        if (reduced) {
+          expect(seen.texts).toEqual([PHRASES[0], PHRASES[1]]);
+          expect(seen.blink).toBe('none');
+        } else {
+          expect(seen.texts).toContain('');
+          expect(seen.texts).toContain(PHRASES[0].slice(0, 10));
+          expect(seen.texts).toContain(PHRASES[1].slice(0, 10));
+          expect(seen.blink).toBe('blink');
+        }
+      }, 120_000);
+    }
+
+    it(`plays one preview of a tool at a time on ${name}, only after a ${phone ? 'tap' : 'click'}, and keeps the tiles and the preview of the Solar system ephemeris page in place while the preview keeps playing`, async () => {
+      await emulate(width, height, phone);
+      await open('public/');
+      await solarSystemEphemerisReady();
+      const press = async (selector: string) => {
+        const { x, y } = await chrome.evaluate<{ x: number; y: number }>(`center(${JSON.stringify(selector)})`);
+        if (phone) return tap({ x, y });
+        for (const type of ['mousePressed', 'mouseReleased']) await chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+      };
+      const state = () =>
+        run<{ places: string[]; playing: string[]; media: string[]; solarSystemEphemeris: number; pressed: string[] }>(`
+          const t0 = Date.now();
+          while (document.querySelector('.pv.loading') !== null) {
+            if (Date.now() - t0 > 20000) throw new Error('a preview did not start');
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          await new Promise((r) => setTimeout(r, 300));
+          return {
+            places: places(${JSON.stringify(PREVIEWS)}),
+            playing: [...document.querySelectorAll('.pv.playing')].map((pv) => (pv.classList.contains('pv-stage') ? 'stage ' : '') + pv.dataset.tool),
+            media: [...document.querySelectorAll('.pv iframe.on, .pv video.on')].map((m) => m.tagName + ' ' + (m.paused ?? false)),
+            solarSystemEphemeris: solarSystemEphemeris.time,
+            pressed: [...document.querySelectorAll('.pv-pill[aria-pressed="true"]')].map((p) => p.textContent),
+          };`);
+      await run(`document.querySelector('.tools').scrollIntoView({ block: 'start' });`);
+      const still = await state();
+      expect(still.playing).toEqual([]);
+      expect(still.media).toEqual([]);
+      const first = phone ? '.tile:nth-child(1) .pv-cover' : '.tile:nth-child(1) .pv-pill';
+      const second = '.tile:nth-child(2) .pv-cover';
+      await press(first);
+      const catalog = await state();
+      await press(second);
+      const propagator = await state();
+      expect(await run<boolean>(`return document.activeElement.closest('[aria-hidden="true"]') === null;`)).toBe(true);
+      await press(second);
+      const stopped = await state();
+      await press(first);
+      await key('Escape', 27);
+      const escaped = await state();
+      expect([catalog.playing, propagator.playing, stopped.playing, escaped.playing]).toEqual(
+        phone ? [['stage catalog'], ['stage propagator'], [], []] : [['catalog'], ['propagator'], [], []],
+      );
+      expect([catalog.media, propagator.media]).toEqual([['IFRAME false'], ['VIDEO false']]);
+      expect([catalog.pressed, propagator.pressed, stopped.pressed]).toEqual([['Stop'], ['Stop'], []]);
+      for (const seen of [catalog, propagator, stopped, escaped]) expect(seen.places).toEqual(still.places);
+      expect(propagator.solarSystemEphemeris).toBeGreaterThan(catalog.solarSystemEphemeris);
+      expect(escaped.solarSystemEphemeris).toBeGreaterThan(propagator.solarSystemEphemeris);
+      await press(second);
+      await state();
+      await run(`scrollTo(0, document.documentElement.scrollHeight);`);
+      expect((await state()).playing).toEqual([]);
+    }, 90_000);
+
     it(`puts the mark and the entries of the header at the same places on the landing page, the catalog tool, the object tool, and the Solar system ephemeris page on ${name}`, async () => {
       await emulate(width, height, phone);
       const at: Record<string, string[]> = {};

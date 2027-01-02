@@ -225,16 +225,17 @@ function git(root, args) {
 }
 
 function reasonToKeep(root, used) {
-  if (used.some((path) => inside(root, real(path)))) return 'the server reads its data or its settings from it';
+  if (used.some((path) => inside(root, real(path)))) return 'the server reads its data, its settings, or its files from it';
+  if (existsSync(join(root, 'talk', 'app', '.data'))) return 'it has talks in talk/app/.data';
   const status = git(root, ['status', '--porcelain', '--untracked-files=all']);
   const stash = git(root, ['stash', 'list']);
-  const own = git(root, ['rev-list', '-n', '1', 'HEAD', '--branches', '--not', '--remotes']);
+  const own = git(root, ['rev-list', '-n', '1', 'HEAD', '--all', '--not', '--remotes']);
   if (status === null || stash === null || own === null) return 'its changes cannot be read with git';
   if (stash || status.split('\n').some((line) => line && !DEPLOY_LOG.test(line))) return 'it has changes that are not committed';
   return own ? 'it has commits that are not on the remote' : null;
 }
 
-function removeCheckouts({ checkout, previous, used, dryRun, log }) {
+function removeCheckouts({ checkout, previous, used, replaced, dryRun, log }) {
   const [current, before] = [dirname(checkout), dirname(previous)];
   const home = dirname(current);
   if (dirname(before) !== home || ![current, before].every((root) => DEPLOY_CHECKOUT.test(basename(root)))) {
@@ -252,8 +253,15 @@ function removeCheckouts({ checkout, previous, used, dryRun, log }) {
       log(`Keeping the older checkout ${root}, since ${reason}`);
       continue;
     }
-    log(`${dryRun ? 'Would remove' : 'Removing'} the older checkout ${root}`);
-    if (dryRun) continue;
+    if (dryRun) {
+      log(`Would remove the older checkout ${root}`);
+      continue;
+    }
+    if (replaced()) {
+      log(`Keeping the older checkout ${root}, since the LaunchAgent of the server was changed by another deploy`);
+      continue;
+    }
+    log(`Removing the older checkout ${root}`);
     try {
       rmSync(root, { recursive: true, force: true });
     } catch (e) {
@@ -283,12 +291,11 @@ async function steps(options, log) {
   const dryRun = !!options.dryRun;
   const domain = `gui/${options.uid ?? process.getuid()}`;
 
-  const installed = Object.fromEntries(
-    LABELS.map((label) => {
-      const file = join(agentsDir, `${label}.plist`);
-      return [label, existsSync(file) ? readFileSync(file, 'utf8') : null];
-    }),
-  );
+  const readAgent = (label) => {
+    const file = join(agentsDir, `${label}.plist`);
+    return existsSync(file) ? readFileSync(file, 'utf8') : null;
+  };
+  const installed = Object.fromEntries(LABELS.map((label) => [label, readAgent(label)]));
   const serverArgs = programArgs(installed[SERVER]);
   const main = serverArgs.find((arg) => arg.endsWith(MAIN));
   const dataDir = installedOr('--data-dir', options.dataDir, environmentValue(installed[SERVER], 'TYCHO_TALK_DATA_DIR'), join(homedir(), 'tycho-talk-data'));
@@ -355,6 +362,7 @@ async function steps(options, log) {
       else writeFileSync(file, contents[label], 'utf8');
     }
   };
+  const replaced = () => readAgent(SERVER) !== plists[SERVER];
   if (!dryRun) write(plists);
 
   const projectsDir = join(dataDir, 'projects');
@@ -410,6 +418,12 @@ async function steps(options, log) {
       );
       return 1;
     }
+    if (!health.ok && replaced()) {
+      log(
+        `The server did not answer with theme version ${version} (${health.last}), and its LaunchAgent was changed by another deploy, hence the previous checkout ${previous} is not put back.`,
+      );
+      return 1;
+    }
     if (!health.ok) {
       write(installed);
       if (!reloaded.includes(SERVER)) await unpin();
@@ -424,7 +438,10 @@ async function steps(options, log) {
   }
 
   installRelease({ source: checkout, version, themesDir, dryRun, log, refresh: true });
-  if (!inPlace && answered) removeCheckouts({ checkout, previous, used: [dataDir, envFile, themesDir], dryRun, log });
+  if (!inPlace && answered) {
+    const served = OLD_CHECKOUT_SETTINGS.map((name) => resolve(checkout, env[name]?.trim() ?? ''));
+    removeCheckouts({ checkout, previous, used: [dataDir, envFile, themesDir, ...served], replaced, dryRun, log });
+  }
   return 0;
 }
 

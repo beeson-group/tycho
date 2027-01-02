@@ -352,13 +352,25 @@ test('a failed health check puts the theme versions in the store back, for the p
 });
 
 const CLONES = ['tycho-app-main-00000000a', 'tycho-app-main-00000000b'].map((name) => join(name, 'talk'));
-const OLDER = ['tycho-app-main-000000001', 'tycho-app-main-000000002', 'tycho-app-main-000000003', 'tycho-app-main-000000004', 'tycho-app', 'tycho-app-main-notes'];
+const OLDER = [
+  'tycho-app-main-000000001',
+  'tycho-app-main-000000002',
+  'tycho-app-main-000000003',
+  'tycho-app-main-000000004',
+  'tycho-app',
+  'tycho-app-main-notes',
+  'tycho-app-main-000000005',
+  'tycho-app-main-000000006',
+  'tycho-app-main-000000007',
+  'tycho-app-main-000000008',
+];
 
 async function olderClones(root) {
   const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
   const git = (cwd, ...args) => execFileSync('git', [...identity, ...args], { cwd, stdio: 'ignore' });
   const origin = join(root, 'origin');
   checkout(join(origin, 'talk'), '0.9.0-beta.1');
+  writeFileSync(join(origin, 'talk', '.gitignore'), 'app/.data/\n');
   git(origin, 'init', '-b', 'main');
   git(origin, 'add', '.');
   git(origin, 'commit', '-m', 'first');
@@ -366,11 +378,18 @@ async function olderClones(root) {
   writeFileSync(join(root, OLDER[0], 'deploy.log'), 'the log of a deploy\n');
   writeFileSync(join(root, OLDER[1], 'talk', 'brand', 'logo.svg'), 'changed\n');
   git(join(root, OLDER[2]), 'commit', '--allow-empty', '-m', 'not on the remote');
+  mkdirSync(join(root, OLDER[6], 'talk', 'app', '.data'));
+  writeFileSync(join(root, OLDER[6], 'talk', 'app', '.data', 'store.json'), '{"users":[]}\n');
+  git(join(root, OLDER[7]), 'checkout', '--detach');
+  git(join(root, OLDER[7]), 'commit', '--allow-empty', '-m', 'only on a tag');
+  git(join(root, OLDER[7]), 'tag', 'kept');
+  git(join(root, OLDER[7]), 'checkout', 'main');
   await new Promise((done) => setTimeout(done, 20));
 }
 
-test('a deploy removes the checkouts before the previous one, and keeps changed ones, its own two, a newer one, and every other folder', async (t) => {
-  const s = await setup(t, { names: CLONES, before: olderClones });
+test('a deploy removes the checkouts before the previous one, and keeps changed ones, ones with talks, ones the server reads, its own two, a newer one, and every other folder', async (t) => {
+  const env = `TYCHO_TALK_REPO_ROOT=${join('..', '..', OLDER[8], 'talk')}\nTYCHO_TALK_WEB_DIST=${join('..', '..', OLDER[9], 'talk', 'app', 'web', 'dist')}\n`;
+  const s = await setup(t, { names: CLONES, before: olderClones, env });
   const newer = 'tycho-app-main-00000000c';
   execFileSync('git', ['clone', join(s.root, 'origin'), newer], { cwd: s.root, stdio: 'ignore' });
   const folders = () => readdirSync(s.root).filter((name) => name.startsWith('tycho-app'));
@@ -387,8 +406,39 @@ test('a deploy removes the checkouts before the previous one, and keeps changed 
     folders(),
     all.filter((name) => !removed.includes(name)),
   );
-  assert.ok(s.lines.includes(`Keeping the older checkout ${join(s.root, OLDER[1])}, since it has changes that are not committed`));
-  assert.ok(s.lines.includes(`Keeping the older checkout ${join(s.root, OLDER[2])}, since it has commits that are not on the remote`));
+  const reasons = [
+    [OLDER[1], 'it has changes that are not committed'],
+    [OLDER[2], 'it has commits that are not on the remote'],
+    [OLDER[6], 'it has talks in talk/app/.data'],
+    [OLDER[7], 'it has commits that are not on the remote'],
+    [OLDER[8], 'the server reads its data, its settings, or its files from it'],
+    [OLDER[9], 'the server reads its data, its settings, or its files from it'],
+  ];
+  assert.deepEqual(
+    s.lines.filter((line) => line.startsWith('Keeping')),
+    reasons.map(([name, reason]) => `Keeping the older checkout ${join(s.root, name)}, since ${reason}`),
+  );
+});
+
+test('a deploy neither removes a checkout nor goes back to the previous one once another deploy has changed the LaunchAgent of the server', async (t) => {
+  for (const { themeVersion, status } of [
+    { themeVersion: '0.9.0-beta.3', status: 0 },
+    { themeVersion: '0.9.0-beta.1', status: 1 },
+  ]) {
+    let other = () => {};
+    const answer = () => {
+      other();
+      return { ok: true, themeVersion };
+    };
+    const s = await setup(t, { names: CLONES, before: olderClones, answer });
+    const plist = `${SERVER}.plist`;
+    const xml = renderLaunchAgents({ repoRoot: join(s.root, OLDER[3], 'talk'), dataDir: s.dataDir, envFile: s.envFile })[plist];
+    other = () => writeFileSync(join(s.agentsDir, plist), xml);
+    const before = readdirSync(s.root);
+    assert.equal(await s.run({ healthTimeoutMs: 100 }), status, s.lines.join('\n'));
+    assert.deepEqual(readdirSync(s.root), before);
+    assert.equal(readFileSync(join(s.agentsDir, plist), 'utf8'), xml);
+  }
 });
 
 test('no checkout is removed after a failed health check, or when no health check was made', async (t) => {

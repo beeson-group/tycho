@@ -488,6 +488,168 @@ describe.skipIf(chromePath === null || !buildable)('the catalog tool of tycho.ob
     }, 60_000);
   });
 
+  for (const { name, width, height, phone } of [
+    { name: 'a desktop with the side column at its narrowest', width: 1280, height: 800, phone: false },
+    { name: 'a phone 320 px wide', width: 320, height: 640, phone: true },
+  ]) {
+    it(`keeps each label and value of C, T, source, and μ whole, ${phone ? 'in one column' : 'in two rows of two'}, the page as wide as the window, and the cells in place at the longest period and the largest Jacobi constant of the catalog, in both unit systems, on ${name}`, async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      if (!phone)
+        await run(`
+          const divider = document.querySelector('#first > tycho-divider');
+          for (let k = 0; k < 40; k++) divider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+          await settle();`);
+      const seen = await run<{ side: number; rows: number[][]; reached: boolean[]; clipped: string[]; wide: number[]; switched: boolean[]; moves: string[] }>(`
+        const { catalog } = catalogPage;
+        const records = [...catalog.records.values()].filter((r) => r.limits);
+        const days = (r) => catalog.system(r.system).tunit / 86400;
+        const strongest = records.reduce((a, b) => (b.limits.stability[1] > a.limits.stability[1] ? b : a));
+        const longest = records.reduce((a, b) => (b.limits.period[1] * days(b) > a.limits.period[1] * days(a) ? b : a));
+        const largest = records.reduce((a, b) => (Math.abs(b.limits.jacobi[1]) > Math.abs(a.limits.jacobi[1]) ? b : a));
+        const unit = async (id) => {
+          const input = document.querySelector('#units input[value=' + id + ']');
+          input.checked = true;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          await settle();
+        };
+        const go = async (r, size) => {
+          await set(control('system'), r.system);
+          await set(control('family'), r.family);
+          if (r.libr !== null) await set(control('libr'), String(r.libr));
+          if (r.branch !== null) await set(control('branch'), r.branch);
+          const { slot } = catalogPage;
+          const sizes = slot.members.map((m) => Math.abs(size(slot.branch.member(m))));
+          await set(control('member'), sizes.indexOf(Math.max(...sizes)));
+          return slot.record.key === r.key;
+        };
+        const cells = () => [...catalogPage.ui.readouts.shadowRoot.querySelectorAll('.rgrid > div')];
+        const clipped = () =>
+          cells().flatMap((cell) => {
+            const label = cell.querySelector('dt > span');
+            const b = cell.querySelector('b');
+            const text = document.createRange();
+            text.selectNodeContents(b);
+            const out = label.scrollWidth > label.clientWidth + 0.5 ? ['the label ' + label.textContent] : [];
+            const box = b.getBoundingClientRect();
+            if (text.getBoundingClientRect().width > box.width + 0.5 || box.right > cell.getBoundingClientRect().right + 0.5) out.push('the value ' + b.textContent);
+            return out;
+          });
+        const boxes = () =>
+          cells().flatMap((cell) => [cell, ...cell.querySelectorAll('dt, dd, b')]).map((e) => {
+            const r = e.getBoundingClientRect();
+            return [r.left, r.top + scrollY, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
+          });
+        const tops = cells().map((c) => Math.round(c.getBoundingClientRect().top));
+        const out = {
+          side: parseFloat(getComputedStyle(document.querySelector('#first')).getPropertyValue('--side')),
+          rows: [...new Set(tops)].map((t) => tops.flatMap((top, k) => (top === t ? [k] : []))),
+          reached: [],
+          clipped: [],
+          wide: [],
+          switched: [],
+          moves: [],
+        };
+        let before = null;
+        for (const [r, size] of [[longest, (m) => m.period], [largest, (m) => m.jacobi], [strongest, (m) => m.stability]]) {
+          out.reached.push(await go(r, size));
+          for (const id of ['km', 'du']) {
+            await unit(id);
+            const where = r.key + ' in ' + id;
+            out.clipped.push(...clipped().map((c) => where + ': ' + c));
+            out.wide.push(document.documentElement.scrollWidth - document.documentElement.clientWidth);
+            const now = boxes();
+            if (before !== null) out.moves.push(...now.filter((b, k) => b !== before[k]).map((b) => where + ': ' + b));
+            before = now;
+          }
+        }
+        for (const id of new Set(records.map((r) => r.system))) {
+          const from = catalogPage.slot.record.system;
+          if (id === from) continue;
+          const others = places();
+          await set(control('system'), id);
+          out.switched.push(catalogPage.slot.record.system === id);
+          out.moves.push(...moved(others).map((place) => 'from ' + from + ' to ' + id + ', ' + place));
+        }
+        return out;`);
+      expect(await errors()).toEqual([]);
+      if (!phone) expect(seen.side).toBe(440);
+      expect(seen.rows).toEqual(
+        phone
+          ? [[0], [1], [2], [3]]
+          : [
+              [0, 1],
+              [2, 3],
+            ],
+      );
+      expect(seen.reached).toEqual([true, true, true]);
+      expect(seen.clipped).toEqual([]);
+      expect(seen.wide).toEqual([0, 0, 0, 0, 0, 0]);
+      if (fullObserver) expect(seen.switched).toContain(true);
+      expect(seen.switched).not.toContain(false);
+      expect(seen.moves).toEqual([]);
+    }, 120_000);
+  }
+
+  for (const { name, width, height, phone } of [
+    { name: 'a desktop', width: 1440, height: 900, phone: false },
+    { name: 'a phone', width: 390, height: 844, phone: true },
+    { name: 'a phone 320 px wide', width: 320, height: 640, phone: true },
+  ])
+    it(`shows the values of 1 DU and 1 TU of the system in the cog in both unit systems, whole and with every other part in place for the largest and the smallest system, on ${name}`, async () => {
+      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: phone });
+      await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: phone, maxTouchPoints: 5 });
+      await chrome.send('Page.navigate', { url: `${origin}${PREFIX}catalog/` });
+      await chrome.evaluate(READY);
+      const seen = await run<{ text: string[]; system: number[]; moves: string[]; outside: string[]; rows: number[] }>(`
+        cog().click();
+        const panel = document.querySelector('#settings');
+        const line = panel.querySelector('tycho-units');
+        const spans = [...line.shadowRoot.querySelectorAll('span')];
+        const read = () => spans.map((s) => s.textContent.split(/[^!-~]+/).join(' ')).join(' ');
+        const boxes = () => [...panel.querySelectorAll('*'), ...spans].map((e) => {
+          const r = e.getBoundingClientRect();
+          return e.tagName + ' ' + [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' ');
+        });
+        const out = { text: [read()], system: [], moves: [], outside: [], rows: [] };
+        const s = catalogPage.catalog.system(catalogPage.slot.record.system);
+        out.system = [s.lunit, s.tunit / 86400];
+        for (const id of ['km', 'du']) {
+          const unit = panel.querySelector('#units input[value=' + id + ']');
+          unit.checked = true;
+          unit.dispatchEvent(new Event('change', { bubbles: true }));
+          await settle();
+          out.text.push(read());
+        }
+        const { systems } = catalogPage.catalog;
+        const ends = ['lunit', 'tunit'].flatMap((key) => {
+          const sorted = [...systems].sort((a, b) => a[key] - b[key]);
+          return [sorted[0], sorted.at(-1)];
+        });
+        ends.push({ lunit: 227939200, tunit: 9446000 });
+        for (const spacing of ['', '0.75px']) {
+          line.style.letterSpacing = spacing;
+          const before = boxes();
+          for (const { lunit, tunit } of ends) {
+            line.values = { length: lunit, time: tunit };
+            out.moves.push(...boxes().filter((b, k) => b !== before[k]));
+            const edge = panel.getBoundingClientRect().right;
+            for (const s of spans) if (s.getBoundingClientRect().right > edge) out.outside.push(spacing + ' ' + s.textContent);
+          }
+          out.rows.push(new Set(spans.map((s) => s.getBoundingClientRect().top)).size);
+        }
+        cog().click();
+        return out;`);
+      expect(await errors()).toEqual([]);
+      expect(seen.text).toHaveLength(3);
+      for (const text of seen.text) expect(text).toBe(`1 DU = ${seen.system[0]!.toFixed(1)} km, 1 TU = ${seen.system[1]!.toFixed(6)} days`);
+      expect(seen.moves).toEqual([]);
+      expect(seen.outside).toEqual([]);
+      if (!phone) expect(seen.rows).toEqual([1, 1]);
+    }, 60_000);
+
   describe('colors the current orbit by its local stability, and the members and the member strip by the stability index', () => {
     const ALONG = `
         const v = document.querySelector('tycho-viewer');

@@ -83,7 +83,7 @@ const BARS = {
 const SESSION = {
   ...BARS,
   File: [
-    'Save', 'Save As…', 'History', '-',
+    'Save', 'History', '-',
     'Logos…', '-',
     'Preamble…', 'Bibliography…', '-',
     'Files', '-',

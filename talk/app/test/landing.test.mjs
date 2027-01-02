@@ -14,6 +14,15 @@ const GITHUB = { githubClientId: 'id', githubClientSecret: 'secret', devAuth: fa
 const LANDING = /id="engraving"/;
 const APP = /<div id="root">/;
 const QUIET = `document.getAnimations().every(({ playState }) => playState !== 'running')`;
+const until = async (evaluate, expression) => {
+  for (const start = Date.now(); !(await evaluate(expression)); await new Promise((done) => setTimeout(done, 50)))
+    if (Date.now() - start > 30_000) throw new Error(`timed out waiting for ${expression}`);
+};
+const openedDeck = async (page) => {
+  const deck = await page.frame('/landing/template/');
+  await until(deck, '!!window.Reveal?.isReady?.()');
+  return deck;
+};
 const SLIDE = (n) => `document.querySelector('main').dataset.slide === '${n}'`;
 
 async function boot(t, extra = GITHUB) {
@@ -191,9 +200,8 @@ test(
     }
 
     await choose(5);
-    const deck = `document.querySelector('iframe').contentWindow`;
-    await page.waitFor(`!!${deck}?.Reveal?.isReady?.()`, 30_000);
-    assert.equal(await page.evaluate(`${deck}.document.documentElement.requestFullscreen().then(() => !${deck}.document.fullscreenElement)`), true);
+    const deck = await openedDeck(page);
+    assert.equal(await deck(`document.documentElement.requestFullscreen().then(() => !document.fullscreenElement)`), true);
     await page.evaluate(`document.querySelector('iframe').focus()`);
     assert.equal(await page.evaluate(`document.activeElement.tagName`), 'IFRAME');
     await choose(0);
@@ -310,24 +318,24 @@ test('every slide of the landing page works, its diagram stays as it was left, a
 
   await next(4);
   await next(5);
-  const deck = `document.querySelector('iframe').contentWindow`;
-  await page.waitFor(`!!${deck}?.Reveal?.isReady?.() && !document.querySelector('#forward').disabled`, 30_000);
+  const deck = await openedDeck(page);
+  await page.waitFor(`!document.querySelector('#forward').disabled`, 30_000);
   assert.equal(await page.evaluate(`document.querySelector('#back').disabled`), true);
   await page.evaluate(`document.querySelector('#forward').click()`);
   await page.waitFor(`!document.querySelector('#back').disabled`);
   await page.evaluate(`document.querySelector('.theme-switch').click()`);
-  await page.waitFor(`${deck}.document.documentElement.dataset.theme === '${mode}'`);
-  const count = await page.evaluate(`${deck}.Reveal.getTotalSlides()`);
-  await page.evaluate(`${deck}.document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 69, key: 'e', bubbles: true }))`);
+  await until(deck, `document.documentElement.dataset.theme === '${mode}'`);
+  const count = await deck('Reveal.getTotalSlides()');
+  await deck(`document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 69, key: 'e', bubbles: true }))`);
   await new Promise((done) => setTimeout(done, 300));
-  assert.equal(await page.evaluate(`${deck}.location.search.includes('edit')`), false);
+  assert.equal(await deck(`location.search.includes('edit')`), false);
   assert.ok(count > 5, `${count} slides`);
   for (let n = 0; n < count; n++) {
-    await page.evaluate(`${deck}.Reveal.slide(${n})`);
+    await deck(`Reveal.slide(${n})`);
     await page.evaluate(`new Promise((done) => setTimeout(done, 200))`);
   }
-  const lost = `[window, ${deck}].flatMap((w) => w.performance.getEntriesByType('resource')).filter((r) => r.responseStatus >= 400 || !r.name.startsWith(location.origin)).map((r) => r.name)`;
-  assert.deepEqual(await page.evaluate(lost), []);
+  const lost = `performance.getEntriesByType('resource').filter((r) => r.responseStatus >= 400 || !r.name.startsWith(location.origin)).map((r) => r.name)`;
+  for (const evaluate of [page.evaluate, deck]) assert.deepEqual(await evaluate(lost), []);
   assert.deepEqual(page.errors, []);
 });
 
@@ -588,7 +596,7 @@ test(
     const page = await open(t);
     await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     const fetched = `performance.getEntriesByType('resource').flatMap((r) => /earth-(day|relief)/.exec(r.name)?.[0] ?? []).sort().join()`;
-    const loaded = `[${fetched}, document.querySelector('iframe').hasAttribute('src'), 'MathJax' in window]`;
+    const loaded = `[${fetched}, document.querySelector('iframe').hasAttribute('src')]`;
     const choose = (n) => page.evaluate(`document.querySelectorAll('nav > button')[${n}].click()`);
     const settle = () => page.evaluate(`new Promise((done) => setTimeout(done, 1500))`);
     const leave = `const leave = () => (document.querySelector('.theme-switch') ? document.querySelectorAll('nav > button')[1].click() : requestAnimationFrame(leave)); leave()`;
@@ -599,11 +607,11 @@ test(
     for (const n of [1, 3]) {
       await choose(n);
       await settle();
-      assert.deepEqual(await page.evaluate(loaded), ['', false, false], `slide ${n + 1}`);
+      assert.deepEqual(await page.evaluate(loaded), ['', false], `slide ${n + 1}`);
     }
     await page.goto('about:blank');
     await page.goto(`${running.url}/`);
-    await page.waitFor(`JSON.stringify(${loaded}) === '["earth-day,earth-relief",true,true]'`, 30_000);
+    await page.waitFor(`JSON.stringify(${loaded}) === '["earth-day,earth-relief",true]'`, 30_000);
     await settle();
     const { left, top } = await page.evaluate(`document.querySelector('#engraving').getBoundingClientRect().toJSON()`);
     const clip = { x: left + 1030, y: top + 340, width: 60, height: 40, scale: 1 };
@@ -676,7 +684,7 @@ test('the maps of the Earth are asked for again on the first slide after one of 
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source });
   await page.goto(`${running.url}/`);
   const loaded = `performance.getEntriesByType('resource').some((r) => r.name.includes('earth-relief'))`;
-  await page.waitFor(`refused === 3 && 'MathJax' in window`, 30_000);
+  await page.waitFor(`refused === 3 && document.querySelector('iframe').hasAttribute('src')`, 30_000);
   await page.evaluate('offline = false');
   await page.evaluate(`new Promise((done) => setTimeout(done, 1500))`);
   assert.equal(await page.evaluate(loaded), false);
@@ -771,8 +779,7 @@ test('the areas fan out each time the first slide becomes the diagram, and the t
   const page = await open(t);
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
   await page.goto(`${running.url}/`);
-  const deck = `document.querySelector('iframe').contentWindow`;
-  await page.waitFor(`!!${deck}?.Reveal?.isReady?.()`, 30_000);
+  const deck = await openedDeck(page);
   const fan = () =>
     page.evaluate(`new Promise((done) => {
       const buttons = document.querySelectorAll('nav > button'), areas = document.querySelector('#areas'), pen = areas.querySelector('canvas').getContext('2d');
@@ -791,24 +798,24 @@ test('the areas fan out each time the first slide becomes the diagram, and the t
   }
   await page.evaluate(`document.querySelectorAll('nav > button')[3].click()`);
   await page.evaluate(`new Promise((done) => setTimeout(done, 500))`);
-  await page.evaluate(`{
+  await deck(`{
     window.drawn = 0;
     window.starts = 0;
-    const view = ${deck}, count = () => { drawn++; view.requestAnimationFrame(count); }, [backdrop] = view.Beeson.backdrops, { start } = backdrop;
+    const count = () => { drawn++; requestAnimationFrame(count); }, [backdrop] = Beeson.backdrops, { start } = backdrop;
     backdrop.start = () => { starts++; start.call(backdrop); };
-    view.requestAnimationFrame(count);
+    requestAnimationFrame(count);
   }`);
   const choose = (n) => page.evaluate(`document.querySelectorAll('nav > button')[${n}].click(), new Promise((done) => setTimeout(done, 1000))`);
   const hidden = async () => {
-    await page.evaluate('window.drawn = 0');
-    assert.deepEqual(await page.evaluate(`new Promise((done) => setTimeout(() => done([${deck}.innerWidth > 600, drawn > 1]), 600))`), [true, false]);
+    await deck('window.drawn = 0');
+    assert.deepEqual(await deck(`new Promise((done) => setTimeout(() => done([innerWidth > 600, drawn > 1]), 600))`), [true, false]);
   };
   await hidden();
-  assert.equal(await page.evaluate('starts'), 0);
+  assert.equal(await deck('starts'), 0);
   for (let i = 0; i < 2; i++) {
     await choose(5);
-    await page.waitFor('drawn > 10');
-    assert.equal(await page.evaluate('starts'), 1);
+    await until(deck, 'drawn > 10');
+    assert.equal(await deck('starts'), 1);
     await choose(3);
     await hidden();
   }

@@ -317,8 +317,9 @@ function deckEntries(app: App): Entry[] {
 export function library(app: App): Entry[] {
   const mark = (e: Entry) => ({ ...e, missing: (fileOf(e) ? found.get(urlOf(fileOf(e))) : true) === false });
   const deck = deckEntries(app).map(mark);
-  const offered = new Set(deck.filter((e) => !e.missing).map((e) => e.name));
-  return [...builtIn(app).map(mark).filter((e) => !e.missing || !offered.has(e.name)), ...deck];
+  const listed = new Set(deck.map((e) => e.name));
+  const used = new Set([...app.slides().querySelectorAll('.backdrop')].filter((el) => open(app, el)).map(entryName));
+  return [...builtIn(app).map(mark).filter((e) => !e.missing || (used.has(e.name) && !listed.has(e.name))), ...deck];
 }
 
 async function windowFor(entry: Entry, el: HTMLElement): Promise<View | null> {

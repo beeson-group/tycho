@@ -121,7 +121,7 @@ for (const [where, size] of SIZES) {
     const tops = await page.evaluate(`[...document.querySelectorAll('${PANEL} [data-pane="surface"] .ed-num')].map((el) => el.getBoundingClientRect().top)`);
     assert.equal(new Set(tops).size, 5);
     const before = await spots(page);
-    for (const [name, text, value] of [['azimuth', '-170', '-170'], ['elevation', '8', '8'], ['zoom', '1.25', '1.25'], ['turn', '3600', '3600'], ['zscale', '0.05', '0.05']]) {
+    for (const [name, text, value] of [['Azimuth', '-170', '-170'], ['Elevation', '8', '8'], ['Zoom', '1.25', '1.25'], ['Turn', '3600', '3600'], ['Z Scale', '0.05', '0.05']]) {
       await retype(page, `${PANEL} input[name="${name}"]`, text);
       await press(page, 'Enter');
       await frames(page);

@@ -4,8 +4,7 @@ import { CONTAINER, onCanvas } from '../canvas/hit.ts';
 import { overlay, view as frameView } from '../canvas/frames.ts';
 import { openContextMenu } from '../ui/menu.ts';
 import { injectStyle } from '../ui/dom.ts';
-import { numberInput, parseNumber } from '../ui/number.ts';
-import { numberLine, rows, type Control, type Run } from './controls.ts';
+import { numberField, rows, type Control, type Run } from './controls.ts';
 
 type Written = { azimuth: number; elevation: number; zoom: number; turn: number; zscale: number };
 type Live = { el: HTMLElement; turn(dx: number, dy: number): void; view(): { azimuth: number; elevation: number; zoom: number; written: Written }; configure(): void };
@@ -132,68 +131,36 @@ export function commands(): Command[] {
   ];
 }
 
-let fieldCount = 0;
-
-function decimalField(app: App, run: Run, el: HTMLElement | null, field: Field): Control {
-  const f = FIELDS[field];
-  const input = numberInput(field, f.min, (by) => commit((Number.isFinite(typed()) ? typed() : (shown ?? 0)) + by * f.step));
-  input.id = `beeson-edit-surface-${field}-${++fieldCount}`;
-  const wrap = numberLine(f.label, input, f.unit);
-  const written = () => {
-    const w = liveOf(el)?.view().written;
-    return w ? w[field] : null;
-  };
-  const drag = () => (el && (field === 'azimuth' || field === 'elevation') ? (turned.get(el)?.[field] ?? null) : null);
-  const value = () => drag() ?? written();
-  let shown: number | null = null;
-  const show = (v: number | null) => {
-    shown = v;
-    input.value = v === null ? '' : text(round(v, f.digits));
-  };
-  const commit = (v: number) => {
-    const c = clean(field, v);
-    show(c);
-    void run(`surface.${field}`, { value: c, el });
-  };
-  const typed = () => parseNumber(input.value, f.unit);
-  const flush = () => {
-    if (input.disabled) return;
-    const v = typed();
-    if (Number.isFinite(v) && clean(field, v) !== (drag() === null ? shown : written())) commit(v);
-    else show(shown);
-  };
-  input.addEventListener('blur', flush);
-  input.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter') {
-      ev.preventDefault();
-      flush();
-      input.select();
-    } else if (ev.key === 'Escape') {
-      ev.preventDefault();
-      ev.stopPropagation();
-      show(shown);
-      input.blur();
-    }
+function surfaceField(app: App, run: Run, el: HTMLElement | null, name: Field): Control {
+  const f = FIELDS[name];
+  const written = () => liveOf(el)?.view().written[name] ?? null;
+  const drag = () => (el && (name === 'azimuth' || name === 'elevation') ? (turned.get(el)?.[name] ?? null) : null);
+  const field = numberField(app, {
+    label: f.label,
+    unit: f.unit,
+    step: f.step,
+    digits: f.digits,
+    ...(name === 'azimuth' ? {} : { min: f.min, max: f.max }),
+    value: () => drag() ?? written(),
+    enabled: () => !!el?.isConnected && !!liveOf(el),
+    same: true,
+    commit: (value) => (clean(name, value) === written() ? undefined : run(`surface.${name}`, { value, el })),
   });
   const sync = () => {
-    const on = !!el?.isConnected && !!liveOf(el);
-    input.disabled = !on;
-    wrap.classList.toggle('off', !on);
-    const unwritten = drag() !== null && clean(field, drag()!) !== written();
-    wrap.classList.toggle('turned', unwritten);
-    input.title = unwritten ? 'Turned by a drag. Choose Use Current View to write it.' : '';
-    if (document.activeElement === input) return;
-    show(value());
+    field.sync();
+    const unwritten = drag() !== null && clean(name, drag()!) !== written();
+    field.el.classList.toggle('turned', unwritten);
+    field.input.title = unwritten ? 'Turned by a drag. Choose Use Current View to write it.' : '';
   };
   sync();
-  followers.set(wrap, sync);
-  return { el: wrap, sync, flush };
+  followers.set(field.el, sync);
+  return { ...field, sync };
 }
 
 export function surfacePane(app: App, run: Run): Control[] {
   const el = surfaceOf(app);
   const fields = ['azimuth', 'elevation', 'zoom', 'turn', 'zscale'] as const;
-  return [rows(fields.filter((name) => name !== 'zscale' || !el?.hasAttribute('data-bundle')).map((name) => decimalField(app, run, el, name)))];
+  return [rows(fields.filter((name) => name !== 'zscale' || !el?.hasAttribute('data-bundle')).map((name) => surfaceField(app, run, el, name)))];
 }
 
 const EDGE = 8;

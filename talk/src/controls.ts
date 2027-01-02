@@ -9,17 +9,19 @@ export function initControls(): void {
   let y = NaN;
   let since = -Infinity;
   let moved = 0;
-  let timer = 0;
+  let waiting = false;
   const rest = () => {
     const left = moved + REST - performance.now();
-    timer = left > 0 ? window.setTimeout(rest, left) : 0;
-    if (!timer && !document.querySelector(ON)) classList.add('idle');
+    waiting = left > 0;
+    if (waiting) setTimeout(rest, left);
+    else if (!document.querySelector(ON)) classList.add('idle');
   };
   const wake = () => {
     moved = performance.now();
-    if (timer) return;
+    if (waiting) return;
     classList.remove('idle');
-    timer = window.setTimeout(rest, REST);
+    waiting = true;
+    setTimeout(rest, REST);
   };
   classList.add('idle');
   document.addEventListener('pointermove', (ev) => {
@@ -30,7 +32,7 @@ export function initControls(): void {
       y = ev.screenY;
       since = ev.timeStamp;
     }
-    if (far || (!timer && !classList.contains('idle'))) wake();
+    if (far || (!waiting && !classList.contains('idle'))) wake();
   }, { capture: true, passive: true });
   const stay = () => {
     if (!classList.contains('idle')) wake();

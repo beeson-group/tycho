@@ -33,7 +33,7 @@ import {
   type SketchSnap,
   type ViewDetail,
 } from './board.js';
-import { chosenColormap, colorCode, controlsTokens, hostTheme, isDark, sceneTheme, themed, type Theme } from './colors.js';
+import { chosenColormap, controlsTokens, cssColor, hostTheme, isDark, sceneTheme, themed, type Theme } from './colors.js';
 import {
   EXPORT_FPS,
   EXPORT_LOOPS,
@@ -3488,7 +3488,7 @@ export class TychoViewerElement extends Base {
       const f = field();
       if (control.color !== undefined) {
         const sw = el('span', 'swatch');
-        sw.style.background = box.style.accentColor = colorCode(control.color, 'var(--fg)');
+        sw.style.background = box.style.accentColor = cssColor(control.color);
         f.insertBefore(sw, f.firstChild);
       }
       f.prepend(box);
@@ -3557,7 +3557,7 @@ export class TychoViewerElement extends Base {
     const b = el('button');
     b.type = 'button';
     b.setAttribute('aria-pressed', 'false');
-    b.style.setProperty('--body', colorCode(body.color ?? 'text', 'var(--fg)'));
+    b.style.setProperty('--body', cssColor(body.color ?? 'text'));
     if (body.image === undefined) b.append(el('span', 'disc'));
     else {
       const img = el('img');

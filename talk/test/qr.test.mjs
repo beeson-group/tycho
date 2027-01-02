@@ -135,7 +135,7 @@ test('each code of the test deck is read back from the slide in both modes, dark
       read.push(codes[0].text);
       assert.ok(luminance(codes[0].tile) > 0.9, `${theme}, slide ${h + 1}: the tile is ${codes[0].tile}`);
       assert.ok(luminance(codes[0].ink) < 0.1, `${theme}, slide ${h + 1}: the ink is ${codes[0].ink}`);
-      assert.deepEqual(codes[0].eye, [138, 43, 226], `${theme}, slide ${h + 1}`);
+      assert.deepEqual(codes[0].eye, [116, 51, 221], `${theme}, slide ${h + 1}`);
     }
     const logos = await page.evaluate(`Promise.all([...document.querySelectorAll('.qr > svg')].map(async (svg) => {
       const logo = svg.parentElement.querySelector(':scope > .qr-logo');

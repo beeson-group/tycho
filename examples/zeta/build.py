@@ -17,8 +17,8 @@ GAP = 0.5
 FINE = 0.032
 COARSE = 0.1
 
-VIOLET = "#b06ef3"
-ORANGE = "#f0a050"
+VIOLET = "stable"
+ORANGE = "unstable"
 BLUE = "#5b9bd5"
 CYAN = "#38d0e8"
 

@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { clean, converge, HISTORY_KEY, open, sessionUrl, TALK, talk } from './helpers/client.mjs';
-import { frames, press } from './helpers/editor.mjs';
+import { frames, LIVE_THUMBS, press } from './helpers/editor.mjs';
 import { crafted, HELD, MIN, named, nameNow, openPane, openPoint, PANE, SHOWN, tapOn } from './helpers/history.mjs';
 import { styledIn } from './helpers/trace.mjs';
 
@@ -33,7 +33,7 @@ async function listed(t) {
   const server = await crafted(t, changedTalk(), HELD);
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
+  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann', script: LIVE_THUMBS });
   await converge(server, [ann]);
   await openPane(ann);
   await ann.waitFor(`${ROWS}.length === ${COUNT} && ${DRAWN_IN_VIEW}`, 60_000);
@@ -56,7 +56,7 @@ async function started(t, more, size = {}) {
   const server = await talk(t, { deck: TALK.replace('</div>\n</div>', `${more}\n\n</div>\n</div>`), env: HELD });
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
-  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann', ...size });
+  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann', script: LIVE_THUMBS, ...size });
   await converge(server, [ann]);
   await nameNow(ann, 'Start');
   const write = (from, to) => {

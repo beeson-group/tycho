@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -978,6 +978,51 @@ for (const [width, scheme] of [
       assert.deepEqual([pushed('a.txt'), pushed('b.txt')], ['of Ben', 'of Ann']);
     },
   );
+
+test('a slide and a file that two devices changed are both resolved before the merge, in any order', { timeout: 90_000 }, async (t) => {
+  const { inDeck, until, machine, running, folder: dir } = await historyOf(t, { prepare });
+  const peer = join(machine.root, 'peer');
+  const bare = join(machine.remotes, 'ann', 'low-energy.git');
+  machine.git(machine.root, 'clone', '-q', bare, peer);
+  for (const [at, who] of [
+    [peer, 'Ben'],
+    [dir, 'Ann'],
+  ]) {
+    writeFileSync(join(at, 'a.txt'), `of ${who}\n`);
+    const deck = readFileSync(join(at, 'index.html'), 'utf8');
+    writeFileSync(join(at, 'index.html'), deck.replace(/(<h[12][^>]*>)[^<]*/, `$1Title of ${who}`));
+  }
+  machine.git(peer, 'add', '-A');
+  machine.git(peer, '-c', 'user.name=Ben', '-c', 'user.email=ben@example.com', 'commit', '-qm', 'Of Ben');
+  machine.git(peer, 'push', '-q', 'origin', 'main');
+  const kinds = `[...document.querySelectorAll('.beeson-session-history .change .kind')].map((e) => e.textContent || 'picked').join()`;
+  await until(`document.querySelector('.reveal .slides').textContent.includes('Title of Ann')`, 'the deck of Ann');
+  await inDeck(BACK);
+  await until(`${kinds}.length === 3`, 'the changes');
+  await running.gitAutoBackup.tick(Date.now() + 60 * 60_000);
+  await inDeck(BACK);
+  const button = `document.querySelector('.beeson-session-history button.go')`;
+  const shows = (label, line) =>
+    until(`${button}.textContent === '${label}' && document.querySelector('.beeson-session-history .line').textContent === '${line}'`, `${label}, ${line}`);
+  const dialog = `document.querySelector('dialog.beeson-edit-dialog[open]')`;
+  const github = `[...document.querySelectorAll('.beeson-session-compare .side')].find((e) => e.textContent.includes('GitHub'))?.querySelector('button')`;
+  const answer = (label) => inDeck(`[...${dialog}.querySelectorAll('button')].find((b) => b.textContent === '${label}').click()`);
+  await shows('Resolve', '2 conflicts');
+  await inDeck(`${button}.click()`);
+  const sub = `document.querySelector('.beeson-session-compare .info .sub').textContent`;
+  await until(`${github}?.closest('.side').dataset.pick === 'free' && ${sub} === '1 of 1 slide'`, 'the two versions of the slide');
+  await inDeck(`${github}.click()`);
+  await shows('Resolve', '1 conflict');
+  assert.equal(await inDeck(`!!${dialog}`), false);
+  await inDeck(`${button}.click()`);
+  await until(`${dialog}?.querySelector('h3').textContent === 'a.txt was changed twice'`, 'the file');
+  await answer('Use GitHub');
+  await shows('Commit and Sync', '');
+  await until(`${button}.disabled && ${kinds} === ''`, 'the end');
+  assert.equal(machine.git(bare, 'show', 'main:a.txt'), 'of Ben');
+  assert.match(machine.git(bare, 'show', 'main:index.html'), /Title of Ben/);
+  assert.equal(machine.git(bare, 'log', '-1', '--format=%s %p', 'main').split(' ').length, 'Merge origin/main into main a b'.split(' ').length);
+});
 
 test('without a git the History panel of the desktop app has the versions only', { timeout: 60_000 }, async (t) => {
   const { page, inDeck, places } = await historyOf(t, { git: false });

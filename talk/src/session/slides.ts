@@ -241,15 +241,15 @@ function closePairs(a: string[], b: string[], mid: boolean): [number, number][] 
 }
 
 type Key = { bare: boolean; name: string; first: string; tag: string };
-function keyOf(x: string): Key {
+export function keyOf(x: string): Key {
   const c = childrenOf(x)[0];
   const first = c ? words(x.slice(c.start, c.end)) : '';
   return { bare: !words(x), name: c?.name ?? '', first, tag: c && !first ? x.slice(c.start, c.open) : '' };
 }
 
-const sameSlide = (x: Key, y: Key) => (x.bare || y.bare ? x.name === y.name : x.first ? x.first === y.first : !y.first && x.tag !== '' && x.tag === y.tag);
+export const sameSlide = (x: Key, y: Key) => (x.bare || y.bare ? x.name === y.name : x.first ? x.first === y.first : !y.first && x.tag !== '' && x.tag === y.tag);
 
-export function pairInPlace(to: Int32Array, m: number, textA: (i: number) => string, textB: (j: number) => string): void {
+export function pairInPlace<K extends object>(to: Int32Array, m: number, textA: (i: number) => string, textB: (j: number) => string, keyFor: (x: string) => K, same: (x: K, y: K) => boolean): void {
   const n = to.length;
   const used = new Uint8Array(m);
   let free = 0;
@@ -258,8 +258,8 @@ export function pairInPlace(to: Int32Array, m: number, textA: (i: number) => str
     else free++;
   }
   if (!free || n - free === m) return;
-  const keysB = new Map<number, Key>();
-  const keyB = (j: number) => keysB.get(j) ?? keysB.set(j, keyOf(textB(j))).get(j)!;
+  const keysB = new Map<number, K>();
+  const keyB = (j: number) => keysB.get(j) ?? keysB.set(j, keyFor(textB(j))).get(j)!;
   let prev = -1;
   let after = -1;
   for (let i = 0; i < n; i++) {
@@ -270,11 +270,11 @@ export function pairInPlace(to: Int32Array, m: number, textA: (i: number) => str
     }
     if (after <= i) for (after = i + 1; after < n && !(to[after] > prev); ) after++;
     const end = after < n ? to[after] : m;
-    let key: Key | null = null;
+    let key: K | null = null;
     for (let j = prev + 1; j < end; j++) {
       if (used[j]) continue;
-      key ??= keyOf(textA(i));
-      if (!sameSlide(key, keyB(j))) continue;
+      key ??= keyFor(textA(i));
+      if (!same(key, keyB(j))) continue;
       to[i] = j;
       used[j] = 1;
       prev = j;
@@ -304,7 +304,7 @@ export function matchSlides(a: string[], b: string[]): { to: Int32Array; matched
     past.add((to[i] = list.splice(k, 1)[0]));
   });
   const moved = Int32Array.from(to);
-  pairInPlace(to, b.length, (i) => a[i], (j) => b[j]);
+  pairInPlace(to, b.length, (i) => a[i], (j) => b[j], keyOf, sameSlide);
   to.forEach((j, i) => {
     if (j >= 0 && moved[i] < 0) matched.push({ i, j, same: false });
   });

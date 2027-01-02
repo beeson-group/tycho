@@ -177,13 +177,13 @@ async function press(page, expression, { tap = false } = {}) {
   await touch(page, 'touchEnd', []);
 }
 
-const TITLE = (bar) => `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${JSON.stringify(bar)})`;
+const MENU = `document.querySelector('.beeson-edit-menubar button')`;
 const ITEM = (label) => `[...document.querySelectorAll('.beeson-edit-menu .item')].filter((i) => i.getClientRects().length && i.querySelector('.label')?.textContent === ${JSON.stringify(label)}).at(-1)`;
 const BUTTON = (label) => `[...document.querySelectorAll('dialog.beeson-edit-dialog[open] .row button')].find((b) => b.textContent === ${JSON.stringify(label)})`;
 
-async function choose(page, [bar, ...items], { tap = false } = {}) {
+async function choose(page, items, { tap = false } = {}) {
   await front(page);
-  await press(page, TITLE(bar), { tap });
+  await press(page, MENU, { tap });
   for (const [i, label] of items.entries()) {
     const at = await centerOf(page, ITEM(label));
     if (i < items.length - 1 && !tap) {

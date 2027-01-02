@@ -3,7 +3,7 @@ import { lstat, open, readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
-import { extname, join, resolve } from 'node:path';
+import { basename, extname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream';
 import { promisify } from 'node:util';
 import { brotliCompress, brotliCompressSync, constants as zlibConstants, createBrotliCompress, gzip, gzipSync } from 'node:zlib';
@@ -14,6 +14,7 @@ import { personIdOf } from '../../src/edit/people.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
 import { cleanStem, LOGO_CSP, readProjectMeta, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
 import { ENGINE_FOLDER } from '../../src/layout.mjs';
+import { LONGEST, SHORTEST } from '../../src/paper.ts';
 import { diff } from '../../src/session/patch.ts';
 import { canEdit, type AgentVendor, type VersionOrigin } from '../../src/session/protocol.ts';
 import {
@@ -63,6 +64,7 @@ import { addressOf, Busy, closed, Gate, Pace, SharedTurns, Turns } from './limit
 import { isLogoName, LOGO_MAX, LogoFiles, logosOf, mayUseDefaults } from './logos.ts';
 import { pictured } from './picture.ts';
 import { ProjectPool } from './pool.ts';
+import { isPosterTemplate, posterPaper, type PosterTemplate } from './posters.ts';
 import { Storage, StorageFull, sizeOnDisk } from './storage.ts';
 import { createStore, isOfLab, type AppStore, type Dashboard, type ProjectAccess, type ProjectRecord } from './store.ts';
 import { listThemeVersions, previewThemeMigration, resolveTheme, themeFiles, themeFingerprint, themeVersionOf, upgradeProjectTheme } from './themes.ts';
@@ -705,13 +707,16 @@ export async function startAppServer(
   const purger = setInterval(purgeOnTime, PURGE_MS);
   purger.unref();
 
-  let template: string | null = null;
-  function templateDir(): string {
-    if (template) return template;
-    const dir = join(config.dataDir, 'template');
+  const templates = new Map<PosterTemplate | 'demo', string>();
+  function templateDir(name: PosterTemplate | 'demo'): string {
+    const known = templates.get(name);
+    if (known) return known;
+    const dir = join(config.dataDir, name === 'demo' ? 'template' : `poster-${name}`);
     rmSync(dir, { recursive: true, force: true });
-    initProjectFolder(dir, { title: '', kind: 'talk', themeVersion: config.currentThemeVersion, template: 'demo', repoRoot: config.repoRoot });
-    return (template = dir);
+    const start = name === 'demo' ? { kind: 'talk' as const, template: name } : { kind: 'poster' as const, poster: { template: name, paper: posterPaper(undefined)! } };
+    initProjectFolder(dir, { title: '', themeVersion: config.currentThemeVersion, repoRoot: config.repoRoot, ...start });
+    templates.set(name, dir);
+    return dir;
   }
 
   const mayReadClipboard = async ({ id, ownerId }: Pick<ProjectRecord, 'id' | 'ownerId'>, role: string): Promise<boolean> => {
@@ -722,12 +727,14 @@ export async function startAppServer(
   async function cardOf({ people, ...project }: Dashboard['projects'][number], reader: string) {
     const pictures = new Map(people.map((p) => [personIdOf(p.id), p.avatarUrl]));
     const owner = people.find((p) => p.id === project.ownerId);
-    const cover = thumbs.cover(await talkFor(reader, project));
+    const talk = await talkFor(reader, project);
+    const cover = thumbs.cover(talk);
     return {
       ...forRole(project),
       readsClipboard: await mayReadClipboard(project, project.role),
       thumbRev: cover?.at ?? null,
       thumbOld: cover?.old,
+      paper: thumbs.onPaper(talk),
       owner: { name: owner?.name ?? '', avatarUrl: owner?.avatarUrl },
       shared: people.length > 1,
       present: pool.peopleIn(project.id).map(({ person, name, color }) => ({ name, color, avatarUrl: pictures.get(person) })),
@@ -900,8 +907,15 @@ export async function startAppServer(
       return;
     }
 
-    if (path === '/api/template/thumb' && method === 'GET') {
-      const talk = { id: 'template', root: templateDir(), themeVersion: config.currentThemeVersion, theme: await themeOf(config.currentThemeVersion), poster: false };
+    const templateThumb = /^\/api\/template\/(?:(\w+)\/)?thumb$/.exec(path);
+    if (templateThumb && method === 'GET') {
+      const name = templateThumb[1] ?? 'demo';
+      if (name !== 'demo' && !isPosterTemplate(name)) {
+        writeJson(res, 404, { error: 'not found' });
+        return;
+      }
+      const root = templateDir(name);
+      const talk = { id: basename(root), root, themeVersion: config.currentThemeVersion, theme: await themeOf(config.currentThemeVersion), poster: name !== 'demo' };
       writeThumb(req, res, url, thumbs.coverPicture(talk, modeOf(url), ''));
       return;
     }
@@ -940,6 +954,12 @@ export async function startAppServer(
         const title = String(body.title ?? '').trim() || 'Your Title';
         const kind: ProjectKind = body.kind === 'poster' ? 'poster' : 'talk';
         const template = body.template === 'demo' ? 'demo' : 'blank';
+        const paper = posterPaper(body.paper);
+        if (kind === 'poster' && !paper) {
+          writeJson(res, 400, { error: `each side of a poster is ${SHORTEST} to ${LONGEST} in` });
+          return;
+        }
+        const poster = kind === 'poster' && paper ? { template: isPosterTemplate(body.template) ? body.template : 'better' as const, paper } : undefined;
         const slug = `${cleanStem(title, 'talk')}-${randomBytes(3).toString('hex')}`;
         const project = await store.createProject(auth.tokenHash, {
           slug,
@@ -952,7 +972,7 @@ export async function startAppServer(
           const logos = await withFileLock(`logos of ${auth.user.id}`, async () => logoFiles.forNewTalk((await store.whoami(auth.tokenHash)) ?? auth.user));
           await storage.take(project.id, NEW_TALK_BYTES);
           dir = pool.projectDir(project.id);
-          initProjectFolder(dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, template, repoRoot: config.repoRoot, logos });
+          initProjectFolder(dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, template, poster, repoRoot: config.repoRoot, logos });
         } catch (e) {
           log(`could not create the folder of ${project.id}: ${(e as Error).message}`);
           await rollbackCreation(project.id, dir && (e as NodeJS.ErrnoException).code !== 'EEXIST' ? dir : null);

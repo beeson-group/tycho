@@ -4,9 +4,10 @@ import { applyTextEdits, classesOf, tokenize } from '../../src/editor/tokens.ts'
 import { OUTLINE, runningHeads } from '../../src/heads.ts';
 import { THEOREM } from '../../src/kinds.ts';
 import { MEDIA, referenceKind } from '../../src/layout.mjs';
+import { paperIn } from '../../src/paper.ts';
 import { attrOf, coverIn, coverMarks, deckSlides, hashOf, inputsOf, PICTURE } from './verify.ts';
 
-export type Deck = { cover: number; shared: string; media: string[]; slides: { own: string; place: string; media: string[] }[] };
+export type Deck = { cover: number; paper: boolean; shared: string; media: string[]; slides: { own: string; place: string; media: string[] }[] };
 export type CodeMedia = Map<string, { stamp: string; media: string[] }>;
 
 const APPLIED = new Set(['style', 'link', 'base', 'meta']);
@@ -91,6 +92,7 @@ export function pictured(html: string): Deck {
   const reaching = found.flatMap(({ reaches }, i) => (reaches ? [i] : []));
   return {
     cover: coverIn(tags),
+    paper: !!paperIn(html),
     shared: hashOf(JSON.stringify([frame.replace(/\s+/g, ' '), ...reaching.map((i) => own[i])])),
     media: [frame, ...reaching.map((i) => leaves[i])].flatMap(mediaIn),
     slides: found.map((slide, i) => ({

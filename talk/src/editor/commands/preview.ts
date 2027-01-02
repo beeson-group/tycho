@@ -160,13 +160,11 @@ const start = (app: App, parts: Part[]) => void play(app, parts).catch((e) => ap
 
 export function install(app: App): void {
   const c = app.commands;
-  const preview = (order: number) => ({ group: 'present', order, icon: 'play', label: 'Preview', split: 'Preview' });
   const menu = (order: number) => ({ bar: 'Play', group: 'preview', order });
   c.define({
     id: 'preview.slide',
-    label: 'Play Slide',
+    label: () => (playing() ? 'Stop' : 'Play Slide'),
     menu: menu(25),
-    toolbar: preview(39),
     enabled: (a) => playing() || !!traceable(a) || playable(a),
     run: (a) => (playing() ? halt(a) : start(a, ['backdrop', 'steps'])),
   });
@@ -174,7 +172,6 @@ export function install(app: App): void {
     id: 'preview.backdrop',
     label: 'Trace Backdrop',
     menu: menu(26),
-    toolbar: preview(39.01),
     enabled: (a) => !!traceable(a),
     run: (a) => start(a, ['backdrop']),
   });
@@ -182,7 +179,6 @@ export function install(app: App): void {
     id: 'preview.steps',
     label: 'Play Steps',
     menu: menu(27),
-    toolbar: preview(39.02),
     enabled: (a) => (a.steps as Steps).previewing || playable(a),
     run: (a, arg) => {
       const steps = a.steps as Steps;
@@ -193,7 +189,7 @@ export function install(app: App): void {
   c.define({
     id: 'preview.selectBackdrop',
     label: 'Select Backdrop',
-    toolbar: preview(39.03),
+    menu: { bar: 'Edit', group: 'select', order: 34 },
     enabled: (a) => !!backdropOf(a),
     run: (a) => {
       const el = backdropOf(a);
@@ -202,20 +198,13 @@ export function install(app: App): void {
       showFormat(a, 'backdrop');
     },
   });
-  c.define({
-    id: 'preview.addBackdrop',
-    label: 'Backdrop…',
-    toolbar: preview(39.04),
-    enabled: (a) => ready(a) && !backdropOf(a) && c.enabled('insert.backdrop'),
-    run: (a) => a.commands.run('insert.backdrop'),
-  });
 
   c.veto((_, cmd, ev) => previewPlays() && ev?.key === 'Escape' && Object.values(cmd.keys ?? {}).some((k) => k.includes('Escape')));
   window.addEventListener('pointerdown', (ev) => {
     const t = ev.target;
-    if (playing() && !(t instanceof Element && t.closest('.beeson-edit-top, .beeson-edit-menu'))) halt(app);
+    if (playing() && !(t instanceof Element && t.closest('.beeson-edit-menubar, .beeson-edit-menu'))) halt(app);
   }, true);
-  const starts = '.beeson-edit-top [data-command="preview.slide"], .beeson-edit-side button.play, [data-command="slide.previewTransition"]';
+  const starts = '.beeson-edit-side button.play, [data-command="slide.previewTransition"]';
   window.addEventListener('mousedown', (ev) => {
     const t = ev.target;
     if (t instanceof Element && t.closest(starts) && (document.activeElement as HTMLElement | null)?.isContentEditable) ev.preventDefault();

@@ -27,7 +27,7 @@ const badgeOf = (expression, slide = false) => `(() => {
     const q = b.getBoundingClientRect();
     return ${slide} ? Math.abs(q.right - (r.right - 6)) < 2 && Math.abs(q.top - (r.top + 6)) < 2 : [4, 18].some((x) => Math.abs(q.left - (r.right + x)) < 2) && Math.abs(q.bottom - (r.top - 4)) < 2;
   });
-  return b ? b.textContent + (b.classList.contains('unread') ? '*' : '') : null;
+  return b ? b.textContent + (b.querySelector('.unread') ? '*' : '') : null;
 })()`;
 const on = (heading, selector = null) => `[...document.querySelectorAll('.reveal .slides > section')].find((s) => s.querySelector('h2')?.textContent.startsWith(${JSON.stringify(heading)}))${selector ? `?.querySelector(${JSON.stringify(selector)})` : ''}`;
 

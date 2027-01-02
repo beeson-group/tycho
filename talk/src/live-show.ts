@@ -202,6 +202,8 @@ function initLiveShow(): void {
       else if (mediaPathOf(document.body.getAttribute(name) ?? '') !== mediaPathOf(file)) document.body.setAttribute(name, file);
     }
     bustMedia(document.body, renewed, (el) => el === document.body);
+    const { paper } = parsed.body.dataset;
+    if (paper && document.body.dataset.paper && paper !== document.body.dataset.paper) document.body.dataset.paper = paper;
     if (parsed.title && parsed.title !== document.title) document.title = parsed.title;
     const incoming = slidesIn(parsed);
     const known = latest ?? (base === undefined ? null : slidesOf(base));

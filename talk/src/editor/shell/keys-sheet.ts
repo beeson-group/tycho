@@ -239,8 +239,6 @@ export function install(app: App): void {
     let n = Math.min(3, fit(980));
     draw(columns(groups, units, n));
     back = document.activeElement;
-    const bar = document.querySelector('.beeson-edit-menubar')?.getBoundingClientRect().bottom ?? 0;
-    sheet.style.maxHeight = `calc(100vh - ${2 * Math.max(16, Math.ceil(bar) + 8)}px)`;
     sheet.showModal();
     const over = () => body.scrollHeight > body.clientHeight;
     if (over() && fit(1280) >= 4) {

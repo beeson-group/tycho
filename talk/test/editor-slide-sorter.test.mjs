@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen,  } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, openBarMenu, press, render, saveAndReopen } from './helpers/editor.mjs';
 
 describe('the close and keys of Slide Sorter', () => {
   const DECK = 'test-deck.html';
@@ -43,25 +43,22 @@ describe('the close and keys of Slide Sorter', () => {
 
   const itemAt = (page, label) =>
     page.evaluate(`(() => {
-    const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
+    const item = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
     if (!item) return null;
     const r = item.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   })()`);
 
   async function choose(page, bar, label) {
-    const i = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].findIndex((b) => b.textContent === ${js(bar)})`);
-    assert.ok(i >= 0, `the menu bar does not have ${bar}`);
-    await click(page, `.beeson-edit-menubar [role=menuitem]:nth-child(${i + 1})`);
+    await openBarMenu(page, bar);
     const at = await itemAt(page, label);
     assert.ok(at, `the ${bar} menu does not have ${label}`);
     await clickText(page, at);
   }
 
   async function readMenu(page, bar) {
-    const i = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].findIndex((b) => b.textContent === ${js(bar)})`);
-    await click(page, `.beeson-edit-menubar [role=menuitem]:nth-child(${i + 1})`);
-    const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => ({ label: i.querySelector('.label')?.textContent, keys: i.querySelector('.keys')?.textContent ?? '', enabled: i.getAttribute('aria-disabled') !== 'true' }))`);
+    await openBarMenu(page, bar);
+    const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].map((i) => ({ label: i.querySelector('.label')?.textContent, keys: i.querySelector('.keys')?.textContent ?? '', enabled: i.getAttribute('aria-disabled') !== 'true' }))`);
     await page.evaluate('window.BeesonEditorShell.closeMenus(); true');
     return items;
   }

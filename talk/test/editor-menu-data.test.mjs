@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { click, editorPage, frames, press } from './helpers/editor.mjs';
+import { click, editorPage, frames, press, openBarMenu } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-184-frames.html';
 const PARAGRAPH = '.reveal section.present p.plain';
@@ -53,33 +53,32 @@ describe('the menu bar as data', () => {
     const page = await open(t);
     await click(page, PARAGRAPH);
     await frames(page);
-    for (const [i, menu] of (await page.evaluate('BeesonEditor.menuBar.read()')).entries()) {
-      await click(page, `.beeson-edit-menubar [role=menuitem]:nth-child(${i + 1})`);
-      const shown = await page.evaluate(`${ROWS}(document.querySelector('.beeson-edit-menu'))`.replace('[...menu.children]', `[...menu.querySelectorAll(':scope > .item, :scope > .item ~ .rule')]`));
+    for (const menu of await page.evaluate('BeesonEditor.menuBar.read()')) {
+      await openBarMenu(page, menu.label);
+      const shown = await page.evaluate(`${ROWS}(document.querySelector('.beeson-edit-menu:not(.main)'))`.replace('[...menu.children]', `[...menu.querySelectorAll(':scope > .item, :scope > .item ~ .rule')]`));
       assert.deepEqual(shown, rowsOf(menu.submenu), menu.label);
       if (menu.label === 'Insert') {
         const at = menu.submenu.findIndex((e) => e.label === 'Theorem');
         for (let n = 0; n <= at; n++) await press(page, 'ArrowDown');
         await press(page, 'ArrowRight');
         assert.deepEqual(await page.evaluate(`${ROWS}([...document.querySelectorAll('.beeson-edit-menu')].at(-1))`), rowsOf(menu.submenu[at].submenu));
-        await press(page, 'Escape');
       }
-      await press(page, 'Escape');
+      await page.evaluate('window.BeesonEditorShell.closeMenus()');
     }
     assert.deepEqual(page.errors, []);
   });
 
   test('a page whose host has the menu bar does not show its own, and the other parts of the title row stay in place', async (t) => {
-    const places = (page) => page.evaluate(`['.beeson-edit-titlebar', '.beeson-edit-titlebar .right', '.beeson-edit-titlebar .autosave', '.beeson-edit-top', '.beeson-edit-nav', '.reveal', '.beeson-edit-inspector'].map((s) => {
+    const places = (page) => page.evaluate(`['.beeson-edit-titlebar', '.beeson-edit-titlebar .right', '.beeson-edit-top', '.beeson-edit-nav', '.reveal', '.beeson-edit-inspector'].map((s) => {
       const r = document.querySelector(s).getBoundingClientRect();
       return [s, r.left, r.top, r.width, r.height];
     })`);
     const [own, other] = [await open(t), await hosted(t)];
-    assert.equal(await own.evaluate(`document.querySelectorAll('.beeson-edit-menubar [role=menuitem]').length`), MENUS.length);
+    assert.equal(await own.evaluate(`document.querySelectorAll('.beeson-edit-menubar button').length`), 1);
     assert.equal(await other.evaluate(`document.querySelectorAll('.beeson-edit-menubar').length`), 0);
     assert.deepEqual(await places(other), await places(own));
     await press(other, 'F6');
-    assert.equal(await other.evaluate(`!!document.activeElement.closest('.beeson-edit-nav, .beeson-edit-side, .beeson-edit-inspector')`), true);
+    assert.equal(await other.evaluate(`!!document.activeElement.closest('.beeson-edit-nav, .beeson-edit-inspector')`), true);
     assert.deepEqual(other.errors, []);
   });
 
@@ -108,7 +107,7 @@ describe('the menu bar as data', () => {
     await agreed(page, 'a click in the Navigator');
     await click(page, '.beeson-edit-inspector [role=tab]:nth-child(2)');
     await agreed(page, 'a tab of the Format column');
-    await click(page, '.beeson-edit-titlebar .autosave');
+    await run('file.autosave');
     await agreed(page, 'Autosave');
     assert.deepEqual(page.errors, []);
   });

@@ -133,7 +133,7 @@ export class Orbit {
     this.host = host;
     this.wake = wake;
     this.globes = { moon: new Globe('moon', -ANGLE), earth: new Globe('earth', -ANGLE) };
-    Promise.all([this.globes.moon.loaded, this.globes.earth.loaded]).then(() => this.rehearse());
+    void this.rehearse();
     host.prepend(this.diagram, this.craft);
     this.read();
   }
@@ -229,7 +229,13 @@ export class Orbit {
     this.wake();
   }
 
-  private rehearse() {
+  private async rehearse() {
+    for (const globe of Object.values(this.globes)) {
+      await globe.loaded;
+      await new Promise((done) => setTimeout(done));
+      if (this.bare) globe.draw(this.size, this.turn - ANGLE, this.lean);
+    }
+    await new Promise((done) => setTimeout(done));
     if (this.bare && this.diagram.width) {
       const { tipped, swapped, fan, girth } = this;
       Object.assign(this, { bare: false, tipped: 1, swapped: 0.5, fan: 1, girth: RADIUS });

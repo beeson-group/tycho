@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { deckSettled, deckUrl, launch } from '../../scripts/chrome.mjs';
 import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepHalfway, stepProblems, stepResumed, stepSettled, stepsMeasured, stepsSheet, stepWatch } from '../../scripts/slide-problems.mjs';
 import { applyTextEdits, classesOf, tokenize, type Attr, type Range, type TextEdit, type Token } from '../../src/editor/tokens.ts';
+import { paperIn, slideSizeOf } from '../../src/paper.ts';
 import { VOID } from '../../src/session/slides.ts';
 import type { ServerConfig } from './config.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
@@ -205,6 +206,12 @@ export const PICTURE = {
   css: '.theme-switch, .slide-number, .progress, .scrub { visibility: hidden !important; } *, ::before, ::after { transition: none !important; }',
   talk: { width: 640, height: 360 },
   poster: { width: 432, height: 600 },
+};
+const pictureSize = (html: string, poster: boolean): { width: number; height: number } => {
+  const paper = paperIn(html);
+  if (!paper) return poster ? PICTURE.poster : PICTURE.talk;
+  const { width, height } = slideSizeOf(paper);
+  return { width: Math.round(width / 3), height: Math.round(height / 3) };
 };
 const CACHE_BYTES = 32 * 1024 * 1024;
 const STEP_GUARD = 500;
@@ -410,7 +417,7 @@ export class WarmVerifier {
         stopped.catch(() => {});
         stop.throwIfAborted();
         staged = stage(root, withLeaves(html), projectTex(root, html), this.pool.theme.overlays);
-        opening = this.getBrowser(this.previewing).then((browser) => browser.newPage(poster ? PICTURE.poster : PICTURE.talk));
+        opening = this.getBrowser(this.previewing).then((browser) => browser.newPage(pictureSize(html, poster)));
         const draw = async ({ url, open }: Staged) => {
           page = await opening!;
           await open(page);

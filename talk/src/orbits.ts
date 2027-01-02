@@ -1,5 +1,6 @@
 import { builtIn } from './backdrops.ts';
 import { typesetLabels } from './drawn-text.ts';
+import { pixelRatio } from './pixel-ratio.ts';
 import { colormapColor, fileOf, fitView, load, mix, shadeOf, trajectoriesFor } from './trajectories.ts';
 import type { Colormap, Dot, Placed, TrajectoryData } from './trajectories.ts';
 
@@ -1013,8 +1014,9 @@ export class Orbits {
   }
 
   fit(): void {
-    const at = this.placed, dpr = devicePixelRatio || 1;
+    const at = this.placed;
     const r = at ? { width: at.width * at.scale, height: at.height * at.scale } : this.el.getBoundingClientRect();
+    const dpr = pixelRatio(r);
     const w = at?.width ?? this.el.offsetWidth, h = at?.height ?? this.el.offsetHeight;
     if (r.width === 0 || r.height === 0 || w === 0 || h === 0) return;
     this.unghost();

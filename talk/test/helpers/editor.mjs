@@ -96,7 +96,7 @@ async function platformOf(page) {
 export async function editorPage(browser, { deck = 'test-deck.html', query = 'edit&still', text, page: options, clear = false, client } = {}) {
   const page = await browser.newPage(options);
   if (client) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: client });
-  if (clear) await page.send('Storage.clearDataForOrigin', { origin: 'file://', storageTypes: 'local_storage' });
+  if (clear) await page.send('Storage.clearDataForOrigin', { origin: 'file://', storageTypes: 'local_storage,indexeddb' });
   await page.goto(deckUrl(deck, query));
   await page.waitFor(deckSettled);
   await page.waitFor(ready);
@@ -138,6 +138,32 @@ export async function click(page, at, { button = 'left', count = 1, modifiers = 
     await mouse(page, 'mousePressed', x, y, { button, buttons, clickCount: n, modifiers: bits });
     await mouse(page, 'mouseReleased', x, y, { button, clickCount: n, modifiers: bits });
   }
+}
+
+export async function openMainMenu(page) {
+  await page.evaluate('window.BeesonEditorShell.closeMenus()');
+  await click(page, '.beeson-edit-menubar button');
+}
+
+export async function openBarMenu(page, title) {
+  await openMainMenu(page);
+  await click(page, await page.evaluate(`(() => {
+    const r = [...document.querySelectorAll('.beeson-edit-menu.main > .item')].find((i) => i.querySelector('.label').textContent === ${JSON.stringify(title)}).getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`));
+  await page.waitFor(`!!document.querySelector('.beeson-edit-menu:not(.main) .item, .beeson-edit-menu .inner .item')`, 5000);
+}
+
+export async function pickMenu(page, [title, ...names], command) {
+  const items = `[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item, .beeson-edit-menu .inner .item')].filter((i) => i.getClientRects().length)`;
+  const pick = async (test) => {
+    await page.waitFor(`${items}.some((i) => ${test})`, 5000);
+    await click(page, await page.evaluate(`(() => { const r = ${items}.find((i) => ${test}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+    await frames(page);
+  };
+  await openBarMenu(page, title);
+  for (const name of names) await pick(`i.querySelector('.label').lastChild.textContent.trim() === ${JSON.stringify(name)}`);
+  await pick(`i.dataset.command === ${JSON.stringify(command)}`);
 }
 
 export async function modClick(page, at) {

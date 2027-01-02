@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { caretAtEnd, frame, front } from './helpers/apply.mjs';
 import { C, clean, converge, open, sessionUrl, show, talk } from './helpers/client.mjs';
-import { click, press, type } from './helpers/editor.mjs';
+import { click, openBarMenu, press, type } from './helpers/editor.mjs';
 import { until } from './helpers/session.mjs';
 
 const COMMENT_KEY = process.platform === 'darwin' ? 'Mod+Alt+M' : 'Shift+F2';
 const PANE = '.beeson-edit-inspector .panel.comments';
-const ADD = '.beeson-edit-inspector .title .add';
+const ADD = '.beeson-edit-inspector .tabs .tools .add';
 const DRAFT = `${PANE} .draft textarea`;
 const ARTICLE = (id) => `${PANE} article[data-id="${id}"]`;
 const CARDS = `[...document.querySelectorAll('${PANE} .group')].map((c) => ({ title: c.querySelector('h3').textContent, texts: [...c.querySelectorAll('article .text')].map((p) => p.textContent) }))`;
@@ -69,7 +69,7 @@ const COMMENT_ITEM = `[...document.querySelectorAll('.beeson-edit-menu [role^="m
 const PARAGRAPH = '.reveal .slides > section:nth-child(1) p';
 const WAYS = {
   'the Insert menu': async (page) => {
-    await pressAt(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === 'Insert')`);
+    await openBarMenu(page, 'Insert');
     await page.waitFor(`!!${COMMENT_ITEM}`);
     await pressAt(page, COMMENT_ITEM);
   },

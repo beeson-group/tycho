@@ -1,5 +1,6 @@
 import type * as Three from 'three';
 import { typesetLabels } from './drawn-text.ts';
+import { pixelRatio } from './pixel-ratio.ts';
 import { LINE_FRAGMENT, LINE_VERTEX, claimLive, clamp, disposeScene, dragToTurn, ease, lerp, mix3, num, releaseDrag, releaseLive, renderOffscreen, renderer, rgb, three } from './surface.ts';
 import type { RGB, Surface } from './surface.ts';
 
@@ -526,7 +527,7 @@ export class Bundle {
   }
 
   fit(): void {
-    const r = this.el.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+    const r = this.el.getBoundingClientRect(), dpr = pixelRatio(r);
     const w = this.el.offsetWidth, h = this.el.offsetHeight;
     if (!r.width || !r.height || !w || !h) return;
     this.W = Math.max(1, Math.round(r.width * dpr));

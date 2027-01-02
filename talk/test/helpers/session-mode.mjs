@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { E, caretAtEnd, showSlide } from './apply.mjs';
-import { press } from './editor.mjs';
+import { openBarMenu } from './editor.mjs';
 import { PAGE_KEY } from './page-key.mjs';
 
 const deckText = readFileSync('test-deck.html', 'utf8');
@@ -11,7 +11,7 @@ export const TIMERS = `(() => {
   const clear = window.clearTimeout.bind(window);
   const due = new Map();
   window.setTimeout = (fn, ms, ...args) => {
-    if (!(ms >= 1000) || typeof fn !== 'function') return set(fn, ms, ...args);
+    if (!(ms >= 900) || typeof fn !== 'function') return set(fn, ms, ...args);
     const id = set(() => {
       due.delete(id);
       fn(...args);
@@ -78,21 +78,31 @@ export const NO_TABS = `(() => {
   return true;
 })()`;
 
+const draftStore = (mode, call) => `new Promise((done, fail) => {
+  const open = indexedDB.open('beeson-editor', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('recent');
+  open.onerror = () => fail(open.error);
+  open.onsuccess = () => {
+    const t = open.result.transaction('recent', '${mode}');
+    const ask = t.objectStore('recent').${call};
+    t.oncomplete = () => (open.result.close(), done(ask.result));
+    t.onabort = () => fail(t.error);
+  };
+})`;
+
 export async function keepOldDraft(page, text = deckText.replace('Thank you', 'Thanks from a draft')) {
   assert.notEqual(text, deckText);
-  await page.evaluate(`localStorage.setItem('beeson-draft:' + ${PAGE_KEY}, ${JSON.stringify(JSON.stringify({ at: Date.now(), text }))})`);
+  await page.evaluate(draftStore('readwrite', `put({ at: Date.now(), text: new Blob([${JSON.stringify(text)}]) }, 'beeson-draft:' + ${PAGE_KEY})`));
   return text;
 }
 
-export const draftText = `JSON.parse(localStorage.getItem('beeson-draft:' + ${PAGE_KEY}) ?? 'null')?.text ?? null`;
+export const draftText = `${draftStore('readonly', `get('beeson-draft:' + ${PAGE_KEY})`)}.then((draft) => draft?.text.text() ?? null)`;
 
 export async function fileMenu(page) {
+  await openBarMenu(page, 'File');
   const items = await page.evaluate(`(() => {
-    const title = [...document.querySelectorAll('.beeson-edit-menubar [role="menuitem"]')].find((b) => b.textContent === 'File');
-    if (!title) return null;
-    title.click();
     const out = {};
-    for (const i of document.querySelectorAll('.beeson-edit-menu .item')) {
+    for (const i of document.querySelectorAll('.beeson-edit-menu:not(.main) .item, .beeson-edit-menu .inner .item')) {
       const label = i.querySelector('.label');
       const row = i.getBoundingClientRect();
       const text = label.getBoundingClientRect();
@@ -103,8 +113,7 @@ export async function fileMenu(page) {
     }
     return out;
   })()`);
-  assert.ok(items, 'the menu bar has a File menu');
-  await press(page, 'Escape');
+  await page.evaluate('window.BeesonEditorShell.closeMenus()');
   await page.waitFor(`!document.querySelector('.beeson-edit-menu')`);
   return items;
 }

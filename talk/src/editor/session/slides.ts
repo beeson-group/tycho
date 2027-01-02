@@ -1,4 +1,5 @@
 import type { App } from '../app.ts';
+import { importSlide } from '../commands/slide.ts';
 import type { Edit } from '../merge.ts';
 import { showPlaces, type Navigator } from '../navigator/navigator.ts';
 import { tileSlide } from '../navigator/sorter.ts';
@@ -14,6 +15,7 @@ export type SlideHooks = {
   marked(): number[];
   mark(numbers: number[]): void;
   slidesIn(ranges: Edit[]): Element[];
+  insert(text: string): Promise<void>;
 };
 
 export function slideHooks(app: App): SlideHooks {
@@ -55,5 +57,6 @@ export function slideHooks(app: App): SlideHooks {
         return ranges.some((r) => r.start < end && start < Math.max(r.end, r.start + 1));
       });
     },
+    insert: (text) => app.history.transact('', () => importSlide(app, text)),
   };
 }

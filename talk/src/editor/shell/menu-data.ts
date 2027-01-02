@@ -1,9 +1,11 @@
 import { ALL, type App } from '../app.ts';
+import { isPoster } from '../poster.ts';
 import { isPlain } from '../commands.ts';
 import { accelerator } from '../keymap.ts';
 import { menuItems, type MenuItem } from '../ui/menu.ts';
 
 export const MENUS = ['File', 'Edit', 'Insert', 'Slide', 'Format', 'Arrange', 'View', 'Play', 'Help'];
+export const shownMenus = (): string[] => (isPoster() ? MENUS.filter((name) => name !== 'Slide' && name !== 'Play') : MENUS);
 
 const SETTLED_MS = 250;
 const TYPING_MS = 500;
@@ -59,14 +61,14 @@ function entriesOf(app: App, items: MenuItem[], path: string, usable: boolean): 
   });
 }
 
-export function menuOf(app: App, name: string, usable = !covered()): BarEntry & { submenu: NonNullable<BarEntry['submenu']> } {
+function menuOf(app: App, name: string, usable: boolean): BarEntry & { submenu: NonNullable<BarEntry['submenu']> } {
   const submenu = entriesOf(app, menuItems(app, name), name, usable);
   return { id: name, label: name, enabled: submenu.length > 0, checked: null, submenu };
 }
 
 export function menuBar(app: App): BarEntry[] {
   const usable = !covered();
-  return MENUS.map((name) => menuOf(app, name, usable));
+  return shownMenus().map((name) => menuOf(app, name, usable));
 }
 
 export async function runEntry(app: App, id: string, arg?: unknown): Promise<void> {

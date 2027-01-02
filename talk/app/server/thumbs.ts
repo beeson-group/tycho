@@ -21,7 +21,7 @@ const RETRY_MS = 30_000;
 const ASKED_MS = 5000;
 const BUSY_MS = 100;
 const PATIENCE_MS = 10_000;
-const TEMPLATE = 'template';
+const TEMPLATE = /^(template|poster-\w+)$/;
 
 const slideOf = (at: string | null | undefined): string | undefined => at?.split('.')[0];
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -68,6 +68,10 @@ export class Thumbs {
     return this.shown(talk.id, keys, MODES)[deck.cover - 1];
   }
 
+  onPaper(talk: Talk): boolean {
+    return !!this.deckOf(talk)?.paper;
+  }
+
   slides(talk: Talk, mode: Mode): { cover: number; slides: (Shown & { slide: string })[] } | null {
     const deck = this.deckOf(talk);
     if (!deck) return null;
@@ -106,7 +110,7 @@ export class Thumbs {
   returned(id: string, themeVersion: string): void {
     const quiet = this.quiet.get(id);
     if (quiet) quiet.themeVersion = themeVersion;
-    if (this.closed || quiet || id === TEMPLATE) return;
+    if (this.closed || quiet || TEMPLATE.test(id)) return;
     const timer = setTimeout(async () => {
       const latest = this.quiet.get(id)!.themeVersion;
       this.quiet.delete(id);

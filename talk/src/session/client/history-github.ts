@@ -9,16 +9,16 @@ const CSS = `
 .beeson-edit-menu.beeson-session-github-menu > .note:first-child { padding: 4px 8px 4px 26px; color: var(--ed-text); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 `;
 
-type Options = { client: Client; git: GitCalls; title: HTMLElement; view(): GitView | null; reload(): Promise<void>; fail(title: string, e: unknown): void };
+type Options = { client: Client; git: GitCalls; tools: HTMLElement; view(): GitView | null; reload(): Promise<void>; fail(title: string, e: unknown): void };
 
-export function installGithub({ client, git, title, view, reload, fail }: Options): void {
+export function installGithub({ client, git, tools, view, reload, fail }: Options): void {
   style('github', CSS);
   const button = make('button', 'beeson-session-github');
   button.type = 'button';
   button.title = 'GitHub';
   button.setAttribute('aria-label', 'GitHub');
   button.append(client.shell.icon('github', 18));
-  title.append(button);
+  tools.append(button);
   let menu: OpenMenu | null = null;
   let branches: { repo: string; names: string[] } | null = null;
 

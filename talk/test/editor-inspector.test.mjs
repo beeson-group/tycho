@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, captured, choose, click, clickText, editorPage, frames, panes, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys, undo } from './helpers/editor.mjs';
+import { byteExact, captured, choose, click, clickText, editorPage, frames, panes, pickMenu, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys, undo } from './helpers/editor.mjs';
 import { substitution } from '../src/editor/text/substitute.ts';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
@@ -563,7 +563,7 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
       const page = await open(platform);
       t.after(() => page.close?.());
       await show(page, EQUATIONS);
-      await click(page, '.beeson-edit-top [data-command="insert.table"]');
+      await pickMenu(page, ['Insert'], 'insert.table');
       await page.waitFor(`!!document.querySelector('dialog.beeson-table-picker[open]')`);
       assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-table-picker .grid > div').length`), 80);
       const { x, y } = middle(await boxOf(page, '.beeson-table-picker .grid > :last-child'));

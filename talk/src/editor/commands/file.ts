@@ -36,7 +36,6 @@ export function install(app: App): void {
     keys: both('Mod+S'),
     in: EVERYWHERE,
     menu: { bar: 'File', group: 'save', order: 20 },
-    toolbar: { group: 'save', order: 50, icon: 'save' },
     run: (a) => a.files.save(),
   });
   c.define({
@@ -59,6 +58,7 @@ export function install(app: App): void {
       return local({ bar: 'File', group: 'save', order: 22 });
     },
     enabled: (a) => canWrite() && !a.session,
+    why: () => (canWrite() ? null : 'Autosave is available where the file can be written in place, i.e. in Chrome or Edge'),
     checked: (a) => a.autosave,
     run: (a) => a.files.toggleAutosave(),
   });
@@ -148,7 +148,7 @@ export function install(app: App): void {
     keys: both('Mod+Enter'),
     in: OUTSIDE_DIALOGS,
     menu: { bar: 'File', group: 'present', order: 30 },
-    toolbar: { group: 'present', order: 40, icon: 'present' },
+    toolbar: { group: 'present', order: 40, icon: 'play' },
     run: async (a) => void (await presentAt(a, false)),
   });
   c.define({

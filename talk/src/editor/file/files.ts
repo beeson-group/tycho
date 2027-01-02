@@ -418,7 +418,7 @@ export function install(app: App): void {
     app.move.select(null);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     window.clearTimeout(autosaveTimer);
-    app.drafts.drop();
+    void app.drafts.drop();
     app.dirty = false;
     app.report();
   }
@@ -502,7 +502,7 @@ export function install(app: App): void {
     if (!app.dirty || app.session) return;
     if ((await revertDialog.open('cancel')) !== 'revert') return;
     window.clearTimeout(autosaveTimer);
-    app.drafts.drop();
+    await app.drafts.drop();
     app.dirty = false;
     keepSlide(app);
     location.reload();
@@ -645,7 +645,7 @@ export function install(app: App): void {
     if (!quiet || !app.note?.warn || rendered.warnings.length) app.note = { text: `${text}${warnings}`, warn: rendered.warnings.length > 0 };
     if (render() === rendered.text) {
       open(rendered.text, false);
-      app.drafts.drop();
+      void app.drafts.drop();
     } else {
       app.report();
       scheduleAutosave();
@@ -681,7 +681,7 @@ export function install(app: App): void {
     }
     app.dirty = false;
     window.clearTimeout(autosaveTimer);
-    app.drafts.drop();
+    void app.drafts.drop();
     app.report();
   }
 

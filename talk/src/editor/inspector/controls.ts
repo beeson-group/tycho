@@ -399,24 +399,25 @@ export function dropdown(app: App, o: DropdownOptions): Control {
   return { el, sync };
 }
 
-type Choice = { command: string; picture?: () => Node };
+type Choice = { command: string; label?: string; picture?: () => Node };
 
-export function choice(app: App, label: string, options: Choice[], columns = options.length): Control {
+export function choice(app: App, label: string, options: Choice[], more: { columns?: number; warning?: () => string } = {}): Control {
   const now = () => options.find((o) => stateOf(app, o.command)?.checked);
   return dropdown(app, {
     label,
     value: () => {
       const o = now();
-      return o ? app.commands.label(o.command) : 'Mixed';
+      return o ? o.label ?? app.commands.label(o.command) : 'Mixed';
     },
     picture: () => now()?.picture?.(),
-    columns: options.some((o) => o.picture) ? columns : undefined,
+    columns: options.some((o) => o.picture) ? more.columns ?? options.length : undefined,
+    warning: more.warning,
     items: () => options,
     enabled: () => options.some((o) => app.commands.enabled(o.command)),
   });
 }
 
-function warning(app: App, text: () => string): Control {
+export function warning(app: App, text: () => string): Control {
   const b = make('button', 'ed-warn');
   b.type = 'button';
   b.append(icon('warning', 16));

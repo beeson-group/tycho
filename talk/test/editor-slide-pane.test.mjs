@@ -7,6 +7,7 @@ const DECK = 'test/pages/editor-layouts.html';
 const PANEL = '#beeson-edit-panel-format';
 const SIZES = [['a desktop', { width: 1440, height: 1200 }], ['a phone', { width: 390, height: 844, mobile: true }]];
 const [TITLE, SECTION, BACKED, BARE, TABLE] = [0, 1, 2, 3, 5];
+const TRANSITIONS = ['None', 'Fade', 'Magic Move', 'Push ←', 'Push ↑'];
 const ROWS = ['Layout', 'Transition', 'Backdrop', 'Hidden'];
 
 let browser;
@@ -17,6 +18,12 @@ after(() => browser?.close());
 
 const row = (name) => `${PANEL} .ed-drop [aria-label="${name}"]`;
 const value = (page, name) => page.evaluate(`document.querySelector('${row(name)}').textContent`);
+const marks = async (page, name) => {
+  await click(page, row(name));
+  const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => [i.querySelector('.label').textContent, i.getAttribute('aria-checked')])`);
+  await press(page, 'Escape');
+  return items;
+};
 const spots = async (page) => (await places(page, VALUE)).map((part) => part.replace(' off ', ' '));
 const lines = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-rows > .ed-line')].filter((el) => el.checkVisibility())
   .map((el) => { const r = el.getBoundingClientRect(); return [el.querySelector('.label').textContent, r.left, r.top, r.width, r.height].join(' '); })`);
@@ -86,9 +93,10 @@ for (const [where, size] of SIZES) {
     const before = await spots(page);
     const rows = await lines(page);
     assert.equal(rows.length, 5);
-    for (const [name, options] of [['Transition', ['Fade', 'Magic Move', 'Push', 'None']], ['Text Column', ['Narrow', 'Wide', 'Normal']]]) for (const label of options) {
+    for (const [name, options] of [['Transition', TRANSITIONS.toReversed()], ['Text Column', ['Narrow', 'Wide', 'Normal']]]) for (const label of options) {
       await choose(page, name, label);
       assert.equal(await value(page, name), label);
+      if (name === 'Transition') assert.deepEqual(await marks(page, name), TRANSITIONS.map((one) => [one, String(one === label)]));
       assert.deepEqual(await spots(page), before, `a part is moved by ${label}`);
     }
     for (const on of [true, false]) {
@@ -153,7 +161,7 @@ for (const [where, size] of SIZES) {
 test('several slides with other layouts and transitions have the value Mixed, and the place of the backdrop stays empty', async (t) => {
   const page = await open(t, SIZES[0][1]);
   await slideTo(page, BACKED);
-  await choose(page, 'Transition', 'Push');
+  await choose(page, 'Transition', 'Push ↑');
   const one = await lines(page);
   await pickSlides(page, SECTION, BARE);
   assert.deepEqual(await labels(page), ['Layout', 'Transition', 'Hidden']);

@@ -6,7 +6,7 @@ import { COLORS, csvOf, curveFor, fromHeader, headerOf, MARK, readFigure, texTex
 import type { TexHost } from './install.ts';
 
 const CSS = `
-.beeson-edit-inspector .ed-compiled { height: 36px; overflow: auto; color: var(--ed-muted); overflow-wrap: anywhere; }
+.beeson-edit-inspector .ed-compiled { height: 3lh; overflow: auto; color: var(--ed-muted); overflow-wrap: anywhere; }
 .beeson-edit-inspector .ed-compiled.error { color: var(--ed-guide); }
 `;
 
@@ -44,7 +44,7 @@ export function figurePane(host: TexHost, figure: HTMLElement): Control {
     const s = host.link()?.state();
     const error = s && s.compiling !== name ? s.errors[name]?.[0] : undefined;
     compiled.classList.toggle('error', !!error);
-    compiled.textContent = !s ? '' : error ? errorLine(name, error) : s.compiling === name ? 'Compiling…' : !s.outputs[name] ? 'Not compiled' : s.compiled[name] ? `Compiled at ${time(s.compiled[name])}` : 'Compiled';
+    compiled.textContent = compiled.title = !s ? '' : error ? errorLine(name, error) : s.compiling === name ? 'Compiling…' : !s.outputs[name] ? 'Not compiled' : s.compiled[name] ? `Compiled at ${time(s.compiled[name])}` : 'Compiled';
   };
   const head = rows([readout(app, { label: 'Name', value: () => `${name}.tex`, warning: () => said || (host.why() ?? '') }), { el: compiled, sync: state }]);
   const el = make('div');

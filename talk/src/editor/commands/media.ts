@@ -1,9 +1,8 @@
 import type { App } from '../app.ts';
 import type { Command } from '../commands.ts';
 import { display } from '../keymap.ts';
-import { ACCEPT, capturePoster, chooseFiles, insertFiles, ownColors, pictureText, replaceFile, rerenderPdf } from '../media/actions.ts';
-import { cellForPicture, pictureInCell } from './table.ts';
-import { isPdf, kindOf } from '../media/store.ts';
+import { ACCEPT, capturePoster, chooseFiles, insertFiles, ownColors, replaceFile, rerenderPdf } from '../media/actions.ts';
+import { cellForPicture, fitsCell, insertInCell } from './table.ts';
 import { install as installDrop } from '../media/drop.ts';
 import { install as installSave } from '../media/save.ts';
 import { media } from '../media/store.ts';
@@ -89,10 +88,8 @@ export function install(app: App): void {
   const insert = (accept: string, multiple: boolean) => async (a: App, arg: unknown) => {
     const files = filesOf(arg) ?? (await chooseFiles(accept, multiple));
     if (!files.length) return;
-    const cell = files.length === 1 && kindOf(files[0]) === 'image' && !isPdf(files[0]) ? cellForPicture(a) : null;
-    const html = cell ? await pictureText(a, files[0]) : null;
-    if (cell && html) await a.history.transact('Insert Image', () => pictureInCell(a, cell, html));
-    else await insertFiles(a, files);
+    const cell = fitsCell(files) ? cellForPicture(a) : null;
+    await (cell ? insertInCell(a, cell, files[0]) : insertFiles(a, files));
   };
   const list: Command[] = [
     {
@@ -135,7 +132,7 @@ export function install(app: App): void {
         const kind = (h ?? videoOf(a))?.localName === 'video' ? 'Video' : 'Image';
         return h ? `Choose ${kind} for ${modeOf(h) === 'dark' ? 'Light' : 'Dark'} Mode…` : `Replace ${kind}…`;
       },
-      menu: { bar: 'Format', group: 'file', order: 5, submenu: 'Image' },
+      menu: { bar: 'Format', group: 'file', order: 9, submenu: 'Image' },
       context: ['element'],
       enabled: (a) => !!mediaOf(a, undefined),
       run: async (a, arg) => {
@@ -172,7 +169,6 @@ export function install(app: App): void {
     {
       id: 'media.matchMode',
       label: 'Dynamic Light/Dark Mode',
-      menu: { bar: 'Format', group: 'file', order: 7, submenu: 'Image' },
       context: ['element'],
       enabled: (a) => !!pdfFigureOf(a),
       checked: (a) => {
@@ -187,7 +183,7 @@ export function install(app: App): void {
     {
       id: 'media.poster',
       label: 'Capture Poster',
-      menu: { bar: 'Format', group: 'file', order: 6, submenu: 'Image' },
+      menu: { bar: 'Format', group: 'file', order: 9.1, submenu: 'Image' },
       enabled: (a) => !!videoOf(a),
       run: async (a, arg) => {
         const el = mediaOf(a, arg);

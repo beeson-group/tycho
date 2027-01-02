@@ -8,6 +8,7 @@ import { Authority, Replica, apply, changes, checksum, conflict, diff, invert, m
 import { edits } from '../src/editor/merge.ts';
 import { diff as patchesOf, mergeTexts, SlicedChecksum, widen } from '../src/session/patch.ts';
 import { moveAnchors } from '../src/session/anchor.ts';
+import { Sync } from '../src/session/client/sync.ts';
 
 const deck = readFileSync(new URL('../test-deck.html', import.meta.url), 'utf8').replace(/^﻿/, '');
 
@@ -1675,4 +1676,17 @@ test('the operation of a replica that comes back changed is taken as it came bac
     assert.equal(r.base, a.text);
     assert.equal(r.needsResync, false);
   }
+});
+
+test('an operation taken over from a closed page counts as agreed only until the next operation is sent', () => {
+  const sent = { client: 'closed', seq: 5, patches: [{ start: 3, end: 3, text: ' two' }] };
+  const authority = new Authority('one', { epoch: 'E' });
+  assert.ok(authority.submit({ ...sent, base: 'E.0' }, 'Ann').answer.ok);
+  const sync = new Sync('next', 'one', 'E.0', sent);
+  sync.edit('one two three');
+  assert.equal(sync.agreed, 'one two');
+  sync.receive(authority.since('E.0'));
+  assert.equal(sync.agreed, 'one two');
+  assert.deepEqual(sync.outgoing('token').patches, [{ start: 7, end: 7, text: ' three' }]);
+  assert.equal(sync.agreed, 'one two');
 });

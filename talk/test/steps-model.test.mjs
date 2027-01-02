@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { itemsOf, moveTo, oneByOne, planOf, remapKeep, setFinal, setStart, setStep, shift, shownAt, startOf, stepAt } from '../src/editor/shown-steps.ts';
+import { itemsOf, moveTo, oneByOne, planOf, remapKeep, setFinal, setStep, shift, shownAt, stepAt } from '../src/editor/shown-steps.ts';
 
 const at = (index) => ({ fragment: true, index, final: false });
 const loose = { fragment: true, index: null, final: false };
@@ -14,7 +14,6 @@ test('a plan orders the indexes, then the fragments without an index, and keeps 
   const plan = planOf(items);
   assert.deepEqual(plan, { groups: [[3], [1, 5], [2], [6]], finals: [4] });
   assert.deepEqual(items.map((_, i) => stepAt(plan, i)), [-1, 1, 2, 0, 4, 1, 3]);
-  assert.deepEqual(items.map((_, i) => startOf(plan, i)), [null, 'click', 'click', 'click', 'click', 'with', 'click']);
   assert.deepEqual(written(items, plan), ['', 2, 3, 1, 'last', 2, 4]);
   assert.deepEqual(written([at(0), at(2)], planOf([at(0), at(2)])), [0, 1]);
   assert.deepEqual(written([at(5), none], planOf([at(5), none])), [1, '']);
@@ -42,14 +41,6 @@ test('a step chosen in the menu joins that step, or makes a new first or last st
   assert.deepEqual(written(items, setStep(plan, 0, 'first')), [1, 2, 3, 4]);
   assert.deepEqual(written(items, setStep(plan, 1, 'last')), ['', 3, 1, 2]);
   assert.deepEqual(written(items, setStep(plan, 2, null)), ['', 1, '', 2]);
-});
-
-test('With Previous joins the step before, and On Click splits a step at its row', () => {
-  const items = [at(1), at(2), at(2), at(3)];
-  const plan = planOf(items);
-  assert.deepEqual(written(items, setStart(plan, 1, 'with')), [1, 1, 1, 2]);
-  assert.deepEqual(written(items, setStart(plan, 2, 'click')), [1, 2, 3, 4]);
-  assert.deepEqual(setStart(plan, 0, 'with'), plan);
 });
 
 test('Show Last puts a row after every step, and off makes it the last step', () => {

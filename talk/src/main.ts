@@ -13,6 +13,7 @@ import { mountQr } from './qr.ts';
 import { mountShapes } from './shapes.ts';
 import { compilingFigure, figuresReady, mountFigures, previewFigure, redrawFigures, reloadFigure } from './tikz.ts';
 import { initScrub } from './scrub.ts';
+import { keepSlidesApart } from './slide-moves.ts';
 import { initOverview } from './overview.ts';
 import { mount as mountSurfaces, onRestore, three, unmount as unmountSurface } from './surface.ts';
 import type { Surface } from './surface.ts';
@@ -26,7 +27,7 @@ import { counting, typedSlide } from './counting.ts';
 import { forDeck, get, hold, initSwitcher, initTheme, set, toggle } from './switcher.ts';
 import { coverAll, initVideos } from './video.ts';
 import { typesetLabel } from './drawn-text.ts';
-import { initViewers } from './viewers.ts';
+import { initViewers, rewindViewers } from './viewers.ts';
 import { scenes, serveScenes } from './scene-files.ts';
 import { COVER_LIMIT } from './cover-limit.ts';
 import { slideFinished } from './first-slide.ts';
@@ -461,6 +462,7 @@ function loadMathJax(): Promise<void> {
     await loadScript(d.mathjax!);
   })().catch((e) => {
     mathjaxLoad = null;
+    delete document.body.dataset.mathjax;
     console.warn(e);
   }));
 }
@@ -483,6 +485,7 @@ function warm(gate?: () => Promise<unknown>): void {
   run?.(gate);
 }
 
+const gone = (slide: Element | null | undefined) => Promise.allSettled((slide?.getAnimations() ?? []).map((a) => a.finished));
 const within = (slide: Element | null | undefined) => (slide ? backdrops.filter((o) => slide.contains(o.el)) : []);
 const surfacesOf = (slide: Element | null | undefined) => (slide ? surfaces.filter((s) => slide.contains(s.el)) : []);
 const plotsIn = (slide: Element | null | undefined) => (slide ? plots.filter((p) => slide.contains(p.el)) : []);
@@ -707,6 +710,7 @@ async function uncover(deck: Deck, mathFor: (slide: HTMLElement) => Promise<unkn
   const slide = deck.getCurrentSlide();
   if (!still()) show(slide);
   for (const video of slide.querySelectorAll('video')) if (!video.paused) video.currentTime = 0;
+  rewindViewers(slide);
   delete document.body.dataset.unfinished;
   if (!Orbits.reduced()) document.body.animate({ opacity: [0, 1] }, { duration: 400, easing: 'ease-out' });
   if (PLAYED) toEditor('finished');
@@ -731,6 +735,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   numberTheorems();
   mountCitations();
   const lazy = !!deferred() && !/print-pdf/.test(location.search);
+  if (!EDITING && (deferred()?.mathjax || window.MathJax?.startup?.promise)) document.body.dataset.mathjax = '';
   if (!lazy) void mountFigures(document, get());
   markViewers();
   const slides = new Set(document.querySelectorAll('.reveal .slides section'));
@@ -857,11 +862,14 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   else show(current);
   if (COVERED) void uncover(deck, mathForUncover).then(() => time(autoSlide));
   if (lazy && !EDITING) void Promise.all([document.fonts.ready, ...within(current).map((o) => o.ready)]).then(() => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(warm, 80))));
+  keepSlidesApart(deck);
   deck.on('slidechanged', (event) => {
     const ev = event as SlideEvent;
     prioritizeSlide(ev.currentSlide);
     if (staleSlides.has(ev.currentSlide)) updateSlideTheme(ev.currentSlide, get());
-    if (!still()) for (const o of within(ev.previousSlide)) if (!ev.currentSlide.contains(o.el)) o.reset();
+    if (!still()) void gone(ev.previousSlide).then(() => {
+      if (ev.previousSlide !== deck.getCurrentSlide()) for (const o of within(ev.previousSlide)) if (!deck.getCurrentSlide().contains(o.el)) o.reset();
+    });
     const before = surfacesOf(ev.previousSlide);
     for (const s of before) s.stop();
     const key = (s: { el: HTMLElement }) => JSON.stringify(Object.entries(s.el.dataset).filter(([k]) => k !== 'surfaceState' && k !== 'shown').sort());

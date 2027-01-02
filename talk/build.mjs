@@ -118,6 +118,15 @@ const engine = await build({
 });
 writeApart(engine, 'theme/editor-session.js', { allowed: 'may share no module with theme/editor.js, whose values it takes from src/editor/session/host.ts' });
 
+await build({
+  ...common,
+  entryPoints: [fileURLToPath(new URL('src/tex/worker.ts', root))],
+  outfile: fileURLToPath(new URL('theme/tex-worker.mjs', root)),
+  format: 'esm',
+  target: 'es2022',
+  banner: { js: `/*! tex-worker.mjs ${version}, the worker in which the editor of the beeson theme compiles TikZ figures. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. */` },
+});
+
 const sessionToEditor = { shared: ['src/editor/merge.ts', 'src/editor/tokens.ts', 'src/media-bust.ts', 'src/qr.ts'], under: 'src/session', allowed: 'may share with theme/editor.js only src/editor/merge.ts, src/editor/tokens.ts, src/media-bust.ts, src/qr.ts, and src/session/ as values' };
 
 const session = await build({
@@ -155,6 +164,6 @@ const files = await build({
   write: false,
   banner: { js: `/*! session-files.js ${version}, the File Tree of the synchronous editor of the beeson theme. AGPL-3.0 license, https://github.com/beeson-group/tycho/tree/main/talk. The table icon is taken from Lucide, https://lucide.dev (ISC). */` },
 });
-const PURE = ['src/layout.mjs', 'src/shared-icons.ts', '../web/src/runtime/icons.ts'];
+const PURE = ['src/files/dropped.ts', 'src/layout.mjs', 'src/shared-icons.ts', '../web/src/runtime/icons.ts'];
 writeApart(files, 'theme/session-files.js', { from: inputsOf(session), shared: [...PURE, 'src/session/client/dom.ts'], allowed: 'may share with theme/session.js only modules without state of their own, and takes the others from src/session/client/files.ts', write: false });
 writeApart(files, 'theme/session-files.js', { ...sessionToEditor, shared: [...sessionToEditor.shared, ...PURE] });

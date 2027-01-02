@@ -5,11 +5,11 @@ import { test } from 'node:test';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import { launch } from '../scripts/chrome.mjs';
-import { caretAtEnd, hide } from './helpers/apply.mjs';
+import { caretAtEnd, front, hide, unhide } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, ops, sessionUrl, show, talk, TALK } from './helpers/client.mjs';
-import { type } from './helpers/editor.mjs';
-import { copied, crash, el, released, ROWS, rows, tab } from './helpers/offline.mjs';
-import { post, raw, until } from './helpers/session.mjs';
+import { press, type } from './helpers/editor.mjs';
+import { CONFLICTS, copied, crash, el, press as choose, released, ROWS, rows, tab } from './helpers/offline.mjs';
+import { post, raw, stopEdit, until } from './helpers/session.mjs';
 import { sealed } from './helpers/page-key.mjs';
 import { Transport } from '../src/session/client/transport.ts';
 
@@ -693,4 +693,220 @@ test('a page hidden right after a key keeps this key in its copy', { timeout: 30
   await hide(page, other);
   await until(() => net.held.some((r) => r.body.includes('hidden')), 'the hidden page to have sent the key');
   assert.deepEqual(await page.evaluate('window.__puts'), [true]);
+});
+
+async function hiddenWithTwoOperations(t) {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await talk(t);
+  const net = await proxy(t, server.edit);
+  const page = await tab(browser, net.url, { script: 'window.setInterval = () => 0;' });
+  const other = await open(browser, sessionUrl(server.edit), { name: 'Ben' });
+  await converge(server, [page, other]);
+  await show(page, 'One');
+  await caretAtEnd(page, el(0, 'p'));
+  net.hold();
+  await type(page, ' ear');
+  await until(() => net.held.some((r) => r.body.includes(' ear')), 'the first operation to be held');
+  await type(page, 'ly');
+  await page.waitFor(`${C}.snapshot().mine.includes(' early')`);
+  await hide(page, other);
+  return { browser, server, net, page, other, typed: TALK.replace('<p>First slide</p>', '<p>First slide early</p>') };
+}
+
+for (const compares of [false, true]) {
+  test(`a word of a hidden page reaches index.html once when the page ${compares ? 'is closed while it compares the deck after' : 'crashes as soon as'} its two operations are acknowledged`, { timeout: 300_000 }, async (t) => {
+    const { browser, server, net, page, other, typed } = await hiddenWithTwoOperations(t);
+    const probe = await probeOf(browser, net.url);
+    await page.evaluate(`(() => {
+      const c = ${C}, compare = c.compareInSlices;
+      clearTimeout(c.savingTimer);
+      c.saving = false;
+      c.compareInSlices = () => (${compares} && c.acked() ? new Promise(() => (window.__comparing = true)) : compare.call(c));
+      return true;
+    })()`);
+    net.release();
+    await page.waitFor(compares ? 'window.__comparing' : `${C}.acked()`);
+    if (compares) await page.close();
+    else crash(page);
+    await probe.waitFor(`navigator.locks.query().then((q) => !q.held.some((l) => l.name.startsWith('beeson-session-copy:')))`, 60_000);
+    const next = await tab(browser, net.url);
+    assert.equal(await converge(server, [next, other]), typed);
+    clean(next);
+    clean(other);
+  });
+}
+
+test('a word of a hidden page does not come back when another person removes it and the page loads again', { timeout: 300_000 }, async (t) => {
+  const { server, net, page, other, typed } = await hiddenWithTwoOperations(t);
+  net.release();
+  await page.waitFor(`${C}.acked()`);
+  await unhide(page);
+  assert.equal(await converge(server, [page, other]), typed);
+  await show(other, 'One');
+  await caretAtEnd(other, el(0, 'p'));
+  for (const _ of ' early') await press(other, 'Backspace');
+  await other.waitFor(`!${C}.snapshot().mine.includes(' e')`);
+  assert.equal(await converge(server, [page, other]), TALK);
+  await page.goto(net.url);
+  await page.waitFor(ONLINE);
+  assert.equal(await converge(server, [page, other]), TALK);
+  clean(page);
+  clean(other);
+});
+
+const SELECT = (host, from, to) => `(() => {
+  const host = ${host}, r = document.createRange();
+  host.focus();
+  r.setStart(host.firstChild, ${from});
+  r.setEnd(host.firstChild, ${to});
+  getSelection().removeAllRanges();
+  getSelection().addRange(r);
+  return true;
+})()`;
+const NO_COPY_LOCK = `navigator.locks.query().then((q) => !q.held.some((l) => l.name.startsWith('beeson-session-copy:')))`;
+
+async function typedInTwoOperations(t, { from = 11, to = 11, words = [' ear', 'ly'], between = async () => {} } = {}) {
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const server = await talk(t);
+  const net = await proxy(t, server.edit);
+  const page = await tab(browser, net.url);
+  const other = await open(browser, sessionUrl(server.edit), { name: 'Ben' });
+  const probe = await probeOf(browser, net.url);
+  await converge(server, [page, other]);
+  await show(page, 'One');
+  await show(other, 'One');
+  await front(page);
+  await page.evaluate(SELECT(el(0, 'p'), from, to));
+  net.hold();
+  await type(page, words[0]);
+  await until(() => net.held.length === 1, 'the first operation to be held');
+  await type(page, words[1]);
+  await page.waitFor(`${C}.snapshot().mine.includes(${JSON.stringify(words.join(''))})`);
+  await between(other);
+  const next = async () => {
+    await probe.waitFor(NO_COPY_LOCK, 60_000);
+    net.release();
+    return tab(browser, net.url, { wait: false });
+  };
+  const accept = async () => {
+    net.hold(() => false);
+    net.held.shift().go();
+    await until(async () => (await served(server)).includes(words[0]), 'the first operation to be accepted');
+  };
+  return { server, net, page, other, accept, next };
+}
+
+const first = (text) => TALK.replace('<p>First slide</p>', `<p>${text}</p>`);
+const asked = (page) => page.evaluate(`[...document.querySelectorAll('dialog[open]')].map((d) => d.className)`);
+
+for (const store of ['localStorage', 'IndexedDB']) {
+  test(`a word whose first operation was accepted without the page hearing of it is in index.html once after the page is gone, from the copy in the ${store}`, { timeout: 300_000 }, async (t) => {
+    const { server, page, other, accept, next } = await typedInTwoOperations(t);
+    await accept();
+    if (store === 'IndexedDB') {
+      await copied(page, ' early');
+      crash(page);
+    } else await page.close();
+    const again = await next();
+    assert.equal(await converge(server, [again, other]), first('First slide early'));
+    clean(again);
+    clean(other);
+  });
+}
+
+test('a word replaced in two operations of which the page heard of none does not ask about a conflict with itself after the page is closed', { timeout: 300_000 }, async (t) => {
+  const { server, page, other, accept, next } = await typedInTwoOperations(t, { from: 0, to: 5, words: ['Sec', 'ret'] });
+  await accept();
+  await page.close();
+  const again = await next();
+  await again.waitFor(`document.querySelector('dialog[open]') || (${ONLINE} && ${C}.acked())`);
+  assert.deepEqual(await asked(again), []);
+  assert.equal(await converge(server, [again, other]), first('Secret slide'));
+  clean(again);
+  clean(other);
+});
+
+test('a real conflict with another person does not list the word of a closed page whose first operation was accepted', { timeout: 300_000 }, async (t) => {
+  const { server, page, other, accept, next } = await typedInTwoOperations(t, { from: 0, to: 5, words: ['Sec', 'ret'] });
+  await accept();
+  for (const [p, word] of [[other, 'Last'], [page, 'Final']]) {
+    await front(p);
+    await show(p, 'Two');
+    await p.evaluate(SELECT(el(1, 'p'), 0, 6));
+    await type(p, word);
+    await p.waitFor(`${C}.snapshot().mine.includes('${word} slide')`);
+  }
+  await other.waitFor(`${C}.acked()`);
+  await page.close();
+  const again = await next();
+  await again.waitFor(CONFLICTS);
+  assert.deepEqual((await again.evaluate(CONFLICTS)).items, ['Slide 2: “Final slide”']);
+  await choose(again, 'Keep mine');
+  assert.equal(await converge(server, [again, other]), first('Secret slide').replace('<p>Second slide</p>', '<p>Final slide</p>'));
+  clean(again);
+  clean(other);
+});
+
+for (const full of [false, true]) {
+  test(`a word whose first operation never arrived reaches index.html once and whole after the page is closed${full ? ', also when the localStorage has no space for the operation' : ''}`, { timeout: 300_000 }, async (t) => {
+    const { server, net, page, other, next } = await typedInTwoOperations(t);
+    net.held.splice(0);
+    if (full) {
+      await page.evaluate(`(() => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (value.includes('"sent"')) throw new DOMException('full', 'QuotaExceededError');
+          return set.call(this, key, value);
+        };
+        return true;
+      })()`);
+    }
+    await page.close();
+    const again = await next();
+    assert.equal(await converge(server, [again, other]), first('First slide early'));
+    clean(again);
+    clean(other);
+  });
+}
+
+for (const before of [true, false]) {
+  test(`a word of a closed page and the word that another person typed at the same place ${before ? 'before' : 'after'} its first operation was accepted are both in index.html once`, { timeout: 300_000 }, async (t) => {
+    const byBen = async (other) => {
+      await front(other);
+      await caretAtEnd(other, el(0, 'p'));
+      await type(other, ' soon');
+      await other.waitFor(`${C}.acked() && ${C}.snapshot().mine.includes(' soon')`);
+    };
+    const { server, page, other, accept, next } = await typedInTwoOperations(t, before ? { between: byBen } : {});
+    await accept();
+    if (!before) {
+      await other.waitFor(`${C}.snapshot().mine.includes(' ear')`);
+      await byBen(other);
+    }
+    await page.close();
+    const again = await next();
+    await again.waitFor(`document.querySelector('dialog[open]') || (${ONLINE} && ${C}.acked())`);
+    assert.deepEqual(await asked(again), []);
+    assert.equal(await converge(server, [again, other]), first(before ? 'First slide soon early' : 'First slide early soon'));
+    clean(again);
+    clean(other);
+  });
+}
+
+test('a word whose first operation was accepted without the page hearing of it is in index.html once after the page is closed and the edit command is started again', { timeout: 300_000 }, async (t) => {
+  const { server, page, other, accept, next } = await typedInTwoOperations(t);
+  const { port } = server.edit;
+  await accept();
+  await until(() => server.read() === first('First slide ear'), 'the first operation to be written to index.html');
+  await page.close();
+  await other.close();
+  await stopEdit(server.edit);
+  await server.start(['--port', String(port)]);
+  const again = await next();
+  await again.waitFor(`document.querySelector('dialog.beeson-session-earlier[open]')`);
+  await again.evaluate(`[...document.querySelectorAll('dialog.beeson-session-earlier[open] .row button')].find((b) => b.textContent === 'Add my changes').click()`);
+  assert.equal(await converge(server, [again]), first('First slide early'));
+  clean(again);
 });

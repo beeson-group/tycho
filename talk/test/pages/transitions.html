@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slide transitions</title>
+<link rel="stylesheet" href="../../theme/vendor/reveal/reset.css">
+<link rel="stylesheet" href="../../theme/vendor/reveal/reveal.css">
+<link rel="stylesheet" href="../../theme/beeson.css">
+</head>
+<body>
+<div class="reveal"><div class="slides">
+    <section data-transition="fade-in slide-out"><h2>Slide 0</h2><p style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #4d331b; z-index: -1"></p></section>
+    <section data-transition="slide-in slide-up-out"><h2>Slide 1</h2><div class="backdrop" data-backdrop="tubes" data-duration="30" data-cx="0.42" data-cy="0" data-half="0.6"></div><p style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #1b334d; z-index: -1"></p></section>
+    <section data-visibility="hidden"><h2>Hidden slide</h2></section>
+    <section data-transition="slide-up-in fade-out"><h2>Slide 2</h2><p style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #4d331b; z-index: -1"></p></section>
+    <section data-transition="none"><h2>Slide 3</h2><p style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #1b334d; z-index: -1"></p></section>
+    <section><h2>Slide 4</h2><p style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #4d331b; z-index: -1"></p></section>
+    <section data-transition="fade-in slide-out"><h2>Slide 5</h2><p style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #1b334d; z-index: -1"></p></section>
+    <section><h2>Slide 6</h2><p style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #4d331b; z-index: -1"></p></section>
+    <section data-transition="fade-in slide-up-out"><h2>Slide 7</h2><p style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #1b334d; z-index: -1"></p></section>
+    <section data-transition="slide-up"><h2>Slide 8</h2><p style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #4d331b; z-index: -1"></p></section>
+    <section data-transition="slide-up-in fade-out"><h2>Slide 9</h2><p style="position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: #1b334d; z-index: -1"></p></section>
+    <section data-auto-animate><h2>Slide 10</h2><div data-id="magic-box" style="position: absolute; left: 200px; top: 300px; width: 200px; height: 120px; background: #4d331b"></div><p data-id="magic-text" style="translate: 0px 0px">Moved text</p></section>
+    <section data-auto-animate><h2>Slide 10</h2><div data-id="magic-box" style="position: absolute; left: 900px; top: 500px; width: 400px; height: 240px; background: #1b334d"></div><p data-id="magic-text" style="translate: 400px 200px">Moved text</p><p class="extra">Added line</p></section>
+</div></div>
+<script src="../../theme/vendor/reveal/reveal.js"></script>
+<script src="../../theme/beeson.js"></script>
+<script>Beeson.start({});</script>
+</body>
+</html>

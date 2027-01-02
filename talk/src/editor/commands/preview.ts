@@ -5,7 +5,7 @@ import { showFormat } from '../inspector/inspector.ts';
 import { OFF } from '../shown-steps.ts';
 import { drawInto } from '../navigator/thumbs.ts';
 import { hasStep, showStep, stepsOfSlide } from '../present.ts';
-import { stepVideos } from '../steps.ts';
+import { stepVideos, type Steps } from '../steps.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { liveOf, slideBackdrop, spanOf, type Live } from './backdrop.ts';
 
@@ -183,8 +183,12 @@ export function install(app: App): void {
     label: 'Play Steps',
     menu: menu(27),
     toolbar: preview(39.02),
-    enabled: playable,
-    run: (a) => start(a, ['steps']),
+    enabled: (a) => (a.steps as Steps).previewing || playable(a),
+    run: (a, arg) => {
+      const steps = a.steps as Steps;
+      const step = (arg as { step?: number } | undefined)?.step;
+      return steps.previewing || step !== undefined ? steps.preview(step) : start(a, ['steps']);
+    },
   });
   c.define({
     id: 'preview.selectBackdrop',

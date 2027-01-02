@@ -277,6 +277,7 @@ test('a picture dropped by one page is uploaded into figures/ before the operati
   await t.test('the picture is in figures/ and on the page of Ben', async () => {
     await show(ann, 'One');
     await dropFiles(ann, [IMAGE]);
+    await ann.waitFor(`(${TEXT}.match(${UNIQUE}) ?? []).length === 1`);
     const text = await converge(server, [ann, ben]);
     first = [...text.matchAll(UNIQUE)].map((m) => m[1]);
     assert.equal(first.length, 1);
@@ -289,6 +290,7 @@ test('a picture dropped by one page is uploaded into figures/ before the operati
   await t.test('a second drop of the same file is named apart from the first', async () => {
     await show(ann, 'Two');
     await dropFiles(ann, [IMAGE]);
+    await ann.waitFor(`(${TEXT}.match(${UNIQUE}) ?? []).length === 2`);
     const text = await converge(server, [ann, ben]);
     const second = [...text.matchAll(UNIQUE)].map((m) => m[1]).filter((path) => path !== first[0]);
     assert.equal(second.length, 1);
@@ -303,7 +305,7 @@ test('a picture dropped by one page is uploaded into figures/ before the operati
     await front(ann);
     await ann.evaluate('window.__failMedia = true');
     await show(ann, 'One');
-    await dropFiles(ann, [IMAGE]);
+    await dropFiles(ann, [IMAGE], { across: 0.15 });
     await ann.waitFor(`/^Could not send figures\\/figure-light-[0-9a-z]{4}\\.png\\. Try again$/.test(${STATE})`);
     assert.equal(await ann.evaluate(ACTION), 'Try again');
     assert.equal(server.read(), before);

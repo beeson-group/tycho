@@ -38,6 +38,7 @@ const CELLS = 200;
 const MORPH = 1400;
 const SLIDE = 2600;
 const TURN = 90;
+const LINE_FULL = 1.8;
 const CURVE_WIDTH = 3.5;
 const GLOW_WIDTH = 18;
 const POINT_SIZE = 22;
@@ -123,8 +124,8 @@ void main() {
   vec3 c = mix(ramp(uRampA, uRangeA), ramp(uRampB, uRangeB), uTone);
   c *= 0.58 + 0.42 * abs(dot(normalize(vNormal), uLight));
   vec2 q = vXY / uGrid;
-  vec2 a = abs(fract(q - 0.5) - 0.5) / (max(fwidth(q), vec2(1e-4)) * uLine);
-  c = mix(c, uGroove, 0.45 * (1.0 - min(min(a.x, a.y), 1.0)));
+  vec2 a = abs(fract(q - 0.5) - 0.5) / max(fwidth(q), vec2(1e-4));
+  c = mix(c, uGroove, 0.45 * uLine * (1.0 - min(min(a.x, a.y), 1.0)));
   gl_FragColor = vec4(c, uAlpha);
 }`;
 
@@ -602,7 +603,7 @@ export class Surface {
   recolor(): void {
     const cs = getComputedStyle(this.el), css = (name: string, fallback: RGB) => rgb(cs.getPropertyValue(name), fallback);
     const bg = css('--bg', [0.02, 0.02, 0.02]), text = css('--text', [0.95, 0.95, 0.94]);
-    const violet = css('--violet', [0.79, 0.31, 0.9]), accent = css('--accent', [0.94, 0.5, 0.31]);
+    const violet = css('--violet', [0.66, 0.44, 1]), accent = css('--accent', [1, 0.48, 0.24]);
     const blue = css('--data-5', [0, 0.45, 0.7]);
     const set = (target: Three.Vector3, c: RGB) => target.set(c[0], c[1], c[2]);
     const theme = this.texture('theme');
@@ -826,11 +827,10 @@ export class Surface {
     };
   }
 
-  fit(dpr = devicePixelRatio || 1, lines = dpr): void {
+  fit(dpr = devicePixelRatio || 1): void {
     const r = this.el.getBoundingClientRect();
     const w = this.el.offsetWidth, h = this.el.offsetHeight;
     if (!r.width || !r.height || !w || !h) return;
-    this.line = dpr / lines;
     this.W = Math.max(1, Math.round(r.width * dpr));
     this.H = Math.max(1, Math.round(r.height * dpr));
     this.w = w;
@@ -838,6 +838,7 @@ export class Surface {
     this.canvas.width = this.W;
     this.canvas.height = this.H;
     const px = (dpr * r.height) / h;
+    this.line = Math.min(1, px / LINE_FULL);
     this.curve.material.uniforms.uViewport.value.set(this.W, this.H);
     this.curve.material.uniforms.uWidth.value = CURVE_WIDTH * px;
     this.glow.material.uniforms.uViewport.value.set(this.W, this.H);

@@ -22,6 +22,9 @@ export const ROLE_FOLDERS = Object.freeze({
   font: 'src/vendor',
 });
 
+export const ENGINE_FOLDER = 'vendor/mp-tikz-wasm';
+export const ENGINE_WORKER = 'theme/tex-worker.mjs';
+
 const EXTENSIONS = {
   figures: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'svg', 'bmp', 'pdf'],
   videos: ['mp4', 'm4v', 'webm', 'mov', 'ogv'],
@@ -72,6 +75,8 @@ export function isWritten(path) {
   if (WRITTEN_FOLDERS.includes(parts[0])) return true;
   return parts.length === 2 && parts[0] === 'tikz' && parts[1].endsWith('.js');
 }
+
+export const writtenRefusal = (path) => `${path} is written by tycho.talk, and is not changed by hand`;
 
 export function outsideLayout(path) {
   const named = FOLDERS.map((folder) => `${folder}/`);

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, loads, ONLINE, open, ops, sessionUrl, show, SIGTERM_TELLS_THE_PAGES, STATE, talk, TALK } from './helpers/client.mjs';
-import { click, clickText, drag, press, type, typeKeys } from './helpers/editor.mjs';
+import { click, clickText, drag, PICTURED, press, type, typeKeys } from './helpers/editor.mjs';
 import { until } from './helpers/session.mjs';
 import { cleanPersonName, nameKey } from '../src/session/protocol.ts';
 
@@ -476,6 +476,7 @@ test('the clock is in view on a phone of 390 px and takes a tap, and the buttons
   await other.waitFor(`${open_}?.querySelector('h3').textContent === 'Ann has joined this deck before. Is this you?'`);
   assert.deepEqual(low(await heights(other)), [], 'the buttons of the taken dialog');
   if (SIGTERM_TELLS_THE_PAGES) {
+    await page.waitFor(PICTURED, 30_000);
     server.edit.child.kill('SIGTERM');
     await server.edit.exited;
     server.edit = null;
@@ -533,6 +534,7 @@ test('a page that is hidden for good sends nothing after its bye, and stays out 
   await typeKeys(ann, 'x');
   await front(ben);
   await ben.waitFor(`window.__sent.includes('events') && ${el(0, 'p')}.textContent === 'First slidex'`);
+  await ben.waitFor(PICTURED, 30_000);
   const read = await ben.evaluate(`(() => {
     const before = window.__read;
     window.__sent.length = 0;

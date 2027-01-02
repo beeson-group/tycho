@@ -82,20 +82,28 @@
     },
     { passive: false },
   );
-  let touch = null;
-  addEventListener('touchstart', ({ touches, target }) => (touch = touches.length > 1 || target.closest('[data-prevent-swipe]') ? null : touches[0]), {
-    passive: true,
-  });
+  let touch = null,
+    taken = false;
   addEventListener(
-    'touchmove',
-    ({ touches }) => {
-      if (!touch) return;
-      const x = touches[0].clientX - touch.clientX,
-        y = touches[0].clientY - touch.clientY;
-      if (Math.hypot(x, y) < 36) return;
-      touch = null;
-      if (Math.abs(y) > Math.abs(x)) tell({ swipe: y });
+    'pointerdown',
+    (ev) => {
+      touch = ev.pointerType === 'mouse' || !ev.isPrimary || ev.target.closest('[data-prevent-swipe]') ? null : ev;
+      taken = false;
     },
-    { passive: true },
+    true,
+  );
+  addEventListener(
+    'pointermove',
+    (ev) => {
+      const x = touch && ev.clientX - touch.clientX,
+        y = touch && ev.clientY - touch.clientY;
+      if (Math.hypot(x, y) >= 36) {
+        touch = null;
+        taken = Math.abs(y) > Math.abs(x);
+        if (taken) tell({ swipe: y });
+      }
+      if (taken) ev.stopImmediatePropagation();
+    },
+    true,
   );
 }

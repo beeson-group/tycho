@@ -28,7 +28,7 @@ export type Port = {
   text(): string;
   places(): number[];
   copy(): string;
-  apply(text: string, places?: readonly number[], moves?: readonly Move[], merged?: boolean): Promise<Applied>;
+  apply(text: string, places?: readonly number[], moves?: readonly Move[]): Promise<Applied>;
   rebase(): Promise<Applied>;
   onChange(fn: () => void): () => void;
   onReload(fn: (target?: string) => void): () => void;

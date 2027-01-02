@@ -6,7 +6,7 @@ import type { Pairing, Rendered } from '../render.ts';
 import type { Source } from '../source.ts';
 import type { Mark } from './caret.ts';
 import type { Applied, Engine, Tracked } from './port.ts';
-import { apply as applyEdits, caretOf, carry, contentRange, edits, elementRange, headRegion, mapOffset, markOf, mathLookup, media, mergeTexts, moved, movePage, onlyMoved, pair, pairElement, parseSource, putCaret, renderDeck, renderTextElement, shared, stateOf, textIn, tokenize } from './host.ts';
+import { apply as applyEdits, caretOf, contentRange, edits, elementRange, headRegion, mapOffset, markOf, mathLookup, media, mergeTexts, moved, movePage, onlyMoved, pair, pairElement, parseSource, putCaret, renderDeck, renderTextElement, shared, stateOf, textIn, tokenize } from './host.ts';
 import { applyAt, partial, refresh, repairText, type Done } from './apply.ts';
 import { graft, locate, retag, windowOf, type Next, type Spot, type Window } from './tree.ts';
 
@@ -426,7 +426,7 @@ export function install(app: App, tracked: Tracked): Engine {
     return { reload: false, changed };
   }
 
-  async function turn(text: string | null | typeof REREAD, places: readonly number[] = [], moves?: readonly Move[], merged = false): Promise<Applied> {
+  async function turn(text: string | null | typeof REREAD, places: readonly number[] = [], moves?: readonly Move[]): Promise<Applied> {
     await quiet();
     if (!ready()) return reload();
     lateRest();
@@ -504,13 +504,6 @@ export function install(app: App, tracked: Tracked): Engine {
       return around(list.slice(mid)) && around(list.slice(0, mid));
     };
     composition();
-    const inPlace = app.places.hold([], (el, by) => {
-      app.doc.shift(el, by);
-      carry(el, by);
-    });
-    const settlePlaces = () => {
-      if ((merged || (text !== null && target !== text)) && inPlace()) app.markDirty();
-    };
     const was = app.source!.text;
     const headBefore = headRegion(app.source!.text);
     const headAfter = headRegion(target);
@@ -547,21 +540,19 @@ export function install(app: App, tracked: Tracked): Engine {
     const without = reading ? shown.slice(0, reading.start) + reading.text + shown.slice(reading.end) : shown;
     if (composition()) rest = reading && without;
     behind = without === target ? null : { shown: without, want: target };
-    settlePlaces();
     await Promise.all(typesets);
-    settlePlaces();
     if (listeners.size && target !== handed) pending = true;
     return { reload: false, changed: changed.filter((el) => el.isConnected) };
   }
 
-  function run(text: string | null | typeof REREAD, places: readonly number[] = [], moves?: readonly Move[], merged?: boolean): Promise<Applied> {
+  function run(text: string | null | typeof REREAD, places: readonly number[] = [], moves?: readonly Move[]): Promise<Applied> {
     queued += 1;
     return new Promise<Applied>((resolve, reject) => {
       chain = chain
         .then(async () => {
           applying = true;
           try {
-            const r = await turn(text, places, moves, merged);
+            const r = await turn(text, places, moves);
             if (r.reload && text !== null) behind = null;
             resolve(r);
           } catch (e) {
@@ -603,7 +594,7 @@ export function install(app: App, tracked: Tracked): Engine {
       if (!ready()) throw new Error('no file is open');
       return virtual(current());
     },
-    apply: (text, places, moves, merged) => run(text, places, moves, merged),
+    apply: (text, places, moves) => run(text, places, moves),
     rebase: () => run(REREAD),
     onChange(fn) {
       listeners.add(fn);

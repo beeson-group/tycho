@@ -1,6 +1,6 @@
 import type { AppliedOp, Newer, OpAnswer, OpRequest, Patch, Version } from './protocol.ts';
 import { formatVersion, parseVersion } from './protocol.ts';
-import { alignTo, apply, checksum, coreOf, diff, mergePatches, moveOffsets, placed, shift, valid, wellFormed } from './patch.ts';
+import { addPlaces, alignTo, apply, checksum, coreOf, diff, mergePatches, moveOffsets, placed, shift, valid, wellFormed } from './patch.ts';
 
 export type Side = 'ours' | 'theirs';
 
@@ -230,7 +230,7 @@ export class Replica {
       this.mine = next;
       this.places = [];
     } else {
-      const theirs = op.patches;
+      const theirs = op.patches, was = this.mine;
       if (this.flight) this.flight.text = null;
       const flown = this.flight?.patches ? shift(this.flight.patches, theirs, true) : null;
       if (this.flight?.patches && flown) {
@@ -244,6 +244,7 @@ export class Replica {
         if (this.flight) this.flight.patches = null;
         this.merge(this.base, theirs, wins, conflicts, dedupe);
       }
+      if (!dedupe) for (const p of addPlaces(this.base, theirs, was, this.mine).reverse()) this.edit(apply(this.mine, [p]));
     }
     this.base = next;
     this.n = at.n;

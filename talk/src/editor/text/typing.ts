@@ -119,7 +119,7 @@ export async function typesetTyped(app: App, host: Element): Promise<void> {
   const behind = place === null ? null : size() - place;
   await app.doc.during(async () => {
     await mathReady();
-    const settle = app.places.keep([host]);
+    const settle = app.places.hold([host]);
     await mj.typesetPromise!([host]);
     settle();
   });
@@ -201,7 +201,7 @@ export function toggleFormat(host: Element, tag: 'strong' | 'em'): void {
 
 export function execute(app: App, command: 'cut' | 'delete'): void {
   const host = app.caretHost();
-  const settle = app.places.keep(host ? [host] : []);
+  const settle = app.places.hold(host ? [host] : []);
   document.execCommand(command);
   settle();
 }
@@ -734,9 +734,7 @@ export function install(app: App): void {
     app.showSlide(host);
     if (host.matches('aside.notes') && !app.notes.shown()) app.notes.toggle();
     const before = host.textContent ?? '';
-    const settle = app.places.keep([host]);
     await setContentWithTex(host, content);
-    settle();
     (window as { Beeson?: { refreshChrome?(): void } }).Beeson?.refreshChrome?.();
     history.track(host);
     app.markDirty();

@@ -140,8 +140,11 @@ const detectSafari = (): boolean => {
   return /Safari\//.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|FxiOS|Firefox|Edg/.test(navigator.userAgent);
 };
 
-class KeepingHistory extends History {
+type Step = Pick<Entry, 'undo' | 'redo'>;
+
+export class KeepingHistory extends History {
   private kept: (() => void) | null = null;
+  private readonly shifts = new WeakMap<Entry, Map<Element, Step>>();
   private readonly places: () => Places;
 
   constructor(places: () => Places, options: ConstructorParameters<typeof History>[0]) {
@@ -149,20 +152,38 @@ class KeepingHistory extends History {
     this.places = places;
   }
 
-  override transact<T>(label: string, fn: () => T | Promise<T>): Promise<T> {
-    return super.transact(label, () => this.places().during(fn));
+  join(el: Element, step: Step): void {
+    const entry = this.transaction ? null : this.last;
+    if (!entry) return this.push({ label: 'move', ...step });
+    const shifts = this.shifts.get(entry) ?? this.wrap(entry);
+    shifts.set(el, { undo: shifts.get(el)?.undo ?? step.undo, redo: step.redo });
   }
 
-  override undo(): Promise<void> {
-    return this.places().during(() => super.undo());
+  private wrap(entry: Entry): Map<Element, Step> {
+    const { undo, redo } = entry;
+    const shifts = new Map<Element, Step>();
+    const put = (way: 'undo' | 'redo') => shifts.forEach((step) => void step[way]());
+    entry.undo = async () => {
+      put('undo');
+      try {
+        await undo();
+      } catch (e) {
+        put('redo');
+        throw e;
+      }
+    };
+    entry.redo = async () => {
+      await redo();
+      put('redo');
+    };
+    this.shifts.set(entry, shifts);
+    return shifts;
   }
 
-  override redo(): Promise<void> {
-    return this.places().during(() => super.redo());
-  }
-
-  override retract(entry: Entry, quiet?: boolean): Promise<void> {
-    return this.places().during(() => super.retract(entry, quiet));
+  private unshift(entry: Entry | null): void {
+    const shifts = entry && this.shifts.get(entry);
+    shifts?.forEach((step) => void step.undo());
+    shifts?.clear();
   }
 
   override beforeTyping(host: Element, label?: string): void {
@@ -171,9 +192,15 @@ class KeepingHistory extends History {
   }
 
   override afterTyping(host: Element): void {
-    this.kept?.();
-    this.kept = null;
+    const was = this.last;
     super.afterTyping(host);
+    if (was && !this['recorded'](was)) this.unshift(was);
+    else this.kept?.();
+  }
+
+  override discard(): void {
+    this.unshift(this.last);
+    super.discard();
   }
 }
 
@@ -195,7 +222,7 @@ export class App {
   readonly platform: Platform = detectPlatform();
   readonly safari: boolean = detectSafari();
   menuItem: DOMRect | null = null;
-  readonly history: History;
+  readonly history: KeepingHistory;
   readonly commands: Commands;
 
   files!: Files;

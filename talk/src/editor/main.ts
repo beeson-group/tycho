@@ -88,7 +88,7 @@ const doc = new Doc({
   },
   restore: (host, content) => app.typing.restoreHost(host, content),
   twin: (el) => twinOf(app, el),
-  keep: (edited) => app.places.keep(edited),
+  keep: (edited) => app.places.hold(edited),
 });
 app.doc = doc;
 

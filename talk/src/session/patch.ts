@@ -127,6 +127,32 @@ export function shiftOffset(offset: number, patches: Patch[], after = true): num
   return offset + delta;
 }
 
+const PLACED = /\btranslate: (-?[\d.]+)px (-?[\d.]+)px/g;
+const PLACED_HERE = new RegExp(`[^<>]*?(${PLACED.source})`, 'y');
+
+const placesIn = (base: string, patches: Patch[]) => {
+  const text = apply(base, patches);
+  return (m: RegExpMatchArray) => {
+    PLACED_HERE.lastIndex = shiftOffset(m.index!, patches);
+    return PLACED_HERE.exec(text);
+  };
+};
+
+export function addPlaces(base: string, theirs: Patch[], ours: string, merged: string): Patch[] {
+  const there = placesIn(base, theirs);
+  const moved = [...base.matchAll(PLACED)].filter((m) => (there(m)?.[1] ?? m[0]) !== m[0]);
+  const own = moved.length ? diff(base, ours) : [];
+  if (!own.length || (own.length < 2 && theirs.length < 2)) return [];
+  const here = placesIn(base, own), both = placesIn(base, diff(base, merged));
+  return moved.flatMap((m) => {
+    const [t, o, now] = [there(m)!, here(m), both(m)];
+    if (!o || !now || o[1] === m[0]) return [];
+    const end = now.index + now[0].length;
+    const [x, y] = [1, 2].map((i) => Math.round(+t[i + 1] + +o[i + 1] - +m[i]));
+    return [{ start: end - now[1].length, end, text: `translate: ${x}px ${y}px` }];
+  });
+}
+
 const V8_SLICED_STRING_MIN = 13;
 export const unsliced = (text: string): string => (text.length < V8_SLICED_STRING_MIN ? text : JSON.parse(JSON.stringify(text)));
 

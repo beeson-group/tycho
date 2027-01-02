@@ -76,7 +76,6 @@ export function freePlace(app: App, el: Element, picture?: HTMLElement): { x: nu
   if (!slide || !el.getClientRects().length) return null;
   const w = slide.offsetWidth || 1920;
   const h = slide.offsetHeight || 1080;
-  app.places.settle();
   const others: { box: Box; text: boolean; ground: boolean }[] = [];
   const num = document.querySelector('.reveal .slide-number');
   for (const o of [...slide.querySelectorAll(FLOW_KIDS), ...(num ? [num] : [])]) {
@@ -141,7 +140,6 @@ export function piecesOf(app: App, el: Element): Pieces {
   const w = slide.offsetWidth || 1920;
   const h = slide.offsetHeight || 1080;
   const out = { solids: [] as Box[], texts: [] as Box[], heads: [] as Box[], chrome: [] as Box[] };
-  app.places.settle();
   const add = (o: Element, box: Box | null) => {
     if (!box || box.right - box.left <= 1 || box.bottom - box.top <= 1) return;
     (o.matches(SOLID) || o.matches('.slide-number') ? out.solids : out.texts).push(box);

@@ -44,7 +44,8 @@ const done = (ctx: Ctx, structural: boolean, caret: (() => void) | null): Done =
   const alone = !(ctx.touched.size || ctx.reordered.size || ctx.gone.length || ctx.placed.length);
   for (const [el, by] of ctx.shifted) {
     if (alone) ctx.touched.add(el);
-    else carry(el, by);
+    else ctx.app.places.stayed(el);
+    carry(el, by);
   }
   const marks = [...ctx.touched, ...ctx.placed, ...ctx.cuts].filter((el) => el.isConnected);
   return {
@@ -248,10 +249,11 @@ function liveName(el: Element, name: string): string {
 }
 
 function shiftOf(a: TagState, b: TagState): Translate | null {
-  const rest = (s: TagState) => JSON.stringify([s.classes, { ...s.attrs, style: '' }, { ...s.style, translate: '' }]);
   const [from, to] = [a, b].map((s) => translateIn(`translate: ${s.style.translate}`));
-  return from && to && rest(a) === rest(b) ? { x: to.x - from.x, y: to.y - from.y } : null;
+  return from && to ? { x: to.x - from.x, y: to.y - from.y } : null;
 }
+
+const unplaced = (s: TagState): string => JSON.stringify([s.classes, { ...s.attrs, style: '' }, { ...s.style, translate: '' }]);
 
 function setTag(ctx: Ctx, el: Element, from: Attr[], to: Attr[]): boolean {
   const a = stateOf(from);
@@ -302,7 +304,7 @@ function setTag(ctx: Ctx, el: Element, from: Attr[], to: Attr[]): boolean {
   if (any || more) {
     const by = shiftOf(a, b);
     if (by) ctx.shifted.set(el, by);
-    else ctx.touched.add(el);
+    if (!by || unplaced(a) !== unplaced(b)) ctx.touched.add(el);
     ctx.changed.push(el);
   }
   return more;

@@ -464,6 +464,8 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     if (data.type === 'slides:ready') {
       setReady(true);
       tellDeck();
+      inserts.current.waiting.forEach((w) => w.fail(new Error('That did not work')));
+      inserts.current.waiting.clear();
     } else if (data.type === 'slides:back') onBack();
     else if (data.type === 'slides:files' && typeof data.shown === 'boolean') {
       const covers = Array.isArray(data.covers) ? data.covers.map(rectOf).filter((r): r is Rect => !!r) : [];

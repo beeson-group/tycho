@@ -65,8 +65,6 @@ export function writePlace(app: App, el: Element, p: Place, force = false, twin 
   if (locked(el) && !force) return;
   const other = twin ? twinOf(app, el) : null;
   if (other) writePlace(app, other, p, force, false);
-  const was = placeOf(el);
-  const settle = was.width !== p.width || (was.height ?? null) !== (p.height ?? null) ? app.places.keep([el]) : null;
   const style = (el as HTMLElement).style;
   const r = p.translate ? { x: Math.round(p.translate.x), y: Math.round(p.translate.y) } : null;
   const t = r && (r.x || r.y) ? r : null;
@@ -75,7 +73,6 @@ export function writePlace(app: App, el: Element, p: Place, force = false, twin 
   if (el.matches(RESIZABLE) || isTextSized(el)) declare(el, edit, 'width', p.width === null ? null : `${Math.round(p.width)}px`);
   if (el.matches(STRETCHED) && p.height !== undefined) declare(el, edit, 'height', p.height === null ? null : `${Math.round(p.height)}px`);
   app.tagEdits.set(el, edit);
-  settle?.();
   app.markDirty();
 }
 
@@ -98,16 +95,33 @@ export function record(app: App, label: string, changes: { el: Element; from: Pl
     app.invalidate('content');
   };
   const touches = moved.flatMap((c) => [c.el, twinOf(app, c.el)].filter((el): el is Element => !!el));
+  const settle = keepBeside(app, moved, listed);
   app.history.push({
     label,
     undo: () => apply('from'),
     redo: () => apply('to'),
     touches,
   });
+  settle?.();
   return moved;
 }
 
 export type Change = { el: Element; from: Place; to: Place };
+
+function keepBeside(app: App, moved: Change[], listed: ReadonlyMap<Element, Change>): (() => void) | null {
+  if (!moved.some(({ from, to }) => from.width !== to.width || (from.height ?? null) !== (to.height ?? null))) return null;
+  const put = (way: 'from' | 'to') => {
+    for (const c of moved) {
+      const twin = twinOf(app, c.el);
+      writeLive(c.el, c[way]);
+      if (twin) writeLive(twin, (listed.get(twin) ?? c)[way]);
+    }
+  };
+  put('from');
+  const settle = app.places.hold(moved.map((c) => c.el));
+  put('to');
+  return settle;
+}
 
 const rotateOf = (el: Element): number => px((el as HTMLElement).style.rotate) ?? 0;
 
@@ -482,7 +496,7 @@ export function install(app: App): void {
     let dy = (ev.clientY - f.top) / f.scale - p.at.y;
     app.stage?.edgeScroll(ev, () => press === p && onMove(ev));
     if (p.kind === 'resize') {
-      p.settle ??= app.places.hold([...p.els, ...(p.followers ?? []).map((m) => m.el)]);
+      p.settle ??= app.places.hold([...p.els, ...(p.followers ?? []).map((m) => m.el)], true);
       resize(p, ev, dx, dy);
       p.settle();
       return;
@@ -688,6 +702,7 @@ export function install(app: App): void {
           writePlace(app, el, to);
           return { el, from: p.from.get(el) as Place, to };
         });
+        if (p.settle) app.places.toFile(app.current());
         record(app, p.kind === 'resize' ? 'resize' : 'move', changes, p.selected);
       } else if (p.moved) {
         for (const el of els) {
@@ -695,7 +710,7 @@ export function install(app: App): void {
           writeLive(el, from);
           if (twin && !els.includes(twin)) writeLive(twin, from);
         }
-        p.settle?.();
+        if (p.settle) app.places.toFile(app.current());
       } else if (ev) p.click?.();
     } else if (!p.moved && ev) p.click?.();
     if (p.kind === 'move' && p.moved) quiet = true;

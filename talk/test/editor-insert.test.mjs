@@ -90,7 +90,7 @@ describe('keys typed right after an insert', () => {
     { id: 'insert.footnote', slide: 3, keys: 'a\nbc d', written: /<div class="foot">a<br>bc d<\/div>/ },
   ];
 
-  test('a paragraph placed by hand is not moved by words typed above it or by a new text box, and Undo gives back each byte', async () => {
+  test('a paragraph placed by hand is not moved by words typed or pasted above it or by a new text box, and Undo gives back each byte', async () => {
     const page = await editor('mac', 0, 'test/pages/editor-r32-2.html');
     const top = () => page.evaluate(`Reveal.getCurrentSlide().querySelector('p[style]').getBoundingClientRect().top`);
     const was = await top();
@@ -99,6 +99,11 @@ describe('keys typed right after an insert', () => {
     await type(page, ' More words are typed here.'.repeat(5));
     await wait(page, 300);
     await still('after the words');
+    await page.send('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
+    await page.evaluate(`navigator.clipboard.writeText('one\\ntwo\\nthree').then(() => true)`);
+    await press(page, 'Mod+V', { command: 'paste' });
+    await page.waitFor(`/two/.test(Reveal.getCurrentSlide().querySelector('p').textContent)`);
+    await still('after the paste of three lines');
     await exec(page, 'insert.text');
     await type(page, 'abc');
     await wait(page, 300);

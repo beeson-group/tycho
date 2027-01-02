@@ -1096,7 +1096,7 @@ function installColumnDrag(app: App, shown: () => Target | null): HTMLElement {
     const least = columnWidths(table);
     resize = {
       cells, widths, styles: cells.map((c) => c.style.width), least: cells.map((c, i) => Math.min(widths[i], Math.max(NARROWEST, least.get(c) ?? widths[i]))),
-      i: Number(grip.dataset.grip), x: ev.clientX, scale: box.width / (table.offsetWidth || 1) || 1, on: false, settle: app.places.hold([table]),
+      i: Number(grip.dataset.grip), x: ev.clientX, scale: box.width / (table.offsetWidth || 1) || 1, on: false, settle: app.places.hold([table], true),
     };
     grip.setPointerCapture(ev.pointerId);
     grip.classList.add('on');
@@ -1124,7 +1124,7 @@ function installColumnDrag(app: App, shown: () => Target | null): HTMLElement {
     r.cells.forEach((c, i) => {
       c.style.width = r.styles[i];
     });
-    r.settle();
+    app.places.toFile(app.current());
     if (widths && [...widths].some(([c, w]) => Math.abs(w - r.widths[r.cells.indexOf(c)]) >= 0.5) && !refusedDrag(app, 'arrange.setSize', r.cells[0].closest('table'))) {
       void app.history.transact('Resize Column', () => writeWidths(app, widths, 'resize column')).catch((e) => app.fail(e));
     }
@@ -1206,7 +1206,7 @@ function installSizeDrag(app: App, shown: () => Target | null) {
         rows, tall: rows.map((tr) => tr.offsetHeight), least: rows.map(leastHeight), heights: rows.map((tr) => tr.style.height),
         at: [at[0] ?? 0, at[1] ?? 0], moved: table.style.translate, handle: g.dataset.handle ?? 'e', x: ev.clientX, y: ev.clientY,
         scale: table.getBoundingClientRect().width / (table.offsetWidth || 1) || 1, width: table.offsetWidth || 1, height: table.offsetHeight || 1, on: false,
-        settle: app.places.hold([table]),
+        settle: app.places.hold([table], true),
       };
       g.setPointerCapture(ev.pointerId);
       document.documentElement.classList.add('beeson-resizing');
@@ -1232,7 +1232,7 @@ function installSizeDrag(app: App, shown: () => Target | null) {
       r.cells.forEach((c, i) => (c.style.width = r.styles[i]));
       r.rows.forEach((tr, i) => (tr.style.height = r.heights[i]));
       r.table.style.translate = r.moved;
-      r.settle();
+      app.places.toFile(app.current());
       if (!done || (!done.widths && !done.heights) || refusedDrag(app, 'arrange.setSize', r.table)) return;
       void app.history.transact('Resize Table', () => {
         if (done.widths) writeWidths(app, done.widths, 'resize table');

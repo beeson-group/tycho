@@ -283,7 +283,7 @@ export function install(app: App): void {
       },
     };
     const show = () => {
-      const settle = app.places.hold([], () => {});
+      const settle = app.places.hold([], true);
       parent.insertBefore(el, next && next.parentNode === parent ? next : null);
       settle();
       if (kind === 'text' && parent.matches('section:is(.title, .closing)')) {
@@ -387,6 +387,11 @@ export function install(app: App): void {
         written!.node = node;
         made = [node];
         remove(p);
+        const { style } = node as HTMLElement;
+        style.display = 'none';
+        const settle = app.places.hold();
+        style.display = '';
+        settle();
         renumber(p.kind);
         const end = node.lastChild;
         if (end instanceof Text && end.data.endsWith(' ')) end.data = `${end.data.slice(0, -1)} `;

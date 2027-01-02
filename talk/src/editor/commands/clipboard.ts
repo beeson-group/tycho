@@ -227,7 +227,6 @@ async function pasted(app: App, texts: string[]): Promise<Element[]> {
     nodes.push(node);
     grounds.push(ground);
   }
-  app.places.settle();
   const flow = nodes.map((n, i) => !!own && !grounds[i] && !covers(app, n, own.sources[i]) && inFlow(app, n));
   if (on && own && !flow.some(Boolean)) placeOwn(app, own, on, nodes, grounds);
   else if (on && !own) placeAway(app, on, nodes, grounds);
@@ -282,7 +281,6 @@ async function duplicated(app: App, els: Element[]): Promise<Element[]> {
   const copies: Element[] = [];
   const keep = keepFlow(app, els);
   for (const el of els) copies.push(await doc.duplicate(el));
-  app.places.settle();
   const slide = app.current();
   const roots = els.map((el) => origins.get(el) ?? el);
   const cover = copies.map((dup, i) => !dup.matches('.backdrop') && covers(app, dup, els[i]));
@@ -413,7 +411,7 @@ export function install(app: App): void {
       const at = getSelection()?.anchorNode ?? document.activeElement;
       const host = a.hostOf(at instanceof Element ? at : at?.parentElement ?? null);
       const plain = !els && !slides;
-      const settle = a.places.keep(host ? [host] : []);
+      const settle = a.places.hold(host ? [host] : []);
       if (host && plain && pastesItems(a, host, text)) await pasteItems(a, text);
       else {
         if (match && host) insertPlain(host, plain ? spaced(host, text) : wordsOf(text));

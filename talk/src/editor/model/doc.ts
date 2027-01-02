@@ -141,9 +141,11 @@ export class Doc {
     return this.running ? new Promise((done) => this.waiting.push(done)) : Promise.resolve();
   }
 
-  private enter(): () => void {
+  private enter(parents?: Element[]): () => void {
+    const settle = parents && this.host.keep?.(parents.flatMap((p) => p.closest('section [style*="translate"]') ?? []));
     this.running += 1;
     return () => {
+      settle?.();
       this.running -= 1;
       if (!this.running) for (const done of this.waiting.splice(0)) done();
     };
@@ -156,17 +158,6 @@ export class Doc {
     } finally {
       done();
     }
-  }
-
-  private async still<T>(parents: Element[], work: () => Promise<T>): Promise<T> {
-    const settle = this.host.keep?.(parents.flatMap((p) => p.closest('section [style*="translate"]') ?? []));
-    return this.during(async () => {
-      try {
-        return await work();
-      } finally {
-        settle?.();
-      }
-    });
   }
 
   private need(): { source: Source; pairing: Pairing } {
@@ -223,15 +214,17 @@ export class Doc {
     const twin = this.host.twin?.(el) ?? null;
     const shared = twin ? sharedEdit(e) : null;
     const writes = [this.tagWrite(el, e), ...(twin && shared ? [this.tagWrite(twin, shared)] : [])];
-    for (const w of writes) this.applyTag(w, w.e, edited);
+    const settle = this.host.keep?.([edited]);
+    for (const w of writes) this.applyTag(w, w.e);
     this.host.record({
       label,
-      undo: () => [...writes].reverse().forEach((w) => this.applyTag(w, w.back, edited)),
-      redo: () => writes.forEach((w) => this.applyTag(w, w.e, edited)),
+      undo: () => [...writes].reverse().forEach((w) => this.applyTag(w, w.back)),
+      redo: () => writes.forEach((w) => this.applyTag(w, w.e)),
       moved: (by) => writes.forEach((w) => Object.assign(w, { e: movedEdit(w.el, w.e, by), back: movedEdit(w.el, w.back, by) })),
       els: [el],
       touches: writes.map((w) => w.el),
     });
+    settle?.();
   }
 
   private tagWrite(el: Element, edit: TagEdit): TagWrite {
@@ -243,18 +236,28 @@ export class Doc {
     return { el, e, back, since: carriedSince(el) };
   }
 
-  private applyTag({ el, since }: TagWrite, edit: TagEdit, edited: Element): void {
-    const settle = this.host.keep?.([edited]);
+  private applyTag(w: TagWrite, edit: TagEdit): void {
+    this.writeTag(w, edit);
+    this.refresh();
+  }
+
+  private writeTag({ el, since }: TagWrite, edit: TagEdit): void {
     const e = since(edit);
     this.host.tags.set(el, mergeEdit(this.host.tags.get(el), e));
     applyLive(el, e);
-    this.refresh();
-    settle?.();
   }
 
-  shift(el: Element, by: Translate): void {
-    const t = translateIn(`translate: ${this.tagState(el).style.translate}`);
-    if (t) this.host.tags.set(el, mergeEdit(this.host.tags.get(el), this.tagWrite(el, { translate: { x: t.x + by.x, y: t.y + by.y } }).e));
+  shift(el: Element, by: Translate): Pick<Entry, 'undo' | 'redo'> {
+    const placed = () => (this.need().pairing.elements.has(el) ? translateIn(`translate: ${this.tagState(el).style.translate}`) : null);
+    const t = placed() ?? { x: 0, y: 0 };
+    const w = this.tagWrite(el, { translate: { x: t.x + by.x, y: t.y + by.y } });
+    const put = (edit: TagEdit) => {
+      if (!placed()) return;
+      this.writeTag(w, edit);
+      this.host.changed();
+    };
+    put(w.e);
+    return { undo: () => put(w.back), redo: () => put(w.e) };
   }
 
   hide(slide: Element, hidden = true): void {
@@ -262,7 +265,8 @@ export class Doc {
   }
 
   async insert(texts: string | string[], parent: Element, before: Node | null = null, label = 'insert'): Promise<Element[]> {
-    return this.still([parent], async () => {
+    const done = this.enter([parent]);
+    try {
       const nodes: Element[] = [];
       let ref = before;
       for (const text of [...(typeof texts === 'string' ? [texts] : texts)].reverse()) {
@@ -272,23 +276,23 @@ export class Doc {
       let recs: Detached[] = [];
       this.host.record({
         label,
-        undo: () =>
-          this.still([parent], async () => {
-            recs = nodes.map((n) => this.detach(n));
-            await this.after(parent);
-          }),
-        redo: () =>
-          this.still([parent], async () => {
-            for (const r of [...recs].reverse()) await this.attach(r, false);
-            await this.after(parent);
-          }),
+        undo: async () => {
+          recs = nodes.map((n) => this.detach(n));
+          await this.after(parent);
+        },
+        redo: async () => {
+          for (const r of [...recs].reverse()) await this.attach(r, false);
+          await this.after(parent);
+        },
         moved: (by) => recs.forEach((r) => moveDetached(r, by)),
         touches: [...nodes, parent],
         parents: [parent],
         detaches: nodes,
       });
       return nodes;
-    });
+    } finally {
+      done();
+    }
   }
 
   async insertSlide(layout: NewLayout, before: Element | null = null): Promise<Element> {
@@ -312,23 +316,25 @@ export class Doc {
   }
 
   async remove(el: Element, label = 'remove'): Promise<void> {
-    await this.still([el], async () => {
+    const done = this.enter([el]);
+    try {
       let rec = this.detach(el);
       await this.after(rec.parent);
       this.host.record({
         label,
-        undo: () => this.still([rec.parent], () => this.attach(rec)),
-        redo: () =>
-          this.still([el], async () => {
-            rec = this.detach(el);
-            await this.after(rec.parent);
-          }),
+        undo: () => this.attach(rec),
+        redo: async () => {
+          rec = this.detach(el);
+          await this.after(rec.parent);
+        },
         moved: (by) => moveDetached(rec, by),
         touches: [el, rec.parent],
         parents: [rec.parent],
         detaches: [el],
       });
-    });
+    } finally {
+      done();
+    }
   }
 
   async move(el: Element, parent: Element, before: Node | null = null, label = 'move'): Promise<void> {
@@ -340,12 +346,10 @@ export class Doc {
     const s = pairing.elements.get(el);
     const u = s && s.parent === pairing.elements.get(from.parent) ? unitOf(s) : null;
     const lead = u ? s!.source.text.slice(u.lead.start, u.range.start) : null;
-    const put = (p: Element, n: Node | null) =>
-      this.still([from.parent, parent], async () => {
-        p.insertBefore(el, n && n !== el && n.parentNode === p ? n : null);
-        await this.after(el);
-      });
-    await put(parent, before);
+    const put = async (p: Element, n: Node | null) => {
+      p.insertBefore(el, n && n !== el && n.parentNode === p ? n : null);
+      await this.after(el);
+    };
     const undo = async () => {
       if (lead !== null) leadsBack.set(el, { parent: from.parent, lead });
       await put(from.parent, from.next);
@@ -354,7 +358,13 @@ export class Doc {
       leadsBack.delete(el);
       await put(parent, before);
     };
-    this.host.record({ label, undo, redo, touches: [el, from.parent, parent], parents: [from.parent, parent], orders: [from.parent, parent] });
+    const done = this.enter([from.parent, parent]);
+    try {
+      await put(parent, before);
+      this.host.record({ label, undo, redo, touches: [el, from.parent, parent], parents: [from.parent, parent], orders: [from.parent, parent] });
+    } finally {
+      done();
+    }
   }
 
   async retag(el: Element, tag: string, edit: TagEdit = {}, label = 'retag'): Promise<Element> {
@@ -376,32 +386,33 @@ export class Doc {
     const parent = el.parentElement;
     if (!parent) throw new Error('the element is not on the page');
     const u = this.unit(el);
-    return this.still([el], async () => {
+    const done = this.enter([el]);
+    try {
       const node = await this.place(edit(u.body), parent, el, u.lead);
       let rec = this.detach(el);
       await this.after(parent);
       let back: Detached | null = null;
       this.host.record({
         label,
-        undo: () =>
-          this.still([node], async () => {
-            await this.attach(rec, false);
-            back = this.detach(node);
-            await this.after(parent);
-          }),
-        redo: () =>
-          this.still([el], async () => {
-            if (back) await this.attach(back, false);
-            rec = this.detach(el);
-            await this.after(parent);
-          }),
+        undo: async () => {
+          await this.attach(rec, false);
+          back = this.detach(node);
+          await this.after(parent);
+        },
+        redo: async () => {
+          if (back) await this.attach(back, false);
+          rec = this.detach(el);
+          await this.after(parent);
+        },
         moved: (by) => [rec, back].forEach((r) => moveDetached(r, by)),
         touches: [el, node, parent],
         parents: [parent],
         detaches: [el, node],
       });
       return node;
-    });
+    } finally {
+      done();
+    }
   }
 
   async setContent(textEl: Element, content: string, label = 'content'): Promise<void> {
@@ -413,13 +424,13 @@ export class Doc {
       else await setContentWithTex(textEl, c);
       this.host.changed();
     };
-    const done = this.enter();
+    const done = this.enter([textEl]);
     try {
       await put(content);
+      this.host.record({ label, undo: () => put(before), redo: () => put(content), moved: (by) => void ([before, content] = [by.text(before), by.text(content)]), els: [textEl] });
     } finally {
       done();
     }
-    this.host.record({ label, undo: () => put(before), redo: () => put(content), moved: (by) => void ([before, content] = [by.text(before), by.text(content)]), els: [textEl] });
   }
 
   detach(el: Element): Detached {

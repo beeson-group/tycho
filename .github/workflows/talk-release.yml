@@ -24,6 +24,7 @@ concurrency:
 
 env:
   FORCE_COLOR: 3
+  TYCHO_TALK_ENGINE: false
 
 jobs:
   windows:
@@ -79,6 +80,8 @@ jobs:
         os: [macos-latest, macos-26-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      TYCHO_TALK_ENGINE: ${{ github.event_name != 'pull_request' }}
     defaults:
       run:
         shell: bash

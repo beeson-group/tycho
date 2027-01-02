@@ -136,3 +136,57 @@ for (const [name, size] of [
     clean(page);
   });
 }
+
+const LABELS = slide('Two', `<div class="backdrop">
+    <span class="label" data-at="earth">\\(\\cancel{x}\\)</span>
+    <span class="label" data-at="moon">Moon</span>
+    <span class="label" data-at="L1">L<sub>1</sub></span>
+  </div>`);
+const labeled = (head) => TALK.replace('</head>', head).replace('</section>\n\n</div>', `</section>\n\n${LABELS}</div>`);
+const SEEN = `[...Reveal.getCurrentSlide().querySelectorAll('h2, .label')].map((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true }))`;
+const RAW = `(() => {
+  window.__raw = 0;
+  const look = () => {
+    window.__raw += [...document.querySelectorAll('.label')].filter((el) => !el.children.length && el.checkVisibility({ visibilityProperty: true, opacityProperty: true })).length;
+    requestAnimationFrame(look);
+  };
+  look();
+})()`;
+const TYPESET = `document.querySelectorAll('.label mjx-container:not([data-mjx-error])').length`;
+
+test('a label of a backdrop is hidden until it is typeset, and the slide is shown before', { timeout: 120_000 }, async (t) => {
+  let release;
+  const released = new Promise((done) => (release = done));
+  t.after(() => release());
+  const site = await managed(t, labeled(HEAD), { before: (path) => (path.endsWith('/cancel.js') ? released : null) });
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: RAW });
+  const loaded = page.goto(`${site.show}#/2`);
+  await until(() => site.asked.some((path) => path.endsWith('/cancel.js')), 'the formula of the first label to be typeset');
+  assert.deepEqual(await page.evaluate(SEEN), [true, false, false, true]);
+  assert.equal(await page.evaluate(TYPESET), 0);
+  release();
+  await page.waitFor(`${TYPESET} === 2`, 30_000);
+  assert.deepEqual(await page.evaluate(SEEN), [true, true, true, true]);
+  assert.equal(await page.evaluate('window.__raw'), 0);
+  await loaded;
+  clean(page);
+});
+
+for (const [name, head] of [
+  ['is missing from the deck', '</head>'],
+  ['cannot be loaded', HEAD.replace('tex-svg.js', 'absent/tex-svg.js')],
+]) {
+  test(`the labels of a backdrop are shown as text when MathJax ${name}`, { timeout: 120_000 }, async (t) => {
+    const site = await managed(t, labeled(head));
+    const browser = await launch({ offline: false });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ width: 1280, height: 800 });
+    await page.goto(`${site.show}#/2`);
+    await page.waitFor(`document.querySelector('.label').style.left !== '' && ${SEEN}[0]`, 30_000);
+    assert.deepEqual(await page.evaluate(SEEN), [true, true, true, true]);
+    assert.equal(await page.evaluate(TYPESET), 0);
+  });
+}

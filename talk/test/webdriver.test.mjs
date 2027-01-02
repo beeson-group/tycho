@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import { driverOf, launch, serve } from '../scripts/webdriver.mjs';
+import { driverOf, launch, safariSkip, serve } from '../scripts/webdriver.mjs';
 import { firefoxSkip } from './helpers/firefox.mjs';
 
 const firefoxOptions = (env) => driverOf('firefox', env).capabilities['moz:firefoxOptions'];
@@ -41,6 +41,17 @@ test('a test in Firefox is skipped with the reason where geckodriver or Firefox 
   assert.equal(firefoxSkip({ CI: 'true', PATH: '' }, 'linux'), false);
 });
 
+test('Safari, which opens a window, is started only with SAFARI=1, and a test in Safari is skipped with the reason without it', async () => {
+  const message = 'Safari opens a window, hence it is tested only with SAFARI=1';
+  for (const env of [{}, { SAFARI: '' }, { SAFARI: '0' }, { CI: 'true' }]) {
+    assert.equal(safariSkip(env), message);
+    assert.throws(() => driverOf('safari', env), { message });
+    await assert.rejects(launch('safari', { env }), { message });
+  }
+  assert.equal(safariSkip({ SAFARI: '1' }), false);
+  assert.equal(driverOf('safari', { SAFARI: '1' }).command, '/usr/bin/safaridriver');
+});
+
 test('an unknown browser is an error', () => {
   assert.throws(() => driverOf('edge', {}), /unknown browser edge/);
 });
@@ -69,7 +80,7 @@ test('a missing /favicon.ico is answered with no content, which a page without a
   }
 });
 
-test('a page of Safari in a hidden window, e.g. minimized or behind a locked screen, fails its load within seconds with the reason, and is loaded once the window is shown again', { skip: (process.platform !== 'darwin' || !existsSync('/usr/bin/safaridriver')) && 'Safari runs on macOS only', timeout: 120_000 }, async (t) => {
+test('a page of Safari in a hidden window, e.g. minimized or behind a locked screen, fails its load within seconds with the reason, and is loaded once the window is shown again', { skip: safariSkip(), timeout: 120_000 }, async (t) => {
   const { origin, close } = await serve('test/pages');
   t.after(close);
   let browser;

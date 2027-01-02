@@ -281,7 +281,7 @@ class MaskUi {
       Object.assign(i.style, { left: x, top: y });
       this.window.append(i);
     }
-    for (const [b, name, title] of [[this.image, 'image', 'Edit Image'], [this.mask, 'crop', 'Edit Mask']] as const) {
+    for (const [b, name, title] of [[this.image, 'image', 'Edit Image'], [this.mask, 'crop', 'Crop']] as const) {
       b.type = 'button';
       b.title = title;
       b.setAttribute('aria-label', title);
@@ -494,7 +494,7 @@ function imageSession(app: App, img: HTMLImageElement): Session | null {
       const edit: TagEdit = styleEdit(app, img, style) ?? {};
       const t = box.translate.x || box.translate.y ? box.translate : null;
       if (resized && (app.doc.tagState(img).style.translate ?? null) !== (t && translateText(t))) edit.translate = t;
-      if (Object.keys(edit).length) await app.history.transact('Edit Mask', () => app.doc.setTag(img, edit, 'mask'));
+      if (Object.keys(edit).length) await app.history.transact('Crop', () => app.doc.setTag(img, edit, 'mask'));
     },
   };
 }
@@ -571,10 +571,10 @@ export function begin(app: App, el: Element): boolean {
   ui.what.hidden = s.kind === 'image';
   ui.modes.hidden = s.kind !== 'image';
   ui.mask.disabled = !s.sizable;
-  ui.mask.title = s.sizable ? 'Edit Mask' : 'The image is stretched to its box, which Edit Mask cannot resize';
+  ui.mask.title = s.sizable ? 'Crop' : 'The image is stretched to its box, which Crop cannot resize';
   setMode('image');
   ui.slider.setAttribute('aria-label', s.kind === 'image' ? 'Scale of the image' : 'Scale of the backdrop');
-  ui.bar.setAttribute('aria-label', s.kind === 'image' ? 'Edit Mask' : 'Edit Backdrop Window');
+  ui.bar.setAttribute('aria-label', s.kind === 'image' ? 'Crop' : 'Edit Backdrop Window');
   document.documentElement.classList.add('beeson-masking');
   document.body.append(ui.layer, ui.bar);
   ui.bar.show();

@@ -1,19 +1,7 @@
 import type { App } from '../app.ts';
 import { ALPHAS, BRANCHES, COLORMAPS, FAMILIES, FRAMES, LABELS, NAMES, PLANES, PLANE_NAMES, SYSTEMS, SYSTEM_NAMES, brouckePick, colormapName, dottedDrawing, drawnBy, entryName, isBroucke, labeledDrawing, library, liveOf, planePick, probeLibrary, selectedBackdrop, startStep, startSteps, systemPick, toriPick, WITH_THE_SLIDE, type Pick } from '../commands/backdrop.ts';
 import type { MenuItem } from '../ui/menu.ts';
-import { make } from '../ui/dom.ts';
-import { button, checkbox, dropdown, note, numberField, row, section, type Control, type Run } from './controls.ts';
-
-function when(shown: () => boolean, parts: Control[]): Control {
-  const box = make('div');
-  box.append(...parts.map((p) => p.el));
-  const sync = () => {
-    box.hidden = !shown();
-    for (const p of parts) p.sync();
-  };
-  sync();
-  return { el: box, sync, flush: () => parts.forEach((p) => p.flush?.()) };
-}
+import { button, checkbox, dropdown, numberField, row, rows, shownWhen, type Control, type Run } from './controls.ts';
 
 export function backdropPane(app: App, run: Run): Control[] {
   const el = selectedBackdrop(app);
@@ -50,62 +38,43 @@ export function backdropPane(app: App, run: Run): Control[] {
     run: () => run(command, { value: v, el }),
   })));
   const torusBox = (n: number) => checkbox(app, run, 'backdrop.torus', `α = ${ALPHAS[n]}`, () => toriPick(el)[n], { value: ALPHAS[n], el });
-  const parts: Control[] = [
-    section('Backdrop', [
-      drawing,
-      row([button(app, run, { command: 'backdrop.choose', text: 'Replace Backdrop…' })]),
-      when(() => dottedDrawing(el) === 'poincare', [choicePopup('System', 'backdrop.system', SYSTEMS, SYSTEM_NAMES, () => systemPick(el))]),
-      when(() => dottedDrawing(el) === 'tori', [
-        choicePopup('Plane', 'backdrop.plane', PLANES, PLANE_NAMES, () => planePick(el)),
-        row([checkbox(app, run, 'backdrop.tori', 'All Tori', () => toriPick(el).every(Boolean), { el })]),
-        ...Array.from({ length: ALPHAS.length / 2 }, (_, i) => row([torusBox(2 * i), torusBox(2 * i + 1)])),
-      ]),
-      when(file, [
-        when(() => isBroucke(el), [
-          brouckePopup('Family', 'family', FAMILIES),
-          brouckePopup('Frame', 'frame', FRAMES),
-          when(() => brouckePick(el)?.family === '7', [brouckePopup('Branch', 'branch', BRANCHES)]),
-        ]),
-        popup('Colormap', () => colormapName(el?.getAttribute('data-trajectories-colormap') ?? null), () => [null, ...COLORMAPS].map((c) => ({
-          label: colormapName(c),
-          checked: (el?.getAttribute('data-trajectories-colormap') ?? null) === c,
-          run: () => run('backdrop.colormap', { value: c, el }),
-        }))),
-        note(() => 'The trajectories are chosen and colored in the data-trajectories attributes of the file.'),
-      ]),
-    ]),
-    section('Window', [
+  const only = (shown: () => boolean, parts: Control[]) => parts.map((c) => shownWhen(c, shown));
+  const broucke = () => file() && isBroucke(el);
+  return [
+    rows([drawing, row([button(app, run, { command: 'backdrop.choose', text: 'Replace Backdrop…' })])]),
+    rows([
       row([field('Center X', 'cx', 'cx'), field('Center Y', 'cy', 'cy')]),
       field('Half Height', 'half', 'half'),
       row([button(app, run, { command: 'backdrop.zoomIn', arg: { el }, text: 'Zoom In' }), button(app, run, { command: 'backdrop.zoomOut', arg: { el }, text: 'Zoom Out' })]),
-      row([button(app, run, { command: 'backdrop.edit', arg: { el }, text: 'Edit Window…' }), button(app, run, { command: 'backdrop.fitWindow', arg: { el }, text: 'Fit Window' })]),
-      note(() => 'Drag the backdrop or use the arrow keys to pan it, and drag a handle to resize its box.'),
     ]),
-  ];
-  parts.push(when(() => !dottedDrawing(el), [section('Labels', [
-    when(() => labeledDrawing(el), [
-      row(LABELS.slice(0, 2).map((l) => labelBox(app, run, el, l.at, l.name))),
-      row(LABELS.slice(2).map((l) => labelBox(app, run, el, l.at, l.name))),
-    ]),
-    row([button(app, run, { command: 'backdrop.addLabel', arg: { el }, text: 'Add Label' })]),
-    note(() => 'Add Label puts a label at the center of the window. Choose Add Label Here in the menu of the backdrop to put one at a point, and drag a label to shift it.'),
-  ])]));
-  const traced = !!el?.closest('section')?.matches('.title, .section, .closing');
-  parts.push(
-    section('Motion', [
+    rows([
       checkbox(app, run, 'backdrop.live', 'Live'),
-      row([numberField(app, {
+      numberField(app, {
         label: 'Duration', unit: 's', step: 1, min: 0, max: 600,
         value: () => (el?.hasAttribute('data-duration') ? Number(el.getAttribute('data-duration')) : null),
         enabled: on,
         commit: (value) => run('backdrop.duration', { value, el }),
-      }), button(app, run, { command: 'backdrop.preview', arg: { el }, text: 'Preview' })]),
+      }),
       startRow(app, run, el, on),
-      note(() => (startStep(app, el) ? 'The backdrop is kept at the start of its trace until its step, and traced from this step on.' : traced ? 'A backdrop of a title, section, or closing slide is traced in the show without Live.' : 'With Live, the backdrop is traced when its slide is shown.')),
     ]),
-    section(null, [row([button(app, run, { command: 'arrange.lock', icon: 'lock', text: 'Lock' }), button(app, run, { command: 'arrange.unlock', icon: 'unlock', text: 'Unlock' })])]),
-  );
-  return parts;
+    rows([
+      ...only(() => !dottedDrawing(el), [row([button(app, run, { command: 'backdrop.addLabel', arg: { el }, text: 'Add Label' })])]),
+      ...only(() => labeledDrawing(el), [LABELS.slice(0, 2), LABELS.slice(2)].map((pair) => row(pair.map((l) => labelBox(app, run, el, l.at, l.name))))),
+      ...only(() => dottedDrawing(el) === 'poincare', [choicePopup('System', 'backdrop.system', SYSTEMS, SYSTEM_NAMES, () => systemPick(el))]),
+      ...only(() => dottedDrawing(el) === 'tori', [
+        choicePopup('Plane', 'backdrop.plane', PLANES, PLANE_NAMES, () => planePick(el)),
+        checkbox(app, run, 'backdrop.tori', 'All Tori', () => toriPick(el).every(Boolean), { el }),
+        ...Array.from({ length: ALPHAS.length / 2 }, (_, i) => row([torusBox(2 * i), torusBox(2 * i + 1)])),
+      ]),
+      ...only(file, [popup('Colormap', () => colormapName(el?.getAttribute('data-trajectories-colormap') ?? null), () => [null, ...COLORMAPS].map((c) => ({
+        label: colormapName(c),
+        checked: (el?.getAttribute('data-trajectories-colormap') ?? null) === c,
+        run: () => run('backdrop.colormap', { value: c, el }),
+      })))]),
+      ...only(broucke, [brouckePopup('Family', 'family', FAMILIES), brouckePopup('Frame', 'frame', FRAMES)]),
+      ...only(() => broucke() && brouckePick(el)?.family === '7', [brouckePopup('Branch', 'branch', BRANCHES)]),
+    ]),
+  ];
 }
 
 function startRow(app: App, run: Run, el: HTMLElement | null, on: () => boolean): Control {

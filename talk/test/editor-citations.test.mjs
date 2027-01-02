@@ -45,6 +45,7 @@ const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.ex
 const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
 const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
 const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
+const button = (key, text) => `[...document.querySelectorAll('${PANEL} [aria-label="${key}"] button')].find((b) => b.textContent === '${text}')`;
 const errors = (page) => page.errors.filter((e) => !/404/.test(e));
 const expect = (...edits) => edits.reduce((text, [a, b]) => {
   assert.equal(text.split(a).length, 2, `${a} does not occur once in the deck`);
@@ -277,37 +278,37 @@ test('a click on the number of a citation selects it, and the Format pane shows 
   const page = await open();
   t.after(() => page.close());
   await click(page, '.reveal section.present cite[data-key="koon2000"]');
-  await page.waitFor(`!!document.querySelector('${PANEL} [data-pane="citation"] .ed-cite[data-key="koon2000"]')`);
+  await page.waitFor(`!!document.querySelector('${PANEL} [data-pane="citation"] [aria-label="koon2000"]')`);
   assert.equal(await page.evaluate(`(() => { const f = getSelection().getRangeAt(0).cloneContents(); return f.childNodes.length === 1 && f.firstChild.localName === 'cite'; })()`), true);
-  const entry = await page.evaluate(`document.querySelector('${PANEL} .ed-cite[data-key="koon2000"]').textContent.replace(/\\s+/g, ' ')`);
+  const entry = await page.evaluate(`document.querySelector('${PANEL} [aria-label="koon2000"]').textContent.replace(/\\s+/g, ' ')`);
   assert.match(entry, /Wang Sang Koon, Martin W\. Lo, Jerrold E\. Marsden, and Shane D\. Ross/);
   assert.match(entry, /Heteroclinic connections between periodic orbits and resonance transitions in celestial mechanics/);
   assert.match(entry, /Chaos 10 \(2000\)/);
-  assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-cite[data-key="koon2000"] a.doi')?.href`), 'https://doi.org/10.1063/1.166509');
-  assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-cite a.doi')?.target`), '_blank');
+  assert.equal(await page.evaluate(`document.querySelector('${PANEL} [aria-label="koon2000"] a.doi')?.href`), 'https://doi.org/10.1063/1.166509');
+  assert.equal(await page.evaluate(`document.querySelector('${PANEL} a.doi')?.target`), '_blank');
 
-  await page.evaluate(`document.querySelector('${PANEL} [data-pane="citation"] button.add').click()`);
+  await page.evaluate(`[...document.querySelectorAll('${PANEL} [data-pane="citation"] button')].find((b) => b.textContent === 'Add Paper…').click()`);
   await page.waitFor(`document.activeElement === document.querySelector('${LIST} input[type=search]')`);
   await type(page, 'szeb');
   await page.waitFor(`document.querySelectorAll('${LIST} li[data-key]').length === 1`);
   await press(page, 'Enter');
-  await page.waitFor(`!!document.querySelector('${PANEL} .ed-cite[data-key="szebehely1967"]')`);
+  await page.waitFor(`!!document.querySelector('${PANEL} [aria-label="szebehely1967"]')`);
   assert.equal(await render(page), expect([KOON, '<cite data-key="koon2000,szebehely1967"></cite>']));
   assert.equal(await undoLabel(page), 'Undo Change Citation');
   await page.waitFor(`document.querySelector('.reveal section.present cite[data-key="koon2000,szebehely1967"]')?.dataset.n === '1,2'`);
-  assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-cite[data-key="szebehely1967"] a.doi')`), null, 'a paper without a DOI is linked');
+  assert.equal(await page.evaluate(`document.querySelector('${PANEL} [aria-label="szebehely1967"] a.doi')`), null, 'a paper without a DOI is linked');
 
-  await page.evaluate(`document.querySelector('${PANEL} .ed-cite[data-key="szebehely1967"] button.remove').click()`);
-  await page.waitFor(`!document.querySelector('${PANEL} .ed-cite[data-key="szebehely1967"]')`);
+  await page.evaluate(`${button('szebehely1967', 'Remove')}.click()`);
+  await page.waitFor(`!document.querySelector('${PANEL} [aria-label="szebehely1967"]')`);
   assert.equal(await render(page), SOURCE);
-  assert.equal(await page.evaluate(`document.querySelector('${PANEL} .ed-cite[data-key="koon2000"] button.remove')`), null, 'the only paper of a citation can be removed');
+  assert.equal(await page.evaluate(`${button('koon2000', 'Remove')}.disabled`), true, 'the only paper of a citation can be removed');
 
-  await page.evaluate(`document.querySelector('${PANEL} .ed-cite[data-key="koon2000"] button.change').click()`);
+  await page.evaluate(`${button('koon2000', 'Change Paper…')}.click()`);
   await page.waitFor(`document.activeElement === document.querySelector('${LIST} input[type=search]')`);
   await type(page, '1967');
   await page.waitFor(`document.querySelectorAll('${LIST} li[data-key]').length === 1`);
   await press(page, 'Enter');
-  await page.waitFor(`!!document.querySelector('${PANEL} .ed-cite[data-key="szebehely1967"]')`);
+  await page.waitFor(`!!document.querySelector('${PANEL} [aria-label="szebehely1967"]')`);
   assert.equal(await render(page), expect([KOON, '<cite data-key="szebehely1967"></cite>']));
   assert.equal(await undoLabel(page), 'Undo Change Citation');
   await page.waitFor(`!!document.querySelector('.reveal section.present div.refs .ref[data-key="szebehely1967"]')`);

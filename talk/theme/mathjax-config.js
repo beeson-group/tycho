@@ -14,6 +14,17 @@ window.MathJax = {
     paths: { mathjax: new URL('vendor/mathjax', theme).href, fonts: new URL('vendor/mathjax', theme).href },
     ...(files ? { require: load } : {}),
     load: (window.beesonTex?.packages ?? []).map((name) => `[tex]/${name}`),
+    failed: async () => {
+      const { config, loader, _ } = window.MathJax;
+      const { packages } = _.components.package.Package;
+      const names = config.loader.load;
+      const results = await Promise.allSettled(names.map((name) => packages.get(name).promise));
+      const missing = names.filter((name, i) => results[i].status === 'rejected');
+      for (const name of missing) packages.get(name).hasFailed = true;
+      for (const { reason } of results) if (reason) console.warn(reason.message);
+      config.tex.packages = config.tex.packages.filter((name) => !missing.includes(`[tex]/${name}`));
+      loader.defaultReady();
+    },
   },
   tex: {
     inlineMath: [['\\(', '\\)']],

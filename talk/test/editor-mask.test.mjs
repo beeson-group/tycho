@@ -112,7 +112,7 @@ for (const platform of PLATFORMS) {
     await checkEdit(page, edited);
   });
 
-  if (platform === 'other') test(`Edit Mask from its key, then Esc leaves the image as it was (${platform})`, async () => {
+  if (platform === 'other') test(`Crop from its key, then Esc leaves the image as it was (${platform})`, async () => {
     const page = await maskPage(platform, 3);
     await click(page, IMG);
     await click(page, IMG);
@@ -209,7 +209,7 @@ for (const platform of PLATFORMS) {
     assert.equal(await render(page), page.source);
   });
 
-  test(`Edit Mask and Reset Mask of a flipped image keep the sign of its scale (${platform})`, async () => {
+  test(`Crop and Reset Mask of a flipped image keep the sign of its scale (${platform})`, async () => {
     const page = await maskPage(platform, 3);
     page.source = onPair(page.source, 'scale: -1 1');
     await page.evaluate(`document.querySelectorAll('section.present figure.figure-box > img').forEach((i) => i.setAttribute('style', 'scale: -1 1'))`);

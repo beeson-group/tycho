@@ -437,11 +437,11 @@ function look(sources: HTMLCanvasElement[]): { hash: number; blank: boolean } {
   if (!pen) return { hash: 0, blank: false };
   let h = 2166136261;
   let blank = false;
+  let ink = 0;
   for (const src of sources) {
     h = Math.imul(h ^ src.width, 16777619);
     h = Math.imul(h ^ src.height, 16777619);
     if (!src.width || !src.height) continue;
-    let ink = 0;
     pen.clearRect(0, 0, LOOK, LOOK);
     try {
       pen.drawImage(src, 0, 0, LOOK, LOOK);
@@ -453,7 +453,7 @@ function look(sources: HTMLCanvasElement[]): { hash: number; blank: boolean } {
         h = Math.imul(h ^ data[i + 3], 16777619);
         ink += data[i + 3];
       }
-      blank ||= !ink;
+      blank = !ink;
     } catch {}
   }
   return { hash: h >>> 0, blank };

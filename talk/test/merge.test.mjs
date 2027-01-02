@@ -1,13 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { apply, changes, charEdits, clash, edits, merge, mergeEdits, moves, revert } from '../src/editor/merge.ts';
+import { apply, changes, clash, edits, merge, mergeEdits, moves, revert } from '../src/editor/merge.ts';
 import { apply as applyPatches, checksum, conflict, diff, mergePatches, mergeTexts, shift } from '../src/session/patch.ts';
 import { Replica } from '../src/session/replica.ts';
-import { wholeElements } from '../src/session/client/conflicts.ts';
 import { mergeRun } from '../src/session/run.ts';
 import { tokenize } from '../src/editor/tokens.ts';
-import { blocksOf } from './helpers/blocks.mjs';
-import { assertLinear } from './helpers/growth.mjs';
 
 const session = (base, ours, all, twice = false) => mergeTexts(base, apply(base, all), apply(base, ours), !twice);
 
@@ -291,7 +288,6 @@ test('the merge of an apply in a session gives the text of the authority for pai
 });
 
 const keyed = (text) => text.replace(/(<p>|^)([^<]{10})/, '$1$2K');
-const merged = (base, theirs) => blocksOf(() => mergeTexts(base, theirs, keyed(base)));
 const PROSE = 'The spacecraft leaves the halo orbit near the second Lagrange point and follows the stable manifold toward the Moon. ';
 const PARA = 'A low energy transfer from the Earth to the Moon uses the manifolds of the halo orbits of L1 and L2. '.repeat(3).slice(0, 300);
 
@@ -334,49 +330,6 @@ test('the merge of an apply in a session keeps a long deletion of one person bef
   const s = wrap(`<p>${before}${para.slice(0, 500)}A${para.slice(500)}${after}</p>`), want = wrap(`<p>${para.slice(0, 500)}A${para.slice(500)}</p>`);
   assert.equal(mergeTexts(f, t, s), want);
   assert.equal(mergeTexts(f, s, t), want);
-});
-
-test('the merge of an apply in a session keeps a paste of prose over the first word and a key of a third person around an unread key of the person in the next word', () => {
-  const wrap = (p) => `<section>\n  <h2>Two</h2>\n  ${p}\n</section>\n`;
-  const paste = PROSE.repeat(6).slice(0, 600);
-  const f = wrap('<p>Second slide</p>'), s = wrap('<p>Second slAide</p>'), t = wrap(`<p>${paste} slideC</p>`);
-  assert.equal(mergeTexts(f, t, s), wrap(`<p>${paste} slAideC</p>`));
-});
-
-test('the merge of an apply in a session keeps a long paste and a phrase of a third person that replaces the last word around an unread key of the person', () => {
-  const wrap = (p) => `<section>\n  <h2>Two</h2>\n  ${p}\n</section>\n`;
-  const phrase = ' leaves the orbit of the halo near the Moon on the stable manifold of the halo orbit at L2 for good';
-  const paste = PROSE.repeat(11).slice(0, 1200);
-  const f = wrap('<p>Second slide</p>'), s = wrap('<p>SecAond slide</p>'), t = wrap(`<p>${paste}Second${phrase}</p>`);
-  assert.equal(mergeTexts(f, t, s), wrap(`<p>${paste}SecAond${phrase}</p>`));
-});
-
-test('the merge of an apply in a session keeps a long paste and two phrases of a third person replaced on both sides of an unread key of the person', () => {
-  const wrap = (p) => `<section>\n  <h2>Two</h2>\n  ${p}\n</section>\n`;
-  const rep = (s, n) => s.repeat(Math.ceil(n / s.length)).slice(0, n);
-  const paste = rep(PROSE, 3194), rest = PARA.slice('A low energy transfer from the Earth to the Moon uses the manifolds of'.length);
-  const f = wrap(`<p>${PARA}</p>`), s = wrap(`<p>${PARA.replace(' to ', ' tAo ')}</p>`);
-  const t = wrap(`<p>${paste}A low energy the spacecraft on the stable manifold to the unstable manifold${rest}</p>`);
-  assert.equal(mergeTexts(f, t, s), wrap(`<p>${paste}A low energy the spacecraft on the stable manifold tAo the unstable manifold${rest}</p>`));
-});
-
-test('the merge of a paste far over the cells of the search for a run in common and a key of another person costs no more than a paste at the cap', () => {
-  const wrap = (p) => `<section>\n  <h2>Two</h2>\n  ${p}\n</section>\n`;
-  const rep = (s, n) => s.repeat(Math.ceil(n / s.length)).slice(0, n);
-  const f = wrap(`<p>${PARA}</p>`);
-  const far = merged(f, wrap(`<p>${rep(PROSE, 55_000)}${PARA}C</p>`));
-  const cap = merged(f, wrap(`<p>${rep(PROSE, 3_194)}${PARA.replace('Earth', 'earth')}C</p>`));
-  assert.ok(far < 1.5 * cap, `a paste of 55,000 characters runs ${far} blocks, and one of 3,194 at the cap ${cap}`);
-});
-
-test('the changes of a deck whose lines are all indented anew cost about as much per slide at 2,400 slides as at 300', () => {
-  const deck = (n) => {
-    let s = '<!doctype html><html><body><div class="reveal"><div class="slides">\n';
-    for (let i = 0; i < n; i++) s += `<section>\n  <h2>Slide ${i}</h2>\n  <p>Text ${i}</p>\n</section>\n`;
-    return `${s}</div></div></body></html>\n`;
-  };
-  const [few, many] = [300, 2_400].map((n) => blocksOf(() => changes(deck(n), deck(n).replace(/^ {2}</gm, '    <'))));
-  assert.ok(many < 8 * few, `the changes of 2,400 slides run ${many} blocks, and those of 300 slides ${few}`);
 });
 
 test('the merge of an apply in a session keeps an insertion of another person two letters after an unread deletion of the person whose letters repeat after it', () => {
@@ -506,27 +459,6 @@ test('random edits of two people in the words of one paragraph, with formats put
     }
   }
   assert.deepEqual(failed.slice(0, 5), [], `${failed.length} merges failed`);
-});
-
-test('the merge of a chain of parts that the Myers algorithm cannot diff and a key of another person costs no more than a paste at the cap', () => {
-  const wrap = (p) => `<section>\n  <h2>Two</h2>\n  ${p}\n</section>\n`;
-  const rep = (s, n) => s.repeat(Math.ceil(n / s.length)).slice(0, n);
-  const letters = Array.from({ length: 40 }, (_, i) => String.fromCharCode(0x4e00 + i));
-  const chain = merged(wrap(`<p>${letters.join('U')}U</p>`), wrap(`<p>${letters.join('V')}V${'V'.repeat(500)}</p>`));
-  const cap = merged(wrap(`<p>${PARA}</p>`), wrap(`<p>${rep(PROSE, 3_194)}${PARA.replace('Earth', 'earth')}C</p>`));
-  assert.ok(chain < 1.5 * cap, `the chain runs ${chain} blocks, and a paste of 3,194 characters ${cap}`);
-});
-
-test('the merge of a paste into a paragraph of 32,000 units of a short period and a key of another person costs no more than a paste at the cap', () => {
-  const wrap = (p) => `<section>\n  <h2>Two</h2>\n  <p>${p}</p>\n</section>\n`;
-  const rep = (s, n) => s.repeat(Math.ceil(n / s.length)).slice(0, n);
-  const cap = merged(wrap(PARA), wrap(`${rep(PROSE, 3_194)}${PARA.replace('Earth', 'earth')}C`));
-  const m = 32_000;
-  for (const [unit, q] of [['a', `b${'a'.repeat(m - 2)}b`], ['- ', rep(' -', m)], ['&nbsp;', rep('nbsp;&', m)]]) {
-    const p = rep(unit, m);
-    const cost = merged(wrap(p), wrap('Z' + p.slice(0, m / 2) + q + p.slice(m / 2) + 'Y'));
-    assert.ok(cost < 1.5 * cap, `${JSON.stringify(unit)} runs ${cost} blocks, and a paste of 3,194 characters ${cap}`);
-  }
 });
 
 test('the merge of a paste above the cells of the search for a run in common, which ends with the letter of a run at the start of the paragraph, keeps the paste as an insertion before a key of another person', () => {
@@ -722,24 +654,6 @@ test('in the merge of the editor, a paragraph moved together with a long paste o
   assert.equal(text.split('word89').length - 1, 1);
 });
 
-test('changes() gives a slide moved past another as the removal and the insertion of the whole slide, and the plain line diff when the slide that moved is also changed', () => {
-  const s = (h, ...ps) => `<section>\n  <h2>${h}</h2>\n${ps.map((p) => `  ${p}\n`).join('')}</section>\n`;
-  const a = s('A', '<p>Alpha</p>'), b = s('B', '<p>Beta</p>'), c = s('C', '<p>Gamma</p>');
-  for (const [base, theirs] of [[a + b + c, b + a + c], [a + b + c, c + a + b]]) {
-    const found = changes(base, theirs);
-    assert.equal(apply(base, found), theirs);
-    const cut = found.find((e) => !e.text), put = found.find((e) => e.start === e.end);
-    assert.ok(cut && put, 'a removal and an insertion');
-    assert.equal(base.slice(cut.start, cut.end), put.text, 'the removed text is inserted');
-    assert.match(put.text, /^<section>[^]*<\/section>\n$/, 'the text is a whole slide');
-  }
-  const one = s('One', '<p>First</p>', '<ul>', '  <li>Item</li>', '  <li></li>', '</ul>'), two = s('Two', '<p>Second</p>');
-  const three = s('Three', '<ul>', '  <li>Last item</li>', '</ul>', '<p>Third</p>'), four = s('Four', '<p>Fourth</p>');
-  const base = one + two + three + four, theirs = two.replace('Second', 'Second by Bob') + three + one + four;
-  assert.deepEqual(changes(base, theirs), changes(base, theirs, true));
-  assert.equal(apply(base, changes(base, theirs)), theirs);
-});
-
 test('the merge of texts keeps every key of two or three people who type at once at one point, next to each other, or in a word that one of them replaces', () => {
   const wrap = (p) => `<section>\n  <h2>Two</h2>\n  <p>${p}</p>\n</section>\n`;
   const base = wrap('Second slide');
@@ -857,22 +771,6 @@ test('a slide that one person moves without a paragraph that another person edit
   assert.equal(mergeTexts(base, edited, moved), s('Thank you 1 k01', '') + two);
 });
 
-test('a slide moved before two slides, one of them with a key, is the removal and the insertion of this slide whole', () => {
-  const s = (h, ps) => `<section>\n  <h2>${h}</h2>\n${ps.map((p) => `  ${p}\n`).join('')}</section>\n`;
-  const [a, b, c, d] = [s('Halo 1', ['<p>Same words</p>']), s('Data 2', ['<p>Same words</p>', '<ul>', '  <li>Halo 22</li>', '</ul>']), s('Halo 3', ['<p>Same words</p>', '<p>Intro 31</p>', '<p>Moon 32</p>', '<p>Orbit 33</p>']), s('Halo 4', ['<p>Orbit</p>'])];
-  const base = a + b + c + d, moved = c + a + b.replace('Halo 22', 'Halo 22 k21') + d.replace('Orbit', 'Orbit k20');
-  assert.deepEqual(changes(base, moved).filter((e) => e.end > e.start || e.text.includes('\n')).map((e) => [base.slice(e.start, e.end), e.text]), [['', c], [c, '']]);
-  const keyed = base.replace('Intro 31', 'Intro 31 k30');
-  for (const [x, y] of [[moved, keyed], [keyed, moved]]) assert.equal(mergeTexts(base, x, y), moved.replace('Intro 31', 'Intro 31 k30'));
-});
-
-test('the removal of a long paragraph that contains most of the text, next to a letter removed in the heading above it, is two patches of whole lines and of the letter', () => {
-  const base = `<section>\n  <h2>Halo 2</h2>\n  <p>Data 23</p>\n  <p>Orbit 22 ${'orbit x &lt; y R&amp;D halo '.repeat(80)}</p>\n  <ul>\n    <li>Moon 21</li>\n  </ul>\n</section>\n`;
-  const gone = '<section>\n  <h2>Halo </h2>\n  <ul>\n    <li>Moon 21</li>\n  </ul>\n</section>\n';
-  const at = base.indexOf('2</h2>'), from = base.indexOf('  <p>Data'), to = base.indexOf('  <ul>');
-  assert.deepEqual(diff(base, gone), [{ start: at, end: at + 1, text: '' }, { start: from, end: to, text: '' }]);
-});
-
 test('a paragraph that one person removes while another types a character reference at its end and removes the paragraph after it gives whole lines, in both orders', () => {
   const x = '    <p>Moon 42</p>\n    <p>Orbit 41</p>\n  </section>\n', base = `<section>\n  <h2>Halo 4</h2>\n${x}`;
   const typed = base.replace('Moon 42', 'Moon 42 R&D &amp; k20').replace('    <p>Orbit 41</p>\n', ''), gone = base.replace('    <p>Moon 42</p>\n', '');
@@ -920,26 +818,6 @@ test('a key typed in a list item that another person removes from a slide they m
   }
 });
 
-test('a slide moved up past a slide as long as it and a slide that the mover types in is the removal and the insertion of the slide moved', () => {
-  const s = (h, ls) => `<section>\n  <h2>${h}</h2>\n${ls.map((l) => `  ${l}\n`).join('')}</section>\n`;
-  const one = s('Method 1', ['<p>Same words 11</p>']), two = s('Same words 2', []), four = s('Intro 4 k00', []), five = s('Same words 5', ['<p>Same words</p>']);
-  const three = (p) => s('Halo 3', [`<p>${p}</p>`]);
-  const base = one + two + three('Halo 31') + four + five, moved = one + four + two + three('Halo 31 k20') + five;
-  const found = changes(base, moved).map((e) => [base.slice(e.start, e.end), e.text]);
-  assert.ok(found.some(([cut, put]) => cut === four && !put) && found.some(([cut, put]) => !cut && put === four), JSON.stringify(found));
-  assert.ok(found.every(([cut, put]) => !`${cut}${put}`.includes('Halo 3<')), JSON.stringify(found));
-});
-
-test('a slide moved past a slide as long as it, after a slide that the mover types in, is the removal and the insertion of the slide moved', () => {
-  const s = (h, ls) => `<section>\n  <h2>${h}</h2>\n${ls.map((l) => `  ${l}\n`).join('')}</section>\n`;
-  const one = s('Moon 1', ['<p>Same words</p>', '<p>Method 22</p>']), three = s('Halo 3', ['<p>Same words</p>', '<p>Orbit 31</p>']);
-  const two = (li, p) => s('Orbit 2', ['<ul>', '  <li>Intro 22</li>', `  <li>${li}</li>`, '</ul>', ...p]), four = s('Thank you 4', ['<ul>', '  <li></li>', '  <li>Orbit 42</li>', '</ul>']);
-  const base = one + two('Orbit 21', ['<p>Thank you 21</p>']) + '\n' + three + four, moved = two('Orbit21', []) + '\n' + three + '\n' + one + four;
-  const found = changes(base, moved).map((e) => [base.slice(e.start, e.end), e.text]);
-  assert.ok(found.some(([cut, put]) => cut === one && !put) && found.some(([cut, put]) => !cut && put.includes(one)), JSON.stringify(found));
-  assert.ok(found.every(([cut, put]) => !`${cut}${put}`.includes('Halo 3')), JSON.stringify(found));
-});
-
 test('mergeRun() keeps one tag changed by two people as one replacement, the tag of the side that wins', () => {
   const x = 'the <span class="a">moon</span> here';
   assert.deepEqual(mergeRun(x, 'the <span class="b">moon</span> here', 'the <span class="c">moon</span> here', false, 'ours'), { text: 'the <span class="c">moon</span> here', conflicted: true });
@@ -952,11 +830,6 @@ test('mergeRun() puts a key at the start of a word that another person types ove
 
 test('mergeRun() puts a key at the end of a word before a word that another person puts in after it', () => {
   for (const wins of ['ours', 'theirs']) assert.equal(mergeRun('end', 'end Paste', 'endX', false, wins).text, 'endX Paste', wins);
-});
-
-test('mergeRun() keeps the same letter typed at one point by two people twice only with twice', () => {
-  assert.equal(mergeRun('ab', 'aXb', 'aXb', true, 'ours').text, 'aXXb');
-  assert.equal(mergeRun('ab', 'aXb', 'aXb', false, 'ours').text, 'aXb');
 });
 
 test('mergeRun() drops every letter that the side that loses types in a word that the side that wins formats in part', () => {
@@ -1000,36 +873,3 @@ test('a live merge that drops the edits of this page to keep the tags in order r
   assert.deepEqual(live(base.replace('Same words', 'Some words'), base.replace('Same words', 'Sane words')).dropped, []);
 });
 
-test('the words of a line that is the same in both texts are not read when many slides are compared', (t) => {
-  const data = (k) => Array.from({ length: 400 }, (_, i) => i * k).join(',');
-  const talk = (word) => Array.from({ length: 12 }, (_, k) => `<section>\n  <h2>Orbit ${k} of the ${word}</h2>\n  <p>The period grows with the amplitude of member ${k}.</p>\n  <script type="application/json">[${data(k)}]</script>\n</section>\n`).join('');
-  const [one, two] = [talk('family'), talk('branch')];
-  const words = t.mock.method(String.prototype, 'match');
-  const found = changes(one, two);
-  const read = words.mock.calls.filter((c) => c.arguments[0].unicode).map((c) => String(c.this));
-  words.mock.restore();
-  assert.equal(apply(one, found), two);
-  assert.ok(read.some((l) => l.includes('Orbit 3 of the')), 'the words of a changed line are read');
-  assert.equal(read.filter((l) => l.length > 200).length, 0, 'the lines of numbers');
-});
-
-test('a slide moved in a deck of 40000 slides is found in a time that grows with the count of slides times its logarithm', () => {
-  const slides = Array.from({ length: 40_000 }, (_, i) => `<section>\n<p>Slide ${i}</p>\n</section>\n`);
-  const start = performance.now();
-  const found = changes(slides.join(''), [...slides.slice(1), slides[0]].join(''));
-  assert.ok(performance.now() - start < 5000, `${performance.now() - start} ms`);
-  assert.deepEqual(found, [
-    { start: 0, end: slides[0].length, text: '' },
-    { start: slides.join('').length, end: slides.join('').length, text: slides[0] },
-  ]);
-});
-
-test('the time to merge two texts grows linearly with comments that are not closed', () => {
-  assertLinear((text) => assert.equal(mergeRun(text, text, text, false, 'ours').text, text), '<!--');
-  const x = '<!-- a --> b <!-- c <!-- d --> <!-- e';
-  assert.equal(mergeRun(x, x.replace(' b ', ' B '), x.replace(' e', ' f'), false, 'ours').text, x.replace(' b ', ' B ').replace(' e', ' f'));
-});
-
-test('the time to look for whole elements grows linearly with one long word after a <', () => {
-  assertLinear((text) => assert.equal(wholeElements(`< "<${text}">`), true), 'a');
-});

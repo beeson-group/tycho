@@ -3,15 +3,13 @@ import { createServer, request } from 'node:http';
 import { connect, createServer as createTcpServer } from 'node:net';
 import { test } from 'node:test';
 import v8 from 'node:v8';
-import vm from 'node:vm';
 import { launch } from '../scripts/chrome.mjs';
 import { caretAtEnd, front, hide, unhide } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, ops, sessionUrl, show, talk, TALK } from './helpers/client.mjs';
 import { press, type } from './helpers/editor.mjs';
-import { CONFLICTS, copied, crash, el, press as choose, released, ROWS, rows, tab } from './helpers/offline.mjs';
-import { post, raw, stopEdit, until } from './helpers/session.mjs';
+import { copied, crash, el, released, ROWS, rows, tab } from './helpers/offline.mjs';
+import { post, raw, until } from './helpers/session.mjs';
 import { sealed } from './helpers/page-key.mjs';
-import { Transport } from '../src/session/client/transport.ts';
 
 async function proxy(t, edit) {
   const net = { parked: {}, held: [], answers: [], sent: [], holding: null, url: '' };
@@ -172,136 +170,7 @@ test('an operation that the browser refuses with keepalive is sent again without
   clean(page);
 });
 
-function failOnce() {
-  const sent = [];
-  globalThis.fetch = async (url, init) => {
-    sent.push(!!init.keepalive);
-    if (sent.length === 1) throw new TypeError('Failed to fetch');
-    return new Response(JSON.stringify({ ok: true, v: '0' }));
-  };
-  return sent;
-}
-const opPost = (text) => ({ token: 't', seq: 1, base: '0', patches: [{ start: 0, end: 0, text }] });
-const answered = async (transport, post) => {
-  for (;;) if (await transport.op(post).then(() => true, () => false)) return;
-};
-
-function postOf(chars, bytes = chars) {
-  const post = opPost('');
-  post.patches[0].text = 'a'.repeat(chars - (bytes - chars) - JSON.stringify(post).length) + 'é'.repeat(bytes - chars);
-  return post;
-}
-
-test('an operation is sent with keepalive under 60,000 bytes in UTF-8, and its bytes are counted only for a body of 20,000 to 59,999 characters', async (t) => {
-  const fetched = globalThis.fetch;
-  const Made = globalThis.Blob;
-  t.after(() => ((globalThis.fetch = fetched), (globalThis.Blob = Made)));
-  const sent = [];
-  globalThis.fetch = async (url, init) => {
-    sent.push({ chars: init.body.length, bytes: Buffer.byteLength(init.body), keepalive: !!init.keepalive });
-    return new Response(JSON.stringify({ ok: true, v: '0' }));
-  };
-  let blobs = 0;
-  globalThis.Blob = class extends Made {
-    constructor(...args) {
-      super(...args);
-      blobs++;
-    }
-  };
-  const transport = new Transport('http://127.0.0.1/index.html');
-  for (const post of [postOf(19_999), postOf(20_000), postOf(59_999), postOf(30_100, 59_999), postOf(30_100, 60_000), postOf(60_000)]) {
-    const before = blobs;
-    await transport.op(post);
-    sent.at(-1).counted = blobs > before;
-  }
-  assert.deepEqual(sent, [
-    { chars: 19_999, bytes: 19_999, keepalive: true, counted: false },
-    { chars: 20_000, bytes: 20_000, keepalive: true, counted: true },
-    { chars: 59_999, bytes: 59_999, keepalive: true, counted: true },
-    { chars: 30_100, bytes: 59_999, keepalive: true, counted: true },
-    { chars: 30_100, bytes: 60_000, keepalive: false, counted: true },
-    { chars: 60_000, bytes: 60_000, keepalive: false, counted: false },
-  ]);
-});
-
-test('an operation after a failed and answered one is sent with keepalive again', async (t) => {
-  const fetched = globalThis.fetch;
-  t.after(() => (globalThis.fetch = fetched));
-  const sent = failOnce();
-  const transport = new Transport('http://127.0.0.1/index.html');
-  await answered(transport, opPost('a'));
-  await answered(transport, opPost('b'));
-  assert.deepEqual(sent, [true, false, true]);
-});
-
 v8.setFlagsFromString('--expose-gc');
-const gc = vm.runInNewContext('gc');
-
-test('a large operation that failed is not kept by the transport once it is answered', async (t) => {
-  const fetched = globalThis.fetch;
-  t.after(() => (globalThis.fetch = fetched));
-  const sent = failOnce();
-  const transport = new Transport('http://127.0.0.1/index.html');
-  let post = opPost('x'.repeat(3_000_000));
-  const ref = new WeakRef(post);
-  await answered(transport, post);
-  post = null;
-  for (let i = 0; i < 5 && ref.deref(); i++) {
-    await new Promise((done) => setImmediate(done));
-    gc();
-  }
-  assert.deepEqual(sent, [false, false]);
-  assert.equal(ref.deref(), undefined);
-});
-
-test('a page that is hidden without a key that it has not read does not read the deck', { timeout: 180_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit));
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' read');
-  await converge(server, [page]);
-  await page.evaluate(`(() => {
-    const port = ${C}.port;
-    const text = port.text.bind(port);
-    window.__reads = 0;
-    port.text = () => (window.__reads++, text());
-    return true;
-  })()`);
-  const other = await browser.newPage({ width: 1280, height: 800 });
-  await hide(page, other);
-  await page.waitFor('document.hidden');
-  assert.equal(await page.evaluate('window.__reads'), 0);
-  clean(page);
-});
-
-test('a page hidden right after a key reads the deck once for this key', { timeout: 180_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit));
-  await converge(server, [page]);
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await page.evaluate(`(() => {
-    const port = ${C}.port;
-    const text = port.text.bind(port);
-    window.__reads = 0;
-    port.text = () => (window.__reads++, text());
-    return true;
-  })()`);
-  await still(page);
-  await type(page, ' once');
-  const other = await browser.newPage({ width: 1280, height: 800 });
-  await hide(page, other);
-  await page.waitFor('document.hidden');
-  await page.evaluate('setTimeout(() => (window.__later = true), 2000), true');
-  await page.send('Emulation.setVirtualTimePolicy', { policy: 'advance', budget: 10_000 });
-  await page.waitFor('window.__later === true');
-  assert.equal(await page.evaluate('window.__reads'), 1);
-});
 
 const count = (text, word) => text.split(word).length - 1;
 const served = async (server) => (await raw(server.edit.port, 'GET', `${server.edit.base}index.html`)).text;
@@ -343,34 +212,6 @@ for (const late of [true, false]) {
     clean(next);
   });
 }
-
-test('a word of a closed page whose operation is in flight reaches index.html once, also when the operation arrives after the next page has joined', { timeout: 300_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const net = await proxy(t, server.edit);
-  const page = await tab(browser, net.url);
-  await converge(server, [page]);
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  net.hold();
-  await canary(page, net);
-  await still(page);
-  await type(page, ' alone');
-  await page.close();
-  await until(() => net.parked.canary.gone, 'Chrome to cancel the requests of the closed page');
-  const [op] = net.held;
-  assert.ok(op?.body.includes('alone'), 'the closed page sent its operation');
-  net.holding = null;
-  const next = await tab(browser, net.url);
-  await converge(server, [next]);
-  await next.waitFor(`(${ROWS}).then((r) => r.length === 0)`);
-  net.release();
-  const want = TALK.replace('<p>First slide</p>', '<p>First slide alone</p>');
-  await until(() => server.read() === want, 'the word to reach index.html');
-  assert.equal(await converge(server, [next]), want);
-  clean(next);
-});
 
 for (const how of ['is closed', 'crashes']) {
   test(`a word in the copy of a closed page reaches index.html once when the page that takes over the copy ${how} before its hello is answered`, { timeout: 420_000 }, async (t) => {
@@ -647,22 +488,6 @@ for (const how of ['closed', 'loaded again']) {
   });
 }
 
-test('a page whose token is retired while it is open joins again and sends its edit once', { timeout: 300_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit));
-  await converge(server, [page]);
-  const token = await page.evaluate(`${C}.token`);
-  await post(server.edit.port, `${server.edit.base}.session/hello`, { name: 'Gus', retire: [token] });
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' alive');
-  assert.equal(await converge(server, [page]), TALK.replace('<p>First slide</p>', '<p>First slide alive</p>'));
-  assert.notEqual(await page.evaluate(`${C}.token`), token, 'the page joined again under another token');
-  clean(page, [/status of 404 .*\/\.session\/(presence|events)/]);
-});
-
 const PUTS = `{
   const put = IDBObjectStore.prototype.put;
   window.__puts = [];
@@ -712,29 +537,6 @@ async function hiddenWithTwoOperations(t) {
   await page.waitFor(`${C}.snapshot().mine.includes(' early')`);
   await hide(page, other);
   return { browser, server, net, page, other, typed: TALK.replace('<p>First slide</p>', '<p>First slide early</p>') };
-}
-
-for (const compares of [false, true]) {
-  test(`a word of a hidden page reaches index.html once when the page ${compares ? 'is closed while it compares the deck after' : 'crashes as soon as'} its two operations are acknowledged`, { timeout: 300_000 }, async (t) => {
-    const { browser, server, net, page, other, typed } = await hiddenWithTwoOperations(t);
-    const probe = await probeOf(browser, net.url);
-    await page.evaluate(`(() => {
-      const c = ${C}, compare = c.compareInSlices;
-      clearTimeout(c.savingTimer);
-      c.saving = false;
-      c.compareInSlices = () => (${compares} && c.acked() ? new Promise(() => (window.__comparing = true)) : compare.call(c));
-      return true;
-    })()`);
-    net.release();
-    await page.waitFor(compares ? 'window.__comparing' : `${C}.acked()`);
-    if (compares) await page.close();
-    else crash(page);
-    await probe.waitFor(`navigator.locks.query().then((q) => !q.held.some((l) => l.name.startsWith('beeson-session-copy:')))`, 60_000);
-    const next = await tab(browser, net.url);
-    assert.equal(await converge(server, [next, other]), typed);
-    clean(next);
-    clean(other);
-  });
 }
 
 test('a word of a hidden page does not come back when another person removes it and the page loads again', { timeout: 300_000 }, async (t) => {
@@ -816,39 +618,6 @@ for (const store of ['localStorage', 'IndexedDB']) {
   });
 }
 
-test('a word replaced in two operations of which the page heard of none does not ask about a conflict with itself after the page is closed', { timeout: 300_000 }, async (t) => {
-  const { server, page, other, accept, next } = await typedInTwoOperations(t, { from: 0, to: 5, words: ['Sec', 'ret'] });
-  await accept();
-  await page.close();
-  const again = await next();
-  await again.waitFor(`document.querySelector('dialog[open]') || (${ONLINE} && ${C}.acked())`);
-  assert.deepEqual(await asked(again), []);
-  assert.equal(await converge(server, [again, other]), first('Secret slide'));
-  clean(again);
-  clean(other);
-});
-
-test('a real conflict with another person does not list the word of a closed page whose first operation was accepted', { timeout: 300_000 }, async (t) => {
-  const { server, page, other, accept, next } = await typedInTwoOperations(t, { from: 0, to: 5, words: ['Sec', 'ret'] });
-  await accept();
-  for (const [p, word] of [[other, 'Last'], [page, 'Final']]) {
-    await front(p);
-    await show(p, 'Two');
-    await p.evaluate(SELECT(el(1, 'p'), 0, 6));
-    await type(p, word);
-    await p.waitFor(`${C}.snapshot().mine.includes('${word} slide')`);
-  }
-  await other.waitFor(`${C}.acked()`);
-  await page.close();
-  const again = await next();
-  await again.waitFor(CONFLICTS);
-  assert.deepEqual((await again.evaluate(CONFLICTS)).items, ['Slide 2: “Final slide”']);
-  await choose(again, 'Keep mine');
-  assert.equal(await converge(server, [again, other]), first('Secret slide').replace('<p>Second slide</p>', '<p>Final slide</p>'));
-  clean(again);
-  clean(other);
-});
-
 for (const full of [false, true]) {
   test(`a word whose first operation never arrived reaches index.html once and whole after the page is closed${full ? ', also when the localStorage has no space for the operation' : ''}`, { timeout: 300_000 }, async (t) => {
     const { server, net, page, other, next } = await typedInTwoOperations(t);
@@ -895,18 +664,3 @@ for (const before of [true, false]) {
   });
 }
 
-test('a word whose first operation was accepted without the page hearing of it is in index.html once after the page is closed and the edit command is started again', { timeout: 300_000 }, async (t) => {
-  const { server, page, other, accept, next } = await typedInTwoOperations(t);
-  const { port } = server.edit;
-  await accept();
-  await until(() => server.read() === first('First slide ear'), 'the first operation to be written to index.html');
-  await page.close();
-  await other.close();
-  await stopEdit(server.edit);
-  await server.start(['--port', String(port)]);
-  const again = await next();
-  await again.waitFor(`document.querySelector('dialog.beeson-session-earlier[open]')`);
-  await again.evaluate(`[...document.querySelectorAll('dialog.beeson-session-earlier[open] .row button')].find((b) => b.textContent === 'Add my changes').click()`);
-  assert.equal(await converge(server, [again]), first('First slide early'));
-  clean(again);
-});

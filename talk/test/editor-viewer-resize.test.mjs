@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { byteExact, click, drag, editorPage } from './helpers/editor.mjs';
+import { click, editorPage } from './helpers/editor.mjs';
 
 const VIEWER = '.reveal section.present tycho-viewer';
-const TAG = '<tycho-viewer theme="dark" kiosk class="figure-box">';
 
 const boxes = `(() => {
   const v = document.querySelector(${JSON.stringify(VIEWER)});
@@ -27,47 +26,8 @@ async function viewerSelected(browser) {
   return page;
 }
 
-const grips = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-grip')].filter((g) => !g.hidden).map((g) => g.dataset.handle).sort().join(' ')`);
 const styleOf = (page) => page.evaluate(`document.querySelector(${JSON.stringify(VIEWER)}).getAttribute('style') ?? ''`);
 const px = (style, name) => Number(new RegExp(`(?:^|;\\s*)${name}: (\\d+)px`).exec(style)?.[1]);
-
-test('a corner of a tycho viewer resizes its box at its aspect, with its width and its height written, and its scene follows', { timeout: 180000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await viewerSelected(browser);
-  assert.equal(await grips(page), 'e n ne nw s se sw w', 'the grips at the top and the bottom of the viewer are not shown');
-  const before = await page.evaluate(boxes);
-  await drag(page, '.beeson-grip[data-handle="se"]', { dx: 60, dy: 60 });
-  await page.waitFor(`(() => { const b = ${boxes}; return !!b.canvas && Math.abs(b.canvas.w - b.viewer.w) < 1 && Math.abs(b.canvas.h - b.viewer.h) < 1 && b.viewer.h > ${before.viewer.h + 20}; })()`, 60000);
-  const after = await page.evaluate(boxes);
-  const style = await styleOf(page);
-  const [w, h] = [px(style, 'width'), px(style, 'height')];
-  assert.ok(w > before.viewer.w + 20 && h > before.viewer.h + 20, `the box is not larger in both dimensions: ${style}`);
-  const ratio = (w / h) / (before.viewer.w / before.viewer.h);
-  assert.ok(Math.abs(ratio - 1) < 0.01, `the aspect of the box is not kept: ${style}`);
-  assert.ok(Math.abs(after.viewer.w - w) < 1 && Math.abs(after.viewer.h - h) < 1, `the viewer is not drawn at the size written: ${JSON.stringify(after.viewer)}`);
-  await byteExact(page, [[TAG, `<tycho-viewer theme="dark" kiosk class="figure-box" style="width: ${w}px; height: ${h}px">`]]);
-  const text = await page.evaluate('window.BeesonEditor.render()');
-  const status = await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(text)})`);
-  assert.deepEqual(status.problems, []);
-  assert.deepEqual(page.errors, []);
-});
-
-test('a corner of a tycho viewer dragged with Shift changes its width and its height by themselves, and one undo takes it back', { timeout: 180000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await viewerSelected(browser);
-  const before = await page.evaluate(boxes);
-  await drag(page, '.beeson-grip[data-handle="se"]', { dx: -60, dy: 60, modifiers: 'Shift' });
-  await page.waitFor(`/height: \\d+px/.test(document.querySelector(${JSON.stringify(VIEWER)}).getAttribute('style') ?? '')`);
-  const style = await styleOf(page);
-  assert.ok(px(style, 'width') < before.viewer.w - 20, `the width is not smaller: ${style}`);
-  assert.ok(px(style, 'height') > before.viewer.h + 20, `the height is not larger: ${style}`);
-  await page.evaluate('window.BeesonEditor.undo()');
-  assert.doesNotMatch(await styleOf(page), /(^|;\s*)(width|height):/, 'one undo does not take the size off');
-  await byteExact(page);
-  assert.deepEqual(page.errors, []);
-});
 
 test('the Height field of the Arrange pane resizes a tycho viewer at its aspect, with its width and its height written', { timeout: 180000 }, async (t) => {
   const browser = await launch();

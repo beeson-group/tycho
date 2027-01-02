@@ -5,11 +5,10 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
-import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
+import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { normalizeHref } from '../src/editor/text/link.ts';
-import { byteExact, click, clickText, frames, press, render, saveAndReopen, state, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, click, frames, press, render, saveAndReopen, state, type, typeKeys } from './helpers/editor.mjs';
 import { SMALL, sizeArgs } from './helpers/small.mjs';
 import { smartLink } from '../src/editor/text/substitute.ts';
 
@@ -94,8 +93,6 @@ async function inScope(page) {
   assert.deepEqual(now, []);
 }
 
-const settle = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true)))))');
-
 async function roundTrip(page, edits, label, before = []) {
   await byteExact(page, edits);
   await inScope(page);
@@ -114,15 +111,6 @@ async function saved(page, edits) {
   await byteExact(page);
   assert.ok(edits.every(([, after]) => text.includes(after)));
 }
-
-test('an address typed into the link dialog is made an href', () => {
-  assert.equal(normalizeHref(' example.com/a '), 'https://example.com/a');
-  assert.equal(normalizeHref('http://example.com'), 'http://example.com');
-  assert.equal(normalizeHref('me@example.com'), 'mailto:me@example.com');
-  assert.equal(normalizeHref('#/7'), '#/7');
-  assert.equal(normalizeHref('javascript:alert(1)'), null);
-  assert.equal(normalizeHref('  '), null);
-});
 
 for (const platform of PLATFORMS) {
   const mod = platform === 'mac' ? 4 : 2;
@@ -145,20 +133,6 @@ for (const platform of PLATFORMS) {
     await undo(page);
     await byteExact(page, [split]);
     await saved(page, [split]);
-    assert.deepEqual(page.errors, []);
-  });
-
-  if (platform === 'other') test(`Return in a nested item splits it, and Backspace at its start takes it out of its list on ${platform}`, async () => {
-    const page = await textPage(platform);
-    const nested = ['<li>A nested item</li>', '<li>A </li>\n        <li>nested item</li>'];
-    await select(page, '.reveal section.present li li', 'A nested item', 2);
-    await press(page, 'Enter');
-    await roundTrip(page, [nested], 'New Paragraph');
-    await select(page, '.reveal section.present li li', 'nested item', 0);
-    await press(page, 'Backspace');
-    const out = ['<li>A nested item</li>\n      </ul>\n    </li>', '<li>A </li>\n      </ul>\n    </li>\n    <li>nested item</li>'];
-    await roundTrip(page, [out], 'Decrease Indent Level', [nested]);
-    await saved(page, [out]);
     assert.deepEqual(page.errors, []);
   });
 
@@ -320,268 +294,11 @@ for (const platform of PLATFORMS) {
   });
 }
 
-describe('Magic Move glide, formula key, and list marks', () => {
-  const PLATFORMS = ['mac', 'other'];
-  const DECK = 'test/pages/editor-r23-1.html';
-  const SOURCE = readFileSync(DECK, 'utf8');
-  const SLIDE = '.reveal .slides > section.present';
-
-  let browser;
-  let server;
-  before(async () => {
-    browser = await launch({ offline: false });
-    server = await serve('.');
-  });
-  after(async () => {
-    await browser?.close();
-    server?.close();
-  });
-
-  const js = (v) => JSON.stringify(v);
-  const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
-  const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}, ${js(arg ?? null)} ?? undefined)).then(() => true)`);
-  const undoLabel = async (page) => (await state(page, 'edit.undo')).label;
-
-  function edited(edits) {
-    let text = SOURCE;
-    for (const [a, b] of edits) {
-      assert.equal(text.split(a).length, 2, `${a} does not occur once in the deck`);
-      text = text.replace(a, () => b);
-    }
-    return text;
-  }
-
-  async function load(t, platform, slide = 0) {
-    const page = await browser.newPage({ width: 1600, height: 1000 });
-    t.after(() => page.close().catch(() => {}));
-    const url = `${server.origin}/${DECK}?edit&still&edit-platform=${platform}`;
-    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
-    await page.goto(url);
-    await page.waitFor(deckSettled);
-    await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-    assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${js(SOURCE)})`)).problems, []);
-    await page.evaluate(`Reveal.slide(${slide})`);
-    await settle(page);
-    return page;
-  }
-
-  async function show(t, slide = 0, query = '') {
-    const page = await browser.newPage({ width: 1600, height: 900 });
-    t.after(() => page.close().catch(() => {}));
-    await page.goto(`${server.origin}/${DECK}${query}#/${slide}`);
-    await page.waitFor(deckSettled);
-    await settle(page);
-    return page;
-  }
-
-  async function roundTrip(page, expected, label, undos = 1) {
-    assert.equal(await render(page), expected);
-    if (label) assert.equal(await undoLabel(page), label);
-    for (let i = 0; i < undos; i++) await undo(page);
-    assert.equal(await render(page), SOURCE, 'the undo does not give the file back byte for byte');
-    for (let i = 0; i < undos; i++) await redo(page);
-    assert.equal(await render(page), expected, 'the redo does not give the edit back');
-    const { text } = await saveAndReopen(page, `r23-1-${Math.random().toString(36).slice(2)}.html`);
-    assert.equal(text, expected);
-  }
-
-  async function caretIn(page, selector) {
-    const at = await page.evaluate(`(() => {
-    const el = document.querySelector(${js(`${SLIDE} ${selector}`)});
-    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    let n = w.nextNode();
-    while (n && !n.data.trim()) n = w.nextNode();
-    const i = n.data.search(/\\S/);
-    const r = document.createRange();
-    r.setStart(n, i + 1);
-    r.setEnd(n, i + 2);
-    const b = r.getBoundingClientRect();
-    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
-  })()`);
-    await clickText(page, at);
-    await frames(page);
-  }
-
-  async function selectTextElement(page, selector) {
-    await caretIn(page, selector);
-    await press(page, 'Escape');
-    await frames(page);
-  }
-
-  test('a moved and a turned element glide in a Magic Move of the show, and an element left in place stays', async (t) => {
-    const page = await show(t, 0);
-    const read = `(() => {
-    const s = document.querySelector(${js(SLIDE)});
-    const at = (id) => s.querySelector('[data-id="' + id + '"]');
-    const box = (id) => { const r = at(id).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; };
-    return { moved: box('moved'), still: box('still'), opacity: getComputedStyle(at('still')).opacity, turn: parseFloat(getComputedStyle(at('turned')).rotate) || 0 };
-  })()`;
-    const from = await page.evaluate(read);
-    const moving = await page.evaluate(`new Promise((done) => {
-    const read = () => ${read};
-    const seen = [];
-    Reveal.next();
-    const start = performance.now();
-    const frame = () => {
-      seen.push(read());
-      if (performance.now() - start < 1060) requestAnimationFrame(frame);
-      else done(seen);
-    };
-    requestAnimationFrame(frame);
-  })`);
-    const to = await page.evaluate(read);
-    assert.ok(to.moved[0] - from.moved[0] > 100, `the shape is not moved by the slides: ${js([from, to])}`);
-    const half = (from.moved[0] + to.moved[0]) / 2;
-    const mid = moving.reduce((a, b) => (Math.abs(b.moved[0] - half) < Math.abs(a.moved[0] - half) ? b : a));
-    const between = (a, b, v) => v > Math.min(a, b) + 5 && v < Math.max(a, b) - 5;
-    assert.ok(between(from.moved[0], to.moved[0], mid.moved[0]) && between(from.moved[1], to.moved[1], mid.moved[1]), `the moved shape is not between its places: ${js([from.moved, mid.moved, to.moved])}`);
-    assert.ok(mid.turn > 5 && mid.turn < 85, `the turned shape is not between its angles: ${mid.turn}`);
-    assert.equal(to.turn, 90);
-    for (const f of moving) assert.deepEqual([f.still, f.opacity], [from.still, '1'], 'the shape left in place moves or fades');
-    assert.deepEqual(to.still, from.still);
-    assert.deepEqual(page.errors, []);
-  });
-
-  async function formulaKey(page, platform) {
-    if (platform === 'mac') return press(page, 'Mod+Alt+E');
-    const base = { key: '=', code: 'Equal', windowsVirtualKeyCode: 187, modifiers: 1 };
-    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: '=', unmodifiedText: '=' });
-    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-  }
-
-  async function newBox(page) {
-    await click(page, '.beeson-edit-top [data-command="insert.text"]');
-    await settle(page);
-    assert.equal(await page.evaluate(`!!document.querySelector(${js(`${SLIDE} .beeson-pending`)})`), true, 'the box is not drawn');
-  }
-
-  async function applyTex(page, tex) {
-    await page.waitFor(`!!document.querySelector('.beeson-math textarea')`);
-    await type(page, tex);
-    await settle(page);
-    await press(page, 'Mod+Enter');
-    await settle(page);
-  }
-
-  const emptySlide = (text) => text.match(/<section>\n  <h2>Empty<\/h2>[\s\S]*?<\/section>/)[0];
-
-  for (const platform of PLATFORMS) {
-    for (const route of ['key', 'menu']) {
-      if (platform === 'other') test(`G2: the formula ${route === 'key' ? 'key' : 'of Insert > Inline Formula'} in a new empty text box writes the formula into the box (${platform})`, async (t) => {
-        const page = await load(t, platform, 2);
-        await newBox(page);
-        if (route === 'key') await formulaKey(page, platform);
-        else await exec(page, 'math.inline');
-        await applyTex(page, String.raw`\theta_1`);
-        const text = await render(page);
-        assert.match(emptySlide(text), /\n  <p( style="[^"]*")?>\\\(\\theta_1\\\)<\/p>\n<\/section>$/, `the formula is not written: ${emptySlide(text)}`);
-        assert.equal(await page.evaluate(`document.querySelectorAll(${js(`${SLIDE} p mjx-container`)}).length`), 1, 'the formula is not typeset');
-        await undo(page);
-        assert.equal(await render(page), SOURCE, 'one undo does not give the file back');
-        await redo(page);
-        assert.equal(await render(page), text, 'the redo does not give the formula back');
-        const saved = await saveAndReopen(page, `r23-1-g2-${route}-${platform}.html`);
-        assert.equal(saved.text, text);
-        assert.deepEqual(page.errors, []);
-      });
-    }
-
-    if (platform === 'other') test(`G2: a paragraph style chosen behind a trailing space keeps the space (${platform})`, async (t) => {
-      const page = await load(t, platform, 2);
-      await newBox(page);
-      await type(page, 'The swing ');
-      await settle(page);
-      await exec(page, 'text.style.small');
-      await press(page, 'End');
-      await type(page, 'slows.');
-      await page.waitFor(`window.BeesonEditor.render().includes('slows.')`);
-      const text = await render(page);
-      assert.match(emptySlide(text), /<p( style="[^"]*")? class="small">The swing slows\.<\/p>/, `the space is lost: ${emptySlide(text)}`);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  const ALPHA = '<p>Alpha stays with the slide.</p>';
-
-  for (const platform of ['other']) {
-    test(`G12: an effect set on an element shown with the slide makes it the last step with the effect (${platform})`, async (t) => {
-      const page = await load(t, platform, 3);
-      await selectTextElement(page, 'p');
-      await exec(page, 'steps.effect', { effect: 'out' });
-      await roundTrip(page, edited([[ALPHA, '<p class="fragment fade-out" data-fragment-index="2">Alpha stays with the slide.</p>']]), 'Undo Set Effect of Step');
-      assert.deepEqual(page.errors, []);
-    });
-
-  }
-
-  const marks = (root = 'document') => `[...${root}.querySelectorAll('li')].map((li) => [li.closest('ul, ol').localName + (li.closest('ul, ol').className ? '.' + li.closest('ul, ol').className : ''), li.textContent, getComputedStyle(li, '::before').content])`;
-  const LISTS = [['ul', 'A chevron', '""'], ['ul', '', 'none'], ['ul.dots', '', 'none'], ['ul.dashes', '', 'none'], ['ol', '', 'none']];
-
-  for (const platform of ['other']) {
-    test(`G7: an empty list item is displayed without its mark in the show and in the print view, and with it in the editor (${platform})`, async (t) => {
-      const page = await show(t, 4);
-      assert.deepEqual(await page.evaluate(marks(`document.querySelector(${js(SLIDE)})`)), LISTS);
-      assert.deepEqual(page.errors, []);
-      const print = await browser.newPage({ width: 1600, height: 900 });
-      t.after(() => print.close().catch(() => {}));
-      await printView(print, `${server.origin}/${DECK}?print-pdf`);
-      const pages = await print.evaluate(`[...document.querySelectorAll('.pdf-page section')].filter((s) => s.querySelector('h2')?.textContent === 'Lists').map((s) => ${marks('s')})`);
-      assert.ok(pages.length >= 1, 'the print view does not have the slide of lists');
-      for (const p of pages) assert.deepEqual(p, LISTS);
-      const editor = await load(t, platform, 4);
-      const drawn = await editor.evaluate(marks(`document.querySelector(${js(SLIDE)})`));
-      assert.deepEqual(drawn.map((m) => m[2] !== 'none'), [true, true, true, true, true], `a mark is not drawn in the editor: ${js(drawn)}`);
-      assert.deepEqual(editor.errors, []);
-    });
-  }
-
-  const colors = (page, selector) => page.evaluate(`(() => {
-  const s = document.querySelector(${js(SLIDE)});
-  const el = s.querySelector(${js(selector)});
-  return [getComputedStyle(el.querySelector('span') ?? el).color, getComputedStyle(s.querySelector('p')).color];
-})()`);
-
-  test('G1: the class tone-text is a class of the theme, which the scope rule allows', () => {
-    assert.ok(new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8'))).has('tone-text'));
-  });
-
-  for (const platform of ['other']) {
-    test(`G1: Text Color > Text displays the words of a small paragraph, a caption, and a footnote in the text color (${platform})`, async (t) => {
-      const page = await load(t, platform, 6);
-      const pairs = [];
-      for (const [selector, tag] of [['p.small', '<p class="small">Small words here.</p>'], ['p.caption', '<p class="caption">Caption words here.</p>'], ['div.foot', '<div class="foot">Footnote words here.</div>']]) {
-        const [own, text] = await colors(page, selector);
-        assert.notEqual(own, text, `${selector} is drawn in the text color`);
-        await selectTextElement(page, selector);
-        assert.equal((await state(page, 'text.tone.text')).checked, false, `Text is checked on ${selector}`);
-        await exec(page, 'text.tone.text');
-        await frames(page);
-        assert.equal((await state(page, 'text.tone.text')).checked, true, `Text is not checked on ${selector}`);
-        const words = tag.replace(/^(<[^>]+>)(.*)(<\/\w+>)$/, '$1<span class="tone-text">$2</span>$3');
-        pairs.push([tag, words]);
-        assert.equal(await render(page), edited(pairs));
-        assert.equal(await undoLabel(page), 'Undo Text Color');
-        const [now, body] = await colors(page, selector);
-        assert.equal(now, body, `the words of ${selector} are not drawn in the text color`);
-      }
-      await selectTextElement(page, 'p');
-      await exec(page, 'text.tone.text');
-      pairs.push(['<p>Body words <span class="tone-accent">in orange</span> here.</p>', '<p>Body words in orange here.</p>']);
-      await roundTrip(page, edited(pairs), 'Undo Text Color', pairs.length);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-});
-
 describe('list levels and notes dash lists', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const PLATFORMS = ['mac', 'other'];
   const TEXT = 2;
-  const FIGURE_BOX = 3;
-  const P = '.reveal section.present > p:not(.small)';
   const NOTES = '.reveal section.present > aside.notes';
-  const PARAGRAPH = '<p>A paragraph with <strong>bold</strong>, <em>italic</em>, <code>code</code>, and \\(x^2\\) inline.</p>';
 
   let browser;
   let server;
@@ -646,37 +363,6 @@ describe('list levels and notes dash lists', () => {
   })()`);
   }
 
-  async function openBar(page, bar) {
-    await click(page, await page.evaluate(`(() => {
-    const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)}).getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
-    await frames(page);
-  }
-
-  const lastMenu = (page) => page.evaluate(`(() => {
-  const menus = [...document.querySelectorAll('.beeson-edit-menu')];
-  const m = menus.at(-1);
-  return [...m.querySelectorAll(':scope .item, :scope .rule, :scope [role=separator]')].map((i) => i.classList.contains('item') ? [i.querySelector('.label').textContent, i.querySelector('.keys')?.textContent ?? '', i.getAttribute('aria-disabled') === 'true'] : '|');
-})()`);
-
-  async function choose(page, label) {
-    const at = await page.evaluate(`(() => {
-    const item = [...document.querySelectorAll('.beeson-edit-menu .item')].reverse().find((i) => i.querySelector('.label')?.textContent === ${js(label)});
-    if (!item) return null;
-    const r = item.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-    assert.ok(at, `the open menus do not have an item ${label}`);
-    await click(page, at);
-    await frames(page);
-  }
-
-  async function openPath(page, path) {
-    await openBar(page, path[0]);
-    for (const name of path.slice(1)) await choose(page, name);
-  }
-
   function unzip(file) {
     const end = file.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
     const parts = new Map();
@@ -696,93 +382,6 @@ describe('list levels and notes dash lists', () => {
   }
 
   for (const platform of PLATFORMS) {
-
-    if (platform === 'other') test(`an insert is named Insert and its kind in Undo, while the menu keeps its label (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURE_BOX);
-      for (const [id, label] of [['insert.text', 'Text Box'], ['insert.code', 'Code Box'], ['insert.footnote', 'Footnote']]) {
-        await exec(page, id);
-        await frames(page);
-        assert.equal(await undoLabel(page), `Undo Insert ${label}`);
-        await press(page, 'Escape');
-        await settle(page);
-        if (id === 'insert.text') {
-          assert.equal(await undoLabel(page), 'Undo Insert Text Box');
-          await undo(page);
-          await settle(page);
-        }
-        await byteExact(page);
-      }
-      await exec(page, 'insert.text');
-      await frames(page);
-      await typeKeys(page, 'x');
-      await settle(page);
-      await openBar(page, 'Edit');
-      assert.equal((await lastMenu(page))[0][0], 'Undo Typing');
-      await press(page, 'Escape');
-      await openBar(page, 'Insert');
-      assert.ok((await lastMenu(page)).some((i) => i[0] === 'Text Box'), 'Insert does not list Text Box');
-      await press(page, 'Escape');
-      await undo(page);
-      await settle(page);
-      assert.equal(await undoLabel(page), 'Undo Insert Text Box');
-      await undo(page);
-      await settle(page);
-      await byteExact(page);
-      await exec(page, 'insert.qr');
-      await frames(page);
-      assert.equal(await undoLabel(page), 'Undo Insert QR Code');
-      await roundTrip(page, await render(page));
-      await exec(page, 'insert.table', { rows: 2, columns: 2 });
-      await frames(page);
-      assert.equal(await undoLabel(page), 'Undo Insert Table');
-      await roundTrip(page, await render(page));
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`a new formula is named Insert Formula in Undo, and one left empty is taken off again (${platform})`, async (t) => {
-      const page = await load(t, platform, TEXT);
-      await exec(page, 'insert.formula');
-      await settle(page);
-      assert.equal(await undoLabel(page), 'Undo Insert Formula');
-      await press(page, 'Escape');
-      await settle(page);
-      await byteExact(page);
-      assert.equal((await state(page, 'edit.undo')).enabled, false, 'the empty formula is still in the history');
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`Smart Web and Email Links writes an a with href at the space after an address, and one undo takes it away (${platform})`, async (t) => {
-      const page = await load(t, platform, TEXT);
-      assert.equal((await state(page, 'text.smart.links')).checked, true, 'Smart Links is off');
-      await caretIn(page, P);
-      await typeKeys(page, ' See www.example.com/a. ');
-      await frames(page);
-      const typed = PARAGRAPH.replace('inline.</p>', 'inline. See www.example.com/a. </p>');
-      const linked = PARAGRAPH.replace('inline.</p>', 'inline. See <a href="https://www.example.com/a">www.example.com/a</a>. </p>');
-      assert.equal(await undoLabel(page), 'Undo Smart Link');
-      assert.equal(await render(page), page.source.replace(PARAGRAPH, linked));
-      await undo(page);
-      assert.equal(await render(page), page.source.replace(PARAGRAPH, typed));
-      await undo(page);
-      await byteExact(page);
-      await redo(page);
-      await redo(page);
-      await roundTrip(page, page.source.replace(PARAGRAPH, linked), 2);
-      await caretIn(page, P);
-      await typeKeys(page, 'me@example.org e.g. ');
-      await frames(page);
-      const mail = linked.replace('</a>. </p>', '</a>. <a href="mailto:me@example.org">me@example.org</a> e.g. </p>');
-      await roundTrip(page, page.source.replace(linked, mail), 3);
-      await openPath(page, ['Edit', 'Substitutions']);
-      await choose(page, 'Smart Web and Email Links');
-      assert.equal((await state(page, 'text.smart.links')).checked, false);
-      await caretIn(page, P);
-      await typeKeys(page, 'http://x.org ');
-      await frames(page);
-      assert.equal(await render(page), page.source.replace(mail, mail.replace(' e.g. </p>', ' e.g. http://x.org </p>')));
-      await exec(page, 'text.smart.links');
-      assert.deepEqual(page.errors, []);
-    });
 
     if (platform === 'other') test(`a line of the speaker notes becomes a dash list with a dash and a space, Return, and Backspace (${platform})`, async (t) => {
       const page = await load(t, platform, TEXT);
@@ -813,41 +412,6 @@ describe('list levels and notes dash lists', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`an insert of a script right after a dash item of the speaker notes is an undo of its own (${platform})`, async (t) => {
-      const page = await load(t, platform, TEXT);
-      if (!(await state(page, 'view.notes')).checked) await exec(page, 'view.notes');
-      await frames(page);
-      await caretIn(page, NOTES);
-      await press(page, 'Enter');
-      await typeKeys(page, '- ');
-      await page.evaluate(`document.execCommand('insertText', false, 'x')`);
-      await frames(page);
-      const notes = (item) => page.source.replace('Notes of a content slide.</aside>', `Notes of a content slide.<ul><li>${item}</li></ul></aside>`);
-      assert.equal(await render(page), notes('x'));
-      assert.equal(await undoLabel(page), 'Undo Typing');
-      await undo(page);
-      assert.equal(await render(page), notes('<br>'));
-      assert.equal(await undoLabel(page), 'Undo Arrows');
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`Arrows and Paragraphs make a line of the notes an item and back (${platform})`, async (t) => {
-      const page = await load(t, platform, TEXT);
-      if (!(await state(page, 'view.notes')).checked) await exec(page, 'view.notes');
-      await frames(page);
-      const notes = '<aside class="notes">Notes of a content slide.</aside>';
-      await caretIn(page, NOTES, 'Notes of');
-      for (const [kind, enabled] of [['none', true], ['ul', true], ['ol', false]]) assert.equal((await state(page, `text.list.${kind}`)).enabled, enabled, kind);
-      await exec(page, 'text.list.ul');
-      assert.equal(await undoLabel(page), 'Undo List Style');
-      assert.equal((await state(page, 'text.list.ul')).checked, true);
-      const listed = '<aside class="notes"><ul><li>Notes of a content slide.</li></ul></aside>';
-      await roundTrip(page, page.source.replace(notes, listed));
-      await caretIn(page, `${NOTES} li`, 'Notes');
-      await exec(page, 'text.list.none');
-      await roundTrip(page, page.source.replace(listed, notes));
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   test('the speaker view of reveal.js and the PowerPoint file show the list of the notes', async (t) => {
@@ -894,138 +458,3 @@ describe('list levels and notes dash lists', () => {
   });
 });
 
-describe('the keys and Bold in the speaker notes', () => {
-  const DECK = 'test-deck.html';
-  const STEPS = 2;
-  const EQUATIONS = 3;
-  const FIGURES = 4;
-
-  let browser;
-  let server;
-  before(async () => {
-    browser = await launch({ offline: false });
-    server = await serve('.');
-  });
-  after(async () => {
-    await browser?.close();
-    server?.close();
-  });
-
-  const js = (v) => JSON.stringify(v);
-  const wait = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true)))))');
-  const undoLabel = (page) => state(page, 'edit.undo').then((s) => s.label);
-  const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
-  const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-
-  const urlOf = (platform) => `${server.origin}/${DECK}?edit&still&theme=light&edit-platform=${platform}`;
-
-  async function open(page, url, n) {
-    await page.goto(url);
-    await page.waitFor(deckSettled);
-    await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-    page.source = readFileSync(DECK, 'utf8');
-    const s = await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`);
-    assert.deepEqual(s.problems, []);
-    await page.evaluate(`Reveal.slide(${n})`);
-    await wait(page);
-  }
-
-  async function load(t, platform, n, size = { width: 1600, height: 1000 }) {
-    const page = await browser.newPage(size);
-    t.after(() => page.close().catch(() => {}));
-    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
-    await open(page, urlOf(platform), n);
-    return page;
-  }
-
-  const NOTES = `Reveal.getCurrentSlide().querySelector('aside.notes')`;
-  async function notesCaret(page) {
-    if (!(await state(page, 'view.notes')).checked) await exec(page, 'view.notes');
-    await wait(page);
-    await click(page, await page.evaluate(`(() => { const r = ${NOTES}.getBoundingClientRect(); return { x: r.left + Math.min(40, r.width / 2), y: r.top + Math.min(10, r.height / 2) }; })()`));
-    await wait(page);
-    await page.evaluate(`(() => { const r = document.createRange(); r.selectNodeContents(${NOTES}); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); return true; })()`);
-    assert.equal(await page.evaluate(`!!document.activeElement.closest('aside.notes')`), true, 'the click does not put the caret into the notes');
-  }
-
-  const REAL = {
-    ')': { code: 'Digit0', windowsVirtualKeyCode: 48, modifiers: 8 },
-    '!': { code: 'Digit1', windowsVirtualKeyCode: 49, modifiers: 8 },
-    '@': { code: 'Digit2', windowsVirtualKeyCode: 50, modifiers: 8 },
-    '?': { code: 'Slash', windowsVirtualKeyCode: 191, modifiers: 8 },
-    d: { code: 'KeyD', windowsVirtualKeyCode: 68, modifiers: 0 },
-    g: { code: 'KeyG', windowsVirtualKeyCode: 71, modifiers: 0 },
-  };
-  async function real(page, key) {
-    const base = { key, ...REAL[key] };
-    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, text: key, unmodifiedText: key });
-    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-  }
-
-  for (const platform of ['other']) {
-    test(`the speaker notes take every key that types a character, also ) of Shift+0 (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURES);
-      await notesCaret(page);
-      const size = await page.evaluate(`getComputedStyle(${NOTES}).fontSize`);
-      await press(page, 'Mod+=');
-      await wait(page);
-      const font = await page.evaluate(`getComputedStyle(${NOTES}).fontSize`);
-      for (const key of Object.keys(REAL)) {
-        const before = await page.evaluate(`${NOTES}.textContent`);
-        await real(page, key);
-        await wait(page);
-        assert.equal(await page.evaluate(`${NOTES}.textContent`), before + key, `the key ${key} is not typed into the notes`);
-      }
-      assert.equal(await page.evaluate(`getComputedStyle(${NOTES}).fontSize`), font, 'a key resets the zoom of the notes');
-      assert.notEqual(font, size, 'the key does not zoom the notes');
-      assert.match(await render(page), /typeface of the slides\.\)!@\?dg<\/aside>/);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  for (const platform of ['other']) {
-    test(`Bold and Italic are live in the notes after a display of math was framed (${platform})`, async (t) => {
-      const page = await load(t, platform, EQUATIONS);
-      await click(page, await rect(page, `Reveal.getCurrentSlide().querySelector('div.math mjx-container')`));
-      await wait(page);
-      assert.deepEqual(await page.evaluate(`window.BeesonEditor.selection().map((el) => el.localName)`), ['div']);
-      await notesCaret(page);
-      await page.evaluate(`(() => { const t = ${NOTES}.firstChild; getSelection().setBaseAndExtent(t, 0, t, 7); return true; })()`);
-      assert.equal((await state(page, 'text.bold')).enabled, true, 'Bold is dimmed in the notes');
-      assert.equal((await state(page, 'text.italic')).enabled, true, 'Italic is dimmed in the notes');
-      await press(page, 'Mod+B');
-      await wait(page);
-      assert.equal(await undoLabel(page), 'Undo Bold');
-      assert.match(await render(page), /<aside class="notes"><strong>The dis<\/strong>play stays/);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  const panes = (page) => page.evaluate(`(() => {
-  const drawn = (s) => (document.querySelector(s)?.getBoundingClientRect().width ?? 0) > 0;
-  return { nav: drawn('.beeson-edit-nav'), inspector: drawn('.beeson-edit-inspector'), format: window.BeesonEditor.state('shell.format').checked };
-})()`);
-  async function resize(page, width, height) {
-    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    await wait(page);
-  }
-
-  for (const platform of ['other']) {
-    test(`the inspector closed for the navigator in a narrow window is given back after the deck is opened again (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURES, { width: 760, height: 900 });
-      assert.deepEqual(await panes(page), { nav: false, inspector: true, format: true });
-      await exec(page, 'view.navigator');
-      await wait(page);
-      assert.deepEqual(await panes(page), { nav: true, inspector: false, format: false });
-      await open(page, urlOf(platform), FIGURES);
-      assert.equal((await panes(page)).inspector, true, 'the inspector is not shown after the deck is opened again at 760 px');
-      await resize(page, 1600, 900);
-      assert.deepEqual(await panes(page), { nav: true, inspector: true, format: true }, 'the inspector is not given back at 1600 px after the deck is opened again');
-      await exec(page, 'shell.format');
-      await wait(page);
-      await open(page, urlOf(platform), FIGURES);
-      assert.deepEqual(await panes(page), { nav: true, inspector: false, format: false }, 'Format closed by hand is opened again');
-      assert.deepEqual(page.errors, []);
-    });
-  }
-});

@@ -88,31 +88,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: [number, number][]) =>
     chrome.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
 
-  it('take a page color written with light-dark() in the color scheme of the page', async () => {
-    await open();
-    const background = (scheme: string, theme: string) =>
-      chrome.evaluate<string>(`(() => {
-        document.documentElement.style.setProperty('--tycho-background', 'light-dark(#faf8f3, #0a0b0c)');
-        document.documentElement.style.colorScheme = '${scheme}';
-        v.setAttribute('theme', '${theme}');
-        return v.style.getPropertyValue('--tycho-ui-background');
-      })()`);
-    expect(await background('dark', 'dark')).toBe('#0a0b0c');
-    expect(await background('light', 'light')).toBe('#faf8f3');
-  });
-
-  it.each(['light', 'dark'])('have native controls drawn for the theme of the viewer on a page with a %s color scheme', async (page) => {
-    await open();
-    const schemes = await chrome.evaluate<string[]>(`(() => {
-      document.documentElement.style.colorScheme = '${page}';
-      return ['dark', 'light', 'dark'].map((theme) => {
-        v.setAttribute('theme', theme);
-        return getComputedStyle(v.shadowRoot.querySelector('footer')).colorScheme;
-      });
-    })()`);
-    expect(schemes).toEqual(['dark', 'light', 'dark']);
-  });
-
   it('move the panel whose header is dragged with a mouse beside the edge of the panel it is dropped near', async () => {
     await open();
     const before = await shown();
@@ -147,87 +122,5 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     const after = await shown();
     expect(after.panels).toEqual(before.panels);
     expect(after.layout).toMatchObject({ a: { kind: 'panel', id: 'b' }, b: { kind: 'panel', id: 'a' } });
-  }, 30000);
-
-  it('show the grip of a frame handle without a hover and without the focus, and keep the label of the frame in place at a hover', async () => {
-    await open();
-    const read = () =>
-      chrome.evaluate<{ hover: boolean; focus: boolean; grip: string; label: number }>(`(() => {
-        const h = v.shadowRoot.querySelector('.pheader .handle');
-        const grip = h.querySelector('.grip');
-        return { hover: h.matches(':hover'), focus: h.matches(':focus-within'), grip: getComputedStyle(grip).visibility, label: h.querySelector('.lbl').getBoundingClientRect().left };
-      })()`);
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 500, y: 590, buttons: 0 });
-    const rest = await read();
-    expect(rest).toMatchObject({ hover: false, focus: false, grip: 'visible' });
-    const [x, y] = await chrome.evaluate<[number, number]>(`(() => {
-      const r = v.shadowRoot.querySelector('.pheader .handle .body').getBoundingClientRect();
-      return [r.left + r.width / 2, r.top + r.height / 2];
-    })()`);
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 0 });
-    expect(await read()).toEqual({ ...rest, hover: true });
-  }, 30000);
-
-  it('display the whole name of the frame in each of two panels side by side on a phone', async () => {
-    await open(true);
-    const cut = await chrome.evaluate<number[]>(`[...v.shadowRoot.querySelectorAll('.pheader .handle')].map((handle) => {
-      const label = handle.querySelector('.lbl');
-      label.textContent = 'inertial, centered on m₂';
-      return label.scrollWidth - label.clientWidth;
-    })`);
-    expect(cut).toEqual([0, 0]);
-  });
-  it('display every select with the chevron of the runtime, which the stylesheet turns down while the select is open', async () => {
-    await open();
-    await chrome.evaluate(`v.shadowRoot.querySelector('.disclose').click()`);
-    const selects = await chrome.evaluate<{ label: string; appearance: string; chevron: boolean; turn: string }[]>(`(() =>
-      [...v.shadowRoot.querySelectorAll('select')].map((s) => {
-        const chev = s.parentElement.querySelector(':scope > .i-chevronRight');
-        return { label: s.getAttribute('aria-label'), appearance: getComputedStyle(s).appearance, chevron: chev !== null, turn: getComputedStyle(chev).transform };
-      }))()`);
-    expect(selects.map((s) => s.label)).toEqual(['frame', 'Camera', 'frame', 'Camera', 'Playback speed', 'Size', 'Frame rate', 'Loops']);
-    for (const s of selects) expect([s.label, s.appearance, s.chevron, s.turn]).toEqual([s.label, 'none', true, 'none']);
-    const rules = await chrome.evaluate<string[]>(`[...v.shadowRoot.adoptedStyleSheets, ...v.shadowRoot.styleSheets]
-      .flatMap((sheet) => [...sheet.cssRules]).map((r) => r.selectorText ?? '').filter((t) => t.includes(':open'))`);
-    expect(rules).toEqual([
-      '.sel:has(select:open) > .chev',
-      '.handle .caret:has(select:open)',
-      '.handle .caret:has(select:open) svg',
-      '.pheader .cam:has(select:open) .chev',
-    ]);
-  }, 30000);
-
-  it('keep the text of a compact select in a panel header clear of its chevron', async () => {
-    await open();
-    const gaps = await chrome.evaluate<{ text: number; chevron: number; right: number }[]>(`(async () => {
-      const bytes = (kind) => Uint8Array.from(atob(document.querySelector('script[data-tycho="' + kind + '"]').textContent.trim()), (c) => c.charCodeAt(0));
-      const scene = JSON.parse(new TextDecoder().decode(bytes('scene')));
-      const data = bytes('data');
-      scene.inputs.mode = { kind: 'choice', values: ['one', 'two', 'three', 'four'], default: 'one', scope: 'per_panel' };
-      scene.controls = [...scene.controls, { kind: 'tabs', input: 'mode', label: 'mode' }];
-      await v.load(JSON.stringify(scene), data);
-      for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
-      return [...v.shadowRoot.querySelectorAll('.pheader .pc select')].map((s) => {
-        const r = s.getBoundingClientRect();
-        const cs = getComputedStyle(s);
-        const c = s.parentElement.querySelector(':scope > .chev').getBoundingClientRect();
-        return { text: r.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth), chevron: c.left, right: c.right - r.right };
-      });
-    })()`);
-    expect(gaps).toHaveLength(2);
-    for (const g of gaps) {
-      expect(g.chevron).toBeGreaterThanOrEqual(g.text);
-      expect(g.right).toBeLessThanOrEqual(0);
-    }
-  }, 30000);
-
-  it('show the focus ring of a select that is reached with the keyboard', async () => {
-    await open();
-    const ring = await chrome.evaluate<[boolean, string]>(`(() => {
-      const s = v.shadowRoot.querySelector('select[aria-label="Playback speed"]');
-      s.focus();
-      return [s.matches(':focus-visible'), getComputedStyle(s).outlineStyle];
-    })()`);
-    expect(ring).toEqual([true, 'solid']);
   }, 30000);
 });

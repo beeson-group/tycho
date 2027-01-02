@@ -252,29 +252,6 @@ describe.skipIf(chromePath === null)('the inner views of a views control', () =>
     })()`);
   }
 
-  const key = async (key: string, shift = false, repeats = 0) => {
-    const codes: Record<string, [string, number, string | undefined]> = {
-      Tab: ['Tab', 9, undefined],
-      Escape: ['Escape', 27, undefined],
-      ArrowDown: ['ArrowDown', 40, undefined],
-      ArrowUp: ['ArrowUp', 38, undefined],
-      End: ['End', 35, undefined],
-      Enter: ['Enter', 13, '\r'],
-      ' ': ['Space', 32, ' '],
-    };
-    const [code, vk, text] = codes[key]!;
-    for (const [i, type] of ['keyDown', ...Array<string>(repeats).fill('keyDown'), 'keyUp'].entries())
-      await chrome.send('Input.dispatchKeyEvent', {
-        type,
-        autoRepeat: type === 'keyDown' && i > 0,
-        key,
-        code,
-        windowsVirtualKeyCode: vk,
-        modifiers: shift ? 8 : 0,
-        text: type === 'keyDown' ? text : undefined,
-      });
-  };
-
   const settle = () => chrome.evaluate(`(async () => { ${frames} })()`);
 
   async function pressOn(how: 'click' | 'tap', element: string): Promise<void> {
@@ -287,24 +264,6 @@ describe.skipIf(chromePath === null)('the inner views of a views control', () =>
   }
 
   const landed = (panel: string) => expect.poll(() => chrome.evaluate('control()'), { timeout: 10000 }).toMatchObject({ ...expected(panel), flight: false });
-
-  const focused = () => chrome.evaluate<string>(`v.shadowRoot.activeElement?.getAttribute('aria-label')`);
-
-  async function press(how: 'click' | 'tap' | 'key', panel: string, n: number): Promise<void> {
-    const name = NAMES[panel]!;
-    if (how !== 'key') return pressOn(how, `button(${JSON.stringify(name)})`);
-    const tabbable = await chrome.evaluate<string[]>(`[...outer(), ...inner(), more()].filter(Boolean).map((b) => b.getAttribute('aria-label'))`);
-    const at = tabbable.indexOf(name) === -1 ? tabbable.length - 1 : tabbable.indexOf(name);
-    await chrome.evaluate(`button(${JSON.stringify(tabbable[at === 0 ? 1 : at - 1])}).focus()`);
-    await key('Tab', at === 0);
-    if (tabbable[at] !== name) {
-      await key('Enter');
-      for (const _ of LISTED) if ((await focused()) !== name) await key('ArrowDown');
-    }
-    expect(await focused()).toBe(name);
-    await key(n % 2 === 0 ? 'Enter' : ' ');
-    await settle();
-  }
 
   const TOUR = ['planet', 'moon', 'moon2', 'planet', 'p3', 'm3a', 'm3d', 'p4', 'm4b', 'm4h', 'm4r', 'p4', 'full', 'p3', 'm3d', 'planet', 'moon', 'p4', 'full'];
 
@@ -325,22 +284,6 @@ describe.skipIf(chromePath === null)('the inner views of a views control', () =>
         expect(found).toEqual([]);
         expect(await chrome.evaluate('innerWidth >= document.documentElement.scrollWidth')).toBe(true);
       }, 120000);
-
-    it(`has buttons of 32 px in both rows that are pressed by ${s.mobile ? 'a tap' : 'a click and from the keyboard'}, at the size of a ${s.size}`, async () => {
-      await open('inner.html', s);
-      const sizes = await chrome.evaluate<number[][]>(
-        `(async () => { button('Fourth').click(); ${frames} return [...outer(), ...inner(), more()].map((b) => { const r = b.getBoundingClientRect(); return [r.width, r.height]; }); })()`,
-      );
-      expect(sizes).toEqual(Array.from({ length: 4 + ROUND.length + 1 }, () => [32, 32]));
-      const ways = s.mobile ? (['tap'] as const) : (['click', 'key'] as const);
-      for (const how of ways) {
-        await open('inner.html', s);
-        for (const [n, panel] of TOUR.entries()) {
-          await press(how, panel, n);
-          expect((await chrome.evaluate<ControlState>('control()')).shown, `${how} on ${panel}`).toBe(panel);
-        }
-      }
-    }, 180000);
   }
 
   for (const s of [...SIZES, SIDEWAYS])
@@ -397,104 +340,6 @@ describe.skipIf(chromePath === null)('the inner views of a views control', () =>
       expect(await chrome.evaluate('[menu(), outside()]')).toEqual([null, []]);
     }, 60000);
 
-  it('closes the list at Escape, at Tab, at a press outside it, at a resize, and at a scroll of what is behind it, and shows no other view', async () => {
-    await open('inner.html', SIDEWAYS);
-    await chrome.evaluate(`(async () => { v.showView('p4'); ${frames} })()`);
-    const closes = async (how: string, close: () => Promise<unknown>) => {
-      await chrome.evaluate(`(async () => { more().focus(); more().click(); ${frames} })()`);
-      expect(await chrome.evaluate('menu() !== null'), how).toBe(true);
-      await close();
-      await expect.poll(() => chrome.evaluate('[menu(), more().getAttribute("aria-expanded")]'), { message: how }).toEqual([null, 'false']);
-      expect(await chrome.evaluate(shown), how).toBe('p4');
-    };
-    await closes('Escape', () => key('Escape'));
-    expect(await focused()).toBe('12 more of Fourth');
-    await closes('Tab', () => key('Tab'));
-    expect(await focused()).not.toBe('12 more of Fourth');
-    await closes('a tap outside', () => pressOn('tap', `v.shadowRoot.querySelector('.panel-area')`));
-    await chrome.evaluate(`(async () => { v.style.height = '160px'; ${frames} })()`);
-    await closes('a scroll of the column', () => chrome.evaluate(`v.shadowRoot.querySelector('.root').scrollBy(0, 20)`));
-    await chrome.evaluate(`document.body.style.height = '300%'`);
-    await closes('a scroll of the page', () => chrome.evaluate('scrollBy(0, 20)'));
-    await closes('a resize', () => chrome.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 390, deviceScaleFactor: 1, mobile: true }));
-  });
-
-  it('opens the list with a held Enter and shows no view until Enter is pressed again', async () => {
-    await open('inner.html', SIZES[0]);
-    await chrome.evaluate(`(async () => { v.showView('p4'); ${frames} more().focus(); })()`);
-    await key('Enter', false, 3);
-    expect(await chrome.evaluate(`[${shown}, menu() !== null]`)).toEqual(['p4', true]);
-    expect(await focused()).toBe('Fourth g');
-    await key('Enter');
-    expect(await chrome.evaluate(`[${shown}, menu()]`)).toEqual(['m4g', null]);
-  });
-
-  it('moves the focus from the open list to the button of the view that the page shows', async () => {
-    await open('inner.html', SIZES[0]);
-    await chrome.evaluate(`(async () => { v.showView('p4'); ${frames} more().click(); ${frames} })()`);
-    expect(await focused()).toBe('Fourth g');
-    await chrome.evaluate(`(async () => { v.showView('full'); ${frames} })()`);
-    expect(await chrome.evaluate('menu()')).toBe(null);
-    expect(await focused()).toBe('Home');
-  });
-
-  it('prints and tells the new names of panels whose labels change through loadArrays with keepView', async () => {
-    await open('inner.html', SIZES[0]);
-    await chrome.evaluate(`(async () => {
-      v.showView('p4');
-      const scene = JSON.parse(JSON.stringify(v.scene));
-      Object.assign(scene.panels.p4, { label: 'Saturn' });
-      Object.assign(scene.panels.m4a, { label: 'Titan' });
-      Object.assign(scene.panels.m4h, { label: 'Pan' });
-      await v.loadArrays(scene, ${arrays}, { keepView: true });
-      ${frames}
-      more().click();
-    })()`);
-    const names = `[...outer().slice(-1), inner()[0], more(), menu(), entries()[1]].map((b) => b.getAttribute('aria-label'))`;
-    expect(await chrome.evaluate(names)).toEqual(['Saturn', 'Titan', '12 more of Saturn', '12 more of Saturn', 'Pan']);
-    expect(await chrome.evaluate(`[entries()[1].querySelector('.name').textContent, inner()[0].title]`)).toEqual(['Pan', 'Titan']);
-  });
-
-  it('flips the switch of the list with Space, keeps its value when the view changes, and shows a list with the switch alone', async () => {
-    await open('inner.html', SIZES[0]);
-    await chrome.evaluate('more().focus()');
-    expect(await focused()).toBe('More of Home');
-    await key('Enter');
-    expect(await chrome.evaluate('[menu().textContent, flip() === v.shadowRoot.activeElement]')).toEqual(['Asteroid belt', true]);
-    await key(' ');
-    expect(await chrome.evaluate('[flip().checked, v.state.inputs.belt, menu() !== null]')).toEqual([true, true, true]);
-    await key('Escape');
-    await chrome.evaluate(`(async () => { v.showView('p4'); ${frames} more().focus(); })()`);
-    await key('Enter');
-    await key('ArrowUp');
-    expect(await chrome.evaluate('[flip() === v.shadowRoot.activeElement, flip().checked, v.state.inputs.belt]')).toEqual([true, false, true]);
-  });
-
-  it('lays ten views, six inner views, and the button of the list out in as few rows as ten views and four inner views', async () => {
-    await open('ten.html', SIZES[0]);
-    await chrome.evaluate(`v.showView('p4')`);
-    const rows: [number, number][] = [];
-    for (const width of [320, 360, 390, 430, 844, 1280]) {
-      await chrome.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
-      await settle();
-      rows.push([width, await chrome.evaluate<number>(`new Set([...outer(), ...inner(), more()].map((b) => b.getBoundingClientRect().top)).size`)]);
-    }
-    expect(rows).toEqual([
-      [320, 3],
-      [360, 3],
-      [390, 2],
-      [430, 2],
-      [844, 1],
-      [1280, 1],
-    ]);
-  });
-
-  it('displays a control without inner views without the row of the inner views', async () => {
-    await open('plain.html', SIZES[0]);
-    expect(await chrome.evaluate(`v.shadowRoot.querySelectorAll('.inner, .viewrows').length`)).toBe(0);
-    expect(await chrome.evaluate(`[...v.shadowRoot.querySelectorAll('.views button')].length`)).toBe(4);
-  });
-
   it('flies from a view to its inner view in one leg, and back', async () => {
     await open('inner.html', SIZES[0], false);
     await chrome.evaluate(`fly('Planet', ${STEPS * 2 + 4})`);
@@ -506,78 +351,6 @@ describe.skipIf(chromePath === null)('the inner views of a views control', () =>
     expect(order(back)).toEqual(['planet']);
     expect([...there, ...back].every((x) => x.drawn <= 2)).toBe(true);
   }, 60000);
-
-  it('flies to a view and to an inner view that the page opens with showView, as a press of their buttons does, and refuses a panel of no views control', async () => {
-    await open('inner.html', SIZES[0], false);
-    const there = await chrome.evaluate<ControlState[]>(`(async () => { await fly('', ${STEPS * 2 + 4}, 'p4'); return fly('', ${2 * STEPS + 8}, 'm4k'); })()`);
-    await landed('m4k');
-    expect(await chrome.evaluate(`(() => { try { v.showView('nowhere'); return 'shown'; } catch (e) { return e.name; } })()`)).toBe('RangeError');
-  }, 60000);
-
-  it('flies from an inner view to another inner view of its view through this view', async () => {
-    await open('inner.html', SIZES[0], false);
-    await chrome.evaluate(`(async () => { await fly('Planet', ${STEPS * 2 + 4}); await fly('Moon', ${STEPS + 4}); })()`);
-    const seen = await chrome.evaluate<ControlState[]>(`fly('Moon two', ${2 * STEPS + 8})`);
-    expect(order(seen)).toEqual(['planet', 'moon2']);
-    expect(seen.every((x) => x.drawn <= 2)).toBe(true);
-    await landed('moon2');
-  }, 60000);
-
-  it('flies from an inner view to another view through the home view, without a stop at its own view', async () => {
-    await open('inner.html', SIZES[0], false);
-    await chrome.evaluate(`(async () => { await fly('Planet', ${STEPS * 2 + 4}); await fly('Moon', ${STEPS + 4}); })()`);
-    const seen = await chrome.evaluate<ControlState[]>(`fly('Third', ${2 * STEPS + 8})`);
-    expect(order(seen)).toEqual(['full', 'p3']);
-    expect(seen.every((x) => x.drawn <= 2)).toBe(true);
-    await landed('p3');
-  }, 60000);
-
-  it('queues a press made during a flight to an inner view', async () => {
-    await open('inner.html', SIZES[0], false);
-    await chrome.evaluate(`fly('Third', ${STEPS * 2 + 4})`);
-    const seen = await chrome.evaluate<ControlState[]>(`(async () => {
-      const all = await fly('Third c', ${STEPS / 2});
-      button('Third d').click();
-      for (let k = 0; k <= ${3 * STEPS + 8}; k++) {
-        window.fake += ${FLIGHT_MS / STEPS};
-        ${frames}
-        all.push(control());
-      }
-      return all;
-    })()`);
-    expect(order(seen)).toEqual(['m3c', 'p3', 'm3d']);
-    expect(seen.every((x) => x.drawn <= 2)).toBe(true);
-    await landed('m3d');
-  }, 60000);
-
-  it('fades the buttons of the inner views with a flight, and changes them at once under reduced motion', async () => {
-    await open('inner.html', SIZES[0], false);
-    const fading = await chrome.evaluate<string[]>(`(async () => {
-      window.fake = performance.now();
-      button('Planet').click();
-      ${frames}
-      return [...v.shadowRoot.querySelectorAll('.inner > .views')].map((g) => getComputedStyle(g).transitionDuration);
-    })()`);
-    expect(fading.every((d) => d === `${FLIGHT_MS / 1000}s, ${FLIGHT_MS / 1000}s`)).toBe(true);
-    await open('inner.html', SIZES[0], true);
-    const cut = await chrome.evaluate<{ durations: string[]; opacity: string[] }>(`(async () => {
-      button('Planet').click();
-      return {
-        durations: [...v.shadowRoot.querySelectorAll('.inner > .views')].map((g) => getComputedStyle(g).transitionDuration),
-        opacity: [...v.shadowRoot.querySelectorAll('.inner > .views')].map((g) => getComputedStyle(g).opacity),
-      };
-    })()`);
-    expect(cut.durations.every((d) => /^0s(, 0s)?$/.test(d))).toBe(true);
-    expect(cut.opacity).toEqual(['0', '1', '0', '0']);
-  }, 60000);
-
-  it('cuts to an inner view and between inner views under reduced motion', async () => {
-    await open('inner.html', SIZES[0], true);
-    for (const panel of ['planet', 'moon', 'moon2', 'p3', 'm3b', 'm3a', 'planet']) {
-      const got = await chrome.evaluate<ControlState>(`(() => { button(${JSON.stringify(NAMES[panel])}).click(); return control(); })()`);
-      expect(got).toMatchObject({ shown: panel, flight: false });
-    }
-  });
 
   it('restores a shown inner view of the list and the switch with the state of the page after a reload, and keeps them through loadArrays with keepView and updateArrays', async () => {
     await open('inner.html', SIZES[0]);

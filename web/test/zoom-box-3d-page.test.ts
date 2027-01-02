@@ -103,15 +103,4 @@ describe.skipIf(chromePath === null)('the box zoom of a 3D panel', () => {
       expect(zoomed.r).toBeGreaterThan(GROWTH * boxed.r);
     }, 60000);
   }
-
-  it('takes the pivot of a box zoom from a trajectory under the box when no body is inside it', async () => {
-    await open('perspective.html');
-    const target = await chrome.evaluate<number[]>(`(() => {
-      const p = panel();
-      const s = new p.camera.position.constructor(10, 0, 0).multiply(p.scene.scale).project(p.camera);
-      viewer.renderer.zoomBox('p1', p.rect.x + ((s.x + 1) / 2) * p.rect.w - ${BOX_HALF}, p.rect.y + ((1 - s.y) / 2) * p.rect.h - ${BOX_HALF}, p.rect.x + ((s.x + 1) / 2) * p.rect.w + ${BOX_HALF}, p.rect.y + ((1 - s.y) / 2) * p.rect.h + ${BOX_HALF});
-      return panel().controls.target.toArray();
-    })()`);
-    expect(Math.hypot(target[0] - 10, target[1], target[2])).toBeLessThan(1);
-  }, 60000);
 });

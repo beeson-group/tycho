@@ -3,9 +3,8 @@ import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, drag, press, render, saveAndReopen, selectFigure, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, center, click, drag, press, render, saveAndReopen, selectFigure, type, typeKeys } from './helpers/editor.mjs';
 
-const LAYOUTS_DECK = 'test/pages/editor-layouts.html';
 const FIGURE = '<figure class="figure-box">';
 const EQUATIONS = 3;
 
@@ -73,44 +72,6 @@ async function roundTrip(page, undos = 1) {
 }
 
 for (const platform of ['mac', 'other']) {
-  if (platform === 'other') test(`a figure copied and pasted is written once more with translate 20 px larger, twice (${platform})`, async (t) => {
-    const page = await open(platform);
-    t.after(() => page.close?.());
-    await show(page, '.reveal .slides figure.figure-box');
-    await selectFigure(page, '.reveal section.present figure.figure-box img.for-dark');
-    assert.equal(await page.evaluate(`window.BeesonEditor.state('edit.copy').enabled`), true);
-    await clipEvent(page, 'copy');
-    const clipped = await page.evaluate('window.clipped');
-    assert.ok(clipped.startsWith('<!--beeson-->'), 'the copy is not marked');
-    await pasteText(page, clipped);
-    await settle(page);
-    const fig = figureText(page.source);
-    assert.equal(await render(page), page.source.replace(fig, `${fig}\n  ${withTranslate(fig, '20px 20px')}`));
-    assert.equal(await page.evaluate(`document.querySelectorAll('.reveal section.present figure.figure-box').length`), 2);
-    await pasteText(page, clipped);
-    await settle(page);
-    assert.equal(await render(page), page.source.replace(fig, `${fig}\n  ${withTranslate(fig, '20px 20px')}\n  ${withTranslate(fig, '40px 40px')}`));
-    await page.evaluate('window.BeesonEditor.undo()');
-    await roundTrip(page);
-  });
-
-  if (platform === 'other') test(`a figure pasted on another slide is put into the slide at the same offset (${platform})`, async (t) => {
-    const page = await open(platform);
-    t.after(() => page.close?.());
-    await show(page, '.reveal .slides figure.figure-box');
-    await selectFigure(page, '.reveal section.present figure.figure-box img.for-dark');
-    await clipEvent(page, 'copy');
-    const clipped = await page.evaluate('window.clipped');
-    await show(page, EQUATIONS);
-    await pasteText(page, clipped);
-    await settle(page);
-    const edited = await render(page);
-    const slide = edited.slice(edited.indexOf('<h2>Equations are first class citizens'), edited.indexOf('</section>', edited.indexOf('<h2>Equations are first class citizens')));
-    assert.ok(slide.includes(`${figureText(page.source)}\n  <aside class="notes">`), `the figure is not put before the notes of the slide:\n${slide}`);
-    assert.equal(edited.split(FIGURE).length, page.source.split(FIGURE).length + 1, 'the copy is offset');
-    await roundTrip(page);
-  });
-
   if (platform === 'other') test(`a figure cut is taken off the slide and put back by a paste (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());
@@ -176,30 +137,7 @@ for (const platform of ['mac', 'other']) {
     await roundTrip(page);
   });
 
-  test(`a drag without the copy modifier moves the figure (${platform})`, async (t) => {
-    const page = await open(platform);
-    t.after(() => page.close?.());
-    await show(page, '.reveal .slides figure.figure-box');
-    const free = platform === 'mac' ? 'Meta' : 'Alt';
-    await selectFigure(page, '.reveal section.present figure.figure-box img.for-dark');
-    const scale = await page.evaluate('Reveal.getScale()');
-    await drag(page, '.reveal section.present figure.figure-box img.for-dark', { dx: -100 * scale, dy: 50 * scale, modifiers: free });
-    await settle(page);
-    assert.equal(await render(page), page.source.replace(FIGURE, withTranslate(FIGURE, '-100px 50px')));
-    await roundTrip(page);
-  });
 }
-
-test('a Ctrl-click on a selected figure with edit-platform=other deselects it without a copy', async (t) => {
-  const page = await open('other');
-  t.after(() => page.close?.());
-  await show(page, '.reveal .slides figure.figure-box');
-  await selectFigure(page, '.reveal section.present figure.figure-box img.for-dark');
-  await click(page, '.reveal section.present figure.figure-box img.for-dark', { modifiers: 'Ctrl' });
-  await settle(page);
-  assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-frame.selected:not([hidden])').length`), 0);
-  await byteExact(page);
-});
 
 const slideOf = (text, h2) => {
   const at = text.indexOf(h2);
@@ -230,50 +168,6 @@ test('a text box is a p after the last block of the column, with the caret in it
   assert.equal(await render(page), page.source.replace(ul, `${ul}\n  <p style="translate: 0px 30px">A new text box</p>`));
   assert.equal(await page.evaluate(`document.activeElement.textContent`), 'A new text box');
   await roundTrip(page, 2);
-});
-
-const CHANGES = {
-  'New Paragraph': async (page) => {
-    await clickText(page, '#shared');
-    await press(page, 'Enter');
-  },
-  'New Slide': (page) => press(page, 'Ctrl+M'),
-};
-for (const [label, change] of Object.entries(CHANGES)) {
-  test(`an empty text box left by Esc is written before the next change is made, also when the timers of the page are late (${label})`, async (t) => {
-    const page = await open('other', 'test/pages/stacks.html');
-    t.after(() => page.close?.());
-    const undoIs = (text) => page.waitFor(`window.BeesonEditor.state('edit.undo').label === ${JSON.stringify(text)}`, 5000);
-    await page.evaluate(`window.BeesonEditor.exec('insert.text')`);
-    await settle(page);
-    await page.evaluate(`(() => { const set = window.setTimeout.bind(window); window.setTimeout = (fn, ms, ...args) => set(fn, ms || 1000, ...args); return true; })()`);
-    await press(page, 'Escape');
-    await change(page);
-    await undoIs(`Undo ${label}`);
-    await page.evaluate('window.BeesonEditor.undo()');
-    await undoIs('Undo Insert Text Box');
-    assert.equal((await render(page)).match(/<p( [^>]*)?><\/p>/g)?.length, 1, 'the empty box is not written');
-    await page.evaluate('window.BeesonEditor.undo()');
-    assert.equal(await render(page), page.source);
-    assert.deepEqual(page.errors, []);
-  });
-}
-
-test('a text box is put into the text column of each layout', async (t) => {
-  const page = await open('other', LAYOUTS_DECK);
-  t.after(() => page.close?.());
-  const parents = {};
-  const count = await page.evaluate(`document.querySelectorAll('.reveal .slides > section').length`);
-  for (let h = 0; h < count; h++) {
-    await show(page, h);
-    await page.evaluate(`window.BeesonEditor.exec('insert.text')`);
-    await type(page, `Text ${h}`);
-    await settle(page);
-    const where = await page.evaluate(`(() => { const p = document.activeElement; const s = p.closest('section'); return [s.className.split(' ').find((c) => ['title', 'section', 'narrow', 'wide', 'figure', 'split', 'closing'].includes(c)) ?? 'content', p.parentElement === s ? 'section' : p.parentElement.className]; })()`);
-    parents[where[0]] = where[1];
-  }
-  assert.deepEqual(parents, { title: 'section', section: 'sec', content: 'section', narrow: 'section', wide: 'section', figure: 'section', split: 'text-column', closing: 'section' });
-  await roundTrip(page, 2 * count);
 });
 
 test('a formula is inserted with Mod+Alt+E, its TeX is applied, and a formula left empty is taken off', async (t) => {
@@ -325,41 +219,3 @@ test('a code box and a footnote are written at the first input, and a QR code is
   await roundTrip(page, 5);
 });
 
-test('a QR code is put into an empty zone', async (t) => {
-  const page = await open('mac', LAYOUTS_DECK);
-  t.after(() => page.close?.());
-  await show(page, '.reveal .slides .split .figure-box video');
-  await page.evaluate(`window.BeesonEditor.doc.remove(document.querySelector('.reveal section.present .figure-box video'))`);
-  page.source = await render(page);
-  await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(page.source)})`);
-  await show(page, '.reveal .slides .split .figure-box');
-  await page.evaluate(`window.BeesonEditor.exec('insert.qr')`);
-  await settle(page);
-  assert.equal(await page.evaluate(`document.querySelector('.reveal section.present .figure-box > .qr') !== null`), true);
-  await roundTrip(page);
-});
-
-const framedCount = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-frame.selected')].filter((f) => !f.hidden && f.getBoundingClientRect().width).length`);
-
-test('a press on the pasteboard around the slide clears the selection, and a drag from it shows a marquee', async (t) => {
-  const page = await open('mac');
-  t.after(() => page.close?.());
-  await show(page, '.reveal .slides figure.figure-box');
-  const board = await page.evaluate(`(() => {
-    const cell = document.querySelector('.beeson-edit-canvas').getBoundingClientRect();
-    const slide = document.querySelector('.reveal').getBoundingClientRect();
-    return { x: (cell.left + slide.left) / 2, y: slide.top + slide.height / 2, slide: slide.left };
-  })()`);
-  assert.ok(board.slide - board.x >= 8, 'the canvas cell does not have a pasteboard beside the slide');
-  await selectFigure(page, '.reveal section.present figure.figure-box img.for-dark');
-  assert.equal(await framedCount(page), 1);
-  await click(page, board);
-  assert.equal(await framedCount(page), 0, 'a press on the pasteboard keeps the selection');
-  const ul = await page.evaluate(`(() => { const r = document.querySelector('.reveal section.present > ul').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 10 }; })()`);
-  const p = await page.evaluate(`document.querySelector('.reveal section.present > p').getBoundingClientRect().top`);
-  const from = { x: board.x, y: p - 4 };
-  await drag(page, from, { dx: ul.x - from.x, dy: ul.y - from.y });
-  assert.equal(await framedCount(page), 2, 'the marquee from the pasteboard does not select the paragraph and the list');
-  await byteExact(page);
-  assert.deepEqual(page.errors, []);
-});

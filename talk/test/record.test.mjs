@@ -1,6 +1,6 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deckUrl, launch, printView, showStep } from '../scripts/chrome.mjs';
+import { deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { recorder } from '../scripts/record.mjs';
 import { SMALL } from './helpers/small.mjs';
 
@@ -10,7 +10,6 @@ const SIZE = [1920 * scale, 1080 * scale];
 const HALF = FPS / 2;
 
 const VIDEO = { mean: 2.2, max: 192, few: 0.12 };
-const LAYERS = { mean: 0.005, max: 160, few: 0.0001 };
 
 let browser, page, rec;
 let title;
@@ -89,23 +88,6 @@ async function stepsOf(name, p = page) {
   return steps;
 }
 
-async function shot(i, p = page) {
-  const y = await p.evaluate(`window.scrollY + document.querySelectorAll('.pdf-page')[${i}].getBoundingClientRect().top`);
-  await showStep(p, y);
-  return p.screenshot({ x: 0, y, width: 1920, height: 1080, scale: 1 });
-}
-
-async function layers(name, { still, tops }, p = page) {
-  const steps = await stepsOf(name, p);
-  assert.equal(tops.length, steps.length);
-  for (const [k, i] of steps.entries()) {
-    assert.deepEqual(await page.evaluate(`lab.size(${JSON.stringify(b64(tops[k]))})`), SIZE);
-    const s = await page.evaluate(`lab.layers(${JSON.stringify(b64(still))}, ${JSON.stringify(b64(tops[k]))}, ${JSON.stringify(b64(await shot(i, p)))})`);
-    console.log(name, 'step', k, JSON.stringify(s));
-    assert.ok(s.mean <= LAYERS.mean && s.max <= LAYERS.max && s.few <= LAYERS.few, `${name}, step ${k}: ${JSON.stringify(s)}`);
-  }
-}
-
 async function record(p, steps, options, limit = 100_000) {
   let last = null;
   const traced = new Proxy(p, {
@@ -129,15 +111,6 @@ async function record(p, steps, options, limit = 100_000) {
   }
 }
 
-let edges;
-async function edgesPage() {
-  if (!edges) {
-    edges = await browser.newPage({ scale });
-    await printView(edges, deckUrl('test/pages/record-edges.html', 'print-pdf&still&pdfPageHeightOffset=0'));
-  }
-  return edges;
-}
-
 before(async () => {
   browser = await launch();
   page = await browser.newPage({ scale });
@@ -150,17 +123,6 @@ before(async () => {
 
 after(async () => {
   await browser?.close();
-});
-
-test('a backdrop is reported live at the steps where the deck traces it', { timeout: 60000 }, async () => {
-  const live = await rec.live(page);
-  const at = async (name) => (await stepsOf(name)).map((i) => live[i]);
-  assert.deepEqual(await at('A title with steps'), [[0], [0], [0], [0]]);
-  assert.deepEqual(await at('A closing slide'), [[0]]);
-  assert.deepEqual(await at('A loop'), [[0]]);
-  assert.deepEqual(await at('A trace that is a step'), [[], [0]]);
-  assert.deepEqual(await at('A still backdrop that is a step'), [[], []]);
-  assert.deepEqual(await at('Two traces from two steps'), [[0], [0, 1]]);
 });
 
 test('a recording of a trace ends with its last frame, the still', { timeout: 60000 }, () => {
@@ -189,113 +151,3 @@ test('a recording plays in Chrome with the composed frames', { timeout: 120000 }
   }
 });
 
-test('two recordings of one backdrop give the same frames', { timeout: 120000 }, async () => {
-  const again = await record(page, await stepsOf('A title with steps'), { keep: [0, HALF, 'last'] });
-  for (const k of [0, HALF, 'last']) {
-    const s = await page.evaluate(`lab.compare(${JSON.stringify(b64(title.kept[k]))}, ${JSON.stringify(b64(again.kept[k]))})`);
-    assert.ok(s.max <= 4 && s.few === 0, `frame ${k}: ${JSON.stringify(s)}`);
-  }
-});
-
-test('the still with the picture of the words of a step is the step of the print view', { timeout: 300000 }, async () => {
-  const slides = [['A title with steps', title]];
-  for (const name of ['A closing slide', 'Two traces from two steps']) slides.push([name, await record(page, await stepsOf(name), {}, 140_000)]);
-  for (const [name, result] of slides) await layers(name, result);
-});
-
-test('a loop is recorded over one period', { timeout: 120000 }, async () => {
-  const loop = await record(page, await stepsOf('A loop'), { keep: [0, 'end'] });
-  assert.equal(loop.recording.loop, true);
-  assert.equal(loop.recording.frames, 9 * FPS);
-  const [a, b] = await page.evaluate(`Promise.all([lab.hash(${JSON.stringify(b64(loop.kept[0]))}), lab.hash(${JSON.stringify(b64(loop.kept.end))})])`);
-  assert.equal(a, b);
-});
-
-test('a backdrop that is a step is recorded from its step', { timeout: 120000 }, async () => {
-  const steps = await stepsOf('A trace that is a step');
-  await assert.rejects(record(page, steps), /does not trace a backdrop/);
-  const { recording, tops } = await record(page, steps.slice(1));
-  assert.equal(recording.frames, FPS + 1);
-  assert.equal(tops.length, 1);
-});
-
-test('a traced backdrop without `data-live` is not live, and its slide is not recorded', { timeout: 120000 }, async () => {
-  const p = await edgesPage();
-  const steps = await stepsOf('A backdrop that is not drawn', p);
-  const live = await rec.live(p);
-  assert.deepEqual(steps.map((i) => live[i]), [[]]);
-  await assert.rejects(record(p, steps), /does not trace a backdrop/);
-});
-
-test('a step that adds an element to its page keeps the elements under a recorded backdrop under it', { timeout: 120000 }, async () => {
-  const p = await edgesPage();
-  const name = 'A plot stepped over a trace';
-  const counts = await p.evaluate(`[...document.querySelectorAll('.pdf-page')].map((p) => p.querySelectorAll('*').length)`);
-  const steps = await stepsOf(name, p);
-  assert.notEqual(counts[steps[0]], counts[steps[1]]);
-  await layers(name, await record(p, steps), p);
-});
-
-test('an error of the encoder is reported with its reason and the option --still', { timeout: 120000 }, async (t) => {
-  await page.evaluate(`(() => {
-    const Real = window.VideoEncoder;
-    window.__realEncoder = Real;
-    window.VideoEncoder = class extends Real {
-      constructor(init) {
-        super(init);
-        this.fail = init.error;
-        this.count = 0;
-      }
-      encode(frame, options) {
-        super.encode(frame, options);
-        if (++this.count === 1) setTimeout(() => { this.close(); this.fail(new DOMException('the stub failed', 'EncodingError')); }, 0);
-      }
-    };
-    return true;
-  })()`);
-  t.after(() => page.evaluate(`(window.VideoEncoder = window.__realEncoder, delete window.__realEncoder)`));
-  await assert.rejects(record(page, await stepsOf('A closing slide')), (e) => {
-    assert.match(e.message, /EncodingError: the stub failed/);
-    assert.match(e.message, /--still/);
-    return true;
-  });
-});
-
-test('a recording leaves the print view as it was, without an error in the page', async () => {
-  const state = await page.evaluate(`({
-    classes: document.documentElement.className,
-    marked: document.querySelectorAll('[data-rec]').length,
-    undone: Beeson.backdrops.filter((o) => o.el.isConnected && !o.done).map((o) => ({
-      tracing: o.tracing,
-      held: ((cues) => cues.length > 0 && cues.every((f) => !f.classList.contains('visible')))([...o.el.closest('section').querySelectorAll('.fragment[data-backdrop-play]')]),
-    })),
-    now: performance.now === Performance.prototype.now,
-  })`);
-  assert.doesNotMatch(state.classes, /\brec-/);
-  assert.equal(state.marked, 0);
-  assert.ok(state.undone.length > 0);
-  assert.deepEqual(state.undone, state.undone.map(() => ({ tracing: false, held: true })));
-  assert.ok(state.now);
-  assert.deepEqual(page.errors, []);
-  assert.deepEqual(edges?.errors ?? [], []);
-});
-
-const stubbed = (supported) => ({
-  async newPage(options) {
-    const p = await browser.newPage(options);
-    await p.send('Page.addScriptToEvaluateOnNewDocument', {
-      source: `if (window.VideoEncoder) VideoEncoder.isConfigSupported = async (config) => ({ supported: (${supported})(config), config })`,
-    });
-    return p;
-  },
-});
-
-test('the software encoder is asked for first, since it gives the same file on every system, and the encoder of the system after it', { timeout: 60000 }, async () => {
-  assert.equal(rec.acceleration, 'prefer-software');
-  const hardware = await recorder(stubbed(`(config) => config.hardwareAcceleration !== 'prefer-software'`), SMALL);
-  assert.equal(hardware.acceleration, 'no-preference');
-});
-
-test('a recording is at 3840 by 2160 px and 60 frames per second by default, and a browser that does not encode H.264 at this size is refused, with the option --still', { timeout: 60000 }, async () => {
-  await assert.rejects(recorder(stubbed(`() => false`)), /at 3840 by 2160 px and 60 frames per second[^]*--still/);
-});

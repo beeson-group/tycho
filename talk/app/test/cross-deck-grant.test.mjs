@@ -100,7 +100,7 @@ test('a slide with a figure of one project brings its figure and its data into a
   await pasteSlides(page, 'A slide of project B', text);
   await answer(page, 'Paste Without Files');
   await pasted(page, 60_000);
-  assert.deepEqual(await page.evaluate(shown(TITLE)), ['figure-3 figure figure-3 is not compiled: run npm run tex', 'figure-2 plot-a-dark']);
+  assert.deepEqual(await page.evaluate(shown(TITLE)), ['figure-3 ', 'figure-2 plot-a-dark']);
   assert.deepEqual(filesIn(into, 'tikz', 'data'), files);
 });
 

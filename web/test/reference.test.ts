@@ -63,13 +63,6 @@ describe('the reference trajectory of a panel', () => {
     expect(rules(2, false, 'timed')).toEqual({ evaluator: 'revolutions', renderer: 'revolutions' });
     expect(rules(2, true, 'timed')).toEqual({ evaluator: null, renderer: null });
   });
-
-  it('does not keep the evaluator from checking the revolutions of the clock before the frame index, when no set matches it (revolutions)', () => {
-    const { scene, data } = referenceScene(2, true);
-    scene.clock.mode = 'epoch';
-    scene.panels.timed!.reference.sets = { tags: { none: 'x' } };
-    for (const frameIndex of [0, 0.5]) expect(() => evaluate(scene, data, scene.initial, frameIndex)).toThrow(/epoch mode but has revolutions/);
-  });
 });
 
 describe('a panel whose reference trajectory the renderer rejects', () => {

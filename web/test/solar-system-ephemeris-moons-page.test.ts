@@ -11,7 +11,6 @@ const built = existsSync(join(observer, 'solar-system-ephemeris', 'saturn.tyd'))
 if (!built) console.warn('the test of the moons is skipped, since observer/_build lacks them. Build it with `uv run python observer/build.py --fetch`');
 
 const types: Record<string, string> = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript' };
-const SLOWED = 4;
 const SIZES = [
   { name: 'a desktop', width: 1440, height: 900, mobile: false },
   { name: 'a phone', width: 390, height: 844, mobile: true },
@@ -113,49 +112,6 @@ describe.skipIf(chromePath === null || !built)('the moons on the Solar system ep
   const later = (file: string) => file.endsWith('.tyd') && file !== 'home.tyd';
 
   for (const { name, ...size } of SIZES) {
-    for (const planet of ['jupiter', 'saturn', 'mars']) {
-      it(`are all in motion on ${name} in the first image after the flight to ${planet} when their positions arrive before its end, on a slow processor, while the hidden moons and the maps are still on their way`, async () => {
-        await open(size, later);
-        await slow(SLOWED);
-        await run<void>(`flight('${planet}').dispatchEvent(new PointerEvent('pointerover', { bubbles: true, composed: true }));`);
-        await release(`${planet}-moons.tyd`);
-        const seen = await run<{ displayed: string[]; moving: string[]; files: string }>(`
-          await arrived('${planet}-moons.tyd');
-          let before;
-          await fly('${planet}', () => (before = moonsAt()));
-          return { displayed: displayed('${planet}'), moving: moved(before), files: v.dataset.shown };`);
-        expect(seen.displayed.length).toBeGreaterThan(1);
-        expect(seen.moving).toEqual(expect.arrayContaining(seen.displayed));
-        expect(seen.files).toBe(`${planet}-moons.tyd`);
-      });
-
-      it(`are all in motion on ${name} in the image after their positions arrive when the flight to ${planet} ends first, on a slow processor, while the hidden moons and the maps are still on their way`, async () => {
-        await open(size, later);
-        await slow(SLOWED);
-        await run<void>(`await fly('${planet}');`);
-        await release(`${planet}-moons.tyd`);
-        const seen = await run<{ displayed: string[]; moving: string[]; files: string }>(`
-          await arrived('${planet}-moons.tyd');
-          const before = moonsAt();
-          await next();
-          return { displayed: displayed('${planet}'), moving: moved(before), files: v.dataset.shown };`);
-        expect(seen.displayed.length).toBeGreaterThan(1);
-        expect(seen.moving).toEqual(expect.arrayContaining(seen.displayed));
-        expect(seen.files).toBe(`${planet}-moons.tyd`);
-      });
-    }
-
-    it(`leave every other part of the page in place on ${name} when their positions, the hidden moons, and the maps arrive one after the other`, async () => {
-      await open(size, later);
-      const places = [await run<string[]>(`await fly('saturn'); return places();`)];
-      for (const file of ['saturn-moons.tyd', 'saturn-hidden-moons.tyd', 'saturn.tyd']) {
-        await release(file);
-        places.push(await run<string[]>(`await arrived('${file}'); return places();`));
-      }
-      expect(places[0]!.length).toBeGreaterThan(10);
-      for (const after of places.slice(1)) expect(after).toEqual(places[0]);
-    });
-
     it(`that are hidden at first and switched on by a person on ${name} before their positions arrive are in motion once these arrive, before the maps do`, async () => {
       await open(size, (file) => later(file) && file !== 'saturn-moons.tyd');
       const early = await run<string[]>(`

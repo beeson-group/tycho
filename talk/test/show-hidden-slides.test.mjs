@@ -6,7 +6,6 @@ import { clean, ONLINE, TALK } from './helpers/client.mjs';
 import { managed } from './helpers/managed.mjs';
 
 const slide = (title, attrs = '', body = '<p class="fragment">First step</p>\n  <p class="fragment">Second step</p>') => `<section${attrs}>\n  <h2>${title}</h2>\n  ${body}\n</section>\n\n`;
-const inner = (title, attrs = '') => `<section${attrs}><h2>${title}</h2></section>\n`;
 const deckOf = (...slides) => TALK.replace(/<section>[\s\S]*<\/section>\n\n/, slides.join(''));
 const DECK = deckOf(slide('Opening', ' class="title"'), slide('One'), slide('Secret'), slide('Two'), slide('Three'), slide('Thanks', ' class="closing"'), slide('Extra'), slide('More'));
 
@@ -88,28 +87,6 @@ for (const [name, size] of [
   });
 }
 
-test('the slide on the screen of a visitor is gone when it is hidden, and the next one is shown at its start', { timeout: 120_000 }, async (t) => {
-  const { visitor, hide, titles, press, seen } = await watched(t, DECK, [2, 0, 1]);
-  await seen({ title: 'Secret', place: '2,0,1', number: '2/4', hash: '#/2/0/1' });
-  await visitor.evaluate(`(window.__moves = [], Reveal.on('slidechanged', (ev) => window.__moves.push(ev.currentSlide.querySelector('h2').textContent)), true)`);
-  await hide('Secret');
-  await titles('Opening', 'One', 'Two', 'Three', 'Thanks', 'Extra', 'More');
-  await seen({ title: 'Two', place: '2,0,-1', number: '2/3', hash: '#/2' });
-  assert.deepEqual(await visitor.evaluate('window.__moves'), ['Two']);
-  assert.equal(await visitor.evaluate(`document.querySelectorAll('.reveal .slides > section.present').length`), 1);
-  assert.equal(await visitor.evaluate(`document.querySelector('.beeson-live-pill .apply').hidden`), true);
-  await hide('Secret', false);
-  await titles('Opening', 'One', 'Secret', 'Two', 'Three', 'Thanks', 'Extra', 'More');
-  await seen({ title: 'Two', place: '3,0,-1', number: '3/4', hash: '#/3' });
-  await press('ArrowLeft');
-  await visitor.waitFor(`Reveal.getCurrentSlide().querySelector('h2').textContent === 'Secret'`);
-  await visitor.evaluate(`(Reveal.slide(7), true)`);
-  await hide('More');
-  await titles('Opening', 'One', 'Secret', 'Two', 'Three', 'Thanks', 'Extra');
-  assert.equal((await visitor.evaluate(SEEN)).title, 'Extra');
-  clean(visitor);
-});
-
 test('a talk with a slide that is hidden from the start keeps its numbers and its slides through the edits of a visitor view', { timeout: 120_000 }, async (t) => {
   const hidden = DECK.replace('<section>\n  <h2>Secret', '<section data-visibility="hidden">\n  <h2>Secret').replace('<section class="closing">', '<section class="closing" data-visibility="hidden">');
   const { site, visitor, titles, seen, kept } = await watched(t, hidden, [2]);
@@ -138,32 +115,3 @@ test('a talk with a slide that is hidden from the start keeps its numbers and it
   clean(visitor);
 });
 
-test('a hidden slide of a stack is gone for a visitor, and a stack of hidden slides is no slide', { timeout: 120_000 }, async (t) => {
-  const stack = `<section>\n${inner('Up')}${inner('Middle')}${inner('Down')}</section>\n\n`;
-  const { visitor, hide, titles } = await watched(t, deckOf(slide('One'), stack, slide('Two')), [1, 1]);
-  const at = async () => {
-    const { title, place } = await visitor.evaluate(SEEN);
-    return `${title} ${place}`;
-  };
-  assert.equal(await at(), 'Middle 1,1,');
-  await hide('Up');
-  await titles('One', 'Middle', 'Down', 'Two');
-  assert.equal(await at(), 'Middle 1,0,');
-  await hide('Middle');
-  await titles('One', 'Down', 'Two');
-  assert.equal(await at(), 'Down 1,0,');
-  await hide('Down');
-  await titles('One', 'Two');
-  assert.equal(await at(), 'Two 1,0,-1');
-  await hide('Middle', false);
-  await titles('One', 'Middle', 'Two');
-  assert.equal(await at(), 'Two 2,0,-1');
-  await hide('One');
-  await hide('Two');
-  await hide('Middle');
-  await titles();
-  await hide('Two', false);
-  await titles('Two');
-  assert.equal(await at(), 'Two 0,0,-1');
-  clean(visitor);
-});

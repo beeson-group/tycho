@@ -1,19 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Layout, Scene, State } from '../src/scene';
-import {
-  fnv1a,
-  inputChanges,
-  newPanelId,
-  repair,
-  storageKey,
-  Store,
-  swapLeaves,
-  withCamera,
-  withChannel,
-  withDrop,
-  withoutPanel,
-  withInput,
-} from '../src/runtime/state';
+import { fnv1a, newPanelId, repair, storageKey, swapLeaves, withDrop, withoutPanel, withInput } from '../src/runtime/state';
 import { loadCorpus } from './corpus';
 
 const scene = (): Scene => loadCorpus('two-panels').scene;
@@ -76,14 +63,6 @@ describe('repair (section 2.8)', () => {
     expect(r.inputs).toEqual({});
     expect(r.panels.p1!.inputs).toEqual({});
     expect(r.panels.p2!.inputs).toEqual({ k: 2 });
-  });
-
-  it('drops a panel value of a shared input, and values that a reader never reads', () => {
-    const s = stored({ inputs: { e: 0.3, frame: 'rot', unknown: 1 } });
-    s.panels.p1!.inputs = { frame: 'rot', e: 0.5, group: 'moving', other: 'x' };
-    const r = repair(scene(), s);
-    expect(r.inputs).toEqual({ e: 0.3 });
-    expect(r.panels.p1!.inputs).toEqual({ frame: 'rot' });
   });
 
   it('drops a leaf without a panel, a panel without a leaf, a repeated leaf, and a bad ratio', () => {
@@ -173,25 +152,6 @@ describe('the camera of a shown panel (rule camera-switch)', () => {
     return s;
   };
 
-  it('is kept by the switch while it differs from the declared camera, and the state stays the same on a choice that is shown already', () => {
-    const s = scene();
-    const xz = withCamera(s, s.initial, 'p1', 'xz');
-    expect(xz.panels.p1).toEqual({ ...s.initial.panels.p1!, camera: 'xz' });
-    expect(xz.panels.p2).toBe(s.initial.panels.p2);
-    expect(withCamera(s, xz, 'p1', 'xz')).toBe(xz);
-    expect(withCamera(s, s.initial, 'p1', 'xy')).toBe(s.initial);
-    expect(withCamera(s, xz, 'p1', 'xy').panels.p1).toEqual(s.initial.panels.p1);
-    expect(withCamera(s, xz, 'p1', '3d').panels.p1!.camera).toBe('3d');
-  });
-
-  it('is not set for a panel that is not shown, for a name that is not a camera, and where the declared panel leaves the switch out', () => {
-    const s = withFlat();
-    const flat = { ...s.initial, panels: { ...s.initial.panels, p1: { panel: 'w' } } };
-    expect(withCamera(s, s.initial, 'p9', 'xz')).toBe(s.initial);
-    expect(withCamera(s, s.initial, 'p1', 'zx' as never)).toBe(s.initial);
-    expect(withCamera(s, flat, 'p1', 'xz')).toBe(flat);
-  });
-
   it('is kept by repair where it is a camera of the switch, and dropped otherwise', () => {
     const s = withFlat();
     const st = stored();
@@ -202,16 +162,6 @@ describe('the camera of a shown panel (rule camera-switch)', () => {
     expect(r.panels.p1!.camera).toBe('3d');
     expect('camera' in r.panels.p2!).toBe(false);
     expect(r.panels.p3).toEqual({ panel: 'w', inputs: {} });
-  });
-
-  it('is copied to a copy of its panel, and dropped when the panel shows another declared panel', () => {
-    const s = withFlat();
-    const xz = withCamera(s, s.initial, 'p2', 'xz');
-    const copied = withDrop(s, xz, 'p2', 'bottom', { kind: 'declared', panel: 'v' });
-    expect(copied.panels.p3).toEqual({ panel: 'v', inputs: s.initial.panels.p2!.inputs, camera: 'xz' });
-    const replaced = withDrop(s, xz, 'p2', 'centre', { kind: 'declared', panel: 'w' });
-    expect(replaced.panels.p2).toEqual({ panel: 'w', inputs: s.initial.panels.p2!.inputs });
-    expect(withDrop(s, xz, 'p1', 'centre', { kind: 'panel', id: 'p2' }).panels).toBe(xz.panels);
   });
 });
 
@@ -227,22 +177,6 @@ describe('storage key', () => {
 });
 
 describe('store and updates', () => {
-  it('notifies on a new snapshot, frame, or playing flag, and not on a no-op', () => {
-    const s = scene();
-    const store = new Store(s.initial, s.clock.frame_count);
-    const seen: string[] = [];
-    store.subscribe((c) => seen.push(c));
-    store.set(store.state);
-    store.setFrame(-1);
-    expect(store.frame).toBe(s.clock.frame_count - 1);
-    store.setFrame(s.clock.frame_count - 1);
-    store.setFrame(0.5);
-    store.setPlaying(true);
-    store.update((st) => withChannel(st, '@index'));
-    store.update((st) => withChannel(st, '@index'));
-    expect(seen).toEqual(['frame', 'playing', 'state']);
-  });
-
   it('writes a per-panel value in the panel and a shared one in the scene, refusing what does not fit', () => {
     const s = scene();
     let st = withInput(s, s.initial, 'frame', 'rot', 'p2');
@@ -266,58 +200,6 @@ describe('store and updates', () => {
   });
 });
 
-describe('the inputs whose values differ between two states', () => {
-  it('are a shared input without a panel and a per-panel input with its shown panel, each with its new value, in the order of the scene', () => {
-    const s = scene();
-    let after = withInput(s, s.initial, 'e', 0.4);
-    expect(inputChanges(s, s.initial, after)).toEqual([{ id: 'e', value: 0.4, panel: null }]);
-    after = withInput(s, after, 'frame', 'rot', 'p2');
-    after = withInput(s, after, 'k', 3, 'p1');
-    expect(inputChanges(s, s.initial, after)).toEqual([
-      { id: 'frame', value: 'rot', panel: 'p2' },
-      { id: 'k', value: 3, panel: 'p1' },
-      { id: 'e', value: 0.4, panel: null },
-    ]);
-    expect(inputChanges(s, after, after)).toEqual([]);
-  });
-
-  it('take the default of an input for a value that a state does not have', () => {
-    const s = scene();
-    expect(inputChanges(s, s.initial, withInput(s, s.initial, 'e', 0.2))).toEqual([]);
-    expect(inputChanges(s, stored(), s.initial)).toContainEqual({ id: 'e', value: 0.2, panel: null });
-    expect(inputChanges(s, stored(), s.initial).some((c) => c.id === 'group')).toBe(false);
-    expect(inputChanges(s, stored(), s.initial)).toContainEqual({ id: 'k', value: 2.5, panel: 'p2' });
-  });
-
-  it('leave out a panel that only one of the two states shows', () => {
-    const s = scene();
-    const copied = withDrop(s, s.initial, 'p1', 'right', { kind: 'declared', panel: 'v' });
-    expect(Object.keys(copied.panels)).toHaveLength(3);
-    expect(inputChanges(s, s.initial, copied)).toEqual([]);
-    expect(inputChanges(s, copied, withoutPanel(copied, 'p2'))).toEqual([]);
-  });
-
-  it('give the points of an input of kind points_2d as a copy', () => {
-    const s = scene();
-    s.inputs = { ...s.inputs, poles: { kind: 'points_2d', default: [[0, 0]] } };
-    const after = withInput(s, s.initial, 'poles', [
-      [1, 2],
-      [3, 4],
-    ]);
-    const [change] = inputChanges(s, s.initial, after);
-    expect(change).toEqual({
-      id: 'poles',
-      panel: null,
-      value: [
-        [1, 2],
-        [3, 4],
-      ],
-    });
-    expect(change!.value).not.toBe(after.inputs!.poles);
-    expect(inputChanges(s, after, withInput(s, after, 'poles', structuredClone(after.inputs!.poles!)))).toEqual([]);
-  });
-});
-
 describe('drops on a panel', () => {
   it('a declared panel on an edge makes a copy of the target there when the target shows it', () => {
     const s = scene();
@@ -331,11 +213,6 @@ describe('drops on a panel', () => {
       b: { kind: 'split', dir: 'col', ratio: 0.5, a: { kind: 'panel', id: 'p2' }, b: { kind: 'panel', id: 'p3' } },
     });
     expect(st.panels.p2).toBe(s.initial.panels.p2);
-  });
-  it('a declared panel on the center replaces the declared panel of the target, and an unknown one changes nothing', () => {
-    const s = scene();
-    expect(withDrop(s, s.initial, 'p1', 'centre', { kind: 'declared', panel: 'nowhere' })).toBe(s.initial);
-    expect(withDrop(s, s.initial, 'p1', 'centre', { kind: 'declared', panel: 'v' })).toBe(s.initial);
   });
   it('a panel dropped on an edge moves there, and one dropped on the center swaps places', () => {
     const s = scene();

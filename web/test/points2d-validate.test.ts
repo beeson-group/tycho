@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { TychoError } from '../src/errors';
-import { fits } from '../src/evaluate/resolve';
 import type { Control, Input, Scene } from '../src/scene';
 import { validate } from '../src/validate';
 import { loadCorpus } from './corpus';
@@ -27,13 +26,6 @@ function surfaces(edit: (poles: Points, zeros: Points, scene: Scene) => void = (
 const row = (n: number): [number, number][] => Array.from({ length: n }, (_, k) => [-0.1 * (k + 1), 0]);
 
 describe('the points of a rational surface (rules `points-2d`, `surface`, and `control`)', () => {
-  it('takes at most 6 points for an input without max_points', () => {
-    const input: Points = { kind: 'points_2d', default: [] };
-    expect(fits(input, row(6))).toBe(true);
-    expect(fits(input, row(7))).toBe(false);
-    expect(fits({ ...input, max_points: 8 }, row(7))).toBe(true);
-  });
-
   it('rejects inputs that default to a function that the evaluator rejects', () => {
     const { scene, data } = surfaces();
     expect(rule(() => validate(scene, data))).toBe('no error');

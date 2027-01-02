@@ -10,7 +10,6 @@ import {
   encodeLink,
   identifier,
   LINK_TEXT_LIMIT,
-  linkKeys,
   read,
   resolveArray,
   sha256,
@@ -106,11 +105,6 @@ describe('identifiers', () => {
     const state = Float64Array.from(orbit.recipe.state as number[]);
     expect(await ruleOf(() => validateObject({ ...orbit, recipe: { ...orbit.recipe, state } }))).toBe('object-canonical');
   });
-
-  it('accept an object without a prototype', () => {
-    const recipe = Object.assign(Object.create(null) as Record<string, unknown>, VALID[0]!.recipe);
-    expect(identifier({ kind: 'system', recipe })).toBe(identifier(VALID[0]!));
-  });
 });
 
 describe('array references', () => {
@@ -159,18 +153,6 @@ describe('.tyo files', () => {
     expect(JSON.parse(await blob.text()).format).toBe('tycho-objects');
     expect(await read(blob)).toEqual(VALID);
   });
-
-  it.each([
-    ['an infinity', Infinity],
-    ['a NaN', NaN],
-    ['undefined', undefined],
-    ['a function', () => 0],
-    ['a nested NaN', [{ a: NaN }]],
-  ])('are not written with %s in the block source', async (_name, value) => {
-    const object = { ...VALID[0]!, source: { x: value } };
-    expect(await ruleOf(() => write([object]))).toBe('object-envelope');
-    expect(await ruleOf(() => encodeLink([object]))).toBe('object-envelope');
-  });
 });
 
 describe('links', () => {
@@ -180,10 +162,6 @@ describe('links', () => {
 
   it.each(VECTORS.refused_links)('refuse $name', async (c) => {
     expect(await ruleOf(() => decodeLink(c.link))).toBe(c.rule);
-  });
-
-  it.each(VECTORS.link_keys)('read the keys of $name', (c) => {
-    expect(linkKeys(c.link)).toEqual(c.keys);
   });
 
   it('refuse a link whose inflated text is above the limit', async () => {

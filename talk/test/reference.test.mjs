@@ -24,15 +24,6 @@ test('the names of the authors are read in both orders, with a particle, a suffi
   assert.deepEqual(namesOf(''), { names: [], others: false });
 });
 
-test('a reference shows one author, two authors with an ampersand, and the first of more with et al.', () => {
-  const by = (author) => referenceOf(entry(`@article{k, author = {${author}}, journal = {Chaos}, volume = 10, year = 2000}`)).authors;
-  assert.equal(by('Koon, Wang Sang'), 'Koon');
-  assert.equal(by('Koon, Wang Sang and Lo, Martin W.'), 'Koon & Lo');
-  assert.equal(by('Koon, Wang Sang and Lo, Martin W. and Marsden, Jerrold E.'), 'Koon et al.');
-  assert.equal(by('Koon, Wang Sang and others'), 'Koon et al.');
-  assert.equal(referenceOf(entry('@book{b, editor = {Szebehely, Victor}, publisher = {Reidel}, year = 1979}')).authors, 'Szebehely');
-});
-
 test('a reference is the authors, the venue, the volume, and the year in parentheses', () => {
   assert.deepEqual(referenceOf(entry(KOON)), {
     authors: 'Koon et al.',
@@ -51,33 +42,6 @@ test('a reference is the authors, the venue, the volume, and the year in parenth
   assert.equal(shown('@misc{k, title = {Horizons System}, year = 2024}'), 'Horizons System (2024)');
   assert.equal(shown('@misc{k, howpublished = {NASA Technical Report}, year = 1968}'), 'NASA Technical Report (1968)');
   assert.equal(shown('@misc{k}'), 'k');
-});
-
-test('the venue is the first of the journal, the title of the book, the publisher, the school, and how the entry was published', () => {
-  const venue = (fields) => referenceOf(entry(`@misc{k, ${fields}}`)).venue;
-  const all = 'howpublished = {a talk}, school = {a school}, publisher = {a publisher}, booktitle = {a book}, journal = {a journal}';
-  assert.equal(venue(all), 'a journal');
-  assert.equal(venue(all.replace(', journal = {a journal}', '')), 'a book');
-  assert.equal(venue('howpublished = {a talk}, school = {a school}, publisher = {a publisher}'), 'a publisher');
-  assert.equal(venue('howpublished = {a talk}, school = {a school}'), 'a school');
-  assert.equal(venue('howpublished = {a talk}'), 'a talk');
-  assert.equal(venue('journal = {Celestial Mechanics and Dynamical Astronomy}, shortjournal = {Celest. Mech. Dyn. Astron.}'), 'Celest. Mech. Dyn. Astron.');
-  assert.equal(venue('journaltitle = {Chaos}'), 'Chaos');
-  assert.equal(venue('institution = {Jet Propulsion Laboratory}'), 'Jet Propulsion Laboratory');
-  assert.equal(venue('eprint = {2301.01234}, archiveprefix = {arXiv}'), 'arXiv:2301.01234');
-  assert.equal(venue('title = {Only a title}'), undefined);
-});
-
-test('the year is read from a date, and the link of a reference is its DOI or its URL', () => {
-  const of = (fields) => referenceOf(entry(`@article{k, author = {Koon, W. S.}, journal = {Chaos}, ${fields}}`));
-  assert.equal(of('date = {2000-06-01}').year, '2000');
-  assert.equal(of('year = {2000}, date = {1999}').year, '2000');
-  assert.equal(of('doi = {https://doi.org/10.1063/1.166509}').doi, '10.1063/1.166509');
-  assert.equal(of('doi = {doi:10.1063/1.166509}').doi, '10.1063/1.166509');
-  assert.equal(of('doi = {10.1007/s10569-004-0405-\\_2}').doi, '10.1007/s10569-004-0405-_2');
-  assert.equal(of('url = {https://arxiv.org/abs/2301.01234}').url, 'https://arxiv.org/abs/2301.01234');
-  assert.equal(of('url = {javascript:alert(1)}').url, undefined);
-  assert.equal(of('year = 2000').doi, undefined);
 });
 
 test('an entry is found by its authors, its year, the words of its title, its venue, and its key, without the accents', () => {

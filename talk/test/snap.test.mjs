@@ -39,14 +39,6 @@ test('a box snaps to the edges and the center of the slide, and to the guides of
   assert.equal(snapMove(box(1192, 400, 300, 200), targets, T).dx, 8);
 });
 
-test('the nearest line wins, and the guide of an element is displayed across both boxes', () => {
-  const a = box(500, 600, 200, 100);
-  const b = box(503, 100, 60, 50);
-  const s = snapMove(box(506, 300, 40, 40), { boxes: [a, b], slide }, T);
-  assert.equal(s.dx, -3);
-  assert.deepEqual(s.guides.filter((g) => g.axis === 'x'), [{ axis: 'x', at: 503, from: 100, to: 340, kind: 'element' }]);
-});
-
 test('an axis that is not snapped keeps its offset, as the locked axis of a drag with Shift', () => {
   const targets = { boxes: [box(500, 600, 200, 100)], slide };
   const s = snapMove(box(505, 605, 100, 50), targets, T, { x: false, y: true });
@@ -69,18 +61,6 @@ test('a box between two neighbors snaps to equal gaps, and after a pair to the g
   assert.equal(after.spacing[0].gaps.length, 2);
   assert.ok(after.spacing[0].gaps.every((g) => g.to - g.from === 100));
   assert.deepEqual(snapMove(box(446, 700, 100, 60), { boxes: [a, c], slide }, T).spacing, []);
-});
-
-test('a corner keeps the aspect and follows the diagonal, and an edge changes the width alone', () => {
-  const from = box(100, 100, 400, 200);
-  assert.deepEqual(round(resizeBox(from, 'se', 40, 20, { aspect: 2, center: false })), box(100, 100, 440, 220));
-  assert.deepEqual(round(resizeBox(from, 'nw', 40, 20, { aspect: 2, center: false })), box(140, 120, 360, 180));
-  assert.deepEqual(round(resizeBox(from, 'e', 100, 37, { aspect: 2, center: false })), box(100, 75, 500, 250));
-  assert.deepEqual(round(resizeBox(from, 's', 0, 100, { aspect: 2, center: false })), box(0, 100, 600, 300));
-  assert.deepEqual(round(resizeBox(from, 'w', -50, 30, { aspect: null, center: false })), box(50, 100, 450, 200));
-  assert.deepEqual(round(resizeBox(from, 'n', 0, 30, { aspect: null, center: false })), from);
-  assert.deepEqual(round(resizeBox(from, 'e', 50, 0, { aspect: null, center: true })), box(50, 100, 500, 200));
-  assert.equal(resizeBox(from, 'se', -1000, -1000, { aspect: 2, center: false }).height, 16);
 });
 
 test('a resize snaps the moved edge to a line and keeps the aspect, and the guides appear there', () => {

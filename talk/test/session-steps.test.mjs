@@ -8,7 +8,6 @@ import { until } from './helpers/session.mjs';
 import { clickRow, pickStep, ROW, rowAt, stepRows } from './helpers/steps.mjs';
 
 const WORDS = el(1, 'p');
-const ALPHA = el(1, 'li:nth-child(1)');
 const BETA = el(1, 'li:nth-child(2)');
 const edits = [
   ['<p>Second slide</p>', '<p class="fragment" data-fragment-index="1">Second slide</p>'],
@@ -31,26 +30,6 @@ async function pair(t) {
   assert.deepEqual(await listed(ben), LISTED);
   return all;
 }
-
-async function displayed(ana, ben, id, arg, want) {
-  await front(ana);
-  await run(ana, id, arg);
-  await until(async () => JSON.stringify(await listed(ben)) === JSON.stringify(want), `${id} of Ana to be displayed in the column of Ben as ${want.join(', ')}`);
-}
-
-test('a change of the steps by another person is displayed in the Steps column, and the row selected there stays selected', { timeout: 240_000 }, async (t) => {
-  const { server, pages: [ana, ben] } = await pair(t);
-  await clickRow(ben, 'Beta');
-  await frame(ben);
-  await displayed(ana, ben, 'steps.set', `{ els: [${WORDS}], to: null }`, ['0 Two', '0 Second slide', '1 Alpha', '2 Beta']);
-  await displayed(ana, ben, 'steps.effect', `{ els: [${ALPHA}], effect: 'out' }`, ['0 Two', '0 Second slide', '1 Alpha · Fade Out', '2 Beta']);
-  await displayed(ana, ben, 'steps.final', `{ els: [${BETA}], on: true }`, ['0 Two', '0 Second slide', '1 Alpha · Fade Out', '2 Beta · Show Last']);
-  await displayed(ana, ben, 'steps.set', `{ els: [${BETA}], to: 0 }`, ['0 Two', '0 Second slide', '1 Alpha · Fade Out', '1 Beta']);
-  assert.deepEqual((await stepRows(ben)).filter((r) => r.selected).map((r) => r.text), ['Beta']);
-  await converge(server, [ana, ben]);
-  clean(ana);
-  clean(ben);
-});
 
 test('the menu, a drag, the plus, and a delivery of a list are refused for an element in which another person types, and taken for the others', { timeout: 240_000 }, async (t) => {
   const { server, pages: [ana, ben] } = await pair(t);

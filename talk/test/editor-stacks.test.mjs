@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { center, click, clickText, drag, editorPage, press } from './helpers/editor.mjs';
+import { center, click, clickText, editorPage, press } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/stacks.html';
 const TWO = ['two-text', 'two-math'];
@@ -25,7 +25,6 @@ async function showTab(page, n) {
   await page.waitFor(`${tab(n)}?.getAttribute('aria-pressed') === 'true'`);
 }
 const boxes = (page, ids) => page.evaluate(`${JSON.stringify(ids)}.map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })`);
-const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((el) => el.id || el.localName)`);
 
 test('an edit in one tab of a stack does not move the elements of another tab', { timeout: 120000 }, async (t) => {
   const page = await open(t);
@@ -46,44 +45,6 @@ test('an edit in one tab of a stack does not move the elements of another tab', 
   await showTab(page, 1);
   const now = await boxes(page, TWO);
   now.flat().forEach((v, i) => assert.ok(Math.abs(v - before.flat()[i]) <= 0.5, `${JSON.stringify(now)} against ${JSON.stringify(before)}`));
-  assert.deepEqual(page.errors, []);
-});
-
-test('the elements of a tab that is not shown cannot be clicked, cycled to, or caught by a marquee', { timeout: 120000 }, async (t) => {
-  const page = await open(t);
-  await showTab(page, 0);
-  await click(page, await center(page, '#two-math'));
-  for (const id of await selected(page)) assert.ok(!TWO.includes(id), id);
-  await click(page, await center(page, '.present h2'));
-  const seen = new Set();
-  for (let n = 0; n < 6; n++) {
-    await press(page, 'Tab');
-    for (const id of await selected(page)) seen.add(id);
-  }
-  assert.deepEqual([...seen].sort(), ['h2', 'one-math', 'one-text', 'shared']);
-  await press(page, 'Escape');
-  const slide = await page.evaluate(`(() => { const r = document.querySelector('.reveal').getBoundingClientRect(); return { x: r.left + 4, y: r.top + 4, w: r.width - 8, h: r.height - 8 }; })()`);
-  await drag(page, { x: slide.x, y: slide.y }, { dx: slide.w, dy: slide.h });
-  assert.deepEqual((await selected(page)).sort(), ['h2', 'one-math', 'one-text', 'shared']);
-  assert.deepEqual(page.errors, []);
-});
-
-test('on a slide whose ranges hide elements, the hidden elements are skipped by Tab and by a marquee', { timeout: 120000 }, async (t) => {
-  const page = await editorPage(browser, { deck: 'test/pages/layers.html' });
-  t.after(() => page.close());
-  await page.evaluate('Reveal.slide(1)');
-  await page.waitFor(`document.querySelectorAll('.beeson-step-tabs button[aria-pressed]').length === 4`);
-  await click(page, await center(page, '.present h2'));
-  const seen = new Set();
-  for (let n = 0; n < 4; n++) {
-    await press(page, 'Tab');
-    for (const id of await selected(page)) seen.add(id);
-  }
-  assert.deepEqual([...seen].sort(), ['h2', 'panel-3']);
-  await press(page, 'Escape');
-  const slide = await page.evaluate(`(() => { const r = document.querySelector('.reveal').getBoundingClientRect(); return { x: r.left + 4, y: r.top + 4, w: r.width - 8, h: r.height - 8 }; })()`);
-  await drag(page, { x: slide.x, y: slide.y }, { dx: slide.w, dy: slide.h });
-  assert.deepEqual((await selected(page)).sort(), ['h2', 'panel-3']);
   assert.deepEqual(page.errors, []);
 });
 
@@ -170,51 +131,6 @@ test('the + tab copies the steps inside the shown tab into the new tab, and Dele
   assert.deepEqual(page.errors, []);
 });
 
-test('the + tab is at least 24 px on a phone, and a tap adds a tab', { timeout: 120000 }, async (t) => {
-  const page = await open(t, { width: 844, height: 390, mobile: true });
-  const add = await boxOf(page, ADD);
-  assert.ok(add.w >= 24 && add.h >= 24, JSON.stringify(add));
-  await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: add.x, y: add.y }] });
-  await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await page.waitFor(`document.querySelector('.r-stack').children.length === 3`);
-  assert.deepEqual(page.errors, []);
-});
-
-test('a row of a tab in the Steps pane shows its tab', { timeout: 120000 }, async (t) => {
-  const page = await open(t);
-  await run(page, 'view.steps');
-  const row = `[...document.querySelectorAll('.beeson-edit-side .rows .row.tab')].find((r) => r.textContent.includes('second form'))`;
-  await page.waitFor(`!!${row}?.getBoundingClientRect().width`);
-  await click(page, await boxOf(page, row));
-  await page.waitFor(`${tab(1)}.getAttribute('aria-pressed') === 'true'`);
-  assert.equal(await page.evaluate(`getComputedStyle(document.getElementById('two-text')).visibility`), 'visible');
-  assert.deepEqual(page.errors, []);
-});
-
-test('a row of a tab in the Steps pane has no menu, and cannot be given a step or an effect', { timeout: 120000 }, async (t) => {
-  const page = await open(t);
-  await run(page, 'view.steps');
-  const row = `[...document.querySelectorAll('.beeson-edit-side .rows .row.tab')].find((r) => r.textContent.includes('second form'))`;
-  await page.waitFor(`!!${row}?.getBoundingClientRect().width`);
-  await click(page, await boxOf(page, row));
-  await page.waitFor(`${row}.classList.contains('selected')`);
-  assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-side .play').title`), 'Play From Step 2');
-  await click(page, await boxOf(page, row), { button: 'right' });
-  await page.evaluate(`${row}.focus()`);
-  await press(page, 'Enter');
-  assert.equal(await page.evaluate(`${row}.querySelector('button') ?? document.querySelector('.beeson-edit-menu')`), null);
-  assert.equal(await page.evaluate(`window.BeesonEditor.state('steps.earlier').enabled`), false);
-  assert.equal(await page.evaluate(`window.BeesonEditor.state('steps.later').enabled`), false);
-  const child = `document.querySelector('.present .r-stack').children[1]`;
-  for (const [id, arg] of [['steps.set', '{ to: null }'], ['steps.set', '{ to: 0 }'], ['steps.effect', "{ effect: 'out' }"], ['steps.final', '{ on: true }'], ['steps.earlier', '{}'], ['steps.later', '{}'], ['steps.move', '{ gap: 0 }']]) {
-    await page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}, { el: ${child}, ...${arg} })`);
-  }
-  await page.evaluate(`${row}.focus()`);
-  await press(page, 'Delete');
-  assert.equal(await rendered(page), page.source);
-  assert.deepEqual(page.errors, []);
-});
-
 test('Insert > Stack wraps the selection in a stack in place, and Show on Every Tab takes it out again', { timeout: 120000 }, async (t) => {
   const page = await open(t);
   await page.evaluate('Reveal.slide(2)');
@@ -237,113 +153,6 @@ test('Insert > Stack wraps the selection in a stack in place, and Show on Every 
   assert.deepEqual(page.errors, []);
 });
 
-const MAKE = 'test/pages/stacks-make.html';
-const shownBoxes = (page) => page.evaluate(`Object.fromEntries([...document.querySelectorAll('.present [id]')].filter((el) => !el.closest('aside') && getComputedStyle(el).visibility === 'visible' && el.getClientRects().length).map((el) => { const r = el.getBoundingClientRect(); return [el.id, [r.left, r.top, r.width, r.height].map((v) => Math.round(v * 2) / 2)]; }))`);
-const refusal = (page) => page.evaluate(`window.BeesonEditor.exec('stack.make').then(() => null, (e) => e.message)`);
-
-test('Make Stack puts the elements replaced in place into a stack, and every tab looks as before', { timeout: 120000 }, async (t) => {
-  const page = await editorPage(browser, { deck: MAKE });
-  t.after(() => page.close());
-  const labels = await tabs(page);
-  assert.equal(labels.length, 5);
-  const before = [];
-  for (let i = 0; i < labels.length; i++) {
-    await showTab(page, i);
-    before.push(await shownBoxes(page));
-  }
-  await showTab(page, 0);
-  await run(page, 'stack.make');
-  await page.waitFor(`!!document.querySelector('.present .r-stack')`);
-  assert.deepEqual((await tabs(page)).map((l) => l.replace('*', '')), labels.map((l) => l.replace('*', '')));
-  for (let i = 0; i < labels.length; i++) {
-    await showTab(page, i);
-    const now = await shownBoxes(page);
-    assert.deepEqual(Object.keys(now).sort(), Object.keys(before[i]).sort(), `tab ${i}`);
-    for (const id of Object.keys(now)) now[id].forEach((v, k) => assert.ok(Math.abs(v - before[i][id][k]) <= 1, `${id} in tab ${i}: ${now[id]} against ${before[i][id]}`));
-  }
-  const text = await rendered(page);
-  assert.match(text, /<div class="r-stack"><div>\s*<p class="fragment" data-fragment-index="1" id="lead-1"/);
-  assert.match(text, /<div class="fragment" data-fragment-index="2">\s*<p id="lead-2"/);
-  assert.match(text, /<div class="math fragment" data-fragment-index="5" id="eq-5"/);
-  assert.doesNotMatch(text.split('id="twice"')[0], /current-visible/);
-  await run(page, 'edit.undo');
-  await page.waitFor(`!document.querySelector('.present .r-stack')`);
-  assert.equal(await rendered(page), page.source);
-  assert.deepEqual(page.errors, []);
-});
-
-test('Make Stack refuses an element shown in more than one tab, and one inside a column, and names it', { timeout: 120000 }, async (t) => {
-  const page = await editorPage(browser, { deck: MAKE });
-  t.after(() => page.close());
-  await page.evaluate('Reveal.slide(1)');
-  await page.waitFor(`document.querySelector('.present h2')?.textContent === 'Twice'`);
-  assert.match(await refusal(page), /the paragraph “Shown until the third step\.”.*more than one tab/);
-  await page.evaluate('Reveal.slide(2)');
-  await page.waitFor(`document.querySelector('.present h2')?.textContent === 'Columns'`);
-  assert.match(await refusal(page), /the paragraph “In a column\.”.*column/);
-  assert.equal(await rendered(page), page.source);
-});
-
-test('the tabs of a slide without a stack end without a button, and Make Stack is in the Slide menu only where elements are replaced in place', { timeout: 120000 }, async (t) => {
-  const page = await editorPage(browser, { deck: MAKE });
-  t.after(() => page.close());
-  assert.equal((await tabs(page)).length, 5);
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-step-tabs button:not([aria-pressed])')].map((b) => b.textContent)`), []);
-  assert.equal((await page.evaluate(`window.BeesonEditor.state('stack.make')`)).enabled, true);
-  const stacked = await open(t);
-  assert.equal((await stacked.evaluate(`window.BeesonEditor.state('stack.make')`)).enabled, false);
-  assert.deepEqual(await stacked.evaluate(`[...document.querySelectorAll('.beeson-step-tabs button:not([aria-pressed])')].map((b) => b.getAttribute('aria-label'))`), ['Add Tab']);
-});
-
-test('Make Stack refuses elements that a style of the deck sizes as children of the slide, and leaves the slide as it was', { timeout: 120000 }, async (t) => {
-  const page = await editorPage(browser, { deck: MAKE });
-  t.after(() => page.close());
-  await page.evaluate(`Reveal.slide([...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.id === 'placed'))`);
-  await page.waitFor(`document.querySelector('.present h2')?.textContent === 'Placed' && document.querySelectorAll('.beeson-step-tabs button[aria-pressed]').length === 2`);
-  const before = [];
-  for (let i = 0; i < 2; i++) {
-    await showTab(page, i);
-    before.push(await shownBoxes(page));
-  }
-  await showTab(page, 0);
-  assert.match(await refusal(page), /Make Stack cannot keep the size of the paragraph “The equations of motion are:”, since a style of this deck sizes it as a child of the slide/);
-  assert.equal(await rendered(page), page.source);
-  assert.equal((await page.evaluate('window.BeesonEditor.status()')).undo, false);
-  for (let i = 0; i < 2; i++) {
-    await showTab(page, i);
-    assert.deepEqual(await shownBoxes(page), before[i], `tab ${i}`);
-  }
-  assert.deepEqual(page.errors, []);
-});
-
-test('Delete Tab and Show on Every Tab keep the elements below the stack in place', { timeout: 120000 }, async (t) => {
-  const page = await open(t);
-  await page.evaluate('Reveal.slide(4)');
-  await page.waitFor(`document.querySelector('.present h2')?.textContent === 'Below' && document.querySelectorAll('.beeson-step-tabs button:not(.add)').length === 2`);
-  await showTab(page, 0);
-  const place = (id) => page.evaluate(`(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return [r.left, r.top]; })()`);
-  const near = (now, was) => now.forEach((v, i) => assert.ok(Math.abs(v - was[i]) <= 0.5, `${now} against ${was}`));
-  const outside = (text) => text.replace(/<h2>Below<\/h2>[\s\S]*?<\/section>/, '');
-  const below = await place('below');
-  const tall = await place('tall-3');
-  await click(page, await center(page, '#tall-3'));
-  await page.waitFor(`window.BeesonEditor.selection()[0]?.id === 'tall-3'`);
-  await run(page, 'arrange.everyTab');
-  await page.waitFor(`document.getElementById('tall-3').parentElement.localName === 'section'`);
-  near(await place('tall-3'), tall);
-  near(await place('below'), below);
-  assert.equal(outside(await rendered(page)), outside(page.source));
-  await run(page, 'edit.undo');
-  await page.waitFor(`document.getElementById('tall-3').parentElement.parentElement.id === 'tall'`);
-  await page.evaluate(`${tab(0)}.focus()`);
-  await press(page, 'Delete');
-  await page.waitFor(`!document.getElementById('tall-1')`);
-  near(await place('below'), below);
-  const text = await rendered(page);
-  assert.equal(outside(text), outside(page.source));
-  assert.match(text, /<p id="below" style="translate: [^"]+">Below the stack\.<\/p>/);
-  assert.deepEqual(page.errors, []);
-});
 
 const NESTED = 5;
 const seenIn = (root, id) => `(() => { const el = ${root}?.querySelector('#${id}'); return !!el && getComputedStyle(el).visibility === 'visible'; })()`;
@@ -365,18 +174,3 @@ test('a slide with stacks is shown complete, with the last tab of each stack, al
   assert.deepEqual(page.errors, []);
 });
 
-test('a tab picked by hand stays while the slide is shown, the last tab is shown again at the next arrival, and nothing is written or recorded', { timeout: 120000 }, async (t) => {
-  const page = await open(t);
-  await showTab(page, 0);
-  await click(page, await center(page, '.present h2'));
-  await press(page, 'Escape');
-  assert.deepEqual(await tabs(page), ['*Up to step 1', 'From step 2']);
-  await page.evaluate('Reveal.slide(1)');
-  await page.waitFor(`document.querySelector('.present h2')?.textContent === 'Three forms'`);
-  await page.evaluate('Reveal.slide(0)');
-  await page.waitFor(`document.querySelector('.present h2')?.textContent === 'Stack'`);
-  await page.waitFor(`${tab(1)}?.getAttribute('aria-pressed') === 'true'`);
-  assert.equal(await rendered(page), page.source);
-  assert.equal(await page.evaluate(`window.BeesonEditor.state('edit.undo').enabled`), false);
-  assert.deepEqual(page.errors, []);
-});

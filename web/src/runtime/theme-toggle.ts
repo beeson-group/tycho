@@ -1,4 +1,5 @@
 import { CONTRAST, glyphSvg } from './icons';
+import { FLIP, Moon } from './moon';
 
 export type ThemeName = 'dark' | 'light';
 
@@ -14,17 +15,6 @@ export interface Themed {
   still(): boolean;
   layers?(at: Point): { lift(): void; undo(): void } | null;
   twin?(): SVGElement | null;
-}
-
-const SWEEP_MS = 900;
-export const FLIP = '400ms ease-out 50ms both';
-const [MOON] = CONTRAST.filled;
-const MOON_ANGLE = 2 * Math.PI - Math.acos(5.5 / 9);
-
-function moonPath(angle: number): string {
-  const width = 9 * Math.cos(angle);
-  const right = Math.sin(angle) > 0;
-  return `M12 3a9 9 0 0 ${right ? 1 : 0} 0 18 ${Math.abs(width).toFixed(3)} 9 0 0 ${right === width > 0 ? 0 : 1} 0-18z`;
 }
 
 const CSS = `
@@ -63,42 +53,6 @@ export function storedTheme(key: string): ThemeName | null {
     return isTheme(theme) ? theme : null;
   } catch {
     return null;
-  }
-}
-
-export class Moon {
-  private left = 0;
-  private sweep = 0;
-  private readonly paint: (now: string, old: string) => void;
-
-  constructor(paint: (now: string, old: string) => void) {
-    this.paint = paint;
-  }
-
-  turn(): void {
-    const sweep = ++this.sweep;
-    const from = (this.left += Math.PI);
-    let start: number | undefined;
-    const step = (time: number) => {
-      if (sweep !== this.sweep) return;
-      start ??= time;
-      const t = Math.min((time - start) / SWEEP_MS, 1);
-      this.show(from * (1 - t * t * (3 - 2 * t)));
-      if (t < 1) requestAnimationFrame(step);
-    };
-    this.show(from);
-    requestAnimationFrame(step);
-  }
-
-  rest(): void {
-    this.sweep++;
-    this.show(0);
-  }
-
-  private show(left: number): void {
-    this.left = left;
-    const angle = MOON_ANGLE - left;
-    this.paint(left === 0 ? MOON : moonPath(angle), moonPath(angle + Math.PI));
   }
 }
 

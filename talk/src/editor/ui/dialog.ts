@@ -1,5 +1,5 @@
 import type { App } from '../app.ts';
-import { FLIP, Moon } from '../../../../web/src/runtime/theme-toggle.ts';
+import { FLIP, Moon } from '../../../../web/src/runtime/moon.ts';
 import { injectStyle, make } from './dom.ts';
 import { icon } from './icons.ts';
 

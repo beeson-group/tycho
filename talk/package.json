@@ -19,7 +19,7 @@
   "license": "AGPL-3.0-only",
   "type": "commonjs",
   "devDependencies": {
-    "@beeson-group/tycho": "0.6.1",
+    "@beeson-group/tycho": "0.7.1",
     "@codemirror/commands": "6.11.2",
     "@codemirror/language": "6.13.1",
     "@codemirror/legacy-modes": "6.5.5",

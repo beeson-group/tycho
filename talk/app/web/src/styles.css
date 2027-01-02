@@ -2003,7 +2003,7 @@ button:focus-visible > .home-logo .home {
 }
 
 .file-view.sheet header {
-  padding-left: 4px;
+  padding: 0 14px 0 4px;
 }
 
 .file-view header strong {

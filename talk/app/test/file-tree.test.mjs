@@ -249,6 +249,9 @@ async function openTalk(page, running, deck, title) {
 
 const MODE = process.env.TREE_MODE ?? 'light';
 const scheme = (p) => p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: MODE }] });
+const ctrlS = async (page) => {
+  for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: 2 });
+};
 const VIEW = (sel = '') => `document.querySelector('.file-view ${sel}')`;
 const LOADED = (name) => `performance.getEntriesByType('resource').some((e) => /\\/assets\\/${name}-[^/]*\\.js$/.test(e.name))`;
 const BOX = (sel) => `(() => { const r = ${sel}.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); })()`;
@@ -327,16 +330,15 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   await page.evaluate(`${VIEW('.cm-content')}.focus()`);
   await page.send('Input.insertText', { text: '%% wp2\n' });
   await page.waitFor(`${VIEW('.cm-content')}.textContent.includes('%% wp2')`, 5000);
-  for (const type of ['keyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 's', code: 'KeyS', windowsVirtualKeyCode: 83, modifiers: 2 });
+  await ctrlS(page);
   await until(() => readFileSync(join(dir, 'preamble.tex'), 'utf8').startsWith('%% wp2\n'), 'Ctrl+S to save preamble.tex');
   await page.waitFor(`${VIEW('.note')}?.textContent === 'Saved preamble.tex'`, 5000);
-  assert.equal(await page.evaluate(`${VIEW('button.save')}.disabled`), true);
   if (shots) await page.screenshot().then((png) => writeFileSync(join(SHOT, `wp2-desktop-text-${MODE}.png`), png));
 
   assert.equal(await put('preamble.tex', b64('changed elsewhere\n')), 200);
   await page.evaluate(`${VIEW('.cm-content')}.focus()`);
   await page.send('Input.insertText', { text: 'x' });
-  await page.evaluate(`${VIEW('button.save')}.click()`);
+  await ctrlS(page);
   await page.waitFor(`${VIEW('.note.error')}?.textContent.startsWith('File edited by someone else')`, 10_000);
   assert.equal(readFileSync(join(dir, 'preamble.tex'), 'utf8'), 'changed elsewhere\n');
 
@@ -360,7 +362,6 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
 
   await page.evaluate(`${ROW('preamble.tex')}.click()`);
   await page.waitFor(`${VIEW('.cm-content')}?.textContent.includes('%% wp2x')`, 10_000);
-  assert.equal(await page.evaluate(`${VIEW('button.save')}.disabled`), false);
 
   await page.evaluate(`${ROW('index.html')}.click()`);
   await page.waitFor(`!${VIEW()}`, 10_000);
@@ -405,7 +406,6 @@ test('a file opens in place of the deck, a .tex is edited and saved, a viewer on
   await page.evaluate(`${ROW('preamble.tex')}.click()`);
   await page.waitFor(`!!${VIEW('.cm-content')}`, 20_000);
   assert.equal(await page.evaluate(`${VIEW('.cm-content')}.contentEditable`), 'false');
-  assert.equal(await page.evaluate(`!!${VIEW('button.save')}`), false);
 });
 
 const svg = (fill) =>
@@ -819,12 +819,12 @@ test('a renamed file stays on its slide in each open editor and after a reload, 
   const type = async (text) => {
     await page.evaluate(`${VIEW('.cm-content')}.focus()`);
     await page.send('Input.insertText', { text });
-    await page.waitFor(`!${VIEW('button.save')}.disabled`, 5000);
+    await page.waitFor(`${VIEW('.cm-content')}.textContent.includes(${JSON.stringify(text.trim())}) && !${VIEW('.note')}`, 5000);
   };
   const saved = async (parts, name) => {
-    await page.evaluate(`${VIEW('button.save')}.click()`);
-    await page.waitFor(`${VIEW('button.save')}.disabled`, 10_000);
-    assert.equal(await page.evaluate(`${VIEW('.note')}.textContent`), 'Saved src/plot.py');
+    await page.evaluate(`${VIEW('.cm-content')}.focus()`);
+    await ctrlS(page);
+    await page.waitFor(`${VIEW('.note')}?.textContent === 'Saved src/plot.py'`, 10_000);
     const text = readFileSync(script, 'utf8');
     assert.deepEqual(text.split('\n').sort(), ['', ...parts.map((part) => line(part, name).trim())]);
     assert.equal(await page.evaluate(`[...document.querySelectorAll('.file-view .cm-line')].map((l) => l.textContent).join('\\n')`), text);

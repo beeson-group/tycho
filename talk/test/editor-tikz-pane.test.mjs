@@ -161,7 +161,7 @@ const PARTS = `[...document.querySelectorAll('${PANEL} *')].filter((el) => el !=
   return [el.tagName, el.className, el.textContent.length < 30 && !el.contains(window.__state) ? el.textContent : '', left, top, width, height].join(' ');
 })`;
 for (const [where, size] of Object.entries(SIZES)) {
-  test(`no part of the TikZ Figure pane is moved when the state of the figure changes, and a long state is cut after two lines, at the width of a ${where}`, { timeout: 60_000 }, async (t) => {
+  test(`no part of the TikZ Figure pane is moved when the state of the figure changes, and a long state is cut after three lines, at the width of a ${where}`, { timeout: 60_000 }, async (t) => {
     const known = process.env.TYCHO_TALK_TEXBIN;
     process.env.TYCHO_TALK_TEXBIN = resolve('test/tex');
     t.after(() => (known === undefined ? delete process.env.TYCHO_TALK_TEXBIN : (process.env.TYCHO_TALK_TEXBIN = known)));
@@ -192,6 +192,6 @@ for (const [where, size] of Object.entries(SIZES)) {
       heights[what] = [Math.round(shown.lines * 10) / 10, shown.cut];
     }
     assert.ok(await page.evaluate('__state.title === __state.textContent'), 'the whole text is the title of the state');
-    assert.deepEqual(heights, Object.fromEntries(Object.keys(STATES).map((what) => [what, [2, what === 'a long error']])));
+    assert.deepEqual(heights, Object.fromEntries(Object.keys(STATES).map((what) => [what, [3, what === 'a long error']])));
   });
 }

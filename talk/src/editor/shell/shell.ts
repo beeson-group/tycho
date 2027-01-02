@@ -354,6 +354,10 @@ export function install(app: App): void {
   if (inSession()) {
     treeButton.el.classList.add('waiting');
     bottom?.prepend(treeButton.el);
+    const unread = make('button', 'beeson-session-unread');
+    unread.type = 'button';
+    unread.hidden = true;
+    bottom?.querySelector('.gap')?.after(unread);
   }
   bottom?.append(paneButton.el);
   document.body.append(header, tree, inspector, ...edges);

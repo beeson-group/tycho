@@ -1025,13 +1025,10 @@ export function install(client: Client): void {
   const mark = commentMark(client);
   button.replaceChildren(mark.el);
   button.addEventListener('click', () => shell.tab.set(true));
-  const news = make('button', 'beeson-session-unread');
-  news.type = 'button';
+  const news = document.querySelector<HTMLButtonElement>('.beeson-session-unread')!;
   const newsMark = commentMark(client);
   news.append(newsMark.el);
-  news.hidden = true;
   news.addEventListener('click', () => shell.tab.set(true));
-  document.querySelector('.beeson-edit-bottom .gap')?.after(news);
   mountToasts();
 
   let frame = 0;

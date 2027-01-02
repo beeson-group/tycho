@@ -556,7 +556,7 @@ test(
     await until(() => inDeck(`!!${SORTER}`), 'the View menu of the editor');
     await inDeck(`${SORTER}.click()`);
     await until(() => inDeck(`!!document.querySelector('.beeson-edit-sorter:not([hidden])')`), 'the Slide Sorter');
-    assert.equal(await page.evaluate(UNDER), 'tree', 'the Slide Sorter covers the File Tree');
+    await page.waitFor(`${UNDER} === 'tree'`, 5000).catch(() => assert.fail('the Slide Sorter covers the File Tree'));
     assert.equal(await inDeck(`document.querySelector('.beeson-edit-sorter').getBoundingClientRect().left === document.querySelector('.beeson-edit-files').getBoundingClientRect().right`), true, 'the Slide Sorter is not beside the File Tree');
     await inDeck(`document.querySelector('.beeson-edit-sorter .done').click()`);
     await until(() => inDeck(`!document.querySelector('.beeson-edit-sorter:not([hidden])')`), 'the Slide Sorter to close');

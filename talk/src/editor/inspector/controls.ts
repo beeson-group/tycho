@@ -4,6 +4,7 @@ import { matches } from '../keymap.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { TONES } from '../text/inline.ts';
 import { icon } from '../ui/icons.ts';
+import { switchInput } from '../ui/inputs.ts';
 import { closeMenus, commandKeys, menuOpen, openMenu, type MenuItem } from '../ui/menu.ts';
 import { numberInput, parseNumber } from '../ui/number.ts';
 
@@ -39,12 +40,6 @@ const CSS = `
 .beeson-edit-inspector .ed-num input:disabled { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-num .unit { margin-left: -4px; color: var(--ed-muted); font-size: 11px; }
 .beeson-edit-inspector .ed-check > .label { flex: 1; }
-.beeson-edit-inspector .ed-check input { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 28px; height: 17px; margin: 0; border-radius: 9px; background: var(--ed-control-line); transition: background 0.12s; }
-.beeson-edit-inspector .ed-check input::before { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--ed-panel); transition: transform 0.12s; }
-.beeson-edit-inspector .ed-check input:checked { background: var(--ed-ink); }
-.beeson-edit-inspector .ed-check input:checked::before { transform: translateX(11px); }
-.beeson-edit-inspector .ed-check input:indeterminate::before { transform: translateX(5px); }
-.beeson-edit-inspector .ed-check.off input { opacity: 0.45; }
 .beeson-edit-inspector .ed-drop > .ed-open { display: flex; flex: 1; align-self: stretch; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ed-text); font: 13px/18px var(--ed-font); cursor: default; }
 .beeson-edit-inspector .ed-drop > .ed-open::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
 .beeson-edit-inspector .ed-drop > .ed-open:focus-visible { outline: none; }
@@ -222,9 +217,7 @@ export function swatches(app: App, run: Run, o: SwatchOptions): Control {
 
 export function toggle(text: string): { el: HTMLLabelElement; input: HTMLInputElement } {
   const el = make('label', 'ed-line ed-check');
-  const input = make('input');
-  input.type = 'checkbox';
-  input.setAttribute('role', 'switch');
+  const input = switchInput();
   el.append(make('span', 'label', text), input);
   return { el, input };
 }

@@ -130,8 +130,10 @@ export function pickFromCatalog(role: string, options: PickOptions = {}): Promis
       );
     };
     window.addEventListener('message', receive);
+    let wasClosed = false;
     const poll = setInterval(() => {
-      if (opened.closed) settle(null);
+      if (wasClosed) settle(null);
+      wasClosed = opened.closed;
     }, POLL_MS);
   });
 }

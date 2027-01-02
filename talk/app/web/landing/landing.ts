@@ -1,5 +1,13 @@
+import { icon } from '../../../../web/src/runtime/icons.ts';
+import { defineSlider, type TychoSliderElement } from '../../../../web/src/runtime/slider.ts';
 import { ThemeToggle, storedTheme, type Themed } from '../../../../web/src/runtime/theme-toggle.ts';
+import { Orbit, clamp, ease, mix, type Place } from './kepler.ts';
+import { Lens, type Seat } from './lens.ts';
+import { MOON, REST, orange, orbits, violet, type Sprite } from './orbits.ts';
+import { Source, closed, html, tex } from './source.ts';
+import { Steps, rhythm, type Run } from './steps.ts';
 import luna from './luna.webp';
+import terrain from './relief.webp';
 
 declare global {
   interface Window {
@@ -10,518 +18,830 @@ declare global {
     };
   }
 }
-type Color = string;
 type Deck = {
   availableFragments(): { prev: boolean; next: boolean };
   isFirstSlide(): boolean;
   isLastSlide(): boolean;
   isReady(): boolean;
+  getCurrentSlide(): HTMLElement | undefined;
   on(event: string, listener: () => void): void;
 };
 type DeckWindow = Window & { Reveal: Deck; Beeson: { theme: { set(theme: string): void } } };
 
 const KEY = 'beeson-theme';
-const TEMPLATE = '/landing/template/';
+const TEMPLATE = `${import.meta.env.BASE_URL}template/`;
+const HTML = 1,
+  LATEX = 2,
+  AGENTS = 3,
+  LAST = 4;
+const GROUP = [0, 1, 1, 2, 3];
+const PUSH = 800,
+  FLIGHT = 950,
+  SNAP = 8,
+  ARRIVAL = 1400;
+const FORMULA = '\\frac{\\mathrm{d}A}{\\mathrm{d}t}\n  = \\frac{1}{2} r^2 \\dot{\\theta}';
+const STOP = 1 / 3;
+const SENTENCE = ['Collaborate with other people', ', and agents,', ' in real time.'];
 const root = document.documentElement;
 const query = new URLSearchParams(location.search);
 const $ = <T extends Element = HTMLElement>(q: string): T => document.querySelector<T>(q)!;
 const sheet = $<HTMLLinkElement>('link[rel=stylesheet]');
+defineSlider();
 if (!sheet.sheet) await new Promise((done) => (sheet.onload = done));
+
 const main = $('main'),
   sky = $('#sky'),
-  moon = new Image(),
   plate = $<HTMLCanvasElement>('#engraving'),
-  overlay = $<HTMLCanvasElement>('#motion'),
+  gpu = orbits(plate),
+  moon = new Image(),
+  lamp = { ...REST, power: 0 },
+  aim = { ...REST, power: 0 },
+  groups = ['#cover', '#sources', '#agents', '#template'].map((q) => $(q)),
+  areas = new Orbit($('#areas'), () => wake()),
+  lens = new Lens($('#lens'), () => wake()),
+  equation = $('#equation'),
+  formula = new Source('LaTeX', tex),
+  ecc = $<TychoSliderElement>('#ecc'),
+  law = $('#law'),
+  word = $('#word'),
+  frame = $<HTMLIFrameElement>('iframe'),
+  back = $<HTMLButtonElement>('#back'),
+  forward = $<HTMLButtonElement>('#forward'),
+  thumbnails = [...document.querySelectorAll<HTMLButtonElement>('nav button')],
   still = matchMedia('(prefers-reduced-motion: reduce)');
 let w = 0,
   h = 0,
   dpr = 1,
-  unit = 1,
-  x = 0,
-  y = 0,
   compact = false,
   dark = false,
-  c: CanvasRenderingContext2D,
-  m: CanvasRenderingContext2D,
-  slide = 0,
+  slide = -1,
   progress = 0,
-  presenting = 0,
-  tilt = 0,
-  goal = 0,
-  age = 0,
+  flight: { from: number; to: number; start: number } | null = null,
   last = 0,
   dirty = true,
   raf = 0,
   play = !still.matches,
-  e = 0.57;
-const pi = Math.PI,
-  tau = 2 * pi,
-  sin = Math.sin,
-  cos = Math.cos,
-  clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v)),
-  mix = (a: number, b: number, t: number) => a + (b - a) * t;
-const tone = (a: Color, b: Color): Color => (dark ? b : a);
-moon.onload = () => wake(true);
+  relief = false,
+  arrived = 0,
+  sent = -1,
+  place = home(),
+  pointer: { x: number; y: number } | null = null;
+
+moon.onload = async () => {
+  gpu?.moon(await createImageBitmap(moon));
+  wake(true);
+  if (!gpu) return;
+  const map = new Image();
+  map.src = terrain;
+  await map.decode();
+  gpu.relief(await createImageBitmap(map, { colorSpaceConversion: 'none' }));
+  relief = true;
+};
 moon.src = luna;
+
+function home(): Place {
+  return compact
+    ? { unit: Math.min(w / 810, h / 1590), x: w * 0.52, y: h * 0.647 }
+    : { unit: Math.min(w / 1490, h / 960, (h * 0.476 - 54) / 398), x: w * 0.751, y: h * 0.476 };
+}
+const plot = (): Place =>
+  compact ? { unit: Math.min(w / 830, h / 1690), x: w * 0.5, y: h * 0.695 } : { unit: Math.min(w / 1520, h / 977), x: w * 0.715, y: h * 0.48 };
+
 function size() {
   w = main.clientWidth;
   h = main.clientHeight;
   compact = w / h < 0.89;
   dpr = Math.min(devicePixelRatio, 2);
-  for (const canvas of [plate, overlay]) {
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-  }
-  c = plate.getContext('2d')!;
-  m = overlay.getContext('2d')!;
+  plate.width = Math.round(w * dpr);
+  plate.height = Math.round(h * dpr);
+  areas.place(plot(), w, h);
+  seats();
+  formula.fit();
+  lens.layout(w, h, compact);
+  emboss();
   wake(true);
 }
-function reset(ctx: CanvasRenderingContext2D) {
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
-  ctx.translate(x, y);
-  ctx.scale(unit, unit);
+
+function seats() {
+  const { fontSize } = getComputedStyle(law);
+  areas.seats = [...law.querySelectorAll('i')].map((seat) => ({
+    x: law.offsetLeft + seat.offsetLeft + seat.offsetWidth / 2,
+    y: law.offsetTop + seat.offsetTop + seat.offsetHeight / 2,
+    unit: parseFloat(fontSize) / 30,
+  }));
 }
-function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, ink: Color) {
-  ctx.fillStyle = ink;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, tau);
-  ctx.fill();
-}
-function globe(r: number) {
-  c.save();
-  c.beginPath();
-  c.arc(0, 0, r, 0, tau);
-  c.clip();
-  c.fillStyle = '#17141b';
-  c.fillRect(-r, -r, r * 2, r * 2);
-  if (moon.naturalWidth) c.drawImage(moon, -r, -r, 2 * r, 2 * r);
-  c.restore();
-}
-function stroke(ctx: CanvasRenderingContext2D, color: Color, width: number, alpha = 1) {
-  const opacity = ctx.globalAlpha;
-  ctx.globalAlpha *= alpha;
-  ctx.lineWidth = width;
-  ctx.strokeStyle = color;
-  ctx.stroke();
-  ctx.globalAlpha = opacity;
-}
-function ell(a: number, b: number, rot: number, color: Color, width: number, alpha = 1, start = 0, end = tau, dx = 0, dy = 0) {
-  c.beginPath();
-  c.ellipse(dx, dy, a, b, rot, start, end);
-  stroke(c, color, width, alpha);
-}
-function star(px: number, py: number, r: number, color: Color) {
-  c.save();
-  c.translate(px, py);
-  c.beginPath();
-  for (let j = 0; j < 4; j++) {
-    c.moveTo(0, -r);
-    c.quadraticCurveTo(0, 0, r * 0.86, 0);
-    c.lineTo(0, 0);
-    c.fillStyle = color;
-    c.fill();
-    c.rotate(pi / 2);
-  }
-  c.restore();
-}
-function dust() {
-  let seed = 545;
-  function rand() {
-    return (seed = (seed * 16807) % 2147483647) / 2147483647;
-  }
-  const ink = tone('#372744', '#fff4e5');
-  for (let i = 0; i < 430; i++) {
-    let a = rand() * tau,
-      r = 210 + rand() * 380,
-      px = r * cos(a),
-      py = r * sin(a);
-    if (px < -315 && Math.abs(py) < 220) continue;
-    c.globalAlpha = (0.15 + rand() * 0.56) * (1 - progress);
-    circle(c, px, py, rand() * 1.03 + 0.33, ink);
-  }
-  c.globalAlpha = 1;
-  for (let [px, py, r] of [
-    [-284, -237, 10],
-    [302, 176, 8],
-    [-150, 318, 6],
-    [236, -295, 5],
-    [-362, 103, 5],
-    [119, 251, 11],
-    [-55, -345, 5],
-  ])
-    star(px, py, r, ink);
-}
-function projectedOrbit(a: number, b: number, angle: number) {
-  const f = progress,
-    dist = -326 * e * f;
-  return [mix(a, 326, f), mix(b, 326 * Math.sqrt(1 - e * e), f), mix(angle, -0.29, f), dist * cos(0.29), -dist * sin(0.29)];
-}
-function ribbon(a: number, b: number, angle: number, color: Color, width: number, alpha: number, start: number, end: number) {
-  const [rx, ry, rotation, cx, cy] = projectedOrbit(a, b, angle);
-  ell(rx, ry, rotation, color, width, alpha * (1 - progress * progress), start, end, cx, cy);
-}
-function rollAngle() {
-  return tilt * 0.11 + clamp(dx / w, -0.12, 0.12) * 0.8;
-}
-function orangeOrbit(t: number): [number, number, number] {
-  return [568 - 248 * t, 104 - 62 * t + tilt * 23, -0.48 + 0.53 * (t - 0.5) + rollAngle()];
-}
-function halo() {
-  const ink = tone('#241f2a', '#f9edd6');
-  c.setLineDash([2, 6]);
-  if (progress < 0.3) {
-    ell(311, 311, 0, ink, 0.8, 0.43);
-    ell(442, 442, 0, ink, 0.65, 0.32);
-    c.setLineDash([]);
-    ell(243, 243, 0, ink, 0.6, 0.26);
-    for (let i = 0; i < 180; i++) {
-      const a = (i * tau) / 180;
-      if (sin(a * 3) < 0.18) continue;
-      const r = i % 5 ? 4 : 10;
-      c.beginPath();
-      c.moveTo(320 * cos(a), 320 * sin(a));
-      c.lineTo((320 + r) * cos(a), (320 + r) * sin(a));
-      stroke(c, ink, 0.75, i % 5 ? 0.34 : 0.74);
-    }
-    for (let a of [-2.11, 0.19, 2.04]) circle(c, 311 * cos(a), 311 * sin(a), 2.7, ink);
-  }
-  c.setLineDash([]);
-  const roll = rollAngle();
-  for (let i = 0; i < 70; i++) {
-    let t = i / 69;
-    const angle = -1.33 + 0.98 * t + roll;
-    ribbon(
-      371 + 39 * cos(t * pi),
-      157 - 91 * t,
-      angle,
-      tone('hsl(' + (255 + 48 * t) + ' 62% 44%)', 'hsl(' + (257 + 50 * t) + ' 97% 74%)'),
-      0.93,
-      0.48,
-      pi,
-      tau,
-    );
-  }
-  const fan = (start: number, end: number) => {
-    for (let i = 0; i <= 94; i++) {
-      const t = i / 94,
-        [a, b, rot] = orangeOrbit(t);
-      let hue = 12 + 22 * t;
-      ribbon(
-        a,
-        b,
-        rot,
-        tone('hsl(' + hue + ' 96% ' + (48 - 4 * t) + '%)', 'hsl(' + hue + ' 100% ' + (54 + 16 * t) + '%)'),
-        i == 0 ? 1.7 : 1,
-        i == 0 ? 1 : 0.69,
-        start,
-        end,
-      );
-    }
-  };
-  fan(pi, tau);
-  globe(mix(169, 47, progress));
-  for (let i = 0; i < 70; i++) {
-    const t = i / 69;
-    ribbon(
-      371 + 39 * cos(t * pi),
-      157 - 91 * t,
-      -1.33 + 0.98 * t + roll,
-      tone('hsl(' + (255 + 48 * t) + ' 62% 44%)', 'hsl(' + (257 + 50 * t) + ' 97% 74%)'),
-      0.93,
-      0.6,
-      0,
-      pi,
-    );
-  }
-  fan(0, pi);
-}
-function orbiter() {
-  const [a, b, r, cx, cy] = projectedOrbit(...orangeOrbit(0)),
-    t = 2.33 + age * 0.24;
-  const px = cx + a * cos(t) * cos(r) - b * sin(t) * sin(r),
-    py = cy + a * cos(t) * sin(r) + b * sin(t) * cos(r);
-  circle(m, px, py, 9, tone('#faf8f2', '#121016'));
-  circle(m, px, py, 6.5, tone('#e13e13', '#ff8452'));
-}
-const ecc = $<HTMLInputElement>('#ecc'),
-  glass = $('#glass'),
-  frame = $<HTMLIFrameElement>('iframe'),
-  back = $<HTMLButtonElement>('#back'),
-  forward = $<HTMLButtonElement>('#forward'),
-  latex = $<HTMLTextAreaElement>('#latex'),
-  word = $('#word'),
-  buttons = [...document.querySelectorAll<HTMLButtonElement>('nav button')];
-let two = false,
-  phase = 0,
-  edited = false,
-  ready = false,
-  timer: ReturnType<typeof setTimeout> | undefined,
-  range = 0.43;
-function orbit(M: number): [number, number] {
-  let E = M;
-  for (let i = 0; i < 7; i++) E -= (E - e * sin(E) - M) / (1 - e * cos(E));
-  return [326 * (cos(E) - e), 326 * Math.sqrt(1 - e * e) * sin(E)];
-}
-function sector(center: number, color: Color, label: string) {
-  c.beginPath();
-  c.moveTo(0, 0);
-  for (let i = 0; i <= 80; i++) c.lineTo(...orbit(center + range * (i / 40 - 1)));
-  c.closePath();
-  c.fillStyle = color;
-  c.save();
-  c.globalAlpha *= 0.2;
-  c.fill();
-  c.restore();
-  stroke(c, color, 1.6);
-  for (let i = -36; i <= 36; i++) {
-    c.beginPath();
-    c.moveTo(0, 0);
-    c.lineTo(...orbit(center + (i * range) / 37));
-    stroke(c, color, 0.65, 0.6);
-  }
-  let [u, v] = orbit(center);
-  c.save();
-  c.translate(u + (center === 0 ? 34 : -34), v);
-  c.rotate(0.29);
-  c.fillStyle = color;
-  c.textAlign = 'center';
-  c.font = 'italic 30px Roman, serif';
-  c.fillText(label, 0, 9);
-  c.restore();
-}
-function science() {
-  c.save();
-  c.rotate(-0.29);
-  const ink = tone('#30253e', '#f7f3ef');
-  c.setLineDash([3, 7]);
-  c.beginPath();
-  c.moveTo(-326 * (1 + e), 0);
-  c.lineTo(326 * (1 - e), 0);
-  stroke(c, ink, 1, 0.65);
-  c.setLineDash([]);
-  ell(326, 326 * Math.sqrt(1 - e * e), 0, ink, 1.6, 1, 0, tau, -326 * e);
-  const π = pi,
-    violet = tone('#6944c5', '#b997ff'),
-    orange = tone('#de470b', '#ff8849');
-  sector(π, violet, 'A₁');
-  if (slide !== 1 || two) sector(0, orange, 'A₂');
-  for (let j = 0; j < 48; j++) circle(c, ...orbit((j * tau) / 48), j % 6 ? 1.8 : 3.5, ink);
-  c.restore();
-  if (progress === 1) globe(47);
-}
-function satellite(opacity = 1) {
-  m.save();
-  m.rotate(-0.29);
-  const color = tone('#dc400b', '#ff793e');
-  for (let j = 45; j > 0; j--) {
-    m.globalAlpha = opacity * (1 - j / 45);
-    circle(m, ...orbit(phase - 0.003 * j), 3.6, color);
-  }
-  m.globalAlpha = opacity;
-  circle(m, ...orbit(phase), 12, tone('#faf6f0', '#18141a'));
-  circle(m, ...orbit(phase), 8, color);
-  m.restore();
-}
+areas.onchange = () => {
+  const [first, second] = areas.labels.map((label) => label.cloneNode(true) as HTMLElement),
+    equals = document.createElement('span');
+  for (const seat of [first, second]) seat?.removeAttribute('style');
+  equals.textContent = '=';
+  law.replaceChildren(...(first && second ? [first, equals, second] : []));
+  seats();
+};
+
 function paint() {
-  dark = root.dataset.theme === 'dark';
-  const home = compact ? Math.min(w / 810, h / 1590) : Math.min(w / 1490, h / 960, (h * 0.476 - 54) / 398);
-  const plotScale = compact ? mix(Math.min(w / 910, h / 2080), Math.min(w / 830, h / 1690), presenting) : Math.min(w / 1520, h / 977);
-  unit = mix(home, plotScale, progress);
-  x = mix(compact ? w * 0.52 : w * 0.751, (compact ? w * mix(0.56, 0.5, presenting) : w * 0.715) + 326 * e * plotScale * cos(0.29), progress);
-  y = mix(compact ? h * 0.647 : h * 0.476, (compact ? h * mix(0.705, 0.566, presenting) : h * 0.48) - 326 * e * plotScale * sin(0.29), progress);
-  reset(c);
-  reset(m);
-  if (progress < 1) {
-    if (progress < 0.35) dust();
-    halo();
+  const from = home(),
+    to = areas.at,
+    { globe, view } = areas,
+    center = plot(),
+    x = mix(from.x, to.x, progress),
+    y = mix(from.y, to.y, progress),
+    unit = mix(from.unit, to.unit, progress),
+    { style } = areas.host;
+  place = { x, y, unit };
+  const away = progress < 1,
+    level = clamp((progress - 0.6) / 0.4);
+  if (gpu && away && sent !== globe.version) {
+    sent = globe.version;
+    gpu.globe(globe.canvas);
   }
-  if (progress > 0.6) {
-    c.save();
-    c.globalAlpha = clamp((progress - 0.6) / 0.4);
-    science();
-    c.restore();
+  plate.style.visibility = away ? 'inherit' : 'hidden';
+  if (gpu && away)
+    gpu.draw({
+      ...{
+        x: x * dpr,
+        y: y * dpr,
+        unit: unit * dpr,
+        progress,
+        eccentricity: areas.eccentricity,
+        dark,
+        lamp,
+        view,
+        center: { x: (center.x - to.x) / to.unit, y: (center.y - to.y) / to.unit },
+      },
+      word: { x: dx * dpr, y: dy * dpr, scale },
+      lift: flight && lamp.power ? groups[0].getBoundingClientRect().top * dpr : 0,
+    });
+  else if (!gpu) {
+    plate.style.background = `var(--orbits) ${x - 620 * unit}px ${y - 620 * unit}px / ${1240 * unit}px no-repeat`;
+    plate.style.opacity = String(1 - progress);
   }
-  if (slide === 2) {
-    const grip = $('#grip ellipse');
-    const radius = 326 * unit;
-    grip.setAttribute('rx', String(radius));
-    grip.setAttribute('ry', String(radius * Math.sqrt(1 - e * e)));
-    grip.setAttribute('transform', 'translate(' + x + ' ' + y + ') rotate(' + (-0.29 * 180) / pi + ') translate(' + -e * radius + ' 0)');
-  }
-  moving();
+  style.transformOrigin = `${to.x}px ${to.y}px`;
+  style.transform = `translate(${x - to.x}px, ${y - to.y}px) scale(${unit / to.unit})`;
+  style.opacity = String(level);
 }
-function moving() {
-  if (progress < 0.2) {
-    m.globalAlpha = 1 - progress * 5;
-    orbiter();
-    m.globalAlpha = 1;
-  }
-  if (progress > 0.6) satellite(clamp((progress - 0.6) / 0.4));
-}
+
 function wake(full = false) {
   dirty ||= full;
   if (!raf) raf = requestAnimationFrame(tick);
 }
+
 function tick(now: number) {
   raf = 0;
-  let dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+  if (document.hidden) return;
+  const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
   last = now;
-  if (slide === 3 || document.hidden) return;
-  if (Math.abs(tilt - goal) > 0.001) {
-    tilt += (goal - tilt) * 0.09;
-    dirty = true;
+  let busy = false;
+  if (flight) {
+    flight.start ||= now;
+    const t = clamp((now - flight.start) / FLIGHT);
+    progress = mix(flight.from, flight.to, ease(t));
+    if (t === 1) flight = null;
+    dirty = busy = true;
   }
-  if (!still.matches) age += dt;
-  if (slide === 2 && play) phase = (phase + (dt * tau) / 10) % tau;
-  if (dirty) {
-    paint();
-    dirty = false;
-  } else {
-    reset(m);
-    moving();
+  if (lamp.x !== aim.x || lamp.y !== aim.y || lamp.power !== aim.power) {
+    follow(dt);
+    dirty = busy = true;
   }
-  if ((slide === 0 && !still.matches) || (slide === 2 && play) || Math.abs(tilt - goal) > 0.001) wake();
+  if (areas.bare !== progress < 1) {
+    areas.bare = progress < 1;
+    areas.redraw();
+  }
+  areas.playing = play && progress > 0.6 && sky.classList.contains('shown');
+  busy = areas.frame(dt, dark) || busy;
+  if (dirty) paint();
+  dirty = false;
+  busy = lens.frame(dt) || busy;
+  if (busy) wake();
+  else last = 0;
 }
-function go(n: number) {
-  n = clamp(n, 0, 3);
-  scrollTo({ top: n * $('#scroll i').offsetHeight, behavior: still.matches || Math.abs(slide - n) > 1 ? 'instant' : 'smooth' });
+
+function follow(dt: number) {
+  const close = Math.hypot(aim.x - lamp.x, aim.y - lamp.y) < 0.002 && Math.abs(aim.power - lamp.power) < 0.002,
+    near = close ? 1 : 1 - Math.exp(-(aim.power ? mix(4, 13, lamp.power) : 3.2) * dt);
+  lamp.x = mix(lamp.x, aim.x, near);
+  lamp.y = mix(lamp.y, aim.y, near);
+  lamp.power = close ? aim.power : mix(lamp.power, aim.power, 1 - Math.exp(-4.5 * dt));
 }
-function speak() {
-  if (edited) return;
-  edited = true;
-  const s = $('#sentence'),
-    sentence = s.textContent ?? '';
-  const code = $('pre'),
-    rows = ['<i>&lt;script&gt;</i>', '  sector(π, <strong>violet</strong>, "A₁")', '  sector(0, <strong>orange</strong>, "A₂")', '<i>&lt;/script&gt;</i>'];
-  const t = performance.now();
-  function replay(now: number) {
-    const f = still.matches || slide !== 1 ? 1 : clamp((now - t) / 1520);
-    s.textContent = sentence.slice(0, Math.max(1, Math.ceil(sentence.length * f)));
-    if (f > 0.55 && !two) {
-      two = true;
-      wake(true);
-    }
-    code.innerHTML = rows.filter((_, i) => i !== 2 || f > 0.55).join('\n');
-    if (f < 1) requestAnimationFrame(replay);
-  }
-  requestAnimationFrame(replay);
+const reach = (ev: { clientX: number; clientY: number }) => ({
+  x: (ev.clientX - place.x) / (MOON * place.unit),
+  y: (ev.clientY - place.y) / (MOON * place.unit),
+});
+function shine(ev: PointerEvent) {
+  if (slide || flight || still.matches || drag || !relief) return;
+  Object.assign(aim, reach(ev), { power: 1 });
+  wake();
 }
-function syncSlide() {
-  const offset = scrollY / $('#scroll i').getBoundingClientRect().height,
-    n = clamp(Math.round(offset), 0, 3);
-  const position = still.matches ? n : offset;
-  progress = clamp(position);
-  presenting = clamp(position - 1);
-  glass.style.opacity = String(clamp((0.5 - Math.abs(position - 1)) * 3));
-  if (progress > 0.993) progress = 1;
-  if (progress < 0.007) progress = 0;
-  if (slide !== n || !ready) {
-    ready = true;
-    slide = n;
-    main.dataset.slide = String(n);
-    $('#cover').inert = n !== 0;
-    $('#lecture').inert = n !== 1 && n !== 2;
-    $('#last').inert = n !== 3;
-    buttons.forEach((b, i) => b.setAttribute('aria-current', String(i === n)));
-    $<HTMLOutputElement>('#number').value = '0' + (n + 1);
-    $<HTMLButtonElement>('#prev').disabled = !n;
-    $<HTMLButtonElement>('#next').disabled = n === 3;
-    if (n === 1) {
-      centerLens();
-      speak();
-    }
-    if (n !== 3 && document.activeElement === frame) focus();
-    if (n === 3 && !frame.src) openDeck();
-    if (n === 1 || n === 2) latexReady();
-  }
+function dim() {
+  if (drag || !aim.power) return;
+  Object.assign(aim, REST, { power: 0 });
+  wake();
+}
+addEventListener('pointermove', (ev) => ev.pointerType !== 'touch' && shine(ev), { passive: true });
+root.addEventListener('pointerleave', (ev) => ev.pointerType !== 'touch' && dim());
+
+const stages: (Steps | undefined)[] = [
+  undefined,
+  new Steps($('#html'), [
+    async (run) => {
+      areas.sweep = 0;
+      areas.redraw();
+      await run.wait(FLIGHT + 50);
+      await run.tween(900, (t) => {
+        areas.sweep = ease(t);
+        areas.redraw();
+      });
+    },
+    async (run, show) => {
+      show($('#html p'));
+      await run.wait(1900);
+    },
+    async (run, show) => {
+      show($('#controls'));
+      await run.wait(500);
+      await run.tween(3400, (t) => taken || eccentricity(0.57 + 0.14 * Math.sin(2 * Math.PI * ease(t))));
+    },
+  ]),
+  new Steps($('#latex'), [
+    async (run, show) => {
+      await run.wait(1100);
+      await run.until(mathjax().catch(() => {}));
+      show(equation, $('#tex'));
+      await run.wait(450);
+      await type(run, formula, FORMULA);
+      formula.show(FORMULA);
+      render();
+      if (!frame.src) openDeck();
+    },
+  ]),
+  new Steps(groups[2], [
+    async (run, show) => {
+      const p = $('#together p'),
+        text = SENTENCE[0] + SENTENCE[2],
+        typed = rhythm(text);
+      await run.wait(PUSH + 100);
+      show(p);
+      author('coauthor');
+      await run.wait(300);
+      await run.tween(2200, (t) => p.replaceChildren(text.slice(0, typed(t)), caret()));
+      await run.wait(500);
+      p.replaceChildren(text);
+      author('');
+      await run.wait(1400);
+    },
+    async (run) => {
+      const p = $('#together p'),
+        typed = rhythm(SENTENCE[1]);
+      author('claude');
+      p.replaceChildren(SENTENCE[0], caret(), SENTENCE[2]);
+      await run.wait(700);
+      await run.tween(1000, (t) => p.replaceChildren(SENTENCE[0] + SENTENCE[1].slice(0, typed(t)), caret(), SENTENCE[2]));
+      await run.wait(600);
+      p.replaceChildren(SENTENCE.join(''));
+      author('');
+      await run.wait(1500);
+    },
+    async (run, show) => {
+      show(lens.el);
+      lens.layout(w, h, compact);
+      if (!run.done) {
+        const from = $('#together').getBoundingClientRect();
+        lens.open('claude', { x: from.left + from.width * 0.7, y: from.top + from.height / 2 });
+        watch();
+      }
+      await run.wait(1000);
+      await edit(run, 'data-view="', '2d', '3d');
+      await run.wait(1500);
+      await edit(run, 'data-orbit="', 'moon', 'earth');
+      await run.wait(500);
+      lens.close();
+      figure.mark(null);
+      await run.wait(1200);
+      if (!pointer) watch();
+      lens.open('you', pointer ?? lens.center);
+    },
+  ]),
+  undefined,
+];
+
+let taken = false;
+function eccentricity(e: number) {
+  areas.host.dataset.eccentricity = e.toFixed(4);
+  areas.read();
+  dial();
   wake(true);
 }
-addEventListener('scroll', syncSlide, { passive: true });
-buttons.forEach((b, i) => (b.onclick = () => go(i)));
-$('.mark').onclick = (ev) => {
-  ev.preventDefault();
-  go(0);
-};
-$('#prev').onclick = () => go(slide - 1);
-$('#scrollcue').onclick = $('#next').onclick = () => go(slide + 1);
-addEventListener('keydown', (ev) => {
-  if ((ev.target as Element).matches('input,textarea,#word') || ev.metaKey || ev.altKey || ev.ctrlKey) return;
-  if (['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'PageUp', 'PageDown'].includes(ev.key)) {
-    ev.preventDefault();
-    go(slide + (/Left|Up/.test(ev.key) ? -1 : 1));
-  }
+function dial() {
+  ecc.value = areas.eccentricity;
+}
+ecc.stops = [{ value: 0.0167, label: 'Earth', at: STOP }];
+ecc.addEventListener('input', () => {
+  taken = true;
+  stages[HTML]!.settle();
+  eccentricity(ecc.value);
 });
+ecc.addEventListener('pointerdown', () => stages[HTML]!.settle());
+
 function player() {
   $('#play').setAttribute('aria-label', play ? 'Pause' : 'Play');
-  $('#play path').setAttribute('d', play ? 'M7 5v14M17 5v14' : 'M6 4l13 8-13 8Z');
-  wake(true);
+  $('#play').replaceChildren(icon(play ? 'pause' : 'play'));
+  wake();
 }
 $('#play').onclick = () => {
   play = !play;
   player();
 };
-ecc.oninput = () => {
-  e = Number(ecc.value) / 100;
-  $<HTMLOutputElement>('#val').value = e.toFixed(2);
-  ecc.setAttribute('aria-valuetext', e.toFixed(2));
-  wake(true);
+
+async function type(run: Run, source: Source, text: string) {
+  const typed = rhythm(text);
+  let shown = -1;
+  await run.tween(2600, (t) => {
+    const length = typed(t);
+    if (length === shown) return;
+    shown = length;
+    source.show(text.slice(0, length));
+    source.mark(t < 1 ? length : null);
+    render();
+  });
+}
+
+const caret = () => Object.assign(document.createElement('s'), { ariaHidden: 'true' });
+function author(name: '' | 'coauthor' | 'claude') {
+  $('#together').dataset.by = name;
+}
+
+const INLINE = ['em', 'strong', 'b', 'i', 'u', 's', 'sub', 'sup', 'br'];
+const SIGNS: Record<string, string> = { amp: '&', lt: '<', gt: '>', nbsp: '\u00a0' };
+function element(name: string, attributes: string) {
+  const el = document.createElement(name);
+  for (const [, key, value] of attributes.matchAll(/(class|data-[a-z]+)="([^"]*)"/g)) el.setAttribute(key, value);
+  return el;
+}
+function parsed(text: string, tag: string): HTMLElement | null {
+  let root: HTMLElement | null = null,
+    at: Element | null = null;
+  for (const [, slash, written = '', attributes, words] of text.matchAll(/<(\/?)([a-z]\w*)([^>]*)>|([^<]+|<)/gi)) {
+    const name = written.toLowerCase();
+    if (!at) {
+      if (name === tag && !slash) at = root = element(tag, attributes);
+    } else if (words) at.append(words.replace(/&(\w+);/g, (sign, key) => SIGNS[key] ?? sign));
+    else if (slash && name === tag) break;
+    else if (INLINE.includes(name)) {
+      if (slash) at = at.closest(name)?.parentElement ?? at;
+      else {
+        const el = element(name, attributes);
+        at.append(el);
+        if (name !== 'br') at = el;
+      }
+    }
+  }
+  return root;
+}
+function source(label: string, tag: string, text: string, seat: () => Seat, apply: (written: HTMLElement) => void) {
+  const code = new Source(label, html);
+  code.show(text);
+  code.onedit = (now) => {
+    const written = parsed(now, tag);
+    if (written) apply(written);
+    wake();
+  };
+  lens.add(code, seat);
+  return code;
+}
+const title = $('#agents h2'),
+  sentence = $('#together p');
+const upon = (el: HTMLElement, size: number) => (): Seat => {
+  const box = el.getBoundingClientRect();
+  return { box, x: box.left, y: box.top, row: parseFloat(getComputedStyle(el).lineHeight), font: size * measure() };
 };
-function lens(px: number, py: number) {
-  const r = glass.offsetWidth / 2;
-  glass.style.left = clamp(px, compact ? r + 8 : w * 0.46 + r, w - r - 8) + 'px';
-  const above = compact ? $('.notes').offsetTop + $('.notes').offsetHeight + 12 : h * 0.1;
-  glass.style.top = clamp(py, above + r, $('footer').getBoundingClientRect().top - r - 9) + 'px';
+const measure = () => (compact ? Math.min(0.0205 * w, 0.0102 * h) : Math.min(0.01 * w, 0.016 * h));
+source('HTML of the title', 'h2', '<h2>Designed around<br>\n  agents</h2>', upon(title, 2.3), (now) => title.replaceChildren(...now.childNodes));
+source('HTML of the text', 'p', '<p>Collaborate with other people,\n  and agents, in real time.</p>', upon(sentence, 1.75), (now) =>
+  sentence.replaceChildren(...now.childNodes),
+);
+const figure = source(
+  'HTML of the diagram',
+  'figure',
+  '<figure data-orbit="moon"\n        data-view="2d"\n        data-eccentricity="0.57">\n  <i class="violet">A<sub>1</sub></i>\n  <i class="orange">A<sub>2</sub></i>\n</figure>',
+  () => {
+    const center = plot(),
+      { left, top } = groups[2].getBoundingClientRect(),
+      half = Math.min(410 * center.unit, compact ? w / 2 - 4 : w - center.x),
+      from = Math.max(center.y - half, compact ? 0 : h * 0.118),
+      box = new DOMRect(left + center.x - half, top + from, 2 * half, center.y + half - from),
+      font = Math.min((2 * half) / 34, (compact ? 1.6 : 1.25) * measure());
+    return { box, x: box.x + 0.6 * font, y: box.y + 0.5 * font, row: 2.1 * font, font };
+  },
+  (now) => {
+    const { orbit = '', view = '', eccentricity: e = '' } = now.dataset;
+    Object.assign(areas.host.dataset, { orbit, view, eccentricity: e });
+    areas.host.querySelectorAll('i').forEach((label) => label.remove());
+    areas.host.append(...now.querySelectorAll('i'));
+    areas.read();
+    dial();
+    if (still.matches) areas.settle();
+  },
+);
+function watch() {
+  const at = lens.spot(figure.area, figure.value.indexOf('\n'));
+  if (!at) return;
+  const right = innerWidth - 12 - $('#lens .flag').offsetWidth - 0.84 * lens.radius;
+  lens.to(Math.min(at.x - (compact ? 0.1 : 0.35) * lens.radius, right), at.y + (compact ? -0.05 : 0.5) * lens.radius);
 }
-function centerLens() {
-  lens(w * (compact ? 0.23 : 0.65), h * (compact ? 0.54 : 0.39));
-}
-function pointer(ev: PointerEvent) {
-  if (!slide && !still.matches) goal = clamp((ev.clientY / h - 0.5) * 1.8, -1, 1);
-  if (slide === 1 && ev.clientX > (compact ? 0 : w * 0.4)) lens(ev.clientX, ev.clientY);
-  if (slide === 2 && ev.buttons && (compact ? ev.clientY > h * 0.33 : ev.clientX > w * 0.45)) {
-    const u = (ev.clientX - x) / unit,
-      v = (ev.clientY - y) / unit;
-    const E = Math.atan2((u * sin(0.29) + v * cos(0.29)) / Math.sqrt(1 - e * e), u * cos(0.29) - v * sin(0.29) + 326 * e);
-    phase = E - e * sin(E);
-    play = false;
-    player();
+
+async function edit(run: Run, after: string, was: string, now: string) {
+  const at = figure.value.indexOf(after + was) + after.length;
+  if (at < after.length) return;
+  figure.mark(at + was.length);
+  await run.wait(700);
+  for (let n = was.length; n; n--) {
+    figure.replace(at + n - 1, at + n, '');
+    figure.mark(at + n - 1);
+    await run.wait(90);
+  }
+  await run.wait(200);
+  for (let n = 0; n < now.length; n++) {
+    figure.replace(at + n, at + n, now[n]);
+    figure.mark(at + n + 1);
+    await run.wait(120);
   }
 }
-let start: PointerEvent | null = null;
-$('#grip').addEventListener('touchstart', (ev) => ev.preventDefault(), { passive: false });
+let leaving: ReturnType<typeof setTimeout> | undefined;
+function go(to: number) {
+  to = clamp(to, 0, LAST);
+  if (to === slide) return;
+  const from = slide,
+    was = GROUP[from] ?? 0,
+    group = GROUP[to],
+    above = Math.min(group, 1);
+  if (group === was) stages[from]?.settle();
+  slide = to;
+  arrived = performance.now();
+  if (to) dim();
+  thumbnails.forEach((button, i) => button.setAttribute('aria-current', String(i === to)));
+  main.dataset.slide = String(to);
+  groups.forEach((el, i) => {
+    el.dataset.at = String(Math.sign(i - group));
+    el.classList.toggle('shown', i === group || i === was);
+    el.inert = i !== group;
+  });
+  sky.dataset.at = group > 2 ? '-1' : '0';
+  sky.classList.toggle('shown', group < 3 || was < 3);
+  if (to === HTML || to === LATEX) groups[1].dataset.face = to === LATEX ? 'latex' : 'html';
+  if (to && to !== LAST) areas.docked = to === LATEX;
+  law.classList.toggle('docked', to === LATEX);
+  if (to === AGENTS && Number(/data-eccentricity="([^"]*)/.exec(figure.value)?.[1]) !== ecc.value)
+    figure.show(figure.value.replace(/(data-eccentricity=")[^"]*/, `$1${Number(ecc.value.toFixed(4))}`));
+  $('#html').inert = to !== HTML;
+  $('#latex').inert = to !== LATEX;
+  if (group < 3) {
+    if (from < 0 || was > 2 || still.matches) {
+      progress = above;
+      flight = null;
+      areas.land();
+    } else if (progress !== above) flight = { from: progress, to: above, start: 0 };
+  }
+  $<HTMLOutputElement>('#number').value = `0${to + 1}`;
+  $<HTMLButtonElement>('#prev').disabled = !to;
+  $<HTMLButtonElement>('#next').disabled = to === LAST;
+  if (still.matches) stages[to]?.settle();
+  else void stages[to]?.start();
+  if (to !== LAST && document.activeElement === frame) window.focus();
+  if (to !== AGENTS) lens.held && (document.activeElement as HTMLElement).blur();
+  clearTimeout(leaving);
+  leaving = setTimeout(
+    () => {
+      groups.forEach((el, i) => el.classList.toggle('shown', i === group));
+      sky.classList.toggle('shown', group < 3);
+      wake();
+      stages.forEach((stage, i) => i !== slide && i <= Math.max(from, slide) && stage?.settle());
+      if (slide >= AGENTS && !frame.src) openDeck();
+    },
+    still.matches ? 0 : PUSH + 60,
+  );
+  wake(true);
+}
+
+const showing = () => slide === AGENTS && !stages[AGENTS]!.complete;
+const typing = (target: EventTarget | null) => target instanceof Element && target.matches('textarea, input');
+function next() {
+  if (slide === LAST) return step('next');
+  if (!stages[slide]?.press()) go(slide + 1);
+}
+function previous() {
+  if (slide === LAST && !back.disabled) step('prev');
+  else go(slide - 1);
+}
+addEventListener('keydown', (ev) => {
+  if (ev.defaultPrevented || typing(ev.target) || ev.composedPath().includes(ecc) || ev.metaKey || ev.altKey || ev.ctrlKey) return;
+  const act = {
+    ArrowRight: next,
+    ArrowLeft: previous,
+    ArrowDown: () => (slide === LAST ? undefined : next()),
+    ArrowUp: () => go(slide - 1),
+    PageDown: next,
+    PageUp: previous,
+    Home: () => go(0),
+    End: () => go(LAST),
+    ' ': ev.target instanceof HTMLButtonElement ? undefined : next,
+  }[ev.key];
+  if (!act) return;
+  ev.preventDefault();
+  if (!ev.repeat && !(showing() && performance.now() - arrived < ARRIVAL)) act();
+});
+$('.mark').onclick = (ev) => {
+  ev.preventDefault();
+  go(0);
+};
+thumbnails.forEach((button, i) => (button.onclick = () => go(i)));
+$('#prev').onclick = () => go(slide - 1);
+$('#scrollcue').onclick = () => go(1);
+$('#next').onclick = () => (slide === LAST ? undefined : next());
+
+let wheel = { at: -1e9, size: 0, sum: 0, armed: true, went: -1e9 };
+function onwheel(ev: WheelEvent) {
+  if (ev.ctrlKey || ev.defaultPrevented) return;
+  ev.preventDefault();
+  const now = performance.now(),
+    turn = ev.deltaY * (ev.deltaMode === 1 ? 30 : ev.deltaMode === 2 ? h : 1),
+    strength = Math.abs(turn),
+    fresh = now - wheel.at > 160,
+    pushed = now - wheel.went > 450 && strength > wheel.size * 1.5 + 6,
+    steady = now - wheel.went > PUSH + 100 && strength >= 60 && strength >= wheel.size;
+  if (fresh || pushed || steady) {
+    wheel.armed = true;
+    if (!showing() || now - wheel.at > 700) wheel.sum = 0;
+  }
+  wheel.at = now;
+  wheel.size = fresh ? strength : mix(wheel.size, strength, 0.5);
+  if (!wheel.armed || (showing() && now - arrived < ARRIVAL)) return;
+  wheel.sum = turn * wheel.sum < 0 ? turn : wheel.sum + turn;
+  if (Math.abs(wheel.sum) < (showing() ? 280 : 10)) return;
+  wheel = { at: now, size: strength, sum: 0, armed: false, went: now };
+  go(slide + Math.sign(turn));
+}
+addEventListener('wheel', onwheel, { passive: false });
+
+type Point = { x: number; y: number };
+let swipe: Point | null = null,
+  lighting = false,
+  holding = false;
+const begin = (ev: PointerEvent) => {
+  swipe = ev.pointerType === 'mouse' || typing(ev.target) || word.contains(ev.target as Node) || !ev.isPrimary ? null : { x: ev.clientX, y: ev.clientY };
+  holding = swipe !== null && holdable(ev);
+  if (!swipe || slide) return;
+  const { x, y } = reach(ev);
+  lighting = Math.hypot(x, y) < 1.2;
+  if (lighting) shine(ev);
+  else dim();
+};
+const swiped = (ev: PointerEvent) => {
+  if (lighting && ev.pointerType !== 'mouse') shine(ev);
+  if (!swipe) return;
+  const mx = ev.clientX - swipe.x,
+    my = ev.clientY - swipe.y;
+  if (holding && Math.max(Math.abs(mx), Math.abs(my)) > 8) {
+    holding = false;
+    if (Math.abs(mx) > Math.abs(my)) {
+      grip(ev, swipe);
+      swipe = null;
+      return;
+    }
+  }
+  if (Math.hypot(mx, my) < (showing() ? 110 : 36)) return;
+  swipe = null;
+  if (lighting && Math.abs(mx) > Math.abs(my)) return;
+  lighting = false;
+  go(slide - Math.sign(Math.abs(my) >= Math.abs(mx) ? my : mx));
+};
+main.addEventListener('pointerdown', begin);
+main.addEventListener('pointermove', swiped);
+for (const name of ['pointerup', 'pointercancel'] as const)
+  main.addEventListener(name, () => {
+    swipe = null;
+  });
+
+type Hold = { x: number; y: number; angles: [number, number] };
+let steering = false,
+  turning: Hold | null = null;
+const steered = () => (slide === HTML || slide === LATEX) && !flight;
+const holdable = (ev: PointerEvent) => steered() && areas.steerable && areas.within(ev.clientX, ev.clientY);
+const grip = (ev: PointerEvent, from: Point = { x: ev.clientX, y: ev.clientY }) => {
+  turning = { ...from, angles: areas.angles };
+  sky.setPointerCapture(ev.pointerId);
+};
 sky.onpointerdown = (ev) => {
-  start = ev;
-  (ev.target as Element).setPointerCapture(ev.pointerId);
-  if (ev.pointerType === 'mouse') pointer(ev);
+  if (!steered()) return;
+  const mouse = ev.pointerType === 'mouse';
+  steering = areas.distance(ev.clientX, ev.clientY) < (mouse ? 40 : 56) * Math.max(0.6, areas.at.unit);
+  if (!steering && !(mouse && holdable(ev))) return;
+  ev.stopPropagation();
+  if (steering) {
+    areas.held = true;
+    sky.setPointerCapture(ev.pointerId);
+  } else grip(ev);
 };
 sky.onpointermove = (ev) => {
-  if (ev.pointerType !== 'mouse' && start && start.target === sky && Math.abs(ev.clientX - start.clientX) < 7) return;
-  pointer(ev);
+  if (steering) areas.take(ev.clientX, ev.clientY);
+  else if (turning) areas.orbit(turning.angles, ev.clientX - turning.x, ev.clientY - turning.y);
+  else if (steered()) sky.style.cursor = holdable(ev) || areas.distance(ev.clientX, ev.clientY) < 40 * areas.at.unit ? 'grab' : '';
 };
-sky.onpointerup = (ev) => {
-  if (ev.pointerType !== 'mouse' && start && Math.hypot(ev.clientX - start.clientX, ev.clientY - start.clientY) < 7) pointer(start);
-  start = null;
+sky.onlostpointercapture = () => {
+  steering = areas.held = false;
+  turning = null;
+  wake();
 };
-sky.onpointercancel = () => (start = null);
+
+let touched: { x: number; y: number; dx: number; dy: number; moved: boolean } | null = null,
+  written = 0;
+const outside = (target: EventTarget | null) => target instanceof Element && target.closest('header, footer') !== null;
+addEventListener(
+  'pointermove',
+  (ev) => {
+    const at = { x: ev.clientX, y: ev.clientY };
+    if (ev.pointerType === 'mouse') pointer = at;
+    if (slide !== AGENTS) return;
+    if (touched) {
+      const mx = at.x - touched.x,
+        my = at.y - touched.y;
+      touched.moved ||= Math.hypot(mx, my) > 6;
+      if (!touched.moved) return;
+      lens.to(at.x + touched.dx, at.y + touched.dy);
+    } else if (ev.pointerType === 'mouse' && stages[AGENTS]!.complete) {
+      if (lens.held && (lens.covers(at.x, at.y) || performance.now() - written < 1500)) return;
+      if (lens.held) (document.activeElement as HTMLElement).blur();
+      if (outside(ev.target)) lens.close();
+      else lens.open('you', at);
+    }
+  },
+  { passive: true },
+);
+groups[2].addEventListener('pointerdown', (ev) => {
+  const at = { x: ev.clientX, y: ev.clientY };
+  if (lens.owner !== 'you') return;
+  const mouse = ev.pointerType === 'mouse',
+    grabbed = lens.covers(at.x, at.y);
+  if (!mouse && !grabbed) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  groups[2].setPointerCapture(ev.pointerId);
+  const center = lens.center;
+  touched = {
+    ...at,
+    dx: mouse ? 0 : center.x - at.x,
+    dy: mouse ? 0 : center.y - at.y,
+    moved: false,
+  };
+});
+groups[2].addEventListener('pointerup', (ev) => {
+  if (touched && !touched.moved) {
+    lens.write(ev.clientX, ev.clientY);
+    written = performance.now();
+  } else if (!touched && lens.owner === 'you' && swipe) lens.to(ev.clientX, ev.clientY);
+});
+for (const name of ['pointerup', 'pointercancel'] as const)
+  groups[2].addEventListener(name, () => {
+    touched = null;
+  });
+groups[2].addEventListener('input', (ev) => {
+  written = performance.now();
+  lens.layout(w, h, compact);
+  lens.follow(ev.target as Element);
+});
+groups[2].addEventListener('focusin', (ev) => {
+  const at = lens.spot(ev.target as Element);
+  if (at && !lens.covers(at.x, at.y)) lens.open('you', at);
+});
+addEventListener('keydown', (ev) => ev.key === 'Escape' && (document.activeElement as HTMLElement | null)?.blur());
+
+const intro = $('.intro'),
+  actions = $('.actions'),
+  present = $('#present'),
+  guides = [$('#guide-x'), $('#guide-y')];
 let drag: { x: number; y: number; dx: number; dy: number; scale: number; resize: boolean; vertical: number; side: number } | null = null,
   dx = 0,
   dy = 0,
   scale = 1;
-function move(resize = false) {
-  const cx = word.offsetLeft + $('.intro').offsetLeft + word.offsetWidth / 2;
-  const cy = word.offsetTop + $('.intro').getBoundingClientRect().top + word.offsetHeight / 2;
-  const top = cy - word.offsetHeight / 2;
-  const room = $('.actions').getBoundingClientRect().top - top - 10;
-  scale = clamp(scale, 0.6, Math.min(1.47, (w - 28) / word.offsetWidth, room / word.offsetHeight));
-  if (resize) dy = clamp(dy, ((scale - 1) * word.offsetHeight) / 2, room - ((1 + scale) * word.offsetHeight) / 2);
-  const a = (word.offsetWidth * scale) / 2 + 12,
-    b = (word.offsetHeight * scale) / 2 + 12;
+function snapped(...pairs: [number[], number[]][]) {
+  let best = { gap: SNAP + 0.01, by: 0, line: null as number | null };
+  for (const [edges, lines] of pairs)
+    for (const edge of edges) for (const line of lines) if (Math.abs(line - edge) < best.gap) best = { gap: Math.abs(line - edge), by: line - edge, line };
+  return best;
+}
+let seated = true,
+  felt = true;
+function arrive(now: boolean) {
+  if (now && !seated) felt = navigator.vibrate?.(10) ?? true;
+  seated = now;
+}
+function move(resize = false, snap = false) {
+  const left = intro.offsetLeft + word.offsetLeft,
+    top = intro.getBoundingClientRect().top + word.offsetTop,
+    wide = word.offsetWidth,
+    tall = word.offsetHeight,
+    cx = left + wide / 2,
+    cy = top + tall / 2,
+    room = actions.getBoundingClientRect().top - top - 10;
+  scale = clamp(scale, 0.6, Math.min(1.47, (w - 28) / wide, room / tall));
+  if (resize) dy = clamp(dy, ((scale - 1) * tall) / 2, room - ((1 + scale) * tall) / 2);
+  const shown = [false, false];
+  if (snap) {
+    if (Math.abs(dx) <= SNAP && Math.abs(dy) <= SNAP) dx = dy = 0;
+    arrive(!dx && !dy);
+    const first = present.getBoundingClientRect(),
+      button = actions.getBoundingClientRect(),
+      a = (wide * scale) / 2,
+      b = (tall * scale) / 2,
+      x = snapped(
+        [
+          [cx + dx - a, cx + dx + a],
+          [left, left + wide, first.left, first.right, button.left, button.right],
+        ],
+        [[cx + dx], [cx, (first.left + first.right) / 2, w / 2]],
+      ),
+      y = snapped(
+        [
+          [cy + dy - b, cy + dy + b],
+          [top, top + tall, button.top, button.bottom],
+        ],
+        [[cy + dy], [cy, h / 2]],
+      );
+    dx += x.by;
+    dy += y.by;
+    if (x.line !== null) guides[0].style.transform = `translateX(${x.line}px)`;
+    if (y.line !== null) guides[1].style.transform = `translateY(${y.line}px)`;
+    shown[0] = x.line !== null;
+    shown[1] = y.line !== null;
+  }
+  guides.forEach((guide, i) => (guide.hidden = !shown[i]));
+  const a = (wide * scale) / 2 + 12,
+    b = (tall * scale) / 2 + 12;
   dx = clamp(dx, a - cx, w - a - cx);
   dy = clamp(dy, b - cy + h * 0.1, h * 0.87 - b - cy);
-  wake(true);
-  word.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(' + scale + ')';
+  word.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
+  if (lamp.power) wake(true);
 }
+const SPREAD = 72,
+  DENSITY = 0.5;
+function emboss() {
+  if (!gpu) return;
+  const cover = groups[0].getBoundingClientRect(),
+    image = document.createElement('canvas'),
+    ink = image.getContext('2d')!,
+    lines = [
+      { box: present.getBoundingClientRect(), text: present.firstChild, shrink: 1 },
+      { box: word.getBoundingClientRect(), text: word.firstChild, shrink: 1 / scale },
+      { box: $('#login').getBoundingClientRect(), text: null, shrink: 1 },
+    ];
+  let top = 0;
+  const sprites: Sprite[] = lines.map(({ box, shrink }, i) => {
+    const width = box.width * shrink + 2 * SPREAD,
+      height = box.height * shrink + 2 * SPREAD,
+      sprite = {
+        x: (box.left + box.width / 2 - cover.left - (i === 1 ? dx : 0)) * dpr,
+        y: (box.top + box.height / 2 - cover.top - (i === 1 ? dy : 0)) * dpr,
+        width: width * dpr,
+        height: height * dpr,
+        top: top * dpr,
+      };
+    top += height;
+    return sprite;
+  });
+  image.width = Math.ceil(Math.max(...sprites.map(({ width }) => width / dpr)) * DENSITY);
+  image.height = Math.ceil(top * DENSITY);
+  ink.fillRect(0, 0, image.width, image.height);
+  ink.globalCompositeOperation = 'lighter';
+  const aside = 2 * image.width,
+    { unit } = home();
+  for (const [color, blur] of [
+    ['#f00', 0.009],
+    ['#0f0', 0.034],
+  ] as const) {
+    ink.shadowColor = color;
+    ink.shadowBlur = Math.min(blur * 1000 * unit, SPREAD * 0.8) * DENSITY;
+    ink.shadowOffsetX = aside;
+    lines.forEach(({ box, text, shrink }, i) => {
+      ink.setTransform(DENSITY, 0, 0, DENSITY, SPREAD * DENSITY - aside, (sprites[i].top / dpr + SPREAD) * DENSITY);
+      if (!text) {
+        ink.beginPath();
+        ink.roundRect(0, 0, box.width, box.height, 6);
+        ink.fill();
+        return;
+      }
+      const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(text.parentElement!),
+        range = document.createRange();
+      ink.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`;
+      [...text.textContent!].forEach((letter, at) => {
+        range.setStart(text, at);
+        range.setEnd(text, at + 1);
+        const seat = range.getBoundingClientRect();
+        ink.fillText(letter, (seat.left - box.left) * shrink, (seat.top - box.top) * shrink + ink.measureText(letter).fontBoundingBoxAscent);
+      });
+    });
+  }
+  gpu.halo({ image, density: DENSITY / dpr, sprites });
+}
+word.onmousedown = (ev) => ev.preventDefault();
 word.onpointerdown = (ev) => {
   const b = word.getBoundingClientRect();
   drag = {
@@ -542,15 +862,21 @@ word.onpointermove = (ev) => {
   if (drag.resize) {
     const my = (ev.clientY - drag.y) * drag.vertical;
     scale = drag.scale + (Math.abs(mx) >= Math.abs(my) ? (mx * drag.side * 2) / word.offsetWidth : my / word.offsetHeight);
+    if (Math.abs(scale - 1) < 0.025) scale = 1;
     dx = drag.dx;
     dy = drag.dy;
   } else {
     dx = drag.dx + mx;
     dy = drag.dy + ev.clientY - drag.y;
   }
-  move(drag.resize);
+  move(drag.resize, !drag.resize && !ev.metaKey && !ev.ctrlKey);
 };
-word.onlostpointercapture = () => (drag = null);
+word.onlostpointercapture = () => {
+  drag = null;
+  if (seated && !felt) navigator.vibrate(10);
+  felt = true;
+  for (const guide of guides) guide.hidden = true;
+};
 word.ondblclick = () => {
   dx = dy = 0;
   scale = 1;
@@ -564,6 +890,7 @@ word.onkeydown = (ev) => {
   if ('+-='.includes(ev.key)) scale += ev.key === '-' ? -0.05 : 0.05;
   move('+-='.includes(ev.key));
 };
+
 let jax: Promise<void> | undefined,
   version = 0;
 function script(src: string) {
@@ -575,53 +902,44 @@ function script(src: string) {
     document.head.append(el);
   });
 }
-function latexReady() {
-  if (!jax)
-    jax = script(TEMPLATE + 'tex.js')
-      .then(() => script(TEMPLATE + 'theme/mathjax-config.js'))
-      .then(() => script(TEMPLATE + 'theme/vendor/mathjax/tex-svg.js'))
-      .then(() => window.MathJax.startup.promise)
-      .then(() => {
-        window.MathJax.startup.output.options.fontCache = 'local';
-        render();
-      });
+function mathjax() {
+  jax ??= script(TEMPLATE + 'tex.js')
+    .then(() => script(TEMPLATE + 'theme/mathjax-config.js'))
+    .then(() => script(TEMPLATE + 'theme/vendor/mathjax/tex-svg.js'))
+    .then(() => window.MathJax.startup.promise)
+    .then(() => {
+      window.MathJax.startup.output.options.fontCache = 'local';
+    });
+  return jax;
 }
 async function render() {
-  const id = ++version;
+  const id = ++version,
+    text = formula.value;
   try {
+    await mathjax();
+    if (id !== version) return;
     window.MathJax.texReset();
-    const node = await window.MathJax.tex2svgPromise(latex.value, { display: true });
+    const node = await window.MathJax.tex2svgPromise(closed(text), { display: true });
     if (id !== version) return;
     node.removeAttribute('tabindex');
     node.inert = true;
-    if (
-      latex.value.trim() === '\\' ||
-      node.querySelector('[data-mjx-error], [data-mml-node="mtext"][fill="red"], [data-mml-node="merror"]') ||
-      !latex.value.trim()
-    )
-      throw Error();
+    if (text.trim() === '\\' || node.querySelector('[data-mjx-error], [data-mml-node="mtext"][fill="red"], [data-mml-node="merror"]')) throw Error();
     const svg = node.querySelector('svg')!;
+    svg.setAttribute('preserveAspectRatio', 'xMinYMid meet');
     svg.style.width = svg.getAttribute('width')!;
     svg.style.height = svg.getAttribute('height')!;
-    $('#math').replaceChildren(node);
-    latex.removeAttribute('aria-invalid');
+    equation.replaceChildren(node);
+    formula.area.removeAttribute('aria-invalid');
   } catch {
-    latex.setAttribute('aria-invalid', 'true');
+    if (id === version) formula.area.setAttribute('aria-invalid', 'true');
   }
 }
-latex.oninput = () => {
-  clearTimeout(timer);
-  timer = setTimeout(render, 150);
-};
-$('#reset').onclick = () => {
-  latex.value = latex.defaultValue;
-  render();
-};
-$('#math').onclick = () => {
-  if (slide !== 1) go(1);
-  else latex.focus({ preventScroll: true });
-};
+formula.onedit = render;
+formula.area.addEventListener('focus', () => stages[LATEX]!.settle());
+$('#tex').append(formula.box);
+
 const deckWindow = () => frame.contentWindow as DeckWindow;
+const step = (method: 'next' | 'prev') => frame.src && deckWindow().postMessage(JSON.stringify({ method }), '*');
 function openDeck() {
   frame.src = `${TEMPLATE}index.html?theme=${root.dataset.theme}`;
 }
@@ -634,19 +952,38 @@ frame.onload = () => {
   }
   for (const event of ['ready', 'slidechanged', 'fragmentshown', 'fragmenthidden']) deck.on(event, boundaries);
   if (deck.isReady()) boundaries();
+  deck.on('slidechanged', () => {
+    const scene = deck.getCurrentSlide()?.querySelector<HTMLElement & { seek(t: number): void; play(): void }>('tycho-viewer');
+    scene?.seek?.(0);
+    scene?.play?.();
+  });
+  deckWindow().addEventListener('wheel', onwheel, { passive: false });
+  frame.classList.add('ready');
 };
-forward.onclick = () => deckWindow().postMessage(JSON.stringify({ method: 'next' }), '*');
-back.onclick = () => deckWindow().postMessage(JSON.stringify({ method: 'prev' }), '*');
+forward.onclick = () => step('next');
+back.onclick = () => step('prev');
+
 function theme() {
-  buttons.forEach((b, i) => (b.style.backgroundImage = `var(--${root.dataset.theme}-${i})`));
+  dark = root.dataset.theme === 'dark';
   if (frame.src)
     try {
       deckWindow().Beeson.theme.set(root.dataset.theme!);
     } catch {
       openDeck();
     }
+  const shades = [0, 0.5, 1];
+  ecc.colormap = { name: [...shades.map((t) => violet(t, dark)), ...shades.map((t) => orange(t, dark))].map(hex) };
   paint();
+  areas.redraw();
 }
+const hex = (color: number[]) =>
+  `#${color
+    .map((v) =>
+      Math.round(v * 255)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`;
 const themed: Themed = {
   key: KEY,
   now: () => (root.dataset.theme === 'light' ? 'light' : 'dark'),
@@ -667,13 +1004,9 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', (ev) => {
 document.addEventListener('visibilitychange', () => wake(true));
 addEventListener('resize', () => {
   size();
-  const top = $('#scroll i').offsetHeight;
-  if (top !== height) scrollTo({ top: slide * top, behavior: 'instant' });
-  height = top;
-  syncSlide();
   move(true);
-  centerLens();
 });
+
 const message = $<HTMLOutputElement>('#message');
 const invite = query.get('invite')?.trim();
 if (invite) {
@@ -685,13 +1018,19 @@ if (failure) message.value = failure;
 const talk = /^#\/project\/(.+)/.exec(location.hash)?.[1];
 if (typeof BroadcastChannel === 'function')
   new BroadcastChannel('tycho-talk-account').onmessage = ({ data }) => data && location.replace(talk ? `/project/${talk}` : '/');
-let height = $('#scroll i').offsetHeight;
+
+areas.seen = true;
+areas.onchange();
 size();
-syncSlide();
-player();
 theme();
-document.fonts.ready.then(() => wake(true));
+go(0);
+player();
+document.fonts.ready.then(size);
 still.onchange = () => {
   play = !still.matches;
+  if (still.matches) {
+    dim();
+    areas.settle();
+  }
   player();
 };

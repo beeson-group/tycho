@@ -4,7 +4,8 @@ import { CLIPBOARD_REGIONS, keysOf, type Command } from '../commands.ts';
 import { matches } from '../keymap.ts';
 import { childSpace } from '../render.ts';
 import { contentWithTex, mathLookup } from '../math.ts';
-import { emptySlot } from '../media/actions.ts';
+import { emptySlot, pictureText } from '../media/actions.ts';
+import { isPdf, kindOf } from '../media/store.ts';
 import { textStyle } from '../model/templates.ts';
 import {
   CELL, GRID, MOST, around, boxOf, cellAfter, cellBeside, cellHtml, cellOver, columnName, columnsOf, emptyRows, gridOf, grow, hasHeader,
@@ -88,7 +89,10 @@ const isCell = (el: unknown): el is HTMLTableCellElement => el instanceof HTMLTa
 
 export function cellAt(app: App): HTMLTableCellElement | null {
   const sel = app.selection;
-  const item = sel.kind === 'text' ? sel.items[0] : app.hostOf(document.activeElement);
+  return openCell(app, sel.kind === 'text' ? sel.items[0] : app.hostOf(document.activeElement));
+}
+
+export function openCell(app: App, item: unknown): HTMLTableCellElement | null {
   if (!isCell(item) || !app.current()?.contains(item) || !app.pairing?.byLive.has(item)) return null;
   const table = item.closest('table');
   return table && app.pairing.elements.get(table)?.open ? item : null;
@@ -673,7 +677,7 @@ export function cellForPicture(app: App): HTMLTableCellElement | null {
   return rangeHeld(app) && cellRange!.anchor === cellRange!.focus ? cellRange!.anchor : null;
 }
 
-export async function pictureInCell(app: App, cell: HTMLTableCellElement, html: string): Promise<void> {
+async function pictureInCell(app: App, cell: HTMLTableCellElement, html: string): Promise<void> {
   const table = cell.closest('table') as HTMLTableElement;
   const p = placeOf(cell)!;
   const top = gridOf(table).grid[0]?.[p.col]?.cell;
@@ -682,6 +686,13 @@ export async function pictureInCell(app: App, cell: HTMLTableCellElement, html: 
   await app.doc.setContent(cell, before ? `${before}<br>${html}` : html, 'insert image');
   if (top && top.colSpan === 1 && !top.style.width) writeWidths(app, new Map([[top, Math.min(320, Math.max(160, width - 40))]]), 'insert image');
   selectCells(app, cell, cell);
+}
+
+export const fitsCell = (files: { type: string; name: string }[]): boolean => files.length === 1 && kindOf(files[0]) === 'image' && !isPdf(files[0]);
+
+export async function insertInCell(app: App, cell: HTMLTableCellElement, file: File): Promise<void> {
+  const html = await pictureText(app, file);
+  await app.history.transact('Insert Image', () => pictureInCell(app, cell, html));
 }
 
 export const selectedRange = (app: App): Target | null => (rangeHeld(app) ? targetOf(app) : null);

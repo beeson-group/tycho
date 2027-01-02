@@ -650,7 +650,7 @@ test('the panels of the inspector and the keys of the pane, text that looks like
     await type(c, 'From a phone');
     await sees(c, HITS(`${PANE} :is(button, textarea)`), []);
     await touch(c, `${PANE} article .reply .actions .primary`);
-    await front(a);
+    await sees(a, `document.querySelector('${PANE} article .replies')?.textContent ?? null`, '1 reply');
     await click(a, `${PANE} article .text`);
     await sees(a, THREADS, [{ anchor: 'On Paragraph: First slide', texts: [RAW, 'From a phone'] }]);
     await touch(c, '.beeson-session-comments');

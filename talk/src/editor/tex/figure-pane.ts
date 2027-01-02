@@ -1,7 +1,7 @@
 import { ROLE_FOLDERS } from '../../layout.mjs';
 import type { Control } from '../inspector/controls.ts';
 import { make, injectStyle } from '../ui/dom.ts';
-import { errorLine, failure, post, sourceOf } from './figures.ts';
+import { applied, errorLine, failure, post, rewritten, sourceOf } from './figures.ts';
 import { COLORS, csvOf, curveFor, fromHeader, headerOf, MARK, readFigure, texText, writeFigure, type DataFigure, type Kind, type Labels } from './from-data.ts';
 import type { TexHost } from './install.ts';
 
@@ -68,7 +68,9 @@ export function figurePane(host: TexHost, figure: HTMLElement): Control {
       }
       if (answer.status !== 200) return say(failure(answer).message);
       say('');
+      const was = base;
       base = source;
+      if (was) await applied(host, name, was, source);
     }).catch((e: unknown) => say(e instanceof Error ? e.message : String(e))));
   const change = (fn: (f: DataFigure) => void, redraw = false): void => {
     if (!shape) return;
@@ -181,7 +183,7 @@ export function figurePane(host: TexHost, figure: HTMLElement): Control {
     head.sync();
     for (const c of fields) c.sync();
     const s = host.link()?.state();
-    const now = s ? JSON.stringify([s.outputs[name], s.compiled[name], s.errors[name]?.length]) : '';
+    const now = s ? JSON.stringify([s.outputs[name], s.compiled[name], s.errors[name]?.length, rewritten.get(name)]) : '';
     if (s !== undefined && now !== seen) {
       seen = now;
       void refresh();

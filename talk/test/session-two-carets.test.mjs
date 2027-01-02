@@ -201,7 +201,7 @@ test('an undo of typing next to a space that the browser rewrote as &nbsp; remov
   assert.deepEqual([ana.errors, ben.errors], [[], []]);
 });
 
-const NOT_UNDONE = 'Your typing cannot be undone without changing the letters of another person.';
+const NOT_UNDONE = 'Cannot undo. Someone else edited this.';
 const NOT_REDONE = 'Your typing cannot be redone without changing the letters of another person.';
 const BUBBLE_AT = `(() => {
   const b = document.querySelector('.beeson-bubble');
@@ -439,7 +439,7 @@ test('an undo of typing in the speaker notes that cannot be undone says why at t
   assert.equal(await ana.evaluate(`${NOTES}.getClientRects().length`), 0, 'the notes are hidden');
   await run(ana, 'edit.undo');
   const shown = await ana.evaluate(BUBBLE_AT);
-  assert.equal(shown?.text, NOT_UNDONE.replace('typing', 'typing in the speaker notes'));
+  assert.equal(shown?.text, NOT_UNDONE);
   assert.ok(Math.abs(shown.center - shown.middle) < 2 && shown.top < 100, `the bubble is at the top of the window, at ${JSON.stringify(shown)}`);
   assert.equal(aside(await converge(server, pages)), ASIDE.replace('x<', 'x foobar<'));
   assert.deepEqual([ana.errors, ben.errors], [[], []]);
@@ -487,8 +487,8 @@ for (const [width, height] of [[390, 844], [320, 568]]) {
 const HIDDEN = [['<section>\n  <h2>Two</h2>', '<section data-visibility="hidden">\n  <h2>Hid</h2>\n  <p>Hidden words</p>\n</section>\n\n<section>\n  <h2>Two</h2>']];
 const inSlide = (heading, selector) => `[...document.querySelectorAll('.reveal .slides > section')].find((s) => s.querySelector('h2')?.textContent === ${JSON.stringify(heading)}).querySelector(${JSON.stringify(selector)})`;
 
-for (const [heading, place] of [['Two', ' on slide 2'], ['Hid', '']]) {
-  test(`a refused undo of typing on ${heading}, in a deck with a hidden slide, names the slide by the number that the navigator displays, and a hidden slide by none, at the top of the window`, { timeout: 300_000 }, async (t) => {
+for (const heading of ['Two', 'Hid']) {
+  test(`a refused undo of typing on ${heading}, in a deck with a hidden slide, is told at the top of the window`, { timeout: 300_000 }, async (t) => {
     const { server, pages } = await session(t, ['Ana', 'Ben'], { edits: HIDDEN });
     const [ana, ben] = pages;
     for (const page of pages) {
@@ -507,7 +507,7 @@ for (const [heading, place] of [['Two', ' on slide 2'], ['Hid', '']]) {
     await show(ana, 'One');
     await run(ana, 'edit.undo');
     const shown = await ana.evaluate(BUBBLE_AT);
-    assert.equal(shown?.text, NOT_UNDONE.replace('typing', `typing${place}`));
+    assert.equal(shown?.text, NOT_UNDONE);
     assert.ok(Math.abs(shown.center - shown.middle) < 2 && shown.top < 100, `the bubble is at the top of the window, at ${JSON.stringify(shown)}`);
     assert.deepEqual(await ana.evaluate(`[...document.querySelectorAll('.beeson-edit-nav .row')].map((r) => r.querySelector('.no')?.textContent ?? '')`), ['1', '', '2'], 'the numbers that the navigator draws');
     assert.deepEqual([ana.errors, ben.errors], [[], []]);

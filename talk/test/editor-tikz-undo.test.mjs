@@ -58,7 +58,7 @@ test('one Undo after Apply takes the source of a TikZ figure back and keeps the 
   const theirs = ORBIT.replace('circle (1)', 'circle (2)');
   writeFileSync(file, theirs);
   await press(page, 'Mod+Z');
-  await page.waitFor(`document.querySelector('.beeson-bubble')?.textContent.includes('another person')`, 5000);
+  await page.waitFor(`document.querySelector('.beeson-bubble')?.textContent === 'Cannot undo. Someone else edited this.'`, 5000);
   assert.equal(source(), theirs);
   assert.equal(await shown(page), 1);
   clean(page, [/status of 409/, /status of 503/, /tikz\/figure\.js/]);

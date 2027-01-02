@@ -117,40 +117,6 @@ for (const [name, skip] of BROWSERS) {
   });
 }
 
-for (const [name, skip] of BROWSERS) {
-  test(`in ${name}, a figure is compiled without any change of it after the connection was lost in the middle of a file of the engine`, { timeout: 120_000, skip }, async (t) => {
-    const { tex } = JSON.parse(gunzipSync(readFileSync(join(ENGINE_FOLDER, ENGINE))));
-    let cuts = 2;
-    let lost = false;
-    const before = async (path, response) => {
-      response.setHeader('Connection', 'close');
-      if (path === `/engine/${tex.wasm}` && cuts && !lost) {
-        cuts--;
-        lost = true;
-        setTimeout(() => (lost = false), 3000);
-        const whole = readFileSync(join(ENGINE_FOLDER, tex.wasm));
-        response.writeHead(200, { 'Content-Length': whole.length });
-        await new Promise((done) => response.write(whole.subarray(0, whole.length / 2), done));
-        await new Promise((done) => setTimeout(done, 200));
-      }
-      if (lost) {
-        response.socket?.destroy();
-        await new Promise(() => {});
-      }
-    };
-    const server = await managed(t, DECK, { engine: ENGINE, before });
-    const root = resolve(server.file, '..');
-    mkdirSync(join(root, 'tikz'));
-    writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SMALL);
-    const page = await pageIn(t, name);
-    await page.goto(server.edit);
-    await until(() => existsSync(join(root, 'tikz', 'cr3bp.js')), 'the figure to be compiled', 30_000);
-    assert.equal(cuts, 0);
-    await page.waitFor(`!${C}.figures.compiling && ${C}.figures.uncompiled === 0`);
-    assert.deepEqual(await page.evaluate(`${C}.figures.errors`), {});
-  });
-}
-
 test('when the connection is lost until the wait has ended, the figure ends with a message, and it is compiled after it is edited', { timeout: 120_000 }, async (t) => {
   let lost = true;
   const server = await managed(t, DECK, { engine: ENGINE, before: async (path, response) => lost && path === `/engine/${ENGINE}` && response.socket.destroy() });

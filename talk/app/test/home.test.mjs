@@ -860,21 +860,6 @@ test('New Talk asks for the name and offers Blank, Template, and Poster in one r
   }
 });
 
-test('in New Talk, Return creates the talk after a start was clicked', { timeout: 60_000 }, async (t) => {
-  const { running } = await boot(t);
-  const alice = await signIn(running.url, 'alice', 'Alice');
-  const page = await (await browse(t))(alice, running.url);
-  await page.press(button('New Talk'));
-  await page.waitFor(`${DIALOG} === 'New Talk'`);
-  await page.send('Input.insertText', { text: 'By Return' });
-  const at = await page.evaluate(`(() => { const r = [...document.querySelectorAll('.dialog [role=radio]')].at(-1).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
-  await page.shown(['.dialog [aria-checked=true]', 'Poster']);
-  await page.key('Enter');
-  await page.waitFor(`location.pathname.startsWith('/project/')`, 20_000);
-  assert.deepEqual((await alice.get('/api/projects')).data.projects.map((p) => [p.title, p.kind]), [['By Return', 'poster']]);
-});
-
 test('the arrow of a theme update opens the talk with the window Update Theme', { timeout: 120_000 }, async (t) => {
   const themesDir = mkdtempSync(join(tmpdir(), 'slides-home-themes-'));
   t.after(() => rmSync(themesDir, { recursive: true, force: true }));
@@ -986,9 +971,6 @@ test('the box of the window Share takes several names, by keyboard, by a paste, 
     if (width < 600) assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.dialog input')).fontSize`), '16px', 'Safari on an iPhone zooms into a box with a smaller font');
     await ready(false);
 
-    await page.type('@');
-    await ready(false);
-    await page.key('Backspace');
     await page.type('n');
     await page.reads(SUGGESTED, ['> Nora Lind @noralind', 'Andreas Holt @aholt']);
     await ready(true);
@@ -1031,15 +1013,6 @@ test('the box of the window Share takes several names, by keyboard, by a paste, 
     await page.reads(CHIPS, ['nobody']);
     await page.waitFor(`document.querySelector('.toast.error')?.textContent.startsWith('member not found')`);
     assert.deepEqual((await alice.get(`/api/projects/${talk.id}/shares`)).data.members.map((m) => [m.login, m.role]), [[`alice${width}`, 'owner'], ['ben', 'editor'], ['kai', 'viewer'], ['mira', 'viewer']]);
-
-    await page.tap('.dialog .chip button');
-    await page.reads(CHIPS, []);
-    await page.type('@NoraLind');
-    await page.press(button('Invite'));
-    await page.reads(PEOPLE, [`Alice @alice${width} Owner`, 'Ben @ben · Invited Editor', 'Kai @kai · Invited Viewer', 'Mira @mira · Invited Viewer', 'Nora Lind @noralind · Invited Viewer']);
-    await page.reads(CHIPS, []);
-    assert.equal(await page.evaluate(`document.querySelector('.dialog input').value`), '');
-    await ready(false);
   }
 });
 

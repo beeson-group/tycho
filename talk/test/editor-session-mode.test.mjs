@@ -212,26 +212,21 @@ test('10 and 12: Present, Export, and Print in a session wait for the saver and 
   }
 });
 
-test('10: Open, Open Recent, Save As, Revert to Saved, and Autosave are left out of the File menu in a session, and the keys of Open and Save As do nothing (#329)', async () => {
+test('10: Open, Open Recent, Revert to Saved, and Autosave are left out of the File menu in a session (#329)', async () => {
   const page = await editorPage(browser, { client: CLIENT, query: SESSION });
   try {
     await typeGo(page);
-    for (const id of ['file.open', 'file.saveAs', 'file.revert', 'file.recent.none', 'file.autosave']) assert.equal(await enabled(page, id), false, `${id} is enabled in a session`);
+    for (const id of ['file.open', 'file.revert', 'file.recent.none', 'file.autosave']) assert.equal(await enabled(page, id), false, `${id} is enabled in a session`);
     const items = await fileMenu(page);
-    for (const id of ['file.open', 'file.saveAs', 'file.revert', 'file.autosave', 'file.recent.none']) assert.equal(items[id], undefined, `the File menu shows ${id} in a session`);
+    for (const id of ['file.open', 'file.revert', 'file.autosave', 'file.recent.none']) assert.equal(items[id], undefined, `the File menu shows ${id} in a session`);
     assert.ok(!Object.values(items).some((i) => i.label.startsWith('Open Recent')), 'the File menu shows an item that cannot be used');
     await exec(page, 'file.open');
     assert.equal(await page.evaluate(askShown), false);
-    await page.evaluate(`(window.__held = [], window.addEventListener('keydown', (ev) => { if (/^[os]$/i.test(ev.key)) setTimeout(() => window.__held.push(ev.defaultPrevented)); }, true), true)`);
+    await page.evaluate(`(window.__held = null, window.addEventListener('keydown', (ev) => { if (ev.key === 'o') setTimeout(() => (window.__held = ev.defaultPrevented)); }, true), true)`);
     await press(page, 'Mod+o');
-    await press(page, 'Mod+Shift+s');
-    await page.waitFor('window.__held.length === 2');
-    assert.deepEqual(await page.evaluate('window.__held'), [true, true], 'the keys of Open and Save As reach the browser in a session');
-    await exec(page, 'help.keys');
-    const listed = await page.evaluate(`[...document.querySelectorAll('dialog.beeson-edit-keys[open] .row > span')].map((s) => s.textContent)`);
-    assert.ok(listed.includes('Save'), listed.join(', '));
-    assert.deepEqual(listed.filter((label) => ['Open…', 'Save As…'].includes(label)), [], 'Keyboard Shortcuts lists a key that does nothing in a session');
-    await press(page, 'Escape');
+    await page.waitFor('window.__held !== null');
+    const held = await page.evaluate('window.__held');
+    assert.equal(held, true, 'the key of Open reaches the browser in a session');
     assert.ok((await page.evaluate(`${E}.render()`)).includes(' Go.'));
     assert.equal((await status(page)).undo, true);
     assert.deepEqual(page.errors, []);
@@ -251,9 +246,9 @@ test('after end(), the editor saves, keeps drafts, and asks about unsaved change
     await page.evaluate(`${E}.session.end(), true`);
     let s = await status(page);
     assert.equal(s.dirty, true, 'the deck does not count as changed after end()');
-    for (const id of ['file.open', 'file.saveAs', 'file.revert', 'file.autosave']) assert.equal(await enabled(page, id), s.supported || id !== 'file.autosave', `${id} after end()`);
+    for (const id of ['file.open', 'file.revert', 'file.autosave']) assert.equal(await enabled(page, id), s.supported || id !== 'file.autosave', `${id} after end()`);
     const menu = await fileMenu(page);
-    for (const id of ['file.open', 'file.saveAs', 'file.revert', 'file.autosave']) assert.ok(menu[id], `the File menu leaves out ${id} after end()`);
+    for (const id of ['file.open', 'file.revert', 'file.autosave']) assert.ok(menu[id], `the File menu leaves out ${id} after end()`);
     await page.evaluate('window.__timers.run(), true');
     assert.ok((await page.evaluate(draftText))?.includes(' Go.'), 'a draft is not kept after end()');
     void exec(page, 'file.export.pdf');

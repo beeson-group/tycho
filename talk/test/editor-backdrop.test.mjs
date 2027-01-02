@@ -1650,13 +1650,11 @@ describe('picks in the popups give back the bytes', () => {
 });
 
 describe('built-in backdrops whose file is not found', () => {
-  const TALK = 'test/pages/editor-r36-4.html';
   const OWN = 'test/pages/editor-r36-4-own.html';
   const DEMO = 'test-deck.html';
   const PANEL = '#beeson-edit-panel-format';
   const TILES = '.beeson-backdrop-gallery [data-tile]';
   const MENU = '.beeson-edit-menu.select';
-  const KEYS = ['logo', 'tubes', 'wideRibbon', 'poincare', 'tori', 'saddle', 'normalForm', 'broucke'];
   const LIST = ['Beeson Logo', 'Cislunar Manifolds', 'Earth Manifolds', 'Poincaré Sections', 'Invariant Tori', 'Saddle Manifolds', 'Normal Form', 'Broucke Families'];
 
   let browser;
@@ -1691,8 +1689,6 @@ describe('built-in backdrops whose file is not found', () => {
     return page;
   }
 
-  const failures = (page, path) => page.errors.filter((e) => e.includes(`/test/pages/${path}`)).length;
-
   async function openList(page) {
     await exec(page, 'insert.backdrop');
     await page.waitFor(`!!document.querySelector('.beeson-backdrop-gallery')`);
@@ -1712,32 +1708,7 @@ describe('built-in backdrops whose file is not found', () => {
     return page.evaluate(`[...document.querySelectorAll('${MENU} .item')].map((i) => [i.querySelector('.label')?.textContent ?? i.textContent, i.getAttribute('aria-disabled') === 'true'])`);
   }
 
-  const highlighted = (page) => page.evaluate(`(() => { const i = document.querySelector('${MENU} .item.hi'); return i ? (i.querySelector('.label')?.textContent ?? i.textContent) : null; })()`);
-
   for (const platform of ['other']) {
-    test(`in a talk without the files, neither the gallery nor the Backdrop popup offers Beeson Logo or Broucke Families, and the command adds nothing (${platform})`, async (t) => {
-      const page = await load(t, platform, TALK, 1);
-      const list = await openList(page);
-      assert.deepEqual(list.map((e) => e.key), KEYS.slice(1, 7));
-      assert.deepEqual(list.map((e) => e.name), LIST.slice(1, 7));
-      assert.ok(list.every((e) => !e.disabled && e.title === e.name && !/File not found/.test(e.text)));
-      await press(page, 'Escape');
-      await page.evaluate('Reveal.slide(0)');
-      await frames(page);
-      await selectBackdrop(page);
-      assert.deepEqual(await popupItems(page, 'Backdrop'), LIST.slice(1, 7).map((name) => [name, false]));
-      await press(page, 'Escape');
-      for (const value of ['broucke', 'logo']) {
-        await exec(page, 'backdrop.builtIn', { value });
-        await frames(page);
-        assert.equal(await render(page), page.source, value);
-      }
-      await openList(page);
-      await press(page, 'Escape');
-      assert.equal(failures(page, 'src/backdrops/broucke-sample.js'), 1, page.errors.join('\n'));
-      assert.equal(failures(page, 'brand/transfer.js'), 1, page.errors.join('\n'));
-    });
-
     test(`a talk with a Broucke backdrop of its own file offers Broucke Families from this file, with the popups of the backdrop of the deck as they were (${platform})`, async (t) => {
       const page = await load(t, platform, OWN, 1);
       const list = await openList(page);

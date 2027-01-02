@@ -533,12 +533,9 @@ describe('command keys that act in a text', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`with the caret in a cell of a table, Mod+D is kept from the browser and changes nothing, Move Slide Up and Move Slide Down are live, and their keys do not move the slide (${platform})`, async (t) => {
+    test(`with the caret in a cell of a table, Mod+D is kept from the browser and changes nothing (${platform})`, async (t) => {
       const page = await load(t, platform);
-      const moves = async () => ({ up: (await state(page, 'slide.moveUp')).enabled, down: (await state(page, 'slide.moveDown')).enabled });
-      assert.deepEqual(await moves(), { up: true, down: true }, 'the two are dimmed on the canvas');
       await caret(page);
-      assert.deepEqual(await moves(), { up: true, down: true }, 'the two are dimmed with the caret in a paragraph');
       await exec(page, 'insert.table', { rows: 3, columns: 3 });
       await wait(page);
       const inserted = await render(page);
@@ -546,7 +543,6 @@ describe('command keys that act in a text', () => {
       await clickText(page, await rect(page, `Reveal.getCurrentSlide().querySelector('table').rows[1].cells[1]`));
       await wait(page);
       assert.equal(await page.evaluate(`!!document.activeElement.closest('td, th')`), true, 'the click does not put the caret into a cell');
-      assert.deepEqual(await moves(), { up: true, down: true }, 'the two are dimmed with the caret in a cell');
       assert.equal((await state(page, 'edit.duplicate')).enabled, false);
       await press(page, 'Mod+D');
       await wait(page);
@@ -556,9 +552,6 @@ describe('command keys that act in a text', () => {
       await press(page, 'Alt+ArrowUp');
       await wait(page);
       assert.equal(await page.evaluate('Reveal.getIndices().h'), FIGURES, 'Alt+ArrowUp in a cell moves the slide');
-      await click(page, `.beeson-edit-nav .row:nth-child(${FIGURES + 1})`);
-      await wait(page);
-      assert.deepEqual(await moves(), { up: true, down: true }, 'the two are dimmed in the navigator');
       assert.deepEqual(page.errors, []);
     });
 

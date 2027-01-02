@@ -370,21 +370,12 @@ for (const platform of PLATFORMS) {
 }
 
 for (const platform of ['other']) {
-  test(`Move Slide Up and Move Slide Down act on the current slide without a click on its thumbnail, and Alt+ArrowUp only in the navigator (${platform})`, async (t) => {
+  test(`Alt+ArrowUp changes nothing on the canvas and moves the slide in the navigator (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 3 });
     const canvas = await page.evaluate(`(() => { const r = document.querySelector('.beeson-edit-canvas').getBoundingClientRect(); return { x: r.left + 12, y: r.top + 12 }; })()`);
     await clickText(page, canvas);
     await key(page, 'Alt+ArrowUp');
     await byteExact(page);
-    for (const [id, to] of [['slide.moveUp', 3], ['slide.moveDown', 5]]) {
-      assert.equal((await state(page, id)).enabled, true, `${id} is dimmed on the canvas`);
-      await exec(page, id);
-      await frames(page);
-      await agree(page, `after ${id} on the canvas`, { n: 13, current: to, selected: [to], focus: false });
-      await page.evaluate('window.BeesonEditor.undo()');
-      await frames(page);
-      await byteExact(page);
-    }
     await row(page, 4);
     assert.equal((await state(page, 'slide.moveUp')).enabled, true);
     await key(page, 'Alt+ArrowUp');

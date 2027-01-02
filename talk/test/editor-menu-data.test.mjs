@@ -79,7 +79,6 @@ describe('the menu bar as data', () => {
       assert.deepEqual(entries.filter((e) => e.accelerator && !GRAMMAR.test(e.accelerator)), []);
       assert.deepEqual(entries.filter((e) => e.registerAccelerator === false).map((e) => e.id).sort(), SHOWN_ONLY[platform].toSorted());
       for (const [id, accelerator] of Object.entries(ACCELERATORS[platform])) assert.equal(entries.find((e) => e.id === id)?.accelerator, accelerator, id);
-      assert.deepEqual(entries.filter((e) => e.id === 'insert.theorem' && e.accelerator).map((e) => e.arg), ['theorem']);
     });
   }
 

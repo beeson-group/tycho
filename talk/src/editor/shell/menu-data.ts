@@ -1,5 +1,5 @@
 import { ALL, type App } from '../app.ts';
-import { isPlain, keysOf } from '../commands.ts';
+import { isPlain } from '../commands.ts';
 import { accelerator } from '../keymap.ts';
 import { menuItems, type MenuItem } from '../ui/menu.ts';
 
@@ -43,14 +43,14 @@ function entriesOf(app: App, items: MenuItem[], path: string, usable: boolean): 
     }
     if (!('command' in item)) return { separator: true };
     const id = item.command;
-    const key = keysOf(c.get(id)!, app.platform)[0];
+    const key = c.keysFor(c.get(id), item.arg)[0];
     const role = ROLES[id as keyof typeof ROLES];
     return {
       id,
       ...(item.arg !== undefined && { arg: item.arg }),
       label: item.label ?? c.label(id),
       ...(key && { accelerator: accelerator(key, app.platform) }),
-      ...(key && isPlain(key) && { registerAccelerator: false }),
+      ...(key && (isPlain(key) || c.get(id)!.in?.every((region) => region === 'navigator')) && { registerAccelerator: false }),
       ...(role && { role, byRole: !c.bound(id, app.region()) }),
       enabled: usable && c.enabled(id),
       checked: c.get(id)?.checked?.(app) ?? null,

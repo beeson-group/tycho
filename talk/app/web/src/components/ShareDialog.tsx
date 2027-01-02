@@ -45,10 +45,17 @@ function Marked({ text, at }: { text: string; at: number[] }) {
   return <>{Array.from(text).map((letter, i) => (at.includes(i) ? <b key={i}>{letter}</b> : letter))}</>;
 }
 
-type NamesProps = { names: Person[]; known: Person[]; onChange: (names: Person[]) => void };
+const added = (names: Person[], known: Person[], typed: string[]): Person[] => {
+  const next = [...names];
+  for (const login of typed.map((name) => name.replace(/^@/, ''))) {
+    if (login && !next.some((p) => same(p.login, login))) next.push(known.find((p) => same(p.login, login)) ?? { login, name: login });
+  }
+  return next;
+};
 
-function Names({ names, known, onChange }: NamesProps) {
-  const [text, setText] = useState('');
+type NamesProps = { names: Person[]; text: string; known: Person[]; onChange: (names: Person[]) => void; onText: (text: string) => void };
+
+function Names({ names, text, known, onChange, onText }: NamesProps) {
   const [active, setActive] = useState(0);
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -71,12 +78,9 @@ function Names({ names, known, onChange }: NamesProps) {
   }, [picked?.person.login]);
 
   const enter = (typed: string[], rest: string) => {
-    const next = [...names];
-    for (const login of typed.map((name) => name.replace(/^@/, ''))) {
-      if (login && !next.some((p) => same(p.login, login))) next.push(known.find((p) => same(p.login, login)) ?? { login, name: login });
-    }
+    const next = added(names, known, typed);
     if (next.length > names.length) onChange(next);
-    setText(rest);
+    onText(rest);
     setActive(0);
     setOpen(true);
   };
@@ -222,6 +226,7 @@ export function ShareDialog({ projectId, title, canManage, onShowLink, onError, 
   const [showLinkUrl, setShowLinkUrl] = useState<string | null>();
   const [known, setKnown] = useState<Person[]>([]);
   const [names, setNames] = useState<Person[]>([]);
+  const [text, setText] = useState('');
   const [role, setRole] = useState<Role>('editor');
   const [sending, setSending] = useState(false);
   const last = useRef(Promise.resolve());
@@ -261,11 +266,16 @@ export function ShareDialog({ projectId, title, canManage, onShowLink, onError, 
     return () => window.clearInterval(timer);
   }, [pending, projectId]);
 
+  const others = known.filter((p) => !members.some((m) => m.login === p.login));
+  const invited = added(names, others, [text]);
+
   const invite = async () => {
     setSending(true);
+    setNames(invited);
+    setText('');
     await act(async () => {
       let refused: unknown;
-      for (const person of names) {
+      for (const person of invited) {
         try {
           await api.shareProject(projectId, person.login, role);
           setNames((rest) => rest.filter((p) => p !== person));
@@ -306,9 +316,9 @@ export function ShareDialog({ projectId, title, canManage, onShowLink, onError, 
     <Dialog title={`Share ${title}`} size="share-dialog" onClose={onClose}>
       {canManage && (
         <div className="ask">
-          <Names names={names} known={known.filter((p) => !members.some((m) => m.login === p.login))} onChange={setNames} />
-          {names.length > 0 && <Chooser label="Role" className="boxed" value={role} choices={ROLES} onChange={setRole} end />}
-          <button type="button" className="btn primary" disabled={!names.length || sending} onClick={() => void invite()}>
+          <Names names={names} text={text} known={others} onChange={setNames} onText={setText} />
+          {invited.length > 0 && <Chooser label="Role" className="boxed" value={role} choices={ROLES} onChange={setRole} end />}
+          <button type="button" className="btn primary" disabled={!invited.length || sending} onClick={() => void invite()}>
             Invite
           </button>
         </div>

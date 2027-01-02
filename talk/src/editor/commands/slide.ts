@@ -305,7 +305,6 @@ export function install(app: App): void {
   injectStyle('slide', CSS);
   const c = app.commands;
   const inNav = () => app.region() === 'navigator';
-  const onSlide = (a: App) => (a.region() === 'canvas' || a.region() === 'text') && !document.activeElement?.closest('.beeson-edit-menu');
   const slideMenu = (order: number, group = 'slide') => ({ bar: 'Slide', group, order });
   const keysFrom = (edit: string, id: string) => (a: App) => {
     const c = a.commands.get(edit);
@@ -436,7 +435,7 @@ export function install(app: App): void {
       in: ['navigator'],
       menu: slideMenu(50, 'move'),
       context: ['slide'],
-      enabled: (a) => canShift(a, true) && !onSlide(a),
+      enabled: (a) => canShift(a, true),
       undoable: true,
       run: async (a) => {
         const t = targets(a);
@@ -451,7 +450,7 @@ export function install(app: App): void {
       in: ['navigator'],
       menu: slideMenu(51, 'move'),
       context: ['slide'],
-      enabled: (a) => canShift(a, false) && !onSlide(a),
+      enabled: (a) => canShift(a, false),
       undoable: true,
       run: async (a) => {
         const t = targets(a);

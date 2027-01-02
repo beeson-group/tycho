@@ -13,7 +13,7 @@ const SHEET = 'dialog.beeson-edit-tikz';
 const FIGURE = '.reveal .slides > section.present .tikz[data-figure="figure"]';
 const ORBIT = '\\begin{tikzpicture}\n\\draw[accent] (0,0) circle (1);\n\\end{tikzpicture}\n';
 
-test('one Undo after Apply takes the source of a TikZ figure back and keeps the figure, one Redo applies it again, and a source that another person changed is kept', { timeout: 120_000 }, async (t) => {
+test('one Undo after Apply takes the source of a TikZ figure back and keeps the figure, one Redo applies it again, a source that another person changed is kept, and Escape does not lose the typed source', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const folder = talkFolder(t, TALK);
@@ -45,6 +45,8 @@ test('one Undo after Apply takes the source of a TikZ figure back and keeps the 
   await page.evaluate(`${E}.exec('format.tikzSource')`);
   await page.waitFor(`document.querySelector('${SHEET}')?.open && document.querySelector('${SHEET} textarea').value !== ''`);
   await page.evaluate(`(() => { const t = document.querySelector('${SHEET} textarea'); t.value = ${JSON.stringify(ORBIT)}; t.dispatchEvent(new InputEvent('input', { bubbles: true })); return true; })()`);
+  for (let i = 0; i < 2; i++) await press(page, 'Escape');
+  assert.equal(await page.evaluate(`document.querySelector('${SHEET}[open] textarea')?.value`), ORBIT);
   await press(page, 'Mod+Enter');
   await until(() => source() === ORBIT, 'the applied source');
   await page.waitFor(`!document.querySelector('${SHEET}')?.open`);
@@ -58,7 +60,7 @@ test('one Undo after Apply takes the source of a TikZ figure back and keeps the 
   const theirs = ORBIT.replace('circle (1)', 'circle (2)');
   writeFileSync(file, theirs);
   await press(page, 'Mod+Z');
-  await page.waitFor(`document.querySelector('.beeson-bubble')?.textContent.includes('another person')`, 5000);
+  await page.waitFor(`document.querySelector('.beeson-bubble')?.textContent === 'Cannot undo. Someone else edited this.'`, 5000);
   assert.equal(source(), theirs);
   assert.equal(await shown(page), 1);
   clean(page, [/status of 409/, /status of 503/, /tikz\/figure\.js/]);

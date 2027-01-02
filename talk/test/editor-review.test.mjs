@@ -444,22 +444,24 @@ describe('Present in place over the editor', () => {
   }
 
   for (const platform of ['other']) {
-    test(`in the show in place, d and the toggle at the top right flip the theme of the address, p the pointer, and o the overview (${platform})`, async (t) => {
+    test(`in the show in place, d and the toggle at the bottom right flip the theme of the address, p the pointer, and o the overview (${platform})`, async (t) => {
       const page = await present(t, platform, { mode: 'light' });
       assert.equal(await page.evaluate(inShow(`new URL(w.location.href).searchParams.get('theme')`)), 'light', 'the show is not given the theme of the address of the editor');
       assert.equal(await page.evaluate(inShow('w.document.documentElement.dataset.theme')), 'light');
       await press(page, 'd');
       await page.waitFor(inShow(`w.document.documentElement.dataset.theme === 'dark'`), 3000);
+      for (const x of [300, 340]) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y: 300 });
+      await page.waitFor(inShow(`w.getComputedStyle(w.document.querySelector('.theme-switch')).opacity > 0`), 3000);
       const toggle = await page.evaluate(inShow(`(() => {
       const b = w.document.querySelector('.theme-switch');
       if (!b) return null;
       const r = b.getBoundingClientRect();
       const s = w.getComputedStyle(b);
       const x = r.left + r.width / 2, y = r.top + r.height / 2;
-      return { x, y, shown: r.width > 0 && Number(s.opacity) > 0 && s.visibility === 'visible' && w.document.elementFromPoint(x, y) === b, right: x > w.innerWidth * 0.75 && y < w.innerHeight * 0.25 };
+      return { x, y, shown: r.width > 0 && Number(s.opacity) > 0 && s.visibility === 'visible' && w.document.elementFromPoint(x, y) === b, right: x > w.innerWidth * 0.75 && y > w.innerHeight * 0.75 };
     })()`));
       assert.ok(toggle?.shown, 'the toggle of the theme is not shown in the show');
-      assert.ok(toggle.right, 'the toggle of the theme is not at the top right');
+      assert.ok(toggle.right, 'the toggle of the theme is not at the bottom right');
       await clickText(page, toggle);
       await page.waitFor(inShow(`w.document.documentElement.dataset.theme === 'light'`), 3000);
       await press(page, 'p');

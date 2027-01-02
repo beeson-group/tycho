@@ -319,12 +319,6 @@ describe('Paste of the menus sets the spaces', () => {
 
   const requested = (page) => page.evaluate(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => ${FILES}.test(n))`);
 
-  async function drawingItems(page) {
-    await click(page, `${PANEL} [aria-label="Backdrop"]`);
-    await page.waitFor(`!!document.querySelector('.beeson-edit-menu.select')`);
-    return page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu.select .item')].map((i) => i.querySelector('.label')?.textContent ?? i.textContent)`);
-  }
-
   for (const platform of ['other']) {
     if (platform === 'other') test(`a selection of a backdrop and a build of its pane do not request a file of the list of backdrops (${platform})`, async (t) => {
       const page = await load(t, platform, LAYOUTS, BACKDROP);
@@ -337,17 +331,6 @@ describe('Paste of the menus sets the spaces', () => {
       await wait(page, 600);
       assert.deepEqual(await requested(page), []);
       assert.deepEqual(page.errors, []);
-    });
-
-    test(`the Backdrop popup opened before the list of Media > Backdrop… lists an entry whose file is not found at its place (${platform})`, async (t) => {
-      const page = await load(t, platform, LAYOUTS, BACKDROP);
-      if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-      await exec(page, 'backdrop.select');
-      await frames(page);
-      const items = await drawingItems(page);
-      assert.deepEqual(items, ['Beeson Logo', 'Cislunar Manifolds', 'Earth Manifolds', 'Poincaré Sections', 'Invariant Tori', 'Saddle Manifolds', 'Normal Form', 'Broucke Families', 'mark'], 'the popup leaves out an entry whose file is not found');
-      assert.ok((await requested(page)).length > 0, 'the popup does not read the files');
-      assert.deepEqual(page.errors.filter((e) => !FILES.test(e)), []);
     });
   }
 

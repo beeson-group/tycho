@@ -223,6 +223,11 @@ type SegmentedProps<T extends string> = { label: string; value: T; options: [T, 
 
 export function Segmented<T extends string>({ label, value, options, onChange, className = 'segmented' }: SegmentedProps<T>) {
   const key = (ev: ReactKeyboardEvent) => {
+    const submit = ev.key === 'Enter' && ev.currentTarget.closest('form')?.querySelector<HTMLElement>('[type=submit]');
+    if (submit) {
+      ev.preventDefault();
+      submit.click();
+    }
     const step = ev.key === 'ArrowRight' || ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowLeft' || ev.key === 'ArrowUp' ? -1 : 0;
     if (!step) return;
     ev.preventDefault();
@@ -235,7 +240,17 @@ export function Segmented<T extends string>({ label, value, options, onChange, c
   return (
     <div className={className} role="radiogroup" aria-label={label} onKeyDown={key}>
       {options.map(([v, text]) => (
-        <button key={v} type="button" role="radio" aria-checked={v === value} tabIndex={v === value ? 0 : -1} onClick={() => onChange(v)}>
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          aria-checked={v === value}
+          tabIndex={v === value ? 0 : -1}
+          onClick={(ev) => {
+            ev.currentTarget.focus();
+            onChange(v);
+          }}
+        >
           {text}
         </button>
       ))}

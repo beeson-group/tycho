@@ -88,7 +88,7 @@
     'pointerdown',
     (ev) => {
       touch = ev.pointerType === 'mouse' || !ev.isPrimary || ev.target.closest('[data-prevent-swipe]') ? null : ev;
-      taken = false;
+      if (ev.isPrimary) taken = false;
     },
     true,
   );
@@ -102,7 +102,7 @@
         taken = Math.abs(y) > Math.abs(x);
         if (taken) tell({ swipe: y });
       }
-      if (taken) ev.stopImmediatePropagation();
+      if (taken && ev.pointerType !== 'mouse') ev.stopImmediatePropagation();
     },
     true,
   );

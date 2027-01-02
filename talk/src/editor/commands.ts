@@ -8,6 +8,7 @@ export type Command = {
   id: string;
   label: string | ((app: App) => string);
   keys?: { mac?: string[]; other?: string[] };
+  keyArg?: string;
   in?: Region[];
   inText?: boolean | Platform[];
   menu?: { bar: string; group: string; order: number; submenu?: string };
@@ -32,7 +33,7 @@ export const DEFAULT_REGIONS: Region[] = ['canvas', 'navigator'];
 export const OUTSIDE_DIALOGS: Region[] = ['canvas', 'text', 'field', 'navigator', 'notes', 'inspector'];
 export const EVERYWHERE: Region[] = [...OUTSIDE_DIALOGS, 'dialog'];
 
-const HELD = ['Mod+D', 'Mod+O'];
+const HELD = ['Mod+D', 'Mod+O', 'Mod+Shift+S'];
 
 const CLIPBOARD_KEYS: Record<string, string[]> = { 'edit.cut': ['Mod+X'], 'edit.copy': ['Mod+C'], 'edit.paste': ['Mod+V'] };
 
@@ -189,9 +190,12 @@ export class Commands {
     return this.typedIn(c, region) || (c.in ?? DEFAULT_REGIONS).includes(region);
   }
 
-  shortcuts(id: string): string[] {
-    const c = this.listed(id);
-    return c ? keysOf(c, this.app.platform).map((k) => display(k, this.app.platform)) : [];
+  keysFor(c: Command | undefined, arg?: unknown): string[] {
+    return c && (c.keyArg === undefined || arg === undefined || arg === c.keyArg) ? keysOf(c, this.app.platform) : [];
+  }
+
+  shortcuts(id: string, arg?: unknown): string[] {
+    return this.keysFor(this.listed(id), arg).map((k) => display(k, this.app.platform));
   }
 
   forKey(ev: KeyboardEvent, region: Region, plain = true): Command | undefined {

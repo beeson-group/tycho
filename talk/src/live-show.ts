@@ -103,7 +103,7 @@ function initLiveShow(): void {
   applyBtn.textContent = 'Update (U)';
   applyBtn.hidden = true;
   pill.append(dot, toggleBtn, applyBtn);
-  document.body.append(pill);
+  if (window.parent === window || !params.has('receiver')) document.body.append(pill);
 
   const renderPill = () => {
     pill.classList.toggle('paused', paused);
@@ -319,6 +319,7 @@ function initLiveShow(): void {
     if (!paused) void poll();
   });
   applyBtn.addEventListener('click', () => void applyPendingNow());
+  pill.addEventListener('click', (ev) => { if (ev.detail) (ev.target as HTMLElement).blur(); });
 
   window.addEventListener('keydown', (ev) => {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;

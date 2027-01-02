@@ -346,7 +346,7 @@ class Menu {
       label = item.label ?? this.app.commands.label(item.command);
       enabled = item.enabled ?? (!!c && this.app.commands.enabled(item.command));
       checked = item.checked !== undefined ? item.checked : c?.checked?.(this.app) ?? null;
-      keys = this.app.commands.shortcuts(item.command)[0] ?? '';
+      keys = this.app.commands.shortcuts(item.command, item.arg)[0] ?? '';
       el.dataset.command = item.command;
     } else if ('items' in item) {
       label = item.label;

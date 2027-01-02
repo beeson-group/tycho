@@ -61,7 +61,7 @@ import { addBuiltInTool, ONE_ROW_STRIP_PX, setDisabledByViewer, TychoToolStripEl
 import { TychoManifoldsElement } from './manifolds.js';
 import { placePopup } from './popup.js';
 import { GRID_CSS, gridCell, gridList, reserveChars, reserveText, TychoReadoutsElement } from './readout-grid.js';
-import { icon, SVG, type IconName } from './icons.js';
+import { icon, ICON_GRID, SVG, type IconName } from './icons.js';
 import { zoneFor, type DropZone } from './layout.js';
 import {
   colorbarLink,
@@ -346,7 +346,8 @@ input[type=checkbox] { accent-color: var(--accent); }
 .pheader .m { color: var(--dim); flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pheader .pc { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; flex: 0 1 auto; min-width: 0; }
 .pheader select { padding: 0 20px 0 4px; font-size: 11px; }
-.pheader .sel > .chev { right: 5px; width: 10px; height: 10px; }
+.pheader .chev { width: 10px; height: 10px; stroke-width: ${ICON_GRID / 10}; }
+.pheader .sel > .chev { right: 5px; }
 .pheader .pc:empty { display: none; }
 .pheader .sp { flex: 1 0 0; }
 .pheader .tools { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px 8px; margin-left: auto; min-width: 0; }
@@ -360,7 +361,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 .pheader .cam:hover { background: var(--raised); }
 .pheader .cam .slot { overflow: hidden; }
 .pheader .cam .slot > :not(:first-child) { visibility: hidden; }
-.pheader .cam .chev { width: 10px; height: 10px; color: var(--dim); }
+.pheader .cam .chev { color: var(--dim); }
 .pheader .cam:has(select:open) .chev { transform: rotate(90deg); color: var(--highlight); }
 .pheader .cam select { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
 .pheader .cam:has(select:focus-visible) { outline: 2px solid var(--highlight); outline-offset: 2px; }

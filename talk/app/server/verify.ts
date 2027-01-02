@@ -169,7 +169,7 @@ export const hashOf = (text: string): string => createHash('sha256').update(text
 
 const UNSTAGED = new Set(['index.html', 'project.json']);
 
-export type Input = { path: string; stamp: string };
+export type Input = { path: string; size: number; stamp: string };
 
 export function inputsOf(root: string): Input[] {
   const found: Input[] = [];
@@ -188,7 +188,7 @@ export function inputsOf(root: string): Input[] {
       else if (entry.isFile()) {
         try {
           const info = statSync(abs);
-          found.push({ path, stamp: `${path}\0${info.size}\0${info.mtimeMs}\n` });
+          found.push({ path, size: info.size, stamp: `${path}\0${info.size}\0${info.mtimeMs}\n` });
         } catch {}
       }
     }

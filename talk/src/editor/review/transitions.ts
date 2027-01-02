@@ -55,16 +55,22 @@ export function paired(app: App, el: Element): boolean {
 }
 
 const FIGURES = 'img, video, figure, .figure-box, .plate, .qr, .tikz, tycho-viewer, div.math, table, pre, .backdrop, .surface, svg.line, .shape';
+const TEXTS = 'p, h3, ul:not(.outline), ol:not(.outline), dl, blockquote, .foot';
+const TARGETS = `${FIGURES}, ${TEXTS}`;
 
 export function candidates(slide: Element): Element[] {
   const heading = [...slide.querySelectorAll('h1, h2')].find((h) => !h.closest('aside.notes'));
-  const figures = [...slide.querySelectorAll(FIGURES)].filter((el) => !el.closest('aside.notes') && !el.parentElement?.closest(FIGURES));
-  return heading ? [heading, ...figures.filter((f) => !f.contains(heading))] : figures;
+  const items = [...slide.querySelectorAll(TARGETS)].filter((el) => !el.closest('aside.notes') && !el.parentElement?.closest(TARGETS));
+  return heading ? [heading, ...items.filter((el) => !el.contains(heading))] : items;
 }
 
 export function keyOf(el: Element): string {
   const tag = el.localName;
   if (tag === 'h1' || tag === 'h2') return 'heading';
+  if (el.matches(TEXTS)) {
+    const text = el.textContent?.trim() ?? '';
+    return text ? `${tag}:${text}` : '';
+  }
   if (el.matches('svg.line')) {
     const line = el.querySelector(':scope > line, :scope > path');
     const tone = [...el.classList].find((c) => c.startsWith('tone-')) ?? '';
@@ -87,7 +93,9 @@ export function matchPairs(a: Element, b: Element): [Element, Element][] {
   const pairs: [Element, Element][] = [];
   for (const x of left) {
     const id = x.getAttribute('data-id');
-    const y = (id ? right.find((r) => !used.has(r) && r.getAttribute('data-id') === id) : undefined) ?? right.find((r) => !used.has(r) && keyOf(r) === keyOf(x));
+    const key = keyOf(x);
+    const y = (id ? right.find((r) => !used.has(r) && r.getAttribute('data-id') === id) : undefined)
+      ?? (key ? right.find((r) => !used.has(r) && keyOf(r) === key) : undefined);
     if (!y) continue;
     used.add(y);
     pairs.push([x, y]);
@@ -105,22 +113,30 @@ export function freshId(app: App, taken: Set<string> = new Set()): string {
 
 export function markForMagic(app: App, slide: Element): void {
   const taken = new Set<string>();
+  const used = new Set<string>();
   for (const el of candidates(slide)) {
-    if (el.getAttribute('data-id') || !paired(app, el)) continue;
+    if (!paired(app, el)) continue;
+    const existing = el.getAttribute('data-id');
+    if (existing && !used.has(existing)) { used.add(existing); continue; }
     const id = freshId(app, taken);
     taken.add(id);
+    used.add(id);
     app.doc.setTag(el, { attrs: { 'data-id': id } }, 'data-id');
   }
 }
+
+const otherHasId = (slide: Element, el: Element, id: string): boolean => [...slide.querySelectorAll(`[data-id="${CSS.escape(id)}"]`)].some((o) => o !== el);
 
 function linkPairs(app: App, a: Element, b: Element): void {
   const taken = new Set<string>();
   for (const [x, y] of matchPairs(a, b)) {
     if (!paired(app, x) || !paired(app, y)) continue;
-    const id = x.getAttribute('data-id') || y.getAttribute('data-id') || freshId(app, taken);
+    const xId = x.getAttribute('data-id');
+    const yId = y.getAttribute('data-id');
+    const id = (xId && !otherHasId(b, y, xId) ? xId : null) ?? (yId && !otherHasId(a, x, yId) ? yId : null) ?? freshId(app, taken);
     taken.add(id);
-    if (x.getAttribute('data-id') !== id) app.doc.setTag(x, { attrs: { 'data-id': id } }, 'data-id');
-    if (y.getAttribute('data-id') !== id) app.doc.setTag(y, { attrs: { 'data-id': id } }, 'data-id');
+    if (xId !== id) app.doc.setTag(x, { attrs: { 'data-id': id } }, 'data-id');
+    if (yId !== id) app.doc.setTag(y, { attrs: { 'data-id': id } }, 'data-id');
   }
 }
 
@@ -259,8 +275,13 @@ export function preview(app: App, slide: Element): Promise<void> {
         to.style.opacity = '1';
         for (const { y, p, q } of moves) {
           if (!q.width || !q.height) continue;
-          const start = `translate(${(p.left - q.left) / scale}px, ${(p.top - q.top) / scale}px) scale(${p.width / q.width}, ${p.height / q.height})`;
-          animations.push(y.animate([{ transform: start, transformOrigin: '0 0' }, { transform: 'none', transformOrigin: '0 0' }], { duration: ms, easing: 'ease-out' }));
+          const text = y.matches(`h1, h2, ${TEXTS}`);
+          const shift = `translate(${(p.left - q.left) / scale}px, ${(p.top - q.top) / scale}px)`;
+          const start = text ? shift : `${shift} scale(${p.width / q.width}, ${p.height / q.height})`;
+          const sized = text && Math.abs(p.width - q.width) > 0.5;
+          const fromFrame = { transform: start, transformOrigin: '0 0', ...(sized ? { width: `${p.width / scale}px` } : {}) };
+          const toFrame = { transform: 'none', transformOrigin: '0 0', ...(sized ? { width: `${q.width / scale}px` } : {}) };
+          animations.push(y.animate([fromFrame, toFrame], { duration: ms, easing: 'ease-out' }));
         }
         if (b) for (const el of unmatched(b, new Set(pairs.map(([, y]) => y)))) animations.push(el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: 'ease-out' }));
       } else if (PUSHES[plan.kind]) {

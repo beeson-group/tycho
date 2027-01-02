@@ -235,7 +235,7 @@ for (const platform of PLATFORMS) {
       await page.evaluate(`document.querySelector('input.beeson-media-input').dispatchEvent(new Event('cancel'))`);
     }
     const row = await page.evaluate(`(() => {
-      window.BeesonEditorShell.openMenu(window.BeesonEditorShell.menuItems('Insert'), { x: 200, y: 200 });
+      window.BeesonEditorShell.openMenu(window.BeesonEditorShell.menuItems('Insert', 'Media'), { x: 200, y: 200 });
       const row = [...document.querySelectorAll('[role^="menuitem"]')].find((r) => r.textContent.includes('Choose File…'));
       const text = row?.textContent ?? null;
       window.BeesonEditorShell.closeMenus();

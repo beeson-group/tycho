@@ -229,7 +229,7 @@ function openGallery(app: App, anchor: HTMLElement | null): void {
   dialog.setAttribute('aria-label', 'New slide');
   dialog.dataset.popover = '';
   dialog.back = anchor ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-  dialog.anchor = anchor ?? document.querySelector<HTMLElement>('.beeson-edit-top [data-command="slide.gallery"]');
+  dialog.anchor = anchor ?? document.querySelector<HTMLElement>('.beeson-edit-nav [data-command="slide.gallery"]');
   const head = document.createElement('div');
   head.className = 'head';
   head.textContent = 'New Slide';
@@ -295,9 +295,9 @@ function place(dialog: HTMLElement, anchor: HTMLElement | null, row: HTMLElement
     x = a.left;
     y = a.bottom + 6 + h <= innerHeight - 8 ? a.bottom + 6 : a.top - 6 - h;
   } else {
-    const r = row?.getBoundingClientRect();
-    x = r ? r.right + 10 : 260;
-    y = r ? r.top - 8 : 60;
+    const r = row?.getClientRects().length ? row.getBoundingClientRect() : null;
+    x = r ? r.left : (innerWidth - w) / 2;
+    y = r ? r.top - 6 - h : (innerHeight - h) / 2;
   }
   dialog.style.left = `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`;
   dialog.style.top = `${Math.max(8, Math.min(y, innerHeight - h - 8))}px`;
@@ -349,7 +349,6 @@ export function install(app: App): void {
     {
       id: 'slide.gallery',
       label: 'Add Slide',
-      toolbar: { group: 'slide', order: 10, icon: 'add-slide' },
       enabled: ready,
       run: (a, arg) => openGallery(a, arg instanceof HTMLElement ? arg : null),
     },

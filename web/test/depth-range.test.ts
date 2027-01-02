@@ -23,6 +23,7 @@ function panel() {
     gl,
     panels: new Map(),
     retired: [],
+    undrawn: [],
     lastState: null,
     transitions: false,
     size: { w: 0, h: 0, ratio: 0 },

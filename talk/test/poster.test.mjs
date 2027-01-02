@@ -68,7 +68,7 @@ test('the size of a poster is changed in the editor, its objects stay in place, 
   const browser = await launch();
   t.after(() => browser.close());
   for (const width of [1440, 390]) {
-    const page = await editorPage(browser, { deck: 'test/pages/poster.html', page: { width, height: 900, mobile: width < 600 } });
+    const page = await editorPage(browser, { deck: 'test/pages/poster.html', page: { width, height: 900 } });
     if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format').then(() => true)`);
     const corner = () => page.evaluate(`(() => { const { offsetLeft, offsetTop } = document.querySelector('.corner'); return [offsetLeft, offsetTop]; })()`);
     const [at, rest] = [await corner(), await places(page, '.ed-num, .ed-drop .value')];

@@ -419,15 +419,21 @@ export function Picture({ src, at, old }: { src: string; at: string; old?: strin
   return shown ? <img src={shown} alt="" /> : null;
 }
 
+export function HomeLogo() {
+  return (
+    <span className="home-logo">
+      <img src="/brand/favicon-192x192.png" alt="" />
+      <svg className="home" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={ICON_LINE_WIDTH} strokeLinecap="round" strokeLinejoin="round">
+        <path d={HOUSE.d.join(' ')} />
+      </svg>
+    </span>
+  );
+}
+
 export function Home() {
   return (
     <>
-      <span className="home-logo">
-        <img src="/brand/favicon-192x192.png" alt="" />
-        <svg className="home" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={ICON_LINE_WIDTH} strokeLinecap="round" strokeLinejoin="round">
-          <path d={HOUSE.d.join(' ')} />
-        </svg>
-      </span>
+      <HomeLogo />
       <span className="home-name">tycho.talk</span>
     </>
   );

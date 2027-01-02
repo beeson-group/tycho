@@ -253,30 +253,15 @@ def _floor_grid_items(x_range: tuple[float, float], y_range: tuple[float, float]
     return items
 
 
-def _add_arrow_set(
-    scene: ty.Scene,
-    set_id: str,
-    frame: Any,
-    segments: list[tuple[tuple[float, float, float], tuple[float, float, float]]],
+def _arrows(
+    scene: ty.Scene, set_id: str, frame: Any, *segments: tuple[tuple[float, float, float], tuple[float, float, float]]
 ) -> ty.TrajectorySet:
-    ts = scene.trajectory_set(set_id, frame=frame)
-    t_arr = np.array([0.0, 1.0], dtype=np.float64)
-    for base, tip in segments:
-        bx, by, bz = base
-        tx, ty_, tz = tip
-        vx, vy, vz = tx - bx, ty_ - by, tz - bz
-        pts = np.array([[bx, by, bz], [bx, by, bz]], dtype=np.float64)
-        ts.add(
-            pts,
-            channels={
-                "t": t_arr,
-                "vx": np.array([vx, vx], dtype=np.float64),
-                "vy": np.array([vy, vy], dtype=np.float64),
-                "vz": np.array([vz, vz], dtype=np.float64),
-            },
-        )
-    ts.describe("t")
-    return ts
+    arrows = scene.trajectory_set(set_id, frame=frame)
+    for base, tip in np.array(segments):
+        vector = {name: np.full(2, v) for name, v in zip(("vx", "vy", "vz"), tip - base, strict=True)}
+        arrows.add(np.array([base, base]), channels={"t": np.array([0.0, 1.0]), **vector})
+    arrows.describe("t")
+    return arrows
 
 
 def build_scene(*, slide: bool = False) -> ty.Scene:
@@ -285,17 +270,12 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
     s_frame = scene.frame("s", label="s-plane", axes=("\u03c3", "j\u03c9", "|F(s)|"))
     z_frame = scene.frame("z", parent=s_frame, label="z-plane", axes=("Re(z)", "Im(z)", "|F(z)|"))
 
-    origin_ref = scene.trajectory_set("origin_ref", frame=s_frame)
-    origin_ref.add(np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]]), channels={"t": np.array([0.0, 1.0])})
-    origin_ref.describe("t")
-    ref = ty.reference(ty.by_id("origin_ref"), 0)
-
     end_t = 25.0 if slide else 32.0
     frame_count = 800 if slide else 1024
     steps = STEPS_SLIDE if slide else STEPS_FULL
     scene.clock("epoch", channels=["t"], labels=["t"], range=[0.0, 1.0], frame_count=frame_count, seconds=end_t, end="stop")
-    for step_id, at_t, label in steps:
-        scene.step(step_id, at_t, label=label)
+    for step_id, at_t, step_label in steps:
+        scene.step(step_id, at_t, label=step_label)
 
     picker_x_bounds = [-2.4, 1.6]
     picker_y_bounds = [-3.2, 3.2]
@@ -322,9 +302,10 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
         "marginal": scene.toggle("show_marginal", default=True),
         "real": scene.toggle("show_real", default=True),
         "omega": scene.toggle("show_omega", default=True),
-        "aliasing": scene.toggle("show_aliasing", default=False),
     }
-    show_roc = scene.toggle("show_roc", default=not slide)
+    if not slide:
+        toggles_2d["aliasing"] = scene.toggle("show_aliasing", default=False)
+    show_roc = None if slide else scene.toggle("show_roc", default=True)
     show_ft = scene.toggle("show_ft", default=not slide)
     show_fs = scene.toggle("show_fs", default=not slide)
     show_dtft = scene.toggle("show_dtft", default=not slide)
@@ -333,43 +314,22 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
 
     surf_grow = ty.keyframes((0.0, 0.0), (22.0, 0.0), (24.8, 1.0, "smooth"))
     surf_opacity = ty.keyframes((0.0, 0.0), (22.2, 0.0), (24.0, 0.74, "smooth"))
-    roc_opacity = ty.keyframes((0.0, 0.0), (21.8, 0.0), (23.6, 0.24, "smooth"))
-    cont_opacity = (
-        ty.keyframes((0.0, 0.0), (22.2, 0.0), (24.0, 0.96, "smooth"))
-        if slide
-        else ty.keyframes((0.0, 0.0), (25.2, 0.0), (28.0, 0.96, "smooth"))
-    )
-    disc_opacity = (
-        ty.keyframes((0.0, 0.0), (22.2, 0.0), (24.0, 0.96, "smooth"))
-        if slide
-        else ty.keyframes((0.0, 0.0), (28.2, 0.0), (31.0, 0.96, "smooth"))
-    )
+    cont_opacity = ty.keyframes((0.0, 0.0), *([(22.2, 0.0), (24.0, 0.96, "smooth")] if slide else [(25.2, 0.0), (28.0, 0.96, "smooth")]))
+    disc_opacity = cont_opacity if slide else ty.keyframes((0.0, 0.0), (28.2, 0.0), (31.0, 0.96, "smooth"))
     mark_opacity = ty.keyframes((0.0, 0.0), (21.4, 0.0), (22.8, 1.0, "smooth"))
     floor_3d_opacity = ty.keyframes((0.0, 0.0), (21.2, 0.0), (23.2, 0.34, "smooth"))
     s_axes_xy_opacity = ty.keyframes((0.0, 0.80), (12.0, 0.80), (12.5, 0.0, "smooth"), (20.3, 0.0), (21.0, 0.86, "smooth"))
     s_morph_z_opacity = ty.keyframes((0.0, 0.0), (14.4, 0.0), (15.0, 0.85, "smooth"), (17.9, 0.85), (18.5, 0.0, "smooth"))
     axis_z_opacity = ty.keyframes((0.0, 0.0), (21.8, 0.0), (23.5, 0.88, "smooth"))
 
-    s_axes_xy = _add_arrow_set(
-        scene,
-        "s_axes_xy",
-        s_frame,
-        [((-4.6, 0.0, 0.0), (3.7, 0.0, 0.0)), ((0.0, -5.0, 0.0), (0.0, 5.0, 0.0))],
-    )
-    s_axes_morph_z = _add_arrow_set(
-        scene,
-        "s_axes_morph_z",
-        s_frame,
-        [((-4.0, 0.0, 0.0), (4.05, 0.0, 0.0)), ((0.0, -4.0, 0.0), (0.0, 4.05, 0.0))],
-    )
-    s_axis_z = _add_arrow_set(scene, "s_axis_z", s_frame, [((0.0, 0.0, 0.0), (0.0, 0.0, 2.85))])
-    z_axes_xy = _add_arrow_set(
-        scene,
-        "z_axes_xy",
-        z_frame,
-        [((-4.0, 0.0, 0.0), (4.05, 0.0, 0.0)), ((0.0, -4.0, 0.0), (0.0, 4.05, 0.0))],
-    )
-    z_axis_z = _add_arrow_set(scene, "z_axis_z", z_frame, [((0.0, 0.0, 0.0), (0.0, 0.0, 2.85))])
+    z_axes = (((-4.0, 0.0, 0.0), (4.05, 0.0, 0.0)), ((0.0, -4.0, 0.0), (0.0, 4.05, 0.0)))
+    height_axis = ((0.0, 0.0, 0.0), (0.0, 0.0, 2.85))
+    s_axes_xy = _arrows(scene, "s_axes_xy", s_frame, ((-4.6, 0.0, 0.0), (3.7, 0.0, 0.0)), ((0.0, -5.0, 0.0), (0.0, 5.0, 0.0)))
+    s_axes_morph_z = _arrows(scene, "s_axes_morph_z", s_frame, *z_axes)
+    s_axis_z = _arrows(scene, "s_axis_z", s_frame, height_axis)
+    z_axes_xy = _arrows(scene, "z_axes_xy", z_frame, *z_axes)
+    z_axis_z = _arrows(scene, "z_axis_z", z_frame, height_axis)
+    ref = ty.reference(ty.by_id(s_axes_xy), 0)
 
     s_cam = {
         "kind": "3d",
@@ -418,86 +378,41 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
         items=_floor_grid_items((-3.8, 3.8), (-3.8, 3.8)),
     )
 
-    s_roc_spec = None if slide else {"visible": show_roc, "color": "stable", "opacity": roc_opacity}
-    z_roc_spec = None if slide else {"visible": show_roc, "color": "stable", "opacity": roc_opacity}
-
-    s_surface = ty.surface(
-        {
-            "kind": "rational_s",
-            "poles": poles,
-            "zeros": zeros,
-            "gain": gain,
-            "period": period,
-            "x": [-3.4, 2.4],
-            "y": [-4.0, 4.0],
-            "resolution": [208, 208],
-        },
-        scale=scale,
-        clamp={"max": 3.6, "softness": 0.14},
-        height_scale=0.6,
-        colormap="magma",
-        color_range=[-0.35, 2.16],
-        grooves={"step": [0.5, 0.5], "opacity": 0.22},
-        roc=s_roc_spec,
-        slices={
-            "continuous": {"visible": show_ft, "color": CYAN, "divergent_color": "unstable", "opacity": cont_opacity},
-            "discrete": {"visible": show_fs, "count": sample_n, "color": "center", "opacity": disc_opacity},
-            "clip": True,
-        },
-        markers={"opacity": mark_opacity},
-        grow=surf_grow,
-        opacity=surf_opacity,
+    roc = (
+        None
+        if show_roc is None
+        else {"visible": show_roc, "color": "stable", "opacity": ty.keyframes((0.0, 0.0), (21.8, 0.0), (23.6, 0.24, "smooth"))}
     )
 
-    z_surface = ty.surface(
-        {
-            "kind": "rational_z",
-            "poles": poles,
-            "zeros": zeros,
-            "gain": gain,
-            "period": period,
-            "x": [-2.8, 2.8],
-            "y": [-2.8, 2.8],
-            "resolution": [208, 208],
-        },
-        scale=scale,
-        clamp={"max": 3.6, "softness": 0.14},
-        height_scale=0.6,
-        colormap="magma",
-        color_range=[-0.35, 2.16],
-        grooves={"step": [0.5, 0.5], "opacity": 0.22},
-        roc=z_roc_spec,
-        slices={
-            "continuous": {"visible": show_dtft, "color": CYAN, "divergent_color": "unstable", "opacity": cont_opacity},
-            "discrete": {"visible": show_dft, "count": sample_n, "color": "center", "opacity": disc_opacity},
-            "clip": True,
-        },
-        markers={"opacity": mark_opacity},
-        grow=surf_grow,
-        opacity=surf_opacity,
-    )
+    def surface(kind: str, x: list[float], y: list[float], show_continuous: Any, show_discrete: Any) -> dict:
+        return ty.surface(
+            {"kind": kind, "poles": poles, "zeros": zeros, "gain": gain, "period": period, "x": x, "y": y, "resolution": [208, 208]},
+            scale=scale,
+            clamp={"max": 3.6, "softness": 0.14},
+            height_scale=0.6,
+            colormap="magma",
+            color_range=[-0.35, 2.16],
+            grooves={"step": [0.5, 0.5], "opacity": 0.22},
+            roc=roc,
+            slices={
+                "continuous": {"visible": show_continuous, "color": CYAN, "divergent_color": "unstable", "opacity": cont_opacity},
+                "discrete": {"visible": show_discrete, "count": sample_n, "color": "center", "opacity": disc_opacity},
+                "clip": True,
+            },
+            markers={"opacity": mark_opacity},
+            grow=surf_grow,
+            opacity=surf_opacity,
+        )
 
-    s_axes_xy_layer = ty.arrow(ty.by_id(s_axes_xy), ("vx", "vy", "vz"), color="gray", opacity=s_axes_xy_opacity, width=1.6, head=10)
-    s_axes_morph_z_layer = ty.arrow(
-        ty.by_id(s_axes_morph_z), ("vx", "vy", "vz"), color="gray", opacity=s_morph_z_opacity, width=1.6, head=10
-    )
-    s_axis_z_layer = ty.arrow(ty.by_id(s_axis_z), ("vx", "vy", "vz"), color="gray", opacity=axis_z_opacity, width=1.6, head=10)
-    z_axes_xy_layer = ty.arrow(ty.by_id(z_axes_xy), ("vx", "vy", "vz"), color="gray", opacity=0.86, width=1.6, head=10)
-    z_axis_z_layer = ty.arrow(ty.by_id(z_axis_z), ("vx", "vy", "vz"), color="gray", opacity=axis_z_opacity, width=1.6, head=10)
+    def axes(arrows: ty.TrajectorySet, opacity: Any) -> dict:
+        return ty.arrow(ty.by_id(arrows), ("vx", "vy", "vz"), color="gray", opacity=opacity, width=1.6, head=10)
 
-    s_labels = [
-        ty.label("\u03c3", ty.at_point(3.95, -0.24, 0.0), color="gray", size=12, opacity=s_axes_xy_opacity),
-        ty.label("j\u03c9", ty.at_point(0.42, 4.78, 0.0), color="gray", size=12, opacity=s_axes_xy_opacity),
-        ty.label("Re(z)", ty.at_point(4.32, -0.24, 0.0), color="gray", size=12, opacity=s_morph_z_opacity),
-        ty.label("Im(z)", ty.at_point(0.58, 3.85, 0.0), color="gray", size=12, opacity=s_morph_z_opacity),
-        ty.label("|F(s)|", ty.at_point(0.0, 0.0, 3.08), color="gray", size=12, opacity=axis_z_opacity),
-    ]
-    z_labels = [
-        ty.label("Re(z)", ty.at_point(4.32, -0.24, 0.0), color="gray", size=12, opacity=0.88),
-        ty.label("Im(z)", ty.at_point(0.58, 3.85, 0.0), color="gray", size=12, opacity=0.88),
-        ty.label("|F(z)|", ty.at_point(0.0, 0.0, 3.08), color="gray", size=12, opacity=axis_z_opacity),
-    ]
+    def label(text: str, at: tuple[float, float, float], opacity: Any) -> dict:
+        return ty.label(text, ty.at_point(*at), color="gray", size=12, opacity=opacity)
 
+    re_z = ("Re(z)", (4.32, -0.24, 0.0))
+    im_z = ("Im(z)", (0.58, 3.85, 0.0))
+    top = (0.0, 0.0, 3.08)
     scene.panel(
         "s_panel",
         label="s-plane",
@@ -505,7 +420,19 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
         reference=ref,
         camera=s_cam,
         camera_switch=False,
-        layers=[s_morph, s_floor_3d, s_axes_xy_layer, s_axes_morph_z_layer, s_surface, s_axis_z_layer, *s_labels],
+        layers=[
+            s_morph,
+            s_floor_3d,
+            axes(s_axes_xy, s_axes_xy_opacity),
+            axes(s_axes_morph_z, s_morph_z_opacity),
+            surface("rational_s", [-3.4, 2.4], [-4.0, 4.0], show_ft, show_fs),
+            axes(s_axis_z, axis_z_opacity),
+            label("\u03c3", (3.95, -0.24, 0.0), s_axes_xy_opacity),
+            label("j\u03c9", (0.42, 4.78, 0.0), s_axes_xy_opacity),
+            label(*re_z, s_morph_z_opacity),
+            label(*im_z, s_morph_z_opacity),
+            label("|F(s)|", top, axis_z_opacity),
+        ],
     )
     scene.panel(
         "z_panel",
@@ -514,7 +441,16 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
         reference=ref,
         camera=z_cam,
         camera_switch=False,
-        layers=[z_morph, z_floor_3d, z_axes_xy_layer, z_surface, z_axis_z_layer, *z_labels],
+        layers=[
+            z_morph,
+            z_floor_3d,
+            axes(z_axes_xy, 0.86),
+            surface("rational_z", [-2.8, 2.8], [-2.8, 2.8], show_dtft, show_dft),
+            axes(z_axis_z, axis_z_opacity),
+            label(*re_z, 0.88),
+            label(*im_z, 0.88),
+            label("|F(z)|", top, axis_z_opacity),
+        ],
     )
     scene.show("s_panel")
     scene.show("z_panel")
@@ -541,7 +477,7 @@ def build_scene(*, slide: bool = False) -> ty.Scene:
         scene.action_control("Replay Morph", "marginal", "morph", show_range=(12.0, end_t))
         scene.tabs(preset, label="Preset", show_range=(21.0, end_t))
     scene.tabs(scale, label="Scale", show_range=(21.0, end_t))
-    if not slide:
+    if show_roc is not None:
         scene.slider(sample_n, label="N", show_range=(28.0, end_t))
         scene.toggle_control(show_roc, label="ROC", color="stable", show_range=(21.0, end_t))
     cont_range = (21.0, end_t) if slide else (25.0, end_t)

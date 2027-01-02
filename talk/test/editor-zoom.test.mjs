@@ -52,8 +52,8 @@ const wheel = (page, at, { dx = 0, dy = 0, modifiers = 0 } = {}) => page.send('I
 
 test('a pinch of the trackpad zooms the canvas about the pointer', async (t) => {
   const page = await open(t, 'mac');
-  await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
   await figureSlide(page);
+  await setZoom(page, 1);
   const img = await rectOf(page, FIG);
   const at = { x: img.left + img.width / 3, y: img.top + img.height / 3 };
   const under = () => page.evaluate(`window.BeesonEditorShell.stage.toSlide(${JSON.stringify(at)})`);

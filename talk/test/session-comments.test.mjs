@@ -24,7 +24,7 @@ const badgeOf = (expression, slide = false) => `(() => {
     const q = b.getBoundingClientRect();
     return ${slide} ? Math.abs(q.right - (r.right - 6)) < 2 && Math.abs(q.top - (r.top + 6)) < 2 : [4, 18].some((x) => Math.abs(q.left - (r.right + x)) < 2) && Math.abs(q.bottom - (r.top - 4)) < 2;
   });
-  return b ? b.textContent + (b.classList.contains('unread') ? '*' : '') : null;
+  return b ? b.textContent + (b.querySelector('.unread') ? '*' : '') : null;
 })()`;
 
 const on = (heading, selector = null) => `[...document.querySelectorAll('.reveal .slides > section')].find((s) => s.querySelector('h2')?.textContent.startsWith(${JSON.stringify(heading)}))${selector ? `?.querySelector(${JSON.stringify(selector)})` : ''}`;
@@ -38,8 +38,8 @@ const FOLD = `(() => { const f = document.querySelector('${PANE} .fold'); return
 const EMPTY = `document.querySelector('${PANE} .empty')?.textContent ?? null`;
 const COUNT = `document.querySelector('.beeson-session-comments').getAttribute('aria-label')`;
 const TOASTS = `[...document.querySelectorAll('.beeson-session-toast > span')].map((s) => s.textContent)`;
-const TABS = `[...document.querySelectorAll('.beeson-edit-inspector .tabs button')].filter((b) => !b.hidden).map((b) => b.textContent)`;
-const TAB = `(document.querySelector('.beeson-edit-inspector > .title:not([hidden]) h2') ?? document.querySelector('.beeson-edit-inspector .tabs:not([hidden]) button[aria-selected="true"]'))?.textContent ?? null`;
+const TABS = `[...document.querySelectorAll('.beeson-edit-inspector [role="tab"]')].filter((b) => !b.hidden).map((b) => b.id.slice('beeson-edit-tab-'.length))`;
+const TAB = `(document.querySelector('.beeson-edit-inspector [role="tab"][aria-selected="true"]') ? document.querySelector('.beeson-edit-inspector > h2').textContent : null)`;
 const REFUSED = [/ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_SOCKET_NOT_CONNECTED/, /status of 502/, /status of 404 .*\/\.session\/events\?/];
 
 const HITS = (selector) => `[...document.querySelectorAll(${JSON.stringify(selector)})].filter((b) => b.getClientRects().length).map((b) => {
@@ -81,6 +81,11 @@ async function sees(page, expression, want, what = expression) {
 async function badge(page, heading, selector, want) {
   await show(page, heading);
   await sees(page, badgeOf(on(heading, selector), !selector), want, `the badge on ${selector ?? 'the slide'} of ${heading}`);
+}
+
+async function closePane(page) {
+  if (await page.evaluate(TAB)) await click(page, '.beeson-edit-bottom .dock.right');
+  await sees(page, TAB, null);
 }
 
 async function openPane(page) {
@@ -442,9 +447,9 @@ test('the panels of the inspector and the keys of the pane, text that looks like
   const { browser, server, pages: [a, b] } = await pair(t, ['<b>Ann</b>', 'Ben']);
   const RAW = '<img src=x onerror="window.__html = 1"><b>bold</b> & <script>window.__html = 2</script>';
 
-  await t.test('Format, Steps, and Comments take their keys, and the two tabs take the arrow keys', async () => {
+  await t.test('Format, Steps, and Comments take their keys, and the tabs take the arrow keys', async () => {
     await front(a);
-    assert.deepEqual(await a.evaluate(TABS), ['Format', 'Steps']);
+    assert.deepEqual(await a.evaluate(TABS), ['format', 'steps', 'comments', 'history']);
     await click(a, '.reveal .slides > section:nth-child(1)');
     for (const [n, tab] of [[4, 'Comments'], [1, 'Format'], [2, 'Steps'], [4, 'Comments'], [4, null]]) {
       await press(a, TAB_KEY(n));
@@ -452,9 +457,9 @@ test('the panels of the inspector and the keys of the pane, text that looks like
     }
     await press(a, TAB_KEY(1));
     await a.evaluate(`document.querySelector('#beeson-edit-tab-format').focus()`);
-    for (const [key, tab] of [['ArrowRight', 'Steps'], ['ArrowRight', 'Format'], ['ArrowLeft', 'Steps']]) {
+    for (const [key, tab] of [['ArrowRight', 'Steps'], ['ArrowRight', 'Comments'], ['ArrowLeft', 'Steps'], ['ArrowLeft', 'Format'], ['ArrowLeft', 'History'], ['ArrowRight', 'Format']]) {
       await press(a, key);
-      await sees(a, `[${TAB}, document.activeElement.textContent]`, [tab, tab], `the tab after ${key}`);
+      await sees(a, `[${TAB}, document.activeElement.id]`, [tab, `beeson-edit-tab-${tab.toLowerCase()}`], `the tab after ${key}`);
     }
     await press(a, TAB_KEY(4));
     assert.equal(await a.evaluate(`window.BeesonEditor.state('view.comments').checked`), true, 'the command Comments checked');
@@ -508,21 +513,24 @@ test('the panels of the inspector and the keys of the pane, text that looks like
     await badge(a, 'One', 'p', '1');
   });
 
-  await t.test('on a phone, the button Comments, the pane, and a badge take a tap, with 32 px or more', async () => {
+  await t.test('on a phone, the icon of the unread comments, the pane, and a badge take a tap, with 32 px or more', async () => {
     const c = await open(browser, sessionUrl(server.edit), { name: 'Cy', width: 390, height: 844, mobile: true });
     await front(c);
-    assert.deepEqual(await c.evaluate(`(() => {
-      const b = document.querySelector('.beeson-session-comments');
+    await sees(c, `(() => {
+      const b = document.querySelector('.beeson-session-unread');
       const r = b.getBoundingClientRect();
       return { inside: r.left >= 0 && r.right <= innerWidth, hit: b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) };
-    })()`), { inside: true, hit: true });
-    await sees(c, HITS('.beeson-session-comments'), []);
+    })()`, { inside: true, hit: true });
+    await sees(c, HITS('.beeson-session-unread'), []);
     await sees(c, `(() => {
-      const b = document.querySelector('.beeson-session-comments');
-      const r = b.querySelector('.count').getBoundingClientRect();
+      const b = document.querySelector('.beeson-session-unread');
+      const r = b.querySelector('.beeson-comment-mark.unread .bubble').getBoundingClientRect();
       const o = b.getBoundingClientRect();
-      return [b.getAttribute('aria-label'), r.width > 0 && r.width < 14 && r.left >= o.left && r.right <= o.right && r.right <= innerWidth];
+      return [b.getAttribute('aria-label'), r.width > 0 && r.width < 24 && r.left >= o.left && r.right <= o.right && r.right <= innerWidth];
     })()`, ['Comments, unread threads', true]);
+    await touch(c, '.beeson-session-unread');
+    await sees(c, TAB, 'Comments');
+    await sees(c, `document.querySelector('.beeson-session-unread').checkVisibility({ visibilityProperty: true })`, false);
     await show(c, 'One');
     await sees(c, `${badgeOf(el(0, 'p'))}`, '1*');
     await sees(c, HITS('.beeson-comment-badge'), []);
@@ -537,7 +545,7 @@ test('the panels of the inspector and the keys of the pane, text that looks like
     await sees(a, `document.querySelector('${PANE} article .replies')?.textContent ?? null`, '1 reply');
     await click(a, `${PANE} article .text`);
     await sees(a, THREADS, [{ anchor: 'On Paragraph: First slide', texts: [RAW, 'From a phone'] }]);
-    await touch(c, '.beeson-session-comments');
+    await touch(c, '.beeson-edit-bottom .dock.right');
     await sees(c, TAB, null);
     clean(c);
   });

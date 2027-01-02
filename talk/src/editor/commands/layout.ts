@@ -392,8 +392,7 @@ function placeChooser(dialog: HTMLElement, anchor: Element | null, item: DOMRect
     x = item.right + w + 12 <= innerWidth ? item.right + 4 : item.left - w - 4;
     y = item.top - 8;
   } else if (r && anchor?.closest('.beeson-edit-nav')) {
-    x = r.right + 10;
-    y = r.top - 8;
+    y = r.top - 6 - h;
   } else if (r && y + h > innerHeight - 8) {
     x = r.left - w - 10;
     y = r.top;

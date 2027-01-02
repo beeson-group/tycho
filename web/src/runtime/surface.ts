@@ -33,44 +33,61 @@ vec2 cmul(vec2 a, vec2 b) {
   return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
 }
 
-float evalMag(vec2 xy) {
+vec3 evalMag(vec2 xy) {
   vec2 num = vec2(0.0);
+  vec2 dNum = vec2(0.0);
   vec2 den = vec2(1.0, 0.0);
+  vec2 dDen = vec2(0.0);
+  float scale = 1.0;
   if (uMode == 1) {
     num = vec2(uGain, 0.0);
     for (int k = 0; k < 5; k++) {
       if (k >= uNZeros) break;
-      num = cmul(num, xy - uSZeros[k]);
+      vec2 factor = xy - uSZeros[k];
+      dNum = cmul(dNum, factor) + num;
+      num = cmul(num, factor);
     }
     for (int k = 0; k < 6; k++) {
       if (k >= uNPoles) break;
-      den = cmul(den, xy - uSPoles[k]);
+      vec2 factor = xy - uSPoles[k];
+      dDen = cmul(dDen, factor) + den;
+      den = cmul(den, factor);
     }
   } else {
-    vec2 zs = xy * uZScaleInv;
+    scale = uZScaleInv;
+    vec2 zs = xy * scale;
     for (int r = 6; r >= 0; r--) {
-      if (r <= uNPoles) num = cmul(num, zs) + uZNum[r];
+      if (r > uNPoles) continue;
+      dNum = cmul(dNum, zs) + num;
+      num = cmul(num, zs) + uZNum[r];
     }
     for (int k = 0; k < 6; k++) {
       if (k >= uNPoles) break;
-      den = cmul(den, zs - uZPoles[k]);
+      vec2 factor = zs - uZPoles[k];
+      dDen = cmul(dDen, factor) + den;
+      den = cmul(den, factor);
     }
   }
   float aNum = length(num);
   float aDen = length(den);
   float pole = aNum < 1e-12 ? 0.0 : 1e6;
-  return aDen < 1e-12 * max(1.0, aNum) ? pole : aNum / aDen;
+  bool singular = aDen < 1e-12 * max(1.0, aNum);
+  float mag = singular ? pole : aNum / aDen;
+  vec2 change = aNum > 1e-12 && !singular ? cmul(dNum, vec2(num.x, -num.y)) / (aNum * aNum) - cmul(dDen, vec2(den.x, -den.y)) / (aDen * aDen) : vec2(0.0);
+  return vec3(mag, mag * scale * vec2(change.x, -change.y));
 }
 
-float mapH(float mag) {
+vec2 mapH(float mag) {
   float raw = uScaleMode > 0.5 ? log(1.0 + max(mag, 0.0)) : mag;
   float val = raw;
+  float slope = uScaleMode > 0.5 ? 1.0 / (1.0 + max(mag, 0.0)) : 1.0;
   if (uUseClamp > 0.5) {
     float t = (uClampMax - raw) / uClampSoft;
     float sp = t > 0.0 ? t + log(1.0 + exp(-t)) : log(1.0 + exp(t));
     val = max(0.0, uClampMax - uClampSoft * sp);
+    slope *= val > 0.0 ? 1.0 / (1.0 + exp(-max(t, -80.0))) : 0.0;
   }
-  return val * uHeightScale * uGrow;
+  return vec2(val, slope) * uHeightScale * uGrow;
 }
 `;
 
@@ -78,12 +95,10 @@ const SURFACE_RATIONAL_VS = `
 invariant gl_Position;
 attribute vec2 aXY;
 varying float vHeight;
-varying vec3 vNormal;
 varying vec2 vWorldXY;
 ${RATIONAL_HELPERS}
 void main() {
   vec2 xy = aXY;
-  bool snapped = false;
   for (int k = 0; k < 6; k++) {
     if (k >= uNPoles) break;
     vec2 p = uMode == 1 ? uSPoles[k] : (uZPoles[k] / max(uZScaleInv, 1e-6));
@@ -93,23 +108,10 @@ void main() {
     if (inside && d.x >= -0.5 * uCellSize.x && d.x < 0.5 * uCellSize.x &&
                   d.y >= -0.5 * uCellSize.y && d.y < 0.5 * uCellSize.y) {
       xy = p;
-      snapped = true;
       break;
     }
   }
-  float h = mapH(evalMag(xy));
-  if (snapped) {
-    vNormal = vec3(0.0, 0.0, 1.0);
-  } else {
-    float eps = 0.015;
-    float hxp = mapH(evalMag(xy + vec2(eps, 0.0)));
-    float hxm = mapH(evalMag(xy - vec2(eps, 0.0)));
-    float hyp = mapH(evalMag(xy + vec2(0.0, eps)));
-    float hym = mapH(evalMag(xy - vec2(0.0, eps)));
-    float dhdx = (hxp - hxm) / (2.0 * eps);
-    float dhdy = (hyp - hym) / (2.0 * eps);
-    vNormal = normalize(vec3(-dhdx, -dhdy, 1.0));
-  }
+  float h = mapH(evalMag(xy).x).x;
   vHeight = h;
   vWorldXY = xy;
   gl_Position = projectionMatrix * (modelViewMatrix * vec4(xy, h + 0.012, 1.0));
@@ -198,25 +200,12 @@ uniform vec2 uGrooveStep;
 uniform vec3 uGrooveColor;
 uniform float uGrooveOpacity;
 varying float vHeight;
-varying vec3 vNormal;
 varying vec2 vWorldXY;
 void main() {
-  float mag = evalMag(vWorldXY);
-  float h = mapH(mag);
-  float eps = 0.008;
-  float hxp = mapH(evalMag(vWorldXY + vec2(eps, 0.0)));
-  float hxm = mapH(evalMag(vWorldXY - vec2(eps, 0.0)));
-  float hyp = mapH(evalMag(vWorldXY + vec2(0.0, eps)));
-  float hym = mapH(evalMag(vWorldXY - vec2(0.0, eps)));
-  vec3 nrm;
-  if (mag >= 1e5 || (abs(hxp - h) < 1e-4 && abs(hxm - h) < 1e-4 && abs(hyp - h) < 1e-4 && abs(hym - h) < 1e-4 && h > 0.5 * uClampMax * uHeightScale * uGrow)) {
-    nrm = vec3(0.0, 0.0, 1.0);
-  } else {
-    float dhdx = (hxp - hxm) / (2.0 * eps);
-    float dhdy = (hyp - hym) / (2.0 * eps);
-    nrm = normalize(vec3(-dhdx, -dhdy, 1.0));
-  }
-  float hColor = max(h, vHeight);
+  vec3 mag = evalMag(vWorldXY);
+  vec2 height = mapH(mag.x);
+  vec3 nrm = normalize(vec3(mag.x < 1e5 ? -height.y * mag.yz : vec2(0.0), 1.0));
+  float hColor = max(height.x, vHeight);
   float span = uColorHi - uColorLo;
   float t = abs(span) > 1e-6 ? clamp((hColor - uColorLo) / span, 0.0, 1.0) : 0.0;
   vec3 col = texture2D(uRamp, vec2(t, 0.5)).rgb;

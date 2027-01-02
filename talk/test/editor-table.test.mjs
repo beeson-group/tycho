@@ -5,7 +5,7 @@ import { grow, layoutCells, parseTabular, spotsIn } from '../src/editor/table.ts
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, cellRange, center, click, clickText, drag, frames, panes, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, cellRange, center, click, clickText, drag, frames, panes, pickMenu, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys } from './helpers/editor.mjs';
 
 const LAYOUTS_DECK = 'test/pages/editor-layouts.html';
 const TABLES_DECK = 'test/pages/editor-tables.html';
@@ -128,7 +128,7 @@ for (const platform of ['mac', 'other']) {
     const page = await open(platform);
     t.after(() => page.close?.());
     await show(page, EQUATIONS);
-    await click(page, '.beeson-edit-top [data-command="insert.table"]');
+    await pickMenu(page, ['Insert'], 'insert.table');
     await page.waitFor(`!!document.querySelector('dialog.beeson-table-picker[open]')`);
     assert.equal(await page.evaluate('document.activeElement.className'), 'grid');
     const cell = await at(page, 'dialog.beeson-table-picker .grid > :nth-child(23)');
@@ -907,7 +907,7 @@ describe('a table selected as an object', () => {
 
   }
 
-  test('on a phone, a touch drag on a table selected as an object moves it', async (t) => {
+  test('on a phone, a table selected as an object is moved by its grip, and stays in place during a drag on a cell', async (t) => {
     const page = await browser.newPage({ width: 390, height: 844, mobile: true });
     t.after(() => page.close().catch(() => {}));
     const deck = 'test/pages/editor-tables.html';
@@ -928,13 +928,17 @@ describe('a table selected as an object', () => {
     await tap(await center(page, '.beeson-table-bars .round[title="Select Table"]'));
     await isObject(page, 'after a tap on Select Table');
     const was = (await page.evaluate(TABLE)).box;
-    const at = await center(page, cellOf(2, 1));
-    const touch = (k) => [{ x: at.x + 3 * k, y: at.y + 2 * k, radiusX: 4, radiusY: 4, force: 1, id: 1 }];
-    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: touch(0) });
-    for (let k = 1; k <= 10; k++) await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touch(k) });
-    await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await frames(page);
-    const s = await isObject(page, 'after a touch drag on a cell');
+    const touchDrag = async (at) => {
+      const touch = (k) => [{ x: at.x + 3 * k, y: at.y + 2 * k, radiusX: 4, radiusY: 4, force: 1, id: 1 }];
+      await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: touch(0) });
+      for (let k = 1; k <= 10; k++) await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touch(k) });
+      await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await frames(page);
+    };
+    await touchDrag(await center(page, cellOf(2, 1)));
+    assert.deepEqual((await isObject(page, 'after a touch drag on a cell')).box, was);
+    await touchDrag(await center(page, '.beeson-overlay .beeson-handle'));
+    const s = await isObject(page, 'after a touch drag on the grip');
     assert.ok(Math.abs(s.box.left - was.left - 30) < 10 && Math.abs(s.box.top - was.top - 20) < 10, `a touch drag of (30, 20) moves the table by (${s.box.left - was.left}, ${s.box.top - was.top})`);
     assert.match(await render(page), /<table style="translate: [-\d.]+px [-\d.]+px">/);
     assert.deepEqual(page.errors, []);

@@ -3,14 +3,13 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, clickText, frames, press, render } from './helpers/editor.mjs';
+import { click, clickText, frames, pickMenu, press, render, state } from './helpers/editor.mjs';
 import { GLYPHS } from '../../web/src/runtime/icons.ts';
 
 const FROM_STEP = 'preview.steps from a step';
 
-describe('the Preview button of the toolbar', () => {
+describe('the previews of the Play menu', () => {
   const DECK = 'test/pages/editor-r22-2.html';
-  const MAIN = '.beeson-edit-top [data-command="preview.slide"]';
   const LAYER = '.beeson-edit-play';
   const BOTH = 0, BACKDROP = 1, STEPS = 2;
 
@@ -33,12 +32,7 @@ describe('the Preview button of the toolbar', () => {
   const rafs = (page) => page.evaluate('Beeson.backdrops.filter((b) => b.raf).length');
   const layer = (page) => page.evaluate(`!!document.querySelector('${LAYER}')`);
   const centerOf = (page, selector) => page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const face = (page) => page.evaluate(`(() => {
-  const b = document.querySelector('${MAIN}');
-  return { label: b.querySelector('.label').textContent, d: [...b.querySelectorAll('svg path')].map((p) => p.getAttribute('d')), pressed: b.getAttribute('aria-pressed') === 'true' };
-})()`);
-  const PLAY = GLYPHS.play.filled;
-  const PAUSE = GLYPHS.pause.filled;
+  const entry = async (page) => (await state(page, 'preview.slide')).label;
 
   async function previewPage(platform, n, { motion = false, step = 1000 } = {}) {
     await last?.close().catch(() => {});
@@ -100,18 +94,18 @@ describe('the Preview button of the toolbar', () => {
       const selection = await selected(page);
       assert.deepEqual(selection, ['h2']);
       await page.evaluate(SAMPLE);
-      await clickText(page, await centerOf(page, MAIN));
+      await pickMenu(page, ['Play'], 'preview.slide');
       await frames(page);
       assert.ok((await rafs(page)) > 0, 'the backdrop is not traced first');
       assert.equal(await layer(page), false, 'the steps are played before the trace ends');
-      assert.deepEqual(await face(page), { label: 'Stop', d: PAUSE, pressed: true });
+      assert.deepEqual(await entry(page), 'Stop');
       await page.waitFor(`!!document.querySelector('${LAYER}')`, 4000);
       assert.equal(await rafs(page), 0, 'the trace runs during the steps');
-      assert.deepEqual(await face(page), { label: 'Stop', d: PAUSE, pressed: true });
+      assert.deepEqual(await entry(page), 'Stop');
       await page.waitFor(`window.__samples.at(-1) === 'none' && window.__samples.length > 1`, 4000);
       assert.deepEqual(await page.evaluate('window.__samples'), ['none', 'off off on', 'on off on', 'dim on on', 'on on on', 'none']);
       await frames(page);
-      assert.deepEqual(await face(page), { label: 'Preview', d: PLAY, pressed: false });
+      assert.deepEqual(await entry(page), 'Play Slide');
       await unchanged(page, selection);
     });
 
@@ -126,10 +120,10 @@ describe('the Preview button of the toolbar', () => {
         await frames(page);
         assert.equal(await layer(page), false, `${how} does not stop the steps`);
         assert.equal(await rafs(page), 0, `${how} does not stop the trace`);
-        assert.deepEqual(await face(page), { label: 'Preview', d: PLAY, pressed: false }, `Preview after ${how}`);
+        assert.deepEqual(await entry(page), 'Play Slide', `Preview after ${how}`);
       };
       await playing('the click on Stop');
-      await clickText(page, await centerOf(page, MAIN));
+      await pickMenu(page, ['Play'], 'preview.slide');
       await stopped('a click on Stop');
       await unchanged(page);
       await playing('Esc');
@@ -164,7 +158,6 @@ describe('the Preview button of the toolbar', () => {
 
 describe('no selection frame displayed during a preview', () => {
   const DECK = 'test/pages/editor-r32-3.html';
-  const MAIN = '.beeson-edit-top [data-command="preview.slide"]';
   const PREVIEWS = ['preview.backdrop', 'preview.slide', 'preview.steps', FROM_STEP, 'slide.previewTransition'];
 
   let browser;
@@ -252,7 +245,7 @@ describe('no selection frame displayed during a preview', () => {
   };
 
   const playingOf = (id) => (id === FROM_STEP ? `document.documentElement.classList.contains('beeson-previewing')`
-    : id.startsWith('preview.') ? `document.querySelector('${MAIN}').getAttribute('aria-pressed') === 'true'` : `!!document.querySelector('.beeson-edit-preview')`);
+    : id.startsWith('preview.') ? `window.BeesonEditor.state('preview.slide').label === 'Stop'` : `!!document.querySelector('.beeson-edit-preview')`);
 
   async function start(page, id) {
     await page.evaluate(`(() => { void window.BeesonEditor.exec(${id === FROM_STEP ? `'preview.steps', { step: 0 }` : JSON.stringify(id)}); return true; })()`);

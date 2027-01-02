@@ -804,12 +804,11 @@ function openCellMenu(app: App, cell: HTMLTableCellElement, at: { x: number; y: 
 
 let picker: ((restore: boolean) => void) | null = null;
 
-function openPicker(app: App, anchor: DOMRect | null, done: (size: Size) => void, more?: (rested?: Size) => void): void {
+function openPicker(app: App, at: DOMRect | null, done: (size: Size) => void, more?: (rested?: Size) => void): void {
   picker?.(false);
   const back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const box = make('dialog', 'beeson-table-picker');
   box.dataset.popover = '';
-  const button = document.querySelector('.beeson-edit-top [data-command="insert.table"]');
   box.setAttribute('aria-label', 'Insert Table');
   const size = make('div', 'size', 'Insert Table');
   const grid = make('div', 'grid');
@@ -840,7 +839,6 @@ function openPicker(app: App, anchor: DOMRect | null, done: (size: Size) => void
     off.abort();
     box.remove();
     picker = null;
-    button?.setAttribute('aria-expanded', 'false');
     app.invalidate('selection');
     if (restore && back?.isConnected) back.focus({ preventScroll: true });
   };
@@ -875,18 +873,16 @@ function openPicker(app: App, anchor: DOMRect | null, done: (size: Size) => void
   document.body.append(box);
   box.show();
   picker = close;
-  button?.setAttribute('aria-expanded', 'true');
   app.invalidate('selection');
-  const w = box.offsetWidth;
-  const v = app.stage?.viewport;
-  const left = anchor ? anchor.left : v ? v.left + (v.width - w) / 2 : 100;
-  box.style.left = `${Math.max(4, Math.min(innerWidth - w - 4, left))}px`;
-  box.style.top = `${Math.max(4, anchor ? anchor.bottom + 4 : (v?.top ?? 88) + 12)}px`;
+  const anchor = at ?? document.querySelector('.beeson-edit-top button.insert')?.getBoundingClientRect() ?? new DOMRect(innerWidth / 2, innerHeight / 2);
+  const below = anchor.bottom + 4;
+  box.style.left = `${Math.max(4, Math.min(innerWidth - box.offsetWidth - 4, anchor.left))}px`;
+  box.style.top = `${below + box.offsetHeight <= innerHeight - 4 ? below : Math.max(4, anchor.top - 4 - box.offsetHeight)}px`;
   grid.focus({ preventScroll: true });
   setTimeout(() => {
     const signal = off.signal;
     window.addEventListener('pointerdown', (ev) => {
-      if (!(ev.target instanceof Element) || !(box.contains(ev.target) || button?.contains(ev.target))) close(true);
+      if (!(ev.target instanceof Element) || !box.contains(ev.target)) close(true);
     }, { capture: true, signal });
     for (const type of ['resize', 'blur']) window.addEventListener(type, () => close(true), { signal });
   }, 0);
@@ -929,11 +925,6 @@ async function askSize(app: App, start: Size = lastSize): Promise<Size | null> {
   } finally {
     d.el.remove();
   }
-}
-
-function toolbarButton(id: string): DOMRect | null {
-  const b = document.querySelector<HTMLElement>(`.beeson-edit-top [data-command="${id}"]`);
-  return b && b.getClientRects().length ? b.getBoundingClientRect() : null;
 }
 
 const refusedDrag = (app: App, id: string, table: Element | null): boolean => !!table && app.commands.refused(id, { cell: table, els: [table] });
@@ -1497,13 +1488,12 @@ export function install(app: App): void {
     id: 'insert.table',
     label: 'Table…',
     menu: { bar: 'Insert', group: 'element', order: 22 },
-    toolbar: { group: 'insert', order: 20, icon: 'table', label: 'Table' },
     enabled: ready,
     checked: () => picker ? true : null,
     run: async (a, arg) => {
       const size = arg && typeof arg === 'object' && 'rows' in arg ? (arg as Size) : null;
       if (!size && picker) return picker(true);
-      if (!size) return openPicker(a, toolbarButton('insert.table'), (s) => void a.commands.run('insert.table', s).catch(fail), (rested) => void a.commands.run('insert.tableSize', rested).catch(fail));
+      if (!size) return openPicker(a, null, (s) => void a.commands.run('insert.table', s).catch(fail), (rested) => void a.commands.run('insert.tableSize', rested).catch(fail));
       await newTable(a, size, emptySlot(a, a.current()!));
     },
   });

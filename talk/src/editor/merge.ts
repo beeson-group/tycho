@@ -2,7 +2,8 @@ export type Edit = { start: number; end: number; text: string };
 export type Merge = { text: string; conflicts: Edit[] };
 
 const MAX_LINES = 2000;
-const MAX_WORK = 50_000_000;
+const LEAST_WORK = 200_000_000;
+const WORK_PER_CHARACTER = 10;
 
 class Costly extends Error {}
 
@@ -101,7 +102,7 @@ function joined(a: ArrayLike<string>, b: ArrayLike<string>, hunks: Hunk[]): Hunk
   return out;
 }
 
-const skeleton = (line: string) => (spend(4 * line.length), line).replace(/<(\/?[\w-]+)[^<>]*>|[^<]+/g, (_, t) => (t ? `<${t}>` : ''));
+const skeleton = (line: string) => (spend(4 * line.length), line).replace(/<(\/?[\w-]+)(?![\w-])[^<>]*>|[^<]+/g, (_, t) => (t ? `<${t}>` : ''));
 
 function split(a: string[], b: string[], pre: number, h: Hunk): Hunk[] {
   const n = h.a1 - h.a0, m = h.b1 - h.b0, u = a.slice(pre + h.a0, pre + h.a1), v = b.slice(pre + h.b0, pre + h.b1);
@@ -112,7 +113,7 @@ function split(a: string[], b: string[], pre: number, h: Hunk): Hunk[] {
     [cost[i], way[i]] = [[], []];
     for (let j = m; j >= 0; j--) {
       const both = i < n && j < m, alike = both && !tu[i] && !tv[j] && su[i] === sv[j];
-      spend(20 + (alike ? 4 * Math.min(u[i].length, v[j].length) : 0));
+      spend(20 + (alike ? 4 * Math.min(u[i].length, v[j].length, CHUNK) : 0));
       const [c, e] = alike ? shared(u[i], v[j]) : [0, 0];
       const apart = !both || tu[i] || tv[j] ? Infinity : alike ? -2 * (c + e) : 1;
       const all = i < n || j < m ? [both ? u[i].length + v[j].length + apart + cost[i + 1][j + 1] : Infinity, i < n ? u[i].length + cost[i + 1][j] : Infinity, j < m ? v[j].length + cost[i][j + 1] : Infinity] : [0];
@@ -165,6 +166,7 @@ function markMoved(a: string[], b: string[]): [string[], string[]] | null {
     let out = shapes.get(s);
     if (!out) {
       const lines = linesOf(s[2]).map((l) => l.trim());
+      spend(800 * lines.length);
       out = { lines, skeleton: lines.map(skeleton).join('\n'), worded: lines.map((l, i) => `${i}\n${l}`).filter((_, i) => WORDED.test(lines[i])) };
       shapes.set(s, out);
     }
@@ -195,7 +197,7 @@ function markMoved(a: string[], b: string[]): [string[], string[]] | null {
     const found = new Set<S>();
     for (const key of keys) {
       const all = index.get(key) ?? [];
-      spend(50 * all.length);
+      spend(100 * all.length);
       for (const s of all) found.add(s);
     }
     return [...found];
@@ -230,7 +232,7 @@ function markMoved(a: string[], b: string[]): [string[], string[]] | null {
 }
 
 export function changes(base: string, theirs: string): Edit[] | null {
-  workLeft = MAX_WORK;
+  workLeft = LEAST_WORK + WORK_PER_CHARACTER * (base.length + theirs.length);
   try {
     return compared(base, theirs);
   } catch (e) {
@@ -348,7 +350,7 @@ export function edits(base: string, theirs: string): Edit[] {
 type Move = { cuts: Edit[]; put: Edit; was: Edit[] };
 
 const WORDED = /(^|>)[^<]*[^\s<]/;
-const flat = (s: string) => s.replace(/\s*\n\s*/g, '\n').trim();
+const flat = (s: string) => s.replace(/\s+/g, (m) => (m.includes('\n') ? '\n' : m)).trim();
 const CJK = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}';
 const WORD = new RegExp(`[${CJK}]|(?:(?![${CJK}])[\\p{L}\\p{N}])+`, 'gu');
 const wordsOf = (s: string) => (spend(20 * s.length), s).replace(/<[^<>]*>/g, ' ').match(WORD) ?? [];
@@ -356,7 +358,7 @@ const wordsOf = (s: string) => (spend(20 * s.length), s).replace(/<[^<>]*>/g, ' 
 export function balanced(s: string): boolean {
   spend(4 * s.length);
   const closed = new Set([...s.matchAll(/<\/([\w-]+)/g)].map((m) => m[1].toLowerCase())), open: string[] = [];
-  for (const m of s.matchAll(/<(\/?)([\w-]+)(?:[^<>"']|"[^"]*"|'[^']*')*?(\/?)>/g)) {
+  for (const m of s.matchAll(/<(\/?)([\w-]+)(?![\w-])(?:[^<>"']|"[^"]*"|'[^']*')*?(\/?)>/g)) {
     const name = m[2].toLowerCase();
     if (!closed.has(name) || m[3]) continue;
     if (!m[1]) open.push(name);

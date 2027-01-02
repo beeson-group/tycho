@@ -7,6 +7,7 @@ import { SHOW_PLACE } from '../../../app/web/src/desktop-labels.ts';
 import { startDesktop, type Desktop } from '../../app.ts';
 import {
   answers,
+  block,
   calls,
   covered,
   deckFrame,
@@ -30,6 +31,40 @@ import { checks as updateChecks } from './update.ts';
 const NEEDS_A_GPU = 'a talk below the home page keeps no graphics of the scenes on its other slides';
 const runnerWithoutGpu = !!process.env.CI && process.platform === 'darwin' && process.arch === 'x64';
 const ANSWER_MS = 1000;
+const LIMIT_MS = 60_000;
+const LIVE = `[...document.querySelectorAll('.reveal .slides tycho-viewer')].find((v) => v.renderer?.live)`;
+const TO_THE_SCENE = `(Reveal.slide(Reveal.getSlides().findIndex((s) => s.querySelector('tycho-viewer'))), false)`;
+const RELEASED_BY_THE_HOME_PAGE = `new Promise((done) => {
+  const { renderer } = ${LIVE};
+  renderer.release = () => {
+    const covered = window.event?.data?.type === 'slides:covered';
+    delete renderer.release;
+    renderer.release();
+    queueMicrotask(() => done(covered && !${LIVE}));
+  };
+  Reveal.slide(0);
+  document.querySelector('.beeson-session-back').click();
+})`;
+const UNSENT = ' Not sent yet.';
+const WRITE_UNSENT = `(() => {
+  const text = [...document.querySelectorAll('.reveal .slides p')].find((p) => p.textContent.includes('Start editing here.'));
+  const { h, v } = Reveal.getIndices(text.closest('.slides section'));
+  Reveal.slide(h, v);
+  text.focus();
+  getSelection().selectAllChildren(text);
+  getSelection().collapseToEnd();
+  return document.activeElement === text && document.execCommand('insertText', false, '${UNSENT}');
+})()`;
+const KEPT_UNSENT = `(async () => {
+  const answerOf = (asked) => new Promise((done, fail) => Object.assign(asked, { onsuccess: () => done(asked.result), onerror: () => fail(asked.error) }));
+  if (!(await indexedDB.databases()).some(({ name }) => name === 'beeson-session')) return false;
+  const copies = await answerOf(indexedDB.open('beeson-session'));
+  const rows = await answerOf(copies.transaction('copies').objectStore('copies').getAll());
+  copies.close();
+  return rows.some(({ mine }) => mine.includes('${UNSENT}'));
+})()`;
+const SLOWED = 20;
+const SILENT_MS = 6000;
 const FIGURE = 'a TikZ figure is compiled without LaTeX and without a request to another computer';
 
 const listensOn = (host: string, port: number) =>
@@ -107,16 +142,13 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     async (desktop) => {
       const { window, home, cached } = desktop;
       const id = await makeTalk(home, 'Scenes', 'demo');
-      cached.open(id);
+      cached.home();
+      await press(home, '[aria-label="Open Scenes"]');
       await until(() => inFront(desktop) === 'talk' && window.webContents.getURL().endsWith(id), 'the talk in front');
       await editorOf(window);
-      const live = () => inDeck<boolean[]>(window, `[...document.querySelectorAll('.reveal .slides tycho-viewer')].map((v) => !!v.renderer?.live)`);
-      await inDeck(window, `Reveal.slide(Reveal.getSlides().findIndex((s) => s.querySelector('tycho-viewer')))`);
-      await until(async () => (await live()).includes(true), 'the scene');
-      await inDeck(window, `Reveal.slide(0)`);
-      assert.ok((await live()).includes(true));
-      await inDeck(window, `document.querySelector('.beeson-session-back').click()`);
-      await until(async () => inFront(desktop) === 'home' && !(await live()).includes(true), 'the scene given up');
+      await until(() => inDeck(window, `!!${LIVE} || ${TO_THE_SCENE}`), 'the scene');
+      await until(() => inDeck(window, `${LIVE} ? ${RELEASED_BY_THE_HOME_PAGE} : ${TO_THE_SCENE}`), 'the scene released by the home page');
+      await until(() => inFront(desktop) === 'home', 'the home page in front');
     },
   ],
   [
@@ -261,6 +293,58 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
+    'a talk is displayed after the page below the home page was blocked, and the edits that this page could not send are back',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const page = window.webContents;
+      const [blocked, next] = [await makeTalk(home, 'Blocked'), await makeTalk(home, 'Next')];
+      const openTile = async (title: string, id: string) => {
+        cached.home();
+        await press(home, `[aria-label="Open ${title}"]`);
+        await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(id), title);
+      };
+      await openTile('Blocked', blocked);
+      await editorOf(window);
+      session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*/.session/op*'] }, () => {});
+      await until(() => inDeck(window, WRITE_UNSENT), 'the edit');
+      await until(() => inDeck(window, KEPT_UNSENT), 'the copy of the edit in the browser');
+      await block(window);
+      await openTile('Next', next);
+      session.defaultSession.webRequest.onBeforeRequest(null);
+      await openTile('Blocked', blocked);
+      const file = join(dir, 'data', 'talks', 'talk-blocked', 'index.html');
+      await until(() => readFileSync(file, 'utf8').includes(UNSENT), 'the edit in the file');
+      await until(() => inDeck(window, `document.querySelector('.reveal .slides').textContent.includes('${UNSENT}')`), 'the edit in the talk');
+      cached.home();
+    },
+  ],
+  [
+    'a page that answers slowly is not ended when another talk is opened',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const page = window.webContents;
+      const [slow, next] = [await makeTalk(home, 'Slow', 'demo'), await makeTalk(home, 'After Slow')];
+      cached.open(slow);
+      await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(slow), 'the talk in front');
+      await editorOf(window);
+      let ended = 0;
+      const gone = () => void ended++;
+      page.on('render-process-gone', gone);
+      const { debugger: tools } = page;
+      const slowed = (rate: number) => tools.sendCommand('Emulation.setCPUThrottlingRate', { rate });
+      if (!tools.isAttached()) tools.attach('1.3');
+      await slowed(SLOWED);
+      page.once('did-navigate', () => void slowed(1));
+      await inPage(window, `setTimeout(() => { for (const end = performance.now() + ${SILENT_MS}; performance.now() < end; ); }), true`);
+      cached.home();
+      cached.open(next);
+      await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(next), 'the other talk in front', 30_000);
+      page.off('render-process-gone', gone);
+      assert.equal(ended, 0);
+      cached.home();
+    },
+  ],
+  [
     'the cached talk is loaded again after its process ended',
     async (desktop) => {
       const { window, home, cached } = desktop;
@@ -355,6 +439,81 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
+    'a dialog that is opened from the menu over a talk takes the keys, and the editor has them again after it was closed',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const page = window.webContents;
+      const id = await makeTalk(home, 'Keys', 'demo');
+      cached.open(id);
+      await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(id), 'the talk in front');
+      await editorOf(window);
+      const type = (keyCode: string, ...modifiers: 'shift'[]) => (['keyDown', 'keyUp'] as const).forEach((type) => page.sendInputEvent({ type, keyCode, modifiers }));
+      const slides = () => inDeck<number>(window, `document.querySelectorAll('.reveal .slides > section').length`);
+      const keyed = () => inDeck<string[]>(window, `window.keyed.splice(0)`);
+      const inDialog = () => inPage<boolean>(window, `!!document.activeElement.closest('[role=dialog]')`);
+      const row = await until(
+        () => inDeck<{ x: number; y: number }>(window, `(({ x, y, width, height }) => width && { x: Math.round(x + width / 2), y: Math.round(y + height / 2) })(document.querySelectorAll('.beeson-edit-nav .row .pic')[1].getBoundingClientRect())`),
+        'the second slide in the Navigator',
+      );
+      page.focus();
+      for (const type of ['mouseDown', 'mouseUp'] as const) page.sendInputEvent({ type, ...row, button: 'left', clickCount: 1 });
+      await until(() => inDeck(window, `Reveal.getState().indexh === 1`), 'the second slide');
+      await inDeck(window, `window.keyed = [], addEventListener('keydown', ({ key }) => void window.keyed.push(key), true)`);
+      type('Down');
+      await until(async () => (await keyed()).includes('ArrowDown'), 'a key in the editor');
+      const before = await slides();
+      Menu.getApplicationMenu()!
+        .items[0]!.submenu!.items.find((i) => i.label === 'Settings…')!
+        .click();
+      await until(inDialog, 'the focus in the dialog', 3000);
+      type('Backspace');
+      for (let n = 0; n < 12; n++) {
+        type('Tab', ...(n < 6 ? [] : (['shift'] as const)));
+        await sleep(60);
+        assert.ok(await inDialog(), `the focus after ${n + 1} tabs`);
+      }
+      await inPage(window, `document.querySelector('[role=dialog] .end button').focus()`);
+      await inDeck(window, `document.querySelector('.beeson-edit-nav .row').focus()`);
+      await until(() => inPage(window, `document.activeElement.matches('[role=dialog] .end button')`), 'the control of the dialog again', 2000);
+      type('Backspace');
+      await sleep(300);
+      assert.deepEqual([await keyed(), await slides(), await inDialog()], [[], before, true]);
+      await picture(window, 'settings-over-a-talk');
+      type('Escape');
+      await until(() => inPage(window, `!document.querySelector('[role=dialog]')`), 'the end of the dialog');
+      type('Up');
+      await until(async () => (await keyed()).includes('ArrowUp'), 'a key in the editor after the dialog');
+      assert.equal(await slides(), before);
+      cached.home();
+    },
+  ],
+  [
+    'File > Open Folder… opens a folder after the talk in front was blocked, and the show of this talk is closed',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const id = await makeTalk(home, 'Blocked Show', 'demo');
+      cached.open(id);
+      await until(() => inFront(desktop) === 'talk' && window.webContents.getURL().endsWith(id), 'the talk in front');
+      await editorOf(window);
+      answers.second = { id: -7, bounds: { x: 200, y: 100, width: 1100, height: 620 } };
+      await inDeck(window, `Object.defineProperty(screen, 'isExtended', { configurable: true, value: true }), true`);
+      await inDeck(window, `window.BeesonEditor.exec('file.present').catch(() => {}), true`);
+      const show = (await until(() => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('from-editor')), 'the show'))!;
+      answers.second = null;
+      await block(window);
+      const folder = join(place, 'after-blocked');
+      cpSync(join(import.meta.dirname, '..', '..', '..', 'index.html'), join(folder, 'index.html'));
+      answers.folder = folder;
+      Menu.getApplicationMenu()!
+        .items.find((i) => i.label === 'File')!
+        .submenu!.items.find((i) => i.label === 'Open Folder…')!
+        .click();
+      await until(() => inFront(desktop) === 'talk' && window.webContents.getURL().includes('/project/') && !window.webContents.getURL().endsWith(id), 'the folder', 30_000);
+      assert.ok(show.isDestroyed());
+      cached.home();
+    },
+  ],
+  [
     'a link to the web is opened in the browser of the system',
     async ({ window, home, origin }) => {
       await inPage(home, `void window.open('https://example.org/')`);
@@ -427,7 +586,7 @@ startDesktop(system).then(
       if (name === FIGURE && process.env.TYCHO_TALK_ENGINE === 'false') continue;
       const at = performance.now();
       try {
-        await run(desktop);
+        await Promise.race([run(desktop), sleep(LIMIT_MS).then(() => assert.fail(`no end after ${LIMIT_MS} ms`))]);
         console.log(`ok   ${name} (${Math.round(performance.now() - at)} ms)`);
       } catch (e) {
         failed++;
@@ -443,9 +602,15 @@ startDesktop(system).then(
       false,
     );
     const server = desktop.server();
+    const blocked = await makeTalk(desktop.home, 'Blocked At The End');
+    desktop.cached.open(blocked);
+    await until(() => inFront(desktop) === 'talk' && desktop.window.webContents.getURL().endsWith(blocked), 'the last talk in front');
+    await editorOf(desktop.window);
+    desktop.cached.home();
+    await block(desktop.window);
     app.on('quit', () => {
       const ended = server.pid === undefined;
-      console.log(ended ? 'ok   the server ends with the app' : 'FAIL the server is still running');
+      console.log(ended ? 'ok   the app ends with a blocked talk, and the server ends with it' : 'FAIL the server is still running');
       app.exit(failed || !ended ? 1 : 0);
     });
     app.quit();

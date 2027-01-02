@@ -850,9 +850,9 @@ function sheets(host: TexHost): TexSheets {
     dirty: () => loaded && (text.preamble !== saved.preamble || text.bibliography !== saved.bibliography),
     showing: () => (dialog.open ? { which: shown, dialog } : null),
     redraw,
-    ...citations(store),
+    ...citations(store, host.controls),
     ...figures(host),
-    figurePane: (el, figure) => figurePane(host, el, figure),
+    figurePane: (figure) => figurePane(host, figure),
   };
 }
 

@@ -94,3 +94,4 @@ export const editorOf = async (window: Page) => {
   await until(() => deckFrame(window) && inDeck(window, `!!document.querySelector('.beeson-edit-top') && !!window.Reveal?.isReady()`), 'the editor');
 };
 export const makeTalk = (home: Page, title: string, template = 'blank') => call<string>(home, MAKE_TALK, { title, template });
+export const block = (window: Page) => window.webContents.mainFrame.executeJavaScript(`setTimeout(() => { for (;;); }), true`);

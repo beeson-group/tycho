@@ -296,7 +296,7 @@ const moving = (): boolean => document.getAnimations().some((a) => a.playState =
 export function whenAtRest(rest = REST): Promise<void> {
   return new Promise((done) => {
     const idle = () => {
-      if (typeof requestIdleCallback === 'function') requestIdleCallback(look);
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(look, { timeout: 2000 });
       else setTimeout(look, 16);
     };
     const look = () => {

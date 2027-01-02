@@ -23,7 +23,7 @@ import { fileOf, fitView, register, trajectoriesFor, type Placed, type View } fr
 import { builtIn } from './backdrops.ts';
 import { addRestoreSteps, applyAll, applySteps, backdropCues, backdropsWaiting, initSteps, initTimedSteps, typeset, type Internal } from './steps.ts';
 import { numberTheorems } from './theorems.ts';
-import { counting, typedSlide } from './counting.ts';
+import { counting, mark, typedSlide } from './counting.ts';
 import { forDeck, get, hold, initSwitcher, initTheme, set, toggle } from './switcher.ts';
 import { coverAll, initVideos } from './video.ts';
 import { typesetLabel } from './drawn-text.ts';
@@ -55,15 +55,6 @@ function numberPages(slides: Set<Element>): void {
     const number = page.querySelector('.slide-number-pdf');
     if (number) number.innerHTML = html;
   });
-}
-
-function markUncounted(scope: ParentNode): void {
-  const slides = [...scope.querySelectorAll<HTMLElement>('.reveal .slides > section')];
-  const { appendix, uncounted } = counting(slides);
-  for (const slide of slides) {
-    if (appendix.has(slide)) slide.dataset.appendix = String(appendix.get(slide));
-    if (uncounted.has(slide) && !slide.dataset.visibility) slide.dataset.visibility = 'uncounted';
-  }
 }
 
 const allSlides = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.reveal .slides section')].filter((s) => !s.querySelector('section'));
@@ -728,7 +719,10 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   if (window.RevealNotes && !plugins.includes(window.RevealNotes)) plugins.push(window.RevealNotes);
   if (window.RevealHighlight && !EDITING && !plugins.includes(window.RevealHighlight)) plugins.push(window.RevealHighlight);
   initSwitcher();
-  if (!EDITING) markUncounted(document);
+  if (!EDITING) {
+    const tops = [...document.querySelectorAll<HTMLElement>('.reveal .slides > section')];
+    mark(tops, counting(tops));
+  }
   mountLogos();
   mountQr(document);
   mountShapes(document);

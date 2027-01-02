@@ -4,7 +4,8 @@ import { matches, namesOf, referenceOf, referenceParts } from '../../reference.t
 import type { Tex } from '../../texfile.ts';
 import type { App } from '../app.ts';
 import { injectStyle, make } from '../ui/dom.ts';
-import type { CiteTarget } from './install.ts';
+import type { Control } from '../inspector/controls.ts';
+import type { CiteTarget, TexHost } from './install.ts';
 
 export type Store = {
   app: App;
@@ -23,16 +24,13 @@ const CSS = `
 .beeson-cite ul { margin: 0; padding: 0; overflow: auto; list-style: none; }
 .beeson-cite li { padding: 4px 8px; border-radius: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
 .beeson-cite li[aria-selected="true"] { background: var(--ed-select); color: var(--ed-on-select); }
-.beeson-cite code, .beeson-edit-inspector .ed-cite code { margin-left: 2px; opacity: 0.7; font: 11px/1.3 ui-monospace, Menlo, Consolas, monospace; }
+.beeson-cite code { margin-left: 2px; opacity: 0.7; font: 11px/1.3 ui-monospace, Menlo, Consolas, monospace; }
 .beeson-cite .note { margin: 0; padding: 4px 8px; color: var(--ed-muted, #999); }
 .beeson-cite .note:empty, .beeson-cite button[hidden] { display: none; }
-.beeson-cite button, .beeson-edit-inspector .ed-cite button, .beeson-edit-inspector .ed-cites > button { padding: 3px 10px; border: 1px solid var(--ed-control-line, #555); border-radius: 6px; background: var(--ed-control, #333); color: var(--ed-text, #eee); font: inherit; cursor: default; }
+.beeson-cite button { padding: 3px 10px; border: 1px solid var(--ed-control-line, #555); border-radius: 6px; background: var(--ed-control, #333); color: var(--ed-text, #eee); font: inherit; cursor: default; }
 .beeson-cite button { align-self: flex-start; margin: 2px 8px 6px; }
-.beeson-edit-inspector .ed-cites { display: flex; flex-direction: column; gap: 12px; }
-.beeson-edit-inspector .ed-cites > button { align-self: flex-start; }
-.beeson-edit-inspector .ed-cite p { margin: 0 0 4px; font: 12px/1.4 var(--ed-font); color: var(--ed-text); }
-.beeson-edit-inspector .ed-cite .ed-row { flex-wrap: wrap; align-items: center; }
-.beeson-edit-inspector .ed-cite a { color: var(--ed-select); font: 12px/1.3 var(--ed-font); }
+.beeson-edit-inspector [data-pane="citation"] p { margin: 0 0 4px; }
+.beeson-edit-inspector .doi { padding: 8px 0; color: var(--ed-select); }
 `;
 
 const LIMIT = 100;
@@ -64,7 +62,7 @@ function fullEntry(entry: Entry): HTMLElement[] {
   return [authors, ref.title ?? '', venue.trim()].filter(Boolean).map((t, k) => make('p', k === 0 ? 'authors' : k === 1 ? 'title' : 'venue', t));
 }
 
-export function citations(store: Store): { cite(target: CiteTarget): void; key(ev: KeyboardEvent): boolean; pane(el: HTMLElement, cite: HTMLElement): void } {
+export function citations(store: Store, { readout, row, rows, textButton }: TexHost['controls']): { cite(target: CiteTarget): void; key(ev: KeyboardEvent): boolean; pane(el: HTMLElement, cite: HTMLElement): void } {
   const app = store.app;
   injectStyle('cite', CSS);
 
@@ -424,52 +422,51 @@ export function citations(store: Store): { cite(target: CiteTarget): void; key(e
       el.dataset.sig = sig;
       const host = app.hostOf(cite);
       if (!host) return;
-      const list = make('div', 'ed-cites');
+      const entryLine = (key: string, warning: () => string, doi = ''): Control => {
+        const link = make('a', 'doi', 'Open DOI');
+        link.href = `https://doi.org/${doi}`;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.title = doi;
+        return readout(app, { label: key, value: () => (doi ? link : ''), warning });
+      };
       if (!store.loaded()) {
-        const note = make('p', 'ed-note', 'references.bib is not read yet.');
+        let why = 'references.bib is not read yet.';
+        const unread = rows(keys.map((key) => entryLine(key, () => why)));
         const again = () => {
           delete el.dataset.sig;
           if (cite.isConnected) this.pane(el, cite);
         };
-        if (!store.local()) void store.ensure().then(again, (e) => (note.textContent = `references.bib is not read: ${e instanceof Error ? e.message : String(e)}`));
-        list.append(note, ...(store.local() ? [button('choose', store.chooseLabel(), () => void store.choose().then(again, (e) => app.fail(e)))] : []));
-        el.replaceChildren(list);
+        if (store.local()) unread.el.append(row([textButton(store.chooseLabel(), () => void store.choose().then(again, (e) => app.fail(e)))]).el);
+        else void store.ensure().then(again, (e) => {
+          why = `references.bib is not read: ${e instanceof Error ? e.message : String(e)}`;
+          unread.sync();
+        });
+        el.replaceChildren(unread.el);
         return;
       }
       const at = (anchor: Element, index?: number) => this.cite({ host, cite, index, anchor });
-      keys.forEach((key, index) => {
+      const papers = keys.map((key, index) => {
         const entry = known.get(key);
-        const part = make('div', 'ed-cite');
-        part.dataset.key = key;
-        part.append(...(entry ? fullEntry(entry) : [make('p', 'missing', `${key} is not in references.bib.`)]));
-        const row = make('div', 'ed-row');
-        const change = button('change', 'Change Paper…', () => at(change, index));
-        row.append(change);
-        if (keys.length > 1) {
-          row.append(button('remove', 'Remove', () => {
-            app.history.break();
-            app.history.beforeTyping(host, 'Change Citation');
-            cite.dataset.key = keys.filter((_, k) => k !== index).join(',');
-            app.history.afterTyping(host);
-            app.history.break();
-            draw([]);
-          }));
-        }
-        const doi = entry && referenceOf(entry).doi;
-        if (doi) {
-          const a = make('a', 'doi', 'Open DOI');
-          a.href = `https://doi.org/${doi}`;
-          a.target = '_blank';
-          a.rel = 'noopener';
-          a.title = doi;
-          row.append(a);
-        }
-        part.append(row, make('code', '', key));
-        list.append(part);
+        const change = textButton('Change Paper…', () => at(change.el, index));
+        const remove = textButton('Remove', () => {
+          app.history.break();
+          app.history.beforeTyping(host, 'Change Citation');
+          cite.dataset.key = keys.filter((_, k) => k !== index).join(',');
+          app.history.afterTyping(host);
+          app.history.break();
+          draw([]);
+        }, () => keys.length > 1);
+        for (const b of [change, remove]) keepFocus(b.el);
+        return rows([
+          ...(entry ? fullEntry(entry) : []).map((p) => ({ el: p, sync: () => {} })),
+          entryLine(key, () => (entry ? '' : `${key} is not in references.bib.`), entry && referenceOf(entry).doi),
+          row([change, remove]),
+        ], key).el;
       });
-      const add = button('add', 'Add Paper…', () => at(add));
-      list.append(add);
-      el.replaceChildren(list);
+      const add = textButton('Add Paper…', () => at(add.el));
+      keepFocus(add.el);
+      el.replaceChildren(...papers, rows([row([add])]).el);
     },
   };
 }

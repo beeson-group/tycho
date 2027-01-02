@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, captured, click, frames, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
+import { byteExact, captured, click, frames, openBarMenu, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const PANEL = '#beeson-edit-panel-format';
@@ -91,7 +91,7 @@ async function shownIn(page, files) {
 
 async function shownAs(page, label) {
   await click(page, `${PANEL} [aria-label="Shown in"]`);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === ${js(label)}).click()`);
+  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.querySelector('.label').textContent === ${js(label)}).click()`);
   await sleep(150);
   await frames(page);
 }
@@ -113,24 +113,21 @@ const centerOf = (page, selector) =>
   page.evaluate(`(() => { const el = [...document.querySelectorAll(${js(selector)})].find((e) => e.getBoundingClientRect().width > 0); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 
 
-const menuItems = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu')].at(-1) ? [...[...document.querySelectorAll('.beeson-edit-menu')].at(-1).querySelectorAll('.item')].filter((i) => i.getClientRects().length).map((i) => i.textContent.trim().replace(/\\s+/g, ' ')) : []`);
+const menuItems = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main)')].at(-1) ? [...[...document.querySelectorAll('.beeson-edit-menu:not(.main)')].at(-1).querySelectorAll('.item')].filter((i) => i.getClientRects().length).map((i) => i.textContent.trim().replace(/\\s+/g, ' ')) : []`);
 
 const itemAt = (page, label) => page.evaluate(`(() => {
-  const item = [...document.querySelectorAll('.beeson-edit-menu .item')].filter((i) => i.getClientRects().length).find((i) => i.textContent.trim().startsWith(${js(label)}));
+  const item = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].filter((i) => i.getClientRects().length).find((i) => i.textContent.trim().startsWith(${js(label)}));
   if (!item) return null;
   const r = item.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 })()`);
 
 async function openSubmenu(page, bar, label) {
-  await click(page, await page.evaluate(`(() => {
-    const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)}).getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
-  await page.waitFor(`!!document.querySelector('.beeson-edit-menu .item')`, 3000);
+  await openBarMenu(page, bar);
+  await page.waitFor(`!!document.querySelector('.beeson-edit-menu:not(.main) .item')`, 3000);
   const at = await itemAt(page, label);
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
-  await page.waitFor(`document.querySelectorAll('.beeson-edit-menu').length > 1`, 3000);
+  await page.waitFor(`document.querySelectorAll('.beeson-edit-menu:not(.main)').length > 1`, 3000);
 }
 
 async function selectAll(page) {

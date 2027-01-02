@@ -1,25 +1,11 @@
 import type { Client } from './client.ts';
-import { Column } from './column.ts';
-import { make, style } from './dom.ts';
+import { Column, defineTree } from './column.ts';
+import { style } from './dom.ts';
 import { connectGit } from './history.ts';
 import { keepRename } from './renames.ts';
-import { SCRIPT } from './script.ts';
 
 const CSS = `
-.beeson-edit-titlebar .lead button.beeson-session-back { display: inline-flex; flex: none; align-items: center; gap: 8px; height: 22px; padding: 0 6px 0 4px; border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; cursor: default; white-space: nowrap; }
-.beeson-edit-titlebar .lead button.beeson-session-back:hover { background: var(--ed-hover); }
-.beeson-edit-titlebar .lead button.beeson-session-back:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
-.beeson-edit-titlebar .lead button.beeson-session-back svg { flex: none; color: var(--ed-muted); }
-.beeson-edit-titlebar .lead button.beeson-session-back .logo { display: block; width: 20px; height: 20px; border-radius: 50%; }
-.beeson-edit-titlebar .lead button.beeson-session-back .name { font: 400 15px/1 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'URW Palladio L', Georgia, serif; letter-spacing: 0.02em; }
-.beeson-edit-titlebar .lead button.beeson-session-back .home { display: none; color: var(--ed-text); }
-.beeson-edit-titlebar .lead button.beeson-session-back:is(:hover, :focus-visible):has(.logo) .logo { display: none; }
-.beeson-edit-titlebar .lead button.beeson-session-back:is(:hover, :focus-visible):has(.logo) .home { display: block; }
-@media (min-width: 800px) and (max-width: 1119.98px) {
-  .beeson-edit-titlebar .lead button.beeson-session-back { padding-right: 2px; }
-  .beeson-edit-titlebar .beeson-edit-menubar [role=menuitem] { padding: 0 3px; }
-}
-.beeson-session-file :is(.beeson-edit-top, .beeson-edit-bottom) { opacity: 0.4; }
+.beeson-session-file .beeson-edit-titlebar :is(.beeson-edit-top, .primary), .beeson-session-file .beeson-edit-bottom > :not(.dock.left) { opacity: 0.4; }
 `;
 
 const RENEW_WAIT = 15_000;
@@ -28,7 +14,6 @@ type Item = { id: string; label: string; order: number; group?: string; submenu?
 
 const ITEMS: Item[] = [
   { id: 'slides', label: 'Import Slide From…', order: 37 },
-  { id: 'files', label: 'Files', order: 37.1 },
   { id: 'theme', label: 'Update Theme…', order: 37.4 },
   { id: 'exports', label: 'On the Server…', order: 45, group: 'server', submenu: 'Export To' },
 ];
@@ -47,19 +32,6 @@ export function install(client: Client): void {
   style('embed', CSS);
   const state: State = { title: '', shown: new Set() };
   const post = (message: object) => window.parent.postMessage(message, '*');
-  const back = make('button', 'beeson-session-back');
-  back.type = 'button';
-  back.title = 'Back to the talks';
-  back.setAttribute('aria-label', 'Back to the talks');
-  const logo = make('img', 'logo');
-  logo.alt = '';
-  logo.addEventListener('error', () => logo.replaceWith(client.shell.icon('chevron-left', 20)), { once: true });
-  logo.src = SCRIPT ? new URL('../brand/logo.png', SCRIPT).href : new URL('brand/logo.png', document.baseURI).href;
-  const home = client.shell.icon('home', 20);
-  home.classList.add('home');
-  back.append(logo, home, make('span', 'name', 'tycho.talk'));
-  back.addEventListener('click', () => post({ type: 'slides:back' }));
-  client.shell.lead.prepend(back);
   const named = () => client.port.title(client.connection === 'joining' && client.retryAt === null ? '' : state.title || null);
   named();
   client.on('state', named);
@@ -70,7 +42,7 @@ export function install(client: Client): void {
   const tell = () => {
     framed = 0;
     const { rect = null, main = null } = column.rects() ?? {};
-    const chrome = +getComputedStyle(client.shell.lead.closest('header')!).zIndex;
+    const chrome = +getComputedStyle(document.querySelector('.beeson-edit-header')!).zIndex;
     const above = (el: Element) => el.matches(':modal,.beeson-edit-sorter') || +getComputedStyle(el).zIndex > chrome;
     const covers = column.files ? [...document.querySelectorAll('body>*,.beeson-edit-menus>*')].filter(above).map((el) => el.getBoundingClientRect()) : [];
     const message = JSON.stringify({ type: 'slides:files', shown: column.files, rect, main, covers });
@@ -83,7 +55,9 @@ export function install(client: Client): void {
     else layers.disconnect();
     tell();
   });
-  column.start();
+  tell();
+  client.shell.define({ id: 'app.home', label: 'Back to the talks', run: () => post({ type: 'slides:back' }) });
+  defineTree(client, column);
   for (const item of ITEMS) {
     client.shell.define({
       id: `app.${item.id}`,
@@ -91,7 +65,7 @@ export function install(client: Client): void {
       get menu() {
         return state.shown.has(item.id) ? { bar: 'File', group: item.group ?? 'project', order: item.order, submenu: item.submenu } : undefined;
       },
-      run: () => (item.id === 'files' ? column.show(!column.files) : post({ type: 'slides:command', id: item.id, inserts: true })),
+      run: () => post({ type: 'slides:command', id: item.id, inserts: true }),
     });
   }
   let asked = 0;
@@ -153,7 +127,7 @@ export function install(client: Client): void {
     if (ev.data?.type === 'slides:files') {
       if (typeof ev.data.open === 'boolean') {
         document.documentElement.classList.toggle('beeson-session-file', ev.data.open);
-        for (const part of document.querySelectorAll<HTMLElement>('.beeson-edit-top, .beeson-edit-bottom')) part.inert = ev.data.open;
+        for (const part of document.querySelectorAll<HTMLElement>('.beeson-edit-top, .beeson-edit-titlebar .primary, .beeson-edit-bottom > :not(.dock.left)')) part.inert = ev.data.open;
       }
       if (typeof ev.data.shown === 'boolean') column.show(ev.data.shown);
       return;
@@ -164,7 +138,7 @@ export function install(client: Client): void {
     column.sheet = sheet === true;
     state.shown = strings(shown);
     if (state.shown.has('git')) connectGit(call);
-    column.switcher.hidden = !state.shown.has('files');
+    column.enable(state.shown.has('files'));
     named();
     tell();
   });

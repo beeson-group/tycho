@@ -1,6 +1,6 @@
 import type { FilesEntry, FilesPane } from './files-pane.ts';
 import type { Client } from './client.ts';
-import { Column } from './column.ts';
+import { Column, defineTree } from './column.ts';
 import { keepRename } from './renames.ts';
 import { loadScript } from './script.ts';
 import { Failure } from './transport.ts';
@@ -37,6 +37,6 @@ export function install(client: Client): void {
   };
   phone.addEventListener('change', follow);
   follow();
-  column.start();
-  client.shell.define({ id: 'app.files', label: 'Files', menu: { bar: 'File', group: 'project', order: 37.1 }, run: () => column.show(!column.files) });
+  column.enable(true);
+  defineTree(client, column);
 }

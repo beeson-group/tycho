@@ -2,13 +2,13 @@ import type { App } from '../app.ts';
 import type { TagEdit, Translate } from '../tags.ts';
 import type { Box, Handle, Targets } from './snap.ts';
 import { LAYOUT_GUIDES, anchored, fitPicture, lockedAxis, resizeBox, snapMove, snapResize } from './snap.ts';
-import { BOXED, BY_ITSELF, CONTAINER, RESIZABLE, STRETCHED, aspectOf, bandAt, captionsOf, constrained, containerOf, cssWidth, figureFrame, frameOf, frameRect, hasText, innerBandAt, isTextSized, linePoints, linesOf, lineTouches, mediaIn, movableOf, movablesOf, objectOf, objectsOf, onCanvas, orientedBox, pickOf, pictureOf, pictureReach, sizedOf, snapBoxOf, stackAt, toSlide, twinOf, unturnedRect, visualRect } from './hit.ts';
+import { BOXED, BY_ITSELF, CONTAINER, LINE, RESIZABLE, STRETCHED, aspectOf, bandAt, captionsOf, constrained, containerOf, cssWidth, figureFrame, frameOf, frameRect, hasText, innerBandAt, isTextSized, linePoints, linesOf, lineTouches, mediaIn, movableOf, movablesOf, objectOf, objectsOf, onCanvas, orientedBox, pickOf, pictureOf, pictureReach, sizedOf, snapBoxOf, stackAt, toSlide, twinOf, unturnedRect, visualRect } from './hit.ts';
 import { overlay, view, wh, xy } from './frames.ts';
 import { settleCopies } from '../commands/order.ts';
 import { unturnedBoxOf } from '../commands/align.ts';
 import { backdropAt, pressBackdrop } from '../commands/backdrop.ts';
 import { selectCellOf, selectedRange } from '../commands/table.ts';
-import { placeCaretAt } from '../selection.ts';
+import { extendTo, placeCaretAt } from '../selection.ts';
 import { injectStyle } from '../ui/dom.ts';
 import { editItem, outlineItem } from '../text/outline.ts';
 import { isPoster } from '../poster.ts';
@@ -149,6 +149,8 @@ type Press = {
   x: number;
   y: number;
   moved: boolean;
+  pointer: number;
+  fixed: boolean;
   el: Element | null;
   selected: Element[];
   corner: Box | null;
@@ -261,6 +263,11 @@ export function install(app: App): void {
   let press: Press | null = null;
   let quiet = false;
   let tapped: { el: Element; id: number; x: number; y: number } | null = null;
+  let words: { host: Element; id: number; x: number; y: number; on: boolean } | null = null;
+  const setWords = (to: typeof words) => {
+    if (!words !== !to) app.slides().toggleAttribute('data-prevent-swipe', !!to);
+    words = to;
+  };
   const mac = () => app.platform === 'mac';
   const commandHeld = (ev: MouseEvent) => (mac() ? ev.metaKey : ev.ctrlKey);
   const freeMove = (ev: MouseEvent) => (mac() ? ev.metaKey : ev.altKey);
@@ -303,7 +310,7 @@ export function install(app: App): void {
   const start = (kind: Press['kind'], ev: PointerEvent, el: Element | null, els: Element[], click: Press['click']): Press => {
     const f = frameOf(app);
     const p: Press = {
-      kind, x: ev.clientX, y: ev.clientY, moved: false, el, els, click, selected: app.selection.elements().slice(), corner: el && kind === 'move' ? unturnedBoxOf(app, el) : null,
+      kind, x: ev.clientX, y: ev.clientY, moved: false, pointer: ev.pointerId, fixed: false, el, els, click, selected: app.selection.elements().slice(), corner: el && kind === 'move' ? unturnedBoxOf(app, el) : null,
       from: new Map(els.map((e) => [e, placeOf(e)])),
       base: els.length ? union(els.map((e) => snapBoxOf(app, e))) : { left: 0, top: 0, width: 0, height: 0 },
       scroll: scrollOf(app),
@@ -334,10 +341,17 @@ export function install(app: App): void {
     const moved = objectsOf(app, sel.elements());
     const els = moved.filter((e) => !moved.some((o) => o !== e && o.contains(e)) && !locked(e));
     const lead = objectOf(app, el);
-    start('move', ev, els.includes(lead) ? lead : (els[0] ?? null), els, onClick ?? click);
+    start('move', ev, els.includes(lead) ? lead : (els[0] ?? null), els, onClick ?? click).fixed = ev.pointerType === 'touch' && ev.target !== frames.handle && !el.matches(LINE);
   };
 
   const onDown = (ev: PointerEvent) => {
+    if (words && words.id !== ev.pointerId && !(ev.target instanceof Element && onCanvas(ev.target, app, { x: ev.clientX, y: ev.clientY }))) return;
+    setWords(null);
+    if (press && ev.pointerType === 'touch') {
+      tapped = null;
+      onUp(null);
+      return;
+    }
     if (ev.button !== 0 || (ev.ctrlKey && mac()) || press) return;
     quiet = false;
     const target = ev.target instanceof Element ? ev.target : null;
@@ -382,8 +396,8 @@ export function install(app: App): void {
       return;
     }
     if (target === frames.handle) {
-      const el = frames.current();
-      if (el) pressElement(ev, el, null);
+      const el = frames.handled();
+      if (el) pressElement(ev, el, null, view.touch ? () => {} : null);
       return;
     }
     if (!onCanvas(target, app, { x: ev.clientX, y: ev.clientY })) return;
@@ -424,13 +438,15 @@ export function install(app: App): void {
     }
     const el = pickOf(app, target);
     const host = app.hostOf(target);
+    const touch = ev.pointerType === 'touch';
+    if (touch && el && !ev.shiftKey && !commandHeld(ev) && boxFirst(el) && !el.matches(LINE) && sel.only() !== el && !editingIn(el)) {
+      ev.preventDefault();
+      tapped = { el, id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+      return;
+    }
     if (el && host) {
       const editing = editingIn(el);
-      if (ev.pointerType === 'touch' && !ev.shiftKey && !commandHeld(ev) && boxFirst(el) && sel.only() !== el && !editing) {
-        ev.preventDefault();
-        tapped = { el, id: ev.pointerId, x: ev.clientX, y: ev.clientY };
-        return;
-      }
+      if (touch && !locked(el) && (editing || (boxFirst(el) && sel.only() === el))) setWords({ host, id: ev.pointerId, x: ev.clientX, y: ev.clientY, on: false });
       if (ev.shiftKey || commandHeld(ev) || (boxFirst(el) && sel.only() !== el && !editing)) pressElement(ev, el, target);
       else if ((boxFirst(el) || heldTable(el)) && sel.only() === el && !editing && !locked(el)) {
         const { clientX: x, clientY: y } = ev;
@@ -461,17 +477,35 @@ export function install(app: App): void {
     leaveText();
     const initial = add ? sel.elements().slice() : [];
     if (!add) sel.clear();
-    start('marquee', ev, null, [], back && !add ? () => sel.set('elements', [back]) : null).initial = initial;
+    const p = start('marquee', ev, null, [], back && !add ? () => sel.set('elements', [back]) : null);
+    p.initial = initial;
+    p.fixed = touch;
   };
 
   const onMove = (ev: PointerEvent) => {
     if (tapped?.id === ev.pointerId && Math.hypot(ev.clientX - tapped.x, ev.clientY - tapped.y) >= TAP) tapped = null;
+    if (words?.id === ev.pointerId && (words.on || Math.hypot(ev.clientX - words.x, ev.clientY - words.y) >= TAP)) {
+      const w = words;
+      if (!w.on) {
+        if (press) press.click = null;
+        onUp(null);
+        placeCaretAt(w.host, w.x, w.y);
+        setWords({ ...w, on: true });
+      }
+      extendTo(w.host, ev.clientX, ev.clientY);
+      return;
+    }
     const p = press;
     if (!p) {
       hover(ev);
       return;
     }
-    if (!p.moved && Math.hypot(ev.clientX - p.x, ev.clientY - p.y) < CLICK) return;
+    if (ev.pointerId !== p.pointer) return;
+    if (!p.moved && Math.hypot(ev.clientX - p.x, ev.clientY - p.y) < (p.fixed ? TAP : CLICK)) return;
+    if (p.fixed) {
+      onUp(null);
+      return;
+    }
     if (!p.moved && p.kind !== 'marquee' && app.commands.refused(ARRANGE[p.kind], { els: [...p.els, ...(p.sized ?? []), ...(p.followers ?? []).flatMap((m) => m.sized)] })) {
       p.click = null;
       onUp(null);
@@ -671,8 +705,10 @@ export function install(app: App): void {
   };
 
   const onUp = (ev: PointerEvent | null) => {
+    if (ev && words && ev.pointerId !== words.id) return;
     const t = tapped;
     tapped = null;
+    setWords(null);
     if (t && ev?.pointerId === t.id) {
       leaveText();
       app.selection.set('elements', [t.el]);
@@ -740,6 +776,7 @@ export function install(app: App): void {
   };
 
   const hover = (ev: PointerEvent) => {
+    if (ev.pointerType === 'touch') return;
     const target = ev.target instanceof Element ? ev.target : null;
     if (target && (target === frames.handle || target.closest('.beeson-grip, .beeson-lock, .beeson-table-bars'))) return;
     const el = pickOf(app, target);

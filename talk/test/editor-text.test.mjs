@@ -189,7 +189,7 @@ for (const platform of PLATFORMS) {
     const words = await page.evaluate(`(() => {
       const [range] = CSS.highlights.get('beeson-link');
       const probe = document.createElement('i');
-      probe.style.backgroundColor = 'color-mix(in srgb, var(--ed-select) 30%, transparent)';
+      probe.style.backgroundColor = 'color-mix(in srgb, var(--deck-text) 30%, transparent)';
       document.body.append(probe);
       const out = { text: range.toString(), tint: getComputedStyle(range.startContainer.parentElement, '::highlight(beeson-link)').backgroundColor, want: getComputedStyle(probe).backgroundColor };
       probe.remove();

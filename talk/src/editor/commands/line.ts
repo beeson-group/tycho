@@ -29,7 +29,7 @@ const CSS = `
 .beeson-line-end { position: fixed; width: 11px; height: 11px; margin: -7px 0 0 -7px; border-radius: 50%; border: 1px solid #444; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); pointer-events: auto; touch-action: none; cursor: crosshair; }
 .beeson-line-end.bend { background: #444; border-color: #fff; }
 .beeson-line-end.locked { border-color: #8a8a8a; background: #d9d9d9; pointer-events: none; }
-.beeson-line-draft { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; color: var(--ed-select); }
+.beeson-line-draft { position: fixed; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; color: var(--deck-text); }
 .beeson-line-draft > path { stroke: currentColor; stroke-width: 2; fill: none; }
 .beeson-line-draft marker { overflow: visible; }
 .beeson-line-draft marker path { fill: currentColor; }
@@ -455,12 +455,11 @@ export function install(app: App): void {
   };
   const isDrawing = (heads: Heads, kind: Kind) => () => (drawing?.heads === heads && drawing.kind === kind ? true : null);
 
-  const insertMenu = (order: number) => ({ bar: 'Insert', group: 'element', order });
-  const shape = (order: number) => ({ group: 'insert', order, icon: 'shape', label: 'Shape', split: 'Shape' });
-  c.define({ id: 'insert.line', label: 'Line', menu: insertMenu(30), toolbar: shape(23), enabled: ready, checked: isDrawing('none', 'straight'), run: startDrawing('none') });
-  c.define({ id: 'insert.arrow', label: 'Arrow', menu: insertMenu(31), toolbar: shape(23.1), enabled: ready, checked: isDrawing('end', 'straight'), run: startDrawing('end') });
-  c.define({ id: 'insert.curve', label: 'Curved Arrow', menu: insertMenu(31.1), toolbar: shape(23.2), enabled: ready, checked: isDrawing('end', 'curve'), run: startDrawing('end', 'curve') });
-  c.define({ id: 'insert.elbow', label: 'Elbow Arrow', menu: insertMenu(31.2), toolbar: shape(23.3), enabled: ready, checked: isDrawing('end', 'elbow'), run: startDrawing('end', 'elbow') });
+  const insertMenu = (order: number) => ({ bar: 'Insert', group: 'line', order, submenu: 'Shape' });
+  c.define({ id: 'insert.line', label: 'Line', menu: insertMenu(30), enabled: ready, checked: isDrawing('none', 'straight'), run: startDrawing('none') });
+  c.define({ id: 'insert.arrow', label: 'Arrow', menu: insertMenu(31), enabled: ready, checked: isDrawing('end', 'straight'), run: startDrawing('end') });
+  c.define({ id: 'insert.curve', label: 'Curved Arrow', menu: insertMenu(31.1), enabled: ready, checked: isDrawing('end', 'curve'), run: startDrawing('end', 'curve') });
+  c.define({ id: 'insert.elbow', label: 'Elbow Arrow', menu: insertMenu(31.2), enabled: ready, checked: isDrawing('end', 'elbow'), run: startDrawing('end', 'elbow') });
   for (const [id, face] of [['insert.line', 'straight'], ['insert.arrow', 'arrow'], ['insert.curve', 'curve'], ['insert.elbow', 'elbow']]) setItemIcon(id, `line-${face}`);
 
   const some = (a: App) => ready(a) && selectedLines(a).length > 0;

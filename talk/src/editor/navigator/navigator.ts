@@ -9,13 +9,14 @@ import { cloneElementForThumb, drawBackdrops, drawInto, stillViewers, type Thumb
 import { draggedTypes, droppedOf } from '../../files/dropped.ts';
 import { addFiles, notMedia, refusal, report } from '../media/actions.ts';
 import { kindOf } from '../media/store.ts';
-import { isPoster } from '../poster.ts';
 
 const LAYOUTS = ['title', 'section', 'closing', 'figure', 'split'];
 const PEEK_WIDTH = 320;
 const PEEK_DELAY = 300;
 const DRAG_START = 4;
 const SCROLL_BAND = 28;
+const HOLD = 400;
+const PEEK_GAP = 8;
 
 export function describe(slide: Element): { title: string; kind: string } {
   const heading = [...slide.querySelectorAll('h1, h2, h3, p, .caption')].find((h) => !h.closest('aside.notes, .backdrop') && (h.textContent ?? '').trim());
@@ -64,52 +65,45 @@ const READABLE = 120;
 function shownWhole(row: HTMLElement): boolean {
   const pic = row.querySelector('.frame')?.getBoundingClientRect();
   const list = row.closest('.rows')?.getBoundingClientRect();
-  return !!pic && !!list && pic.width >= READABLE && pic.top >= list.top && pic.bottom <= list.bottom;
+  return !!pic && !!list && pic.width >= READABLE && pic.left >= list.left && pic.right <= list.right;
 }
 
 const CSS = `
-.beeson-edit-nav { --nav-bg: var(--ed-panel, #f4f4f6); --nav-text: var(--ed-text, #1d1d1f); --nav-muted: var(--ed-muted, #86868b); --nav-line: var(--ed-line, #d2d2d7); --nav-select: var(--ed-select); --nav-current: rgba(0, 0, 0, 0.07); --nav-hover: rgba(0, 0, 0, 0.2); --nav-shadow: 0 1px 3px rgba(0, 0, 0, 0.22); }
-@media (prefers-color-scheme: dark) {
-  .beeson-edit-nav { --nav-bg: var(--ed-panel, #232326); --nav-text: var(--ed-text, #f2f2f7); --nav-muted: var(--ed-muted, #98989d); --nav-line: var(--ed-line, #3a3a3c); --nav-select: var(--ed-select); --nav-current: rgba(255, 255, 255, 0.09); --nav-hover: rgba(255, 255, 255, 0.3); --nav-shadow: 0 1px 3px rgba(0, 0, 0, 0.6); }
-}
-.beeson-edit-nav { position: fixed; left: 0; top: 44px; bottom: 36px; z-index: 50; width: 240px; box-sizing: border-box; display: none; flex-direction: column; background: var(--nav-bg); border-right: 1px solid var(--nav-line); color: var(--nav-text); font: 12px/1.3 system-ui, sans-serif; }
+.beeson-edit-nav { --strip: var(--ed-nav-row); box-sizing: border-box; display: none; justify-content: center; background: var(--ed-panel); border-top: 1px solid var(--ed-line); color: var(--ed-text); font: 12px/1.3 var(--ed-font); user-select: none; -webkit-user-select: none; }
 html.beeson-nav .beeson-edit-nav { display: flex; }
-html.beeson-in-session .beeson-edit-nav:not(:has(.beeson-session-switch))::before { content: ''; flex: none; height: var(--ed-switch-row); }
-.beeson-edit-nav .rows { position: relative; flex: 1; overflow: auto; padding: 10px 10px 40px 4px; outline: none; }
-.beeson-edit-nav .foot { flex: none; display: flex; align-items: center; height: 32px; padding: 0 6px; border-top: 1px solid var(--nav-line); }
-.beeson-edit-nav .foot button { display: grid; place-items: center; width: 26px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: var(--nav-text); }
-.beeson-edit-nav .foot button:hover { background: var(--nav-current); }
-.beeson-edit-nav .foot button:focus-visible { outline: 2px solid var(--nav-select); outline-offset: -2px; }
-.beeson-edit-nav .row { position: relative; display: grid; grid-template-columns: 24px 1fr; column-gap: 6px; align-items: end; width: 100%; box-sizing: border-box; margin: 0 0 8px; padding: 5px 6px 5px 0; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: default; touch-action: none; }
+.beeson-edit-nav .rows { position: relative; flex: 0 1 auto; min-width: 0; display: flex; align-items: stretch; overflow: auto hidden; overscroll-behavior-x: contain; padding: 0 0 0 12px; outline: none; scrollbar-width: none; }
+.beeson-edit-nav .rows::-webkit-scrollbar { display: none; }
+.beeson-edit-nav .foot { flex: none; display: flex; align-items: center; padding: 0 12px 0 8px; }
+.beeson-edit-nav .foot button { position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ed-muted); cursor: default; }
+.beeson-edit-nav .foot button::after { content: ''; position: absolute; inset: -6px; }
+.beeson-edit-nav .foot button:hover { background: var(--ed-hover); color: var(--ed-text); }
+.beeson-edit-nav .foot button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
+.beeson-edit-nav .row { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--strip) * 0.055); margin: 0; padding: 0 8px; border: 0; background: transparent; color: inherit; font: inherit; cursor: default; touch-action: pan-x; -webkit-touch-callout: none; scroll-margin: 0 72px; }
 .beeson-edit-nav .row:focus-visible { outline: none; }
-.beeson-edit-nav .row[aria-current="true"] { background: var(--nav-current); }
-.beeson-edit-nav .row .no { color: var(--nav-muted); text-align: right; font-variant-numeric: tabular-nums; line-height: 1; padding-bottom: 1px; }
-.beeson-edit-nav .row.changed .no::after { content: ''; display: block; width: 6px; height: 6px; margin: 5px 0 0 auto; border-radius: 50%; background: var(--violet); }
-.beeson-edit-nav .row .frame { position: relative; border-radius: 5px; box-shadow: var(--nav-shadow); outline: 1px solid var(--nav-line); outline-offset: 0; }
-.beeson-edit-nav .row .pic { display: block; aspect-ratio: 16 / 9; border-radius: 5px; background: var(--bg, #000); }
-.beeson-edit-nav .row:hover:not([aria-selected="true"]):not(.dragged) .frame { outline: 3px solid var(--nav-hover); outline-offset: 2px; }
-.beeson-edit-nav .row[aria-selected="true"] .frame { outline: 3px solid var(--nav-select); outline-offset: 2px; }
-.beeson-edit-nav .rows:focus-within .row[aria-selected="true"] .no { color: var(--nav-select); font-weight: 600; }
+.beeson-edit-nav .row .no { position: relative; height: 12px; color: var(--ed-muted); font-size: 11px; line-height: 12px; font-variant-numeric: tabular-nums; }
+.beeson-edit-nav .row[aria-current="true"] .no, .beeson-edit-nav .rows:focus-within .row[aria-selected="true"] .no { color: var(--ed-text); font-weight: 690; }
+.beeson-edit-nav .row.changed .no::after { content: ''; position: absolute; left: calc(100% + 4px); top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--ed-guide); }
+.beeson-edit-nav .row .frame { position: relative; flex: none; height: calc(var(--strip) * 0.61); aspect-ratio: 16 / 9; border-radius: 4px; box-shadow: 0 0 0 1px var(--ed-line); outline-offset: 2px; }
+.beeson-edit-nav .row .pic { display: block; width: 100%; height: 100%; border-radius: 4px; background: var(--bg, #000); }
+.beeson-edit-nav .row:hover:not([aria-selected="true"]):not(.dragged) .frame { outline: 2px solid var(--ed-control-line); }
+.beeson-edit-nav .row[aria-selected="true"] .frame { outline: 2px solid var(--ed-ink); }
 .beeson-edit-nav .row .dots { position: absolute; left: 6px; bottom: 5px; display: flex; gap: 3px; pointer-events: none; }
 .beeson-edit-nav .row .dots[hidden] { display: none; }
 .beeson-edit-nav .row .dots i { width: 5px; height: 5px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45); }
-.beeson-edit-nav .row .trans { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; border-bottom-right-radius: 5px; background: var(--nav-select); clip-path: polygon(100% 0, 100% 100%, 0 100%); pointer-events: none; }
+.beeson-edit-nav .row .trans { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; border-bottom-right-radius: 4px; background: var(--ed-ink); clip-path: polygon(100% 0, 100% 100%, 0 100%); pointer-events: none; }
 .beeson-edit-nav .row .trans[hidden] { display: none; }
 .beeson-edit-nav .row .beeson-draft-chip { position: absolute; left: 4px; top: 4px; }
 .beeson-edit-nav .row.skip .beeson-draft-chip { display: none; }
-.beeson-edit-nav .row.skip { align-items: center; padding-top: 2px; padding-bottom: 2px; }
-.beeson-edit-nav .row.skip .frame { height: 5px; box-shadow: none; outline: 0; border-top: 1px solid var(--nav-muted); border-bottom: 1px solid var(--nav-muted); border-radius: 0; }
+.beeson-edit-nav .row.skip .frame { width: 5px; aspect-ratio: auto; box-sizing: border-box; box-shadow: none; border-left: 1px solid var(--ed-muted); border-right: 1px solid var(--ed-muted); border-radius: 0; }
 .beeson-edit-nav .row.skip .pic, .beeson-edit-nav .row.skip .dots, .beeson-edit-nav .row.skip .trans { display: none; }
-.beeson-edit-nav .row.skip[aria-selected="true"] .frame { outline: 0; border-color: var(--nav-select); }
 .beeson-edit-nav .row.dragged { opacity: 0.35; }
 .beeson-edit-nav .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.beeson-edit-nav .drop { position: absolute; left: 22px; right: 10px; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--nav-select); pointer-events: none; }
-.beeson-edit-nav .drop::before { content: ""; position: absolute; left: -7px; top: -3.5px; width: 6px; height: 6px; border: 2px solid var(--nav-select); border-radius: 50%; background: var(--nav-bg); }
+.beeson-edit-nav .drop { position: absolute; top: 10px; bottom: 10px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--ed-ink); pointer-events: none; }
 .beeson-edit-nav .drop[hidden] { display: none; }
 .beeson-edit-ghost { position: fixed; z-index: 70; pointer-events: none; border-radius: 6px; overflow: visible; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35); transform: rotate(-1.5deg); opacity: 0.95; }
 .beeson-edit-ghost .pic { border-radius: 6px; aspect-ratio: 16 / 9; background: var(--bg, #000); }
-.beeson-edit-ghost .count { position: absolute; right: -8px; top: -8px; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 10px; background: var(--ed-select); color: var(--ed-on-select); font: 600 12px/20px system-ui, sans-serif; text-align: center; }
-.beeson-edit-peek { position: fixed; left: 248px; z-index: 57; width: 320px; overflow: hidden; border-radius: 6px; outline: 1px solid var(--line, #555); background: var(--bg, #000); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4); pointer-events: none; }
+.beeson-edit-ghost .count { position: absolute; right: -8px; top: -8px; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 10px; background: var(--ed-ink); color: var(--ed-on-ink); font: 600 12px/20px system-ui, sans-serif; text-align: center; }
+.beeson-edit-peek { position: fixed; z-index: 57; width: 320px; overflow: hidden; border-radius: 6px; outline: 1px solid var(--line, #555); background: var(--bg, #000); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4); pointer-events: none; }
 .beeson-edit-peek[hidden] { display: none; }
 .beeson-edit-peek .reveal { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; overflow: hidden; }
 .beeson-edit-peek :is(.fragment, .r-stack > *) { visibility: visible !important; opacity: 1 !important; transition: none !important; }
@@ -120,7 +114,7 @@ type Row = { el: HTMLButtonElement; no: HTMLElement; pic: HTMLElement; dots: HTM
 
 type Place = { current: Element | null; slides: Element[]; nav: boolean };
 
-type Drag = { slide: Element; x: number; y: number; id: number; on: boolean; slides: Element[]; gap: number; ghost: HTMLElement | null; scroll: number };
+type Drag = { slide: Element; x: number; y: number; id: number; held: boolean; on: boolean; slides: Element[]; gap: number; ghost: HTMLElement | null; scroll: number };
 
 export type MoveTo = { slides: Element[]; gap: number };
 
@@ -142,6 +136,7 @@ export class Navigator implements Pane {
   private thumbs: Thumbs | null = null;
   private on = true;
   private timer = 0;
+  private hold = 0;
   private listed: Element[] = [];
   private anchor: Element | null = null;
   private drag: Drag | null = null;
@@ -191,6 +186,17 @@ export class Navigator implements Pane {
     this.list.addEventListener('dragleave', (ev) => {
       if (!this.drag && !(ev.relatedTarget instanceof Node && this.list.contains(ev.relatedTarget))) this.drop.hidden = true;
     });
+    this.list.addEventListener('touchmove', (ev) => void (this.drag?.on && ev.preventDefault()), { passive: false });
+    this.list.addEventListener('contextmenu', (ev) => {
+      if (!this.drag?.on) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+    }, true);
+    this.list.addEventListener('wheel', (ev) => {
+      if (ev.ctrlKey || Math.abs(ev.deltaX) >= Math.abs(ev.deltaY)) return;
+      ev.preventDefault();
+      this.list.scrollLeft += ev.deltaY * (ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? this.list.clientWidth : 1);
+    }, { passive: false });
     window.addEventListener('drop', (ev) => this.onFileDrop(ev), true);
     new ResizeObserver(() => this.measure()).observe(this.list);
     this.on = navShown();
@@ -201,10 +207,6 @@ export class Navigator implements Pane {
     return this.on;
   }
 
-  get seen(): boolean {
-    return this.on && this.pane.checkVisibility();
-  }
-
   useThumbs(thumbs: Thumbs): void {
     this.thumbs = thumbs;
     this.thumbs.setHosts(new Map([...this.rows].map(([s, r]) => [s, r.pic])));
@@ -212,12 +214,8 @@ export class Navigator implements Pane {
   }
 
   toggle(): void {
-    if (this.on && this.pane.isConnected && !this.pane.getClientRects().length) {
-      void this.app.commands.run(this.app.steps.shown ? 'view.steps' : 'shell.format').catch((e) => this.app.fail(e));
-      return;
-    }
     this.show(!this.on);
-    if (!isPoster()) store(NAV_KEY, this.on ? '1' : '0');
+    store(NAV_KEY, this.on ? '1' : '0');
     this.app.relayout();
     this.refresh();
   }
@@ -299,7 +297,7 @@ export class Navigator implements Pane {
     }
     const row = slide ? this.rows.get(slide) : null;
     row?.el.focus({ preventScroll: true });
-    row?.el.scrollIntoView({ block: 'nearest' });
+    row?.el.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }
 
   rowOf(slide: Element | null): HTMLElement | null {
@@ -335,7 +333,7 @@ export class Navigator implements Pane {
     const num = sr('num');
     const title = sr('title');
     const kind = sr('kind');
-    el.append(no, frame, num, title, kind);
+    el.append(frame, no, num, title, kind);
     el.addEventListener('click', (ev) => this.onClick(slide, ev));
     el.addEventListener('contextmenu', () => {
       if (!this.selected().includes(slide)) this.selectOnly(slide);
@@ -425,7 +423,7 @@ export class Navigator implements Pane {
       }
       if (row.el.tabIndex !== (here ? 0 : -1)) row.el.tabIndex = here ? 0 : -1;
       if (here && !this.drag) {
-        if (this.on && scroll) row.el.scrollIntoView({ block: 'nearest' });
+        if (this.on && scroll) row.el.scrollIntoView({ inline: 'nearest', block: 'nearest' });
         if (focusIn && document.activeElement !== row.el) row.el.focus({ preventScroll: true });
       }
     }
@@ -434,7 +432,7 @@ export class Navigator implements Pane {
 
   private measure(): void {
     const first = this.rows.values().next().value as Row | undefined;
-    const width = first && !first.el.classList.contains('skip') ? first.pic.getBoundingClientRect().width : this.list.clientWidth - 44;
+    const width = first && !first.el.classList.contains('skip') ? first.pic.getBoundingClientRect().width : this.list.clientHeight;
     if (width > 0) this.thumbs?.setWidth(width);
   }
 
@@ -470,7 +468,7 @@ export class Navigator implements Pane {
     }
     const slides = this.slides();
     const at = slides.indexOf(this.app.current() as Element);
-    const to: Record<string, number> = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: slides.length - 1 };
+    const to: Record<string, number> = { ArrowLeft: at - 1, ArrowUp: at - 1, ArrowRight: at + 1, ArrowDown: at + 1, Home: 0, End: slides.length - 1 };
     const i = to[ev.key];
     if (i === undefined) return;
     ev.preventDefault();
@@ -494,7 +492,16 @@ export class Navigator implements Pane {
     if (ev.button !== 0 || (this.app.platform === 'mac' && ev.ctrlKey)) return;
     const hit = this.rowAt(ev.target);
     if (!hit) return;
-    this.drag = { slide: hit[0], x: ev.clientX, y: ev.clientY, id: ev.pointerId, on: false, slides: [], gap: -1, ghost: null, scroll: 0 };
+    const d: Drag = { slide: hit[0], x: ev.clientX, y: ev.clientY, id: ev.pointerId, held: ev.pointerType !== 'touch', on: false, slides: [], gap: -1, ghost: null, scroll: 0 };
+    this.drag = d;
+    clearTimeout(this.hold);
+    if (d.held) return;
+    this.hold = window.setTimeout(() => {
+      if (this.drag !== d) return;
+      d.held = true;
+      this.startDrag(d);
+      this.placeGhost(d.x, d.y);
+    }, HOLD);
   }
 
   private onMove(ev: PointerEvent): void {
@@ -502,14 +509,15 @@ export class Navigator implements Pane {
     if (!d || ev.pointerId !== d.id) return;
     if (!d.on) {
       if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < DRAG_START) return;
+      if (!d.held) return this.endDrag(false);
       this.startDrag(d);
       if (this.drag !== d) return;
     }
     this.placeGhost(ev.clientX, ev.clientY);
-    this.placeDrop(ev.clientY);
+    this.placeDrop(ev.clientX);
     const box = this.list.getBoundingClientRect();
-    d.scroll = ev.clientY < box.top + SCROLL_BAND ? -1 : ev.clientY > box.bottom - SCROLL_BAND ? 1 : 0;
-    if (d.scroll) this.autoScroll(ev.clientY);
+    d.scroll = ev.clientX < box.left + SCROLL_BAND ? -1 : ev.clientX > box.right - SCROLL_BAND ? 1 : 0;
+    if (d.scroll) this.autoScroll(ev.clientX);
   }
 
   private startDrag(d: Drag): void {
@@ -552,14 +560,14 @@ export class Navigator implements Pane {
     g.style.top = `${y - 18}px`;
   }
 
-  private placeDrop(y: number): void {
+  private placeDrop(x: number): void {
     const d = this.drag;
     if (!d) return;
     const rows = this.slides().map((s) => this.rows.get(s)!.el);
     let gap = rows.length;
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i].getBoundingClientRect();
-      if (y < r.top + r.height / 2) {
+      if (x < r.left + r.width / 2) {
         gap = i;
         break;
       }
@@ -573,30 +581,30 @@ export class Navigator implements Pane {
     const box = this.list.getBoundingClientRect();
     const before = rows[gap - 1]?.getBoundingClientRect();
     const after = rows[gap]?.getBoundingClientRect();
-    const at = before && after ? (before.bottom + after.top) / 2 : after ? after.top - 2 : before ? before.bottom + 2 : box.top;
-    this.drop.style.top = `${at - box.top + this.list.scrollTop}px`;
+    const at = before ? before.right : after ? after.left : box.left;
+    this.drop.style.left = `${at - box.left + this.list.scrollLeft}px`;
     this.drop.hidden = false;
   }
 
-  private autoScroll(y: number): void {
+  private autoScroll(x: number): void {
     const d = this.drag;
     if (!d || !d.scroll) return;
-    this.list.scrollTop += d.scroll * 8;
-    this.placeDrop(y);
+    this.list.scrollLeft += d.scroll * 8;
+    this.placeDrop(x);
     requestAnimationFrame(() => {
-      if (this.drag === d && d.scroll) this.autoScroll(y);
+      if (this.drag === d && d.scroll) this.autoScroll(x);
     });
   }
 
   private onUp(ev: PointerEvent): void {
     const d = this.drag;
     if (!d || ev.pointerId !== d.id) return;
-    if (d.on) this.placeDrop(ev.clientY);
+    if (d.on) this.placeDrop(ev.clientX);
     this.endDrag(d.on);
   }
 
-  private fileGap(y: number): number {
-    return this.slides().filter((s) => this.rows.get(s)!.el.getBoundingClientRect().top <= y).length;
+  private fileGap(x: number): number {
+    return this.slides().filter((s) => this.rows.get(s)!.el.getBoundingClientRect().left <= x).length;
   }
 
   private onFileOver(ev: DragEvent): void {
@@ -606,7 +614,7 @@ export class Navigator implements Pane {
     if (types.length && !types.some((type) => kindOf({ type, name: '' }))) return;
     ev.preventDefault();
     dt.dropEffect = 'copy';
-    this.drawDrop(this.fileGap(ev.clientY));
+    this.drawDrop(this.fileGap(ev.clientX));
   }
 
   private onFileDrop(ev: DragEvent): void {
@@ -615,7 +623,7 @@ export class Navigator implements Pane {
     const { files, folders } = droppedOf(ev.dataTransfer);
     if (!(files.length || folders.length) || !this.app.pairing?.root) return;
     ev.preventDefault();
-    const before = this.slides()[this.fileGap(ev.clientY)] ?? null;
+    const before = this.slides()[this.fileGap(ev.clientX)] ?? null;
     const run = async () => {
       const taken = files.filter((f) => !refusal(f));
       const problems = [...folders.map((f) => notMedia(f.name)), ...files.map(refusal)];
@@ -633,6 +641,7 @@ export class Navigator implements Pane {
     const d = this.drag;
     if (!d) return;
     this.drag = null;
+    clearTimeout(this.hold);
     this.drop.hidden = true;
     d.ghost?.remove();
     for (const r of this.rows.values()) r.el.classList.remove('dragged');
@@ -687,9 +696,10 @@ export class Navigator implements Pane {
     slides.append(clone);
     deck.append(slides);
     const peekHeight = (PEEK_WIDTH * height) / width;
-    const top = Math.max(52, Math.min(row.getBoundingClientRect().top, innerHeight - 44 - peekHeight));
-    this.peek.style.left = `${this.pane.getBoundingClientRect().right + 8}px`;
-    this.peek.style.top = `${top}px`;
+    const at = row.getBoundingClientRect();
+    const left = Math.max(PEEK_GAP, Math.min(at.left + at.width / 2 - PEEK_WIDTH / 2, innerWidth - PEEK_WIDTH - PEEK_GAP));
+    this.peek.style.left = `${left}px`;
+    this.peek.style.top = `${this.pane.getBoundingClientRect().top - peekHeight - PEEK_GAP}px`;
     this.peek.style.height = `${peekHeight}px`;
     this.peek.replaceChildren(deck);
     this.peek.hidden = false;

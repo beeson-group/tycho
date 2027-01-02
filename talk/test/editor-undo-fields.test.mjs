@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { center, click, clickText, press, render, state, type } from './helpers/editor.mjs';
+import { center, clickText, openBarMenu, press, render, state, type } from './helpers/editor.mjs';
 
 describe('Edit > Undo with a typed value', () => {
   const DECK = 'test-deck.html';
@@ -30,7 +30,7 @@ describe('Edit > Undo with a typed value', () => {
   const focused = (page) => page.evaluate(`(() => { const a = document.activeElement; return a ? a.localName + (a.id ? '#' + a.id : '') : null; })()`);
   const fieldValue = (page, id) => page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value ?? null`);
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.getClientRects().length && (i.querySelector('.label')?.firstChild?.textContent ?? '') === l)`;
+  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && (i.querySelector('.label')?.lastChild?.textContent ?? '') === l)`;
 
   async function load(t, platform, { deck = DECK, slide = FIGURES } = {}) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -49,7 +49,7 @@ describe('Edit > Undo with a typed value', () => {
   }
 
   async function choose(page, bar, label) {
-    await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)})`));
+    await openBarMenu(page, bar);
     await wait(page);
     const at = await rect(page, `(${findItem})(${js(label)})`);
     assert.ok(at, `the ${bar} menu does not have ${label}`);

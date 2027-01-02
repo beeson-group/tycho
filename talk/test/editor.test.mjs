@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { press as trusted } from './helpers/editor.mjs';
+import { press as trusted, openBarMenu } from './helpers/editor.mjs';
 import { pickStep, stepRows } from './helpers/steps.mjs';
 
 const deckText = readFileSync('test-deck.html', 'utf8');
@@ -47,7 +47,7 @@ test('a deck without ?edit does not load the editor, with ?edit it does on file:
   const status = await page.evaluate('window.BeesonEditor.status()');
   assert.equal(status.supported, true);
   assert.equal(status.state, 'waiting');
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top button')].filter((b) => !b.hidden).map((b) => b.textContent.replace(/^\\d+%/, '%'))`), ['View', '', '%Zoom', 'Undo', 'Redo', 'Delete', 'Add Slide', 'Table', 'Text', 'Formula', 'Shape', '', 'Media', '', 'QR Code', 'Preview', '', 'Present', 'Save', 'Format', 'Steps']);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-titlebar button')].filter((b) => !b.hidden).map((b) => b.getAttribute('aria-label'))`), ['Menus', 'Undo', 'Redo', 'Text', 'Formula', 'QR Code', 'Shape', 'Insert', 'Present']);
   assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-dialog').hidden`), false);
   assert.match(await page.evaluate(`document.querySelector('.beeson-edit-dialog p').textContent`), /test-deck\.html in \//);
   assert.deepEqual(page.errors, []);
@@ -431,10 +431,10 @@ test('one history undoes and redoes the typing, a formula, a step, and a move, w
   await page.evaluate('window.BeesonEditor.redo()');
   assert.equal(await translate(), '60px 40px');
   assert.notEqual(await render(), deckText);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top button')].find((b) => b.textContent === 'Undo').click()`);
+  await page.evaluate(`document.querySelector('.beeson-edit-titlebar [data-command="edit.undo"]').click()`);
   await sleep(100);
   assert.equal(await render(), deckText);
-  assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top button')].find((b) => b.textContent === 'Undo').disabled`), true);
+  assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-titlebar [data-command="edit.undo"]').disabled`), true);
   assert.deepEqual(page.errors, []);
 });
 
@@ -467,7 +467,7 @@ test('Save as writes a chosen file, autosave saves after a pause, and unsaved ed
   let s = await status();
   assert.equal(s.file, 'saved-as.html');
   assert.match(s.message, /^Saved 1 edit to saved-as\.html at \d/);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-header button')].find((b) => b.textContent === 'Autosave').click()`);
+  await page.evaluate(`window.BeesonEditor.exec('file.autosave')`);
   s = await status();
   assert.equal(s.autosave, true);
   await type('Saved as', 'Autosaved');
@@ -536,10 +536,10 @@ test('Open with unsaved changes asks first: Cancel keeps them, Open without savi
     window.showOpenFilePicker = async () => { window.pickerCalls += 1; return [handle]; };
     window.showSaveFilePicker = async () => handle;`);
   const type = (text) => page.evaluate(`(() => { const h = [...document.querySelectorAll('.reveal h2')].find((h) => h.textContent === ${JSON.stringify(h2)}); Reveal.slide(Reveal.getIndices(h.closest('section')).h); h.focus(); const r = document.createRange(); r.selectNodeContents(h); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('insertText', false, ${JSON.stringify(text)}); })()`);
-  const open = () => page.evaluate(`{
-    [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent === 'File').click();
-    [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === 'Open…').click();
-  }`);
+  const open = async () => {
+    await openBarMenu(page, 'File');
+    await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.querySelector('.label').textContent === 'Open…').click()`);
+  };
   const choose = (text) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-dialog.ask button')].find((b) => b.textContent === ${JSON.stringify(text)}).click()`);
   await type(' edited');
   assert.equal((await page.evaluate('window.BeesonEditor.status()')).dirty, true);
@@ -645,11 +645,10 @@ test('an undo back to the saved text leaves the deck clean, and Present with uns
   await page.evaluate('window.BeesonEditor.undo()');
   let s = await status();
   assert.deepEqual({ dirty: s.dirty, draft: s.draft, undo: s.undo }, { dirty: false, draft: false, undo: false });
-  assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top button')].find((b) => b.textContent === 'Save').classList.contains('on')`), false);
   await page.evaluate(`window.written = null;
     const handle = { name: 'test-deck.html', getFile: async () => new File([window.written ?? ${JSON.stringify(deckText)}], 'test-deck.html'), createWritable: async () => ({ write: async (text) => { window.written = text; }, close: async () => {} }) };
     window.showSaveFilePicker = async () => handle;`);
-  const present = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-top button')].find((b) => b.textContent === 'Present').click()`);
+  const present = () => page.evaluate(`document.querySelector('.beeson-edit-titlebar [data-command="file.present"]').click()`);
   const choose = (text) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-dialog.ask button')].find((b) => b.textContent === ${JSON.stringify(text)}).click()`);
   const shown = `!!document.querySelector('.beeson-edit-show')`;
   const endShow = async () => {

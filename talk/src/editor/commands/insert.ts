@@ -566,7 +566,7 @@ export function install(app: App): void {
   };
 
   const insertMenu = (order: number) => ({ bar: 'Insert', group: 'element', order });
-  const tool = (order: number, icon: string, more: { label?: string; split?: string } = {}) => ({ group: 'insert', order, icon, ...more });
+  const tool = (order: number, icon: string, more: { label?: string } = {}) => ({ group: 'insert', order, icon, ...more });
   c.define({
     id: 'insert.text',
     label: 'Text Box',

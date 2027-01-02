@@ -47,12 +47,12 @@ async function show(page, title) {
 }
 
 const rowAt = (page, text) => page.evaluate(`(() => {
-  const i = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.textContent.trim().startsWith(${js(text)}));
+  const i = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.textContent.trim().startsWith(${js(text)}));
   if (!i) return null;
   const r = i.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 })()`);
-const rows = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu')].at(-1) ? [...[...document.querySelectorAll('.beeson-edit-menu')].at(-1).querySelectorAll('.item .label')].map((l) => l.textContent.trim()) : []`);
+const rows = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main)')].at(-1) ? [...[...document.querySelectorAll('.beeson-edit-menu:not(.main)')].at(-1).querySelectorAll('.item .label')].map((l) => l.textContent.trim()) : []`);
 
 const heads = (page, title) => page.evaluate(`[...${slideOf(title)}.querySelectorAll('p.theorem')].map((p) => p.dataset.head)`);
 

@@ -1,5 +1,6 @@
 import { COMMENT_MAX, inkOf, MENTION, toneOf, type Comment } from '../protocol.ts';
 import type { Client, Connection } from './client.ts';
+import { commentMark } from './comment-mark.ts';
 import { Badges } from './comments-badges.ts';
 import { Comments, itemsOf, stamp, type Item, type Place, type Spot } from './comments.ts';
 import { bdi, make, style } from './dom.ts';
@@ -32,10 +33,10 @@ const CSS = `
 .beeson-comments-pane article:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -2px; }
 .beeson-comments-pane .item { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 9px; align-items: start; }
 .beeson-comments-pane .item + .item { margin-top: 15px; }
-.beeson-comments-pane .head { display: flex; gap: 7px; }
+.beeson-comments-pane .head { display: flex; gap: 6px; }
 .beeson-comments-pane .item.one .head { padding-right: 24px; }
-.beeson-comments-pane .item.two .head { padding-right: 56px; }
-.beeson-comments-pane article > .item:first-child .head::after { content: ''; flex: none; width: calc(8ch - 7px); }
+.beeson-comments-pane .item.two .head { padding-right: 52px; }
+.beeson-comments-pane article > .item:first-child .head::after { content: ''; flex: none; width: calc(8ch - 6px); }
 .beeson-comments-pane .tools { position: absolute; top: -2px; right: -5px; display: flex; gap: 8px; }
 .beeson-comments-pane .avatar { --person-frame: 0px; font: 600 10px/1 var(--ed-font); }
 .beeson-comments-pane .item > .avatar { position: relative; margin-top: 3px; outline: 1.5px solid var(--tone); outline-offset: 1.5px; }
@@ -46,12 +47,13 @@ const CSS = `
 .beeson-comments-pane .resolved-by { margin: 0 0 0 31px; color: var(--ed-muted); overflow-wrap: anywhere; }
 .beeson-comments-pane .replies { position: absolute; top: 7px; right: 10px; margin: 0; color: var(--ed-muted); font-variant-numeric: tabular-nums; }
 .beeson-comments-pane .item.one:first-child:has(.tools) ~ .replies { right: 34px; }
-.beeson-comments-pane .item.two:first-child:has(.tools) ~ .replies { right: 66px; }
+.beeson-comments-pane .item.two:first-child:has(.tools) ~ .replies { right: 62px; }
 .beeson-comments-pane .text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .beeson-comments-pane .mention { color: var(--ed-guide); font-weight: 600; }
 @media (prefers-color-scheme: light) { .beeson-comments-pane .mention { color: color-mix(in srgb, var(--ed-guide) 82%, #000); } }
 .beeson-comments-pane button.icon { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); }
 .beeson-comments-pane button.icon::after { content: ''; position: absolute; inset: -4px; }
+@media (any-pointer: coarse) { .beeson-comments-pane button.icon::after { inset: -10px -4px; } }
 .beeson-comments-pane button.icon:not(:disabled):hover { background: var(--ed-hover); color: var(--ed-text); }
 .beeson-comments-pane :is(button.icon, button.text-button):disabled { color: var(--ed-faint); }
 .beeson-comments-pane button.text-button, .beeson-comments-pane .actions button { min-height: 32px; padding: 0 10px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: inherit; }
@@ -1012,44 +1014,36 @@ const nameOf = (client: Client, person: string): string =>
 
 const TOASTED = `beeson-session-comment-toasted:${pageKey()}`;
 
-const BUTTON_CSS = `
-.beeson-edit-titlebar .right button.beeson-session-comments { position: relative; }
-.beeson-edit-titlebar .right button.beeson-session-comments::after { content: ''; position: absolute; inset: -5px -2px; }
-.beeson-edit-titlebar .right button.beeson-session-comments svg { flex: none; color: var(--ed-muted); }
-.beeson-edit-titlebar .right button.beeson-session-comments[aria-pressed="true"] svg { color: var(--ed-text); }
-.beeson-session-comments .count { min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: var(--ed-select); color: var(--ed-on-select); font: 600 10px/14px var(--ed-font); text-align: center; }
-.beeson-session-comments .count:empty:not(.dot) { display: none; }
-.beeson-session-comments .count.dot { min-width: 8px; height: 8px; padding: 0; background: var(--ed-focus); }
-.beeson-session-comments[inert] { opacity: 0.45; }
-`;
-
 export function install(client: Client): void {
   const shell = client.shell.comments;
   const comments = new Comments(client);
   const pane = new Pane(client, comments);
-  shell.tab.title.append(pane.add);
+  shell.tab.tools.append(pane.add);
   shell.tab.panel.append(pane.root);
   const badges = new Badges(comments, (target) => pane.openAt(target));
-  style('comments-button', BUTTON_CSS);
-  const button = make('button', 'beeson-session-comments');
-  button.type = 'button';
-  const count = make('span', 'count');
-  button.append(client.shell.icon('comment', 14), count);
-  client.shell.bar.append(button);
-  button.addEventListener('click', () => !inHistory() && shell.tab.set(!shell.tab.shown()));
+  const { button } = shell.tab;
+  button.classList.add('beeson-session-comments');
+  const mark = commentMark(client);
+  button.replaceChildren(mark.el);
+  button.addEventListener('click', () => shell.tab.set(true));
+  const news = document.querySelector<HTMLButtonElement>('.beeson-session-unread')!;
+  const newsMark = commentMark(client);
+  news.append(newsMark.el);
+  news.addEventListener('click', () => shell.tab.set(true));
   mountToasts();
 
   let frame = 0;
   const draw = () => {
     const n = comments.unreadCount();
-    if (count.textContent !== (n ? String(n) : '')) count.textContent = n ? String(n) : '';
-    const dot = !n && comments.anyUnread();
-    count.classList.toggle('dot', dot);
-    const label = n ? `Comments, ${n} unread` : dot ? 'Comments, unread threads' : 'Comments';
-    button.setAttribute('aria-label', label);
-    button.title = label;
-    button.setAttribute('aria-pressed', String(shell.tab.shown()));
-    button.hidden = client.connection === 'ended';
+    const others = !n && comments.anyUnread();
+    for (const m of [mark, newsMark]) m.set(n, !!n || others);
+    const label = n ? `Comments, ${n} unread` : others ? 'Comments, unread threads' : 'Comments';
+    for (const b of [button, news]) {
+      b.setAttribute('aria-label', label);
+      b.title = label;
+    }
+    news.hidden = !(n || others) || client.connection === 'ended';
+    button.hidden = client.connection === 'ended' && !shell.tab.shown();
     if (shell.tab.shown()) pane.render();
   };
   const schedule = () => {
@@ -1065,11 +1059,9 @@ export function install(client: Client): void {
   new MutationObserver(() => {
     if (history === inHistory()) return;
     history = !history;
-    button.toggleAttribute('inert', history);
     badges.schedule();
     if (!history) for (const show of held.splice(0)) show();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-  button.toggleAttribute('inert', history);
 
   let received: Set<string> | null = null;
   const toasted = new Set<string>();

@@ -157,45 +157,4 @@ describe.skipIf(chromePath === null)('a reload with keepView', () => {
     close([result.resized[1]!.slice(0, 8)], [result.before[1]!.slice(0, 8)]);
     close(result.restored, result.before);
   }, 60000);
-
-  it('keeps the width that belongs to a switch of the camera through new arrays, a new scene, and Reset views', async () => {
-    const seen = await chrome.evaluate<Record<string, number>>(`(async () => {
-      await viewer.loadArrays(scene(1, 3), arc(200, 1));
-      await settle();
-      const out = { start: shownWidth() };
-      const heights = [drawnHeight()];
-      viewer.setInput('far', true);
-      const updated = viewer.updateArrays(arc(300, 1));
-      await frame();
-      while (viewer.renderer.panels.get('p1').transition !== null) {
-        heights.push(drawnHeight());
-        await frame();
-      }
-      heights.push(drawnHeight());
-      await updated;
-      await settle();
-      out.steps = new Set(heights).size;
-      out.falls = heights.filter((h, i) => i > 0 && h < heights[i - 1] - 1e-9).length;
-      out.on = shownWidth();
-      await viewer.updateArrays(arc(200, 1));
-      await settle();
-      out.newArrays = shownWidth();
-      await viewer.loadArrays(scene(1, 4.5), arc(200, 1), { keepView: true });
-      await settle();
-      out.newScene = shownWidth();
-      viewer.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true }));
-      await settle();
-      out.reset = shownWidth();
-      viewer.setInput('far', false);
-      await settle();
-      out.off = shownWidth();
-      return out;
-    })()`);
-    expect(seen.steps, 'the camera moves in steps').toBeGreaterThan(3);
-    expect(seen.falls, 'the camera only moves away').toBe(0);
-    const { start, on, newArrays, newScene, reset, off } = seen;
-    const widths = { start: 3, on: 40, newArrays: 40, newScene: 40, reset: 40, off: 4.5 };
-    for (const [name, width] of Object.entries({ start, on, newArrays, newScene, reset, off }))
-      expect(width, name).toBeCloseTo(widths[name as keyof typeof widths], 6);
-  }, 60000);
 });

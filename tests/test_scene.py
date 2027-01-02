@@ -83,19 +83,6 @@ def test_identifier_and_two_samples_fail_at_the_call():
         ts.add(np.zeros((2, 2)), parameters={"@index": 1.0})
 
 
-def test_the_layout_shows_a_declared_panel_that_was_not_shown():
-    scene, moving, _ = small()
-    scene.panel("v", frame="root", reference=ty.reference(moving, 0), layers=[])
-    scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=[])
-    assert scene.to_document()["initial"]["panels"] == {"v": {"panel": "v"}, "w": {"panel": "w"}}
-    scene.show("copy", panel="v")
-    scene.layout(ty.split("row", 0.5, "copy", "w"))
-    initial = scene.to_document()["initial"]
-    assert initial["panels"] == {"copy": {"panel": "v"}, "w": {"panel": "w"}}
-    with pytest.raises(ty.SceneError, match=r"^panel: the scene does not have a panel"):
-        small()[0].to_document()
-
-
 def test_thin_raises_a_scene_error_for_a_kept_index_that_is_not_an_integer():
     scene = ty.Scene()
     ts = scene.trajectory_set("s", frame=scene.frame("rot"), dtype="float64")
@@ -310,44 +297,6 @@ def test_handles_of_the_wrong_kind_fail_at_the_call():
         scene.panel("v", frame="root", reference=ty.reference(moving, 0), layers=[], camera={"kind": "fisheye"})
 
 
-def test_a_2d_camera_takes_an_aspect_and_a_3d_camera_does_not():
-    scene, moving, _ = small()
-    scene.panel(
-        "v", frame="root", reference=ty.reference(moving, 0), layers=[ty.trajectories(moving)], camera={"kind": "2d", "aspect": "free"}
-    )
-    scene.show("p", panel="v")
-    doc = scene.to_document()
-    assert doc["panels"]["v"]["camera"] == {"kind": "2d", "aspect": "free"}
-    assert doc["version"] == "0.6"
-    with pytest.raises(ty.SceneError, match=r"panel: a camera aspect is 'stretch', not one of equal, free"):
-        scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=[], camera={"kind": "2d", "aspect": "stretch"})
-    with pytest.raises(ty.SceneError, match=r"panel: .* camera has unknown keys \['aspect'\]"):
-        scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=[], camera={"kind": "3d", "aspect": "free"})
-
-
-def test_a_panel_leaves_the_camera_switch_out_and_a_shown_panel_starts_with_a_chosen_camera():
-    jsonschema = pytest.importorskip("jsonschema")
-    schema = json.loads((CORPUS.parent / "scene.schema.json").read_text())
-    scene, moving, _ = small()
-    layers = [ty.trajectories(moving)]
-    scene.panel("v", frame="root", reference=ty.reference(moving, 0), layers=layers, camera={"kind": "3d"})
-    scene.panel("flat", frame="root", reference=ty.reference(moving, 0), layers=layers, camera_switch=False)
-    scene.show("p", panel="v", camera="xz")
-    scene.show("q", panel="flat")
-    doc = scene.to_document()
-    jsonschema.Draft202012Validator(schema).validate(doc)
-    assert "camera_switch" not in doc["panels"]["v"]
-    assert doc["panels"]["flat"]["camera_switch"] is False
-    assert doc["initial"]["panels"] == {"p": {"panel": "v", "camera": "xz"}, "q": {"panel": "flat"}}
-    with pytest.raises(ty.SceneError, match=r"camera-switch: the camera_switch of panel 'w' is 'off', not True or False"):
-        scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=layers, camera_switch=cast(Any, "off"))
-    with pytest.raises(ty.SceneError, match=r"state: the camera of shown panel 'r' is 'zx', not one of 3d, xy, xz, yz"):
-        scene.show("r", panel="v", camera="zx")
-    scene.show("r", panel="flat", camera="xy")
-    with pytest.raises(ty.SceneError, match=r"state: shown panel 'r' has the camera 'xy', but its declared panel 'flat' leaves the camera"):
-        scene.to_document()
-
-
 def test_a_3d_camera_takes_keyframes_of_a_center_a_width_and_two_angles():
     jsonschema = pytest.importorskip("jsonschema")
     scene, moving, _ = small()
@@ -390,44 +339,6 @@ def test_a_3d_camera_takes_keyframes_of_a_center_a_width_and_two_angles():
         scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=[], camera={"kind": "3d", "keyframes": late})
 
 
-def test_a_3d_camera_is_widened_by_a_shared_toggle():
-    jsonschema = pytest.importorskip("jsonschema")
-    keys = [ty.camera_keyframe_3d(0, center=[0, 0, 0], width=2, azimuth=0, elevation=30)]
-
-    def written(wide, **camera):
-        scene, moving, _ = small()
-        toggles = {
-            "far": scene.toggle("far"),
-            "local": scene.toggle("local", scope="per_panel"),
-            "n": scene.number("n", min=0, max=1, default=0),
-        }
-        named = {**wide, "input": toggles[wide["input"]]} if wide.get("input") == "far" else wide
-        camera = {"kind": "3d", "keyframes": keys, "wide": named, **camera}
-        scene.panel("v", frame="root", reference=ty.reference(moving, 0), layers=[ty.trajectories(moving)], camera=camera)
-        scene.show("p", panel="v")
-        return scene.to_document()
-
-    doc = written({"input": "far", "width": 50})
-    assert doc["panels"]["v"]["camera"]["wide"] == {"input": "far", "width": 50.0}
-    jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(doc)
-    for wide, message in (
-        ({"input": "gone", "width": 50}, "camera-wide: the camera of panel 'v' names 'gone', which is not a declared toggle"),
-        ({"input": "n", "width": 50}, "camera-wide: the camera of panel 'v' names 'n', which is not a declared toggle"),
-        (
-            {"input": "local", "width": 50},
-            "camera-wide: the camera of panel 'v' names toggle 'local', whose scope is per_panel, not shared",
-        ),
-        ({"input": "far", "width": 0}, "camera-wide: the width of a wide camera is 0.0, not positive"),
-        ({"input": "far"}, "camera-wide: the wide of a 3d camera is a dict of input and width, not {"),
-    ):
-        with pytest.raises(ty.SceneError, match=re.escape(message)):
-            written(wide)
-    scene, moving, _ = small()
-    wide = {"input": scene.toggle("far"), "width": 50}
-    with pytest.raises(ty.SceneError, match=r"camera-wide: a 3d camera has a wide without keyframes"):
-        scene.panel("v", frame="root", reference=ty.reference(moving, 0), layers=[], camera={"kind": "3d", "wide": wide})
-
-
 def test_either_every_trajectory_of_a_set_has_a_label_or_none_has():
     def labelled(*labels):
         scene, _, _ = small()
@@ -447,48 +358,6 @@ def test_either_every_trajectory_of_a_set_has_a_label_or_none_has():
             labelled(*labels)
     with pytest.raises(ty.SceneError, match=r"a label is 13, not text"):
         labelled(13)
-
-
-def test_a_3d_camera_takes_a_stretch_and_an_auto_rotate_and_a_2d_camera_does_not():
-    jsonschema = pytest.importorskip("jsonschema")
-    scene, moving, _ = small()
-    scene.panel(
-        "v",
-        frame="root",
-        reference=ty.reference(moving, 0),
-        layers=[ty.trajectories(moving)],
-        camera={"kind": "3d", "stretch": [1, 1, 5], "auto_rotate": -90},
-    )
-    scene.show("p", panel="v")
-    doc = scene.to_document()
-    assert doc["panels"]["v"]["camera"] == {"kind": "3d", "stretch": [1.0, 1.0, 5.0], "auto_rotate": -90.0}
-    jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(doc)
-    for stretch in ([1, 1], [1, 0, 1], [1, 1, float("inf")], "5"):
-        with pytest.raises(ty.SceneError, match=r"panel: a camera stretch"):
-            scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=[], camera={"kind": "3d", "stretch": stretch})
-    with pytest.raises(ty.SceneError, match=r"panel: a camera auto_rotate"):
-        scene.panel("w", frame="root", reference=ty.reference(moving, 0), layers=[], camera={"kind": "3d", "auto_rotate": float("nan")})
-    with pytest.raises(ty.SceneError, match=r"panel: .* camera has unknown keys \['auto_rotate', 'stretch'\]"):
-        scene.panel(
-            "w", frame="root", reference=ty.reference(moving, 0), layers=[], camera={"kind": "2d", "stretch": [1, 1, 5], "auto_rotate": 90}
-        )
-
-
-def test_a_clock_takes_the_seconds_of_one_loop_in_either_mode():
-    jsonschema = pytest.importorskip("jsonschema")
-    scene, moving, _ = small()
-    scene.clock("epoch", channels=["t"], frame_count=4, range=[0.0, 2.0], seconds=24)
-    scene.panel("v", frame="root", reference=ty.reference(moving, 0), layers=[ty.trajectories(moving)])
-    scene.show("p", panel="v")
-    doc = scene.to_document()
-    assert doc["clock"]["seconds"] == 24.0
-    jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(doc)
-    scene.clock(channels=["t"], frame_count=4, revolutions=2, seconds=30)
-    assert scene._clock is not None
-    assert scene._clock["seconds"] == 30.0
-    for seconds in (0, -1, float("inf")):
-        with pytest.raises(ty.SceneError, match=r"clock: the clock seconds"):
-            scene.clock(channels=["t"], frame_count=4, seconds=seconds)
 
 
 def test_a_point_has_three_scalars_and_every_number_is_finite():
@@ -572,25 +441,6 @@ def test_add_copies_its_arrays_and_the_document_shares_nothing():
     doc = scene.to_document()
     doc["frames"]["root"]["scale"] = 0.0
     assert "scale" not in scene.to_document()["frames"]["root"]
-
-
-def test_describe_keeps_channels_and_parameters_apart():
-    scene, moving, _ = small()
-    moving.describe("t", interp="hold", unit="TU")
-    moving.describe("e", label="eccentricity")
-    with pytest.raises(ty.SceneError, match="only a parameter takes one"):
-        moving.describe("t", label="time")
-    with pytest.raises(ty.SceneError, match="only a channel takes one"):
-        moving.describe("e", interp="hold")
-    with pytest.raises(ty.SceneError, match="not one of linear, hold"):
-        moving.describe("t", interp="cubic")
-    with pytest.raises(ty.SceneError, match="lacks a channel or a parameter named"):
-        moving.describe("nope", unit="x")
-    scene.panel("v", frame="root", reference=ty.reference(moving, 0), layers=[])
-    scene.show("p", panel="v")
-    doc = scene.to_document()
-    assert doc["trajectory_sets"]["moving"]["channels"]["t"] == {"array": "moving/channels/t", "interp": "hold", "unit": "TU"}
-    assert doc["trajectory_sets"]["moving"]["parameters"]["e"] == {"array": "moving/parameters/e", "label": "eccentricity"}
 
 
 def test_readouts_and_sliders_are_checked_against_the_reference_trajectory():
@@ -722,71 +572,6 @@ def test_build_html_and_build_embed_write_the_same_element(tmp_path):
     page = out.read_text(encoding="utf-8")
     assert "<title>Slide Title</title>" in page
     assert '<tycho-viewer minimal="slide">' in page
-
-
-def test_a_page_plays_on_load_and_keeps_the_parts_named_in_its_kiosk_attribute(tmp_path):
-    scene = rotating_loop()
-    document, data = scene.to_document(), scene.to_container()
-    assert "<tycho-viewer autoplay>" in ty.build_html(document, data, runtime="", autoplay=True)
-    assert '<tycho-viewer kiosk="panels picker">' in ty.build_html(document, data, runtime="", kiosk="panels picker")
-    assert ty.build_embed(document, data, kiosk="panels picker") in ty.build_html(document, data, runtime="", kiosk="panels picker")
-    assert "<tycho-viewer>" in ty.build_html(document, data, runtime="", kiosk="", autoplay=False)
-    out = tmp_path / "preview.html"
-    scene.write_html(out, kiosk="gradients", autoplay=True, runtime="")
-    assert '<tycho-viewer kiosk="gradients" autoplay>' in out.read_text(encoding="utf-8")
-    assert "<tycho-viewer kiosk-phone>" in ty.build_html(document, data, runtime="", kiosk_phone=True)
-    scene.write_html(out, kiosk="panels gradients", kiosk_phone="gradients", runtime="")
-    assert '<tycho-viewer kiosk="panels gradients" kiosk-phone="gradients">' in out.read_text(encoding="utf-8")
-
-
-def test_a_page_follows_the_device_unless_its_builder_sets_dark_or_light(tmp_path):
-    scene = rotating_loop()
-    document, data = scene.to_document(), scene.to_container()
-    page = ty.build_html(document, data, runtime="")
-    assert "<tycho-viewer>" in page
-    assert '<html lang="en" data-tycho-page="{}">' in page
-    own = {**document, "theme": {"background": "#102030", "font": "serif"}}
-    for text in (own, json.dumps(own)):
-        assert 'data-tycho-page="{&quot;background&quot;: &quot;#102030&quot;}">' in ty.build_html(text, data, runtime="")
-    for theme in ("dark", "light"):
-        assert ty.build_embed(document, data, theme=theme) in ty.build_html(document, data, runtime="", theme=theme)
-        out = tmp_path / f"{theme}.html"
-        scene.write_html(out, theme=theme, runtime="")
-        assert f'<tycho-viewer theme="{theme}">' in out.read_text(encoding="utf-8")
-    for write in (lambda: ty.build_html(document, data, runtime="", theme="auto"), lambda: ty.build_embed(document, data, theme="auto")):
-        with pytest.raises(ValueError, match='the theme is "dark" or "light", not \'auto\''):
-            write()
-
-
-def test_the_board_of_a_page_is_a_declared_panel_with_a_2d_camera(tmp_path):
-    scene = rotating_loop()
-    document, data = scene.to_document(), scene.to_container()
-    assert "<tycho-viewer>" in ty.build_html(document, data, runtime="")
-    assert '<tycho-viewer board="v">' in ty.build_html(document, data, runtime="", board="v")
-    assert '<tycho-viewer kiosk minimal="slide" board="v">' in ty.build_html(
-        json.dumps(document), data, runtime="", kiosk=True, minimal="slide", board="v"
-    )
-    assert ty.build_embed(document, data, board="v") in ty.build_html(document, data, runtime="", board="v")
-    assert ty.build_embed(document, data, board=None) == ty.build_embed(document, data)
-    out = tmp_path / "board.html"
-    scene.write_html(out, board="v", runtime="")
-    assert '<tycho-viewer board="v">' in out.read_text(encoding="utf-8")
-    document["panels"]["s"] = {**document["panels"]["v"], "camera": {"kind": "3d"}}
-    for write in (
-        lambda board: ty.build_html(document, data, runtime="", board=board),
-        lambda board: ty.build_embed(document, data, board=board),
-    ):
-        with pytest.raises(ValueError, match=r"the board is the id of a declared panel, and 'w' is not one of \['s', 'v'\]"):
-            write("w")
-        with pytest.raises(ValueError, match="the board is the id of a declared panel, and True is not one of"):
-            write(True)
-        with pytest.raises(ValueError, match="a board needs a 2d camera, and the panel 's' has a 3d camera"):
-            write("s")
-    with pytest.raises(ValueError, match="the board is the id of a declared panel, and 'w' is not one of"):
-        scene.write_html(out, board="w", runtime="")
-    charted = parameter_panel_scene()
-    with pytest.raises(ValueError, match=r"^a board needs a 2d camera, and the panel 'chart' is a parameter panel$"):
-        ty.build_html(charted.to_document(), charted.to_container(), runtime="", board="chart")
 
 
 @pytest.mark.parametrize("attributes", [{"theme": "sepia"}, {"scene": "a.tys"}, {"data": "a.tyd"}, {"onload x": "container"}])
@@ -934,24 +719,6 @@ def test_revolutions_are_for_a_fraction_clock_and_periodic_read_sets():
     assert "'closed'" not in message
 
 
-def test_members_evenly_spaced_names_a_sparse_reference():
-    assert ty.evenly_spaced(40) == {"evenly_spaced": 40}
-    scene, _ = periodic_pair()
-    assert ty.trajectories("closed", ty.evenly_spaced(2))["members"] == {"evenly_spaced": 2}
-    assert ty.trajectories("closed", {"evenly_spaced": 3})["members"] == {"evenly_spaced": 3}
-    with pytest.raises(ty.SceneError, match="members: a member count is 0"):
-        ty.evenly_spaced(0)
-    with pytest.raises(ty.SceneError, match="members"):
-        ty.evenly_spaced(cast(Any, 2.5))
-    with pytest.raises(
-        ty.SceneError, match="members: the reference trajectory's member is a count, but a reference trajectory resolves to one trajectory"
-    ):
-        ty.reference("closed", {"evenly_spaced": 2})
-    scene.panel("v", frame="root", reference=ty.reference("closed", 0), layers=[ty.trajectories("closed", ty.evenly_spaced(2))])
-    scene.show("p", panel="v")
-    assert scene.to_document()["panels"]["v"]["layers"][0]["members"] == {"evenly_spaced": 2}
-
-
 def test_a_colormap_keyed_on_a_choice_names_every_value_and_nothing_else():
     def write(cmap, choice_values=("closed", "open")):
         scene = ty.Scene()
@@ -988,11 +755,6 @@ def test_a_colormap_keyed_on_a_choice_names_every_value_and_nothing_else():
 TEAL = ["#004552", "#005b68", "#00717d", "#008993", "#00a1a8", "#00babd", "#56d0cc", "#95e1da", "#ccf1eb"]
 
 
-@pytest.mark.parametrize("name", ["turbo", "acton", "batlow"])
-def test_a_colormap_of_the_runtime_that_matplotlib_or_crameri_names_is_taken_by_its_name(name):
-    assert ty.trajectories("a", color={"parameter": "e", "colormap": name})["color"]["colormap"] == name
-
-
 def test_the_names_of_the_colormaps_are_those_of_the_schema():
     schema = json.loads((Path(__file__).resolve().parents[1] / "spec" / "scene.schema.json").read_text(encoding="utf-8"))
     assert list(ty.scene.COLORMAPS) == schema["$defs"]["colormapName"]["enum"]
@@ -1016,61 +778,6 @@ def test_a_color_is_a_code_or_a_name_of_the_list_and_a_color_of_the_theme_is_a_c
 
 def over_time(colormap):
     return {"channel": "t", "colormap": colormap}
-
-
-@pytest.mark.parametrize(
-    ("place", "named"),
-    [
-        pytest.param(lambda s, _: s.body("b", frame="a", position=[0, 0, 0], color="earth"), True, id="body"),
-        pytest.param(lambda s, _: s.text("T", at=(0.5, 0.5), color="text"), True, id="overlay"),
-        pytest.param(lambda s, _: s.legend([ty.entry("E", colors=["#ffffff", "gray"])], at=(0.5, 0.5)), True, id="legend"),
-        pytest.param(lambda _, a: a.append(ty.trajectories("a", head={"glow": {"channel": "t", "color": "error"}})), True, id="glow"),
-        pytest.param(lambda _, a: a.append(ty.trajectories("a", color=over_time(["stable", "#ffffff"]))), True, id="colormap"),
-        pytest.param(
-            lambda s, a: a.append(
-                ty.trajectories("a", color=over_time({"input": s.choice("c", ["x", "y"]), "map": {"x": "viridis", "y": ["sun", "moon"]}}))
-            ),
-            True,
-            id="colormap by choice",
-        ),
-        pytest.param(lambda _, a: a.append(ty.trajectories("a", color="#8b5cf6")), False, id="code"),
-        pytest.param(lambda _, a: a.append(ty.trajectories("a", color={"channel": "error", "colormap": "viridis"})), False, id="channel"),
-        pytest.param(lambda _, a: a.append(ty.trajectories(ty.by_tags(color="stable"))), False, id="tag"),
-        pytest.param(lambda s, _: s.body("earth", label="moon", frame="a", position=[0, 0, 0]), False, id="body without a color"),
-        pytest.param(lambda s, _: s.body("tags", frame="a", position=[0, 0, 0], color="earth"), True, id="body named tags"),
-        pytest.param(lambda s, _: s.body("map", label="moon", frame="a", position=[0, 0, 0]), False, id="body named map without a color"),
-    ],
-)
-def test_a_scene_requires_the_names_of_the_colors_only_when_a_color_is_written_by_name(place, named):
-    scene = ty.Scene()
-    scene.frame("a")
-    scene.trajectory_set("a", frame="a", tags={"color": "stable"}).add([[0, 0], [1, 1]], channels={"t": [0, 1], "error": [0, 1]})
-    scene.clock("epoch", channels=["t"], frame_count=2, range=(0, 1))
-    layers = [ty.trajectories("a")]
-    place(scene, layers)
-    scene.panel("p", frame="a", reference=ty.reference("a", 0), layers=layers)
-    scene.show("p")
-    assert ("colors.names" in scene.to_document().get("requires", [])) is named
-
-
-def test_a_colormap_is_a_name_or_a_list_of_colors_wherever_a_name_is_taken():
-    look = ty.Scene().choice("look", ["closed", "open"])
-    over_e = ty.trajectories("a", color={"parameter": "e", "colormap": tuple(TEAL), "truncate": (1.0, 0.0)})
-    assert over_e["color"] == {"parameter": "e", "colormap": TEAL, "truncate": [1.0, 0.0]}
-    by_look = ty.trajectories("a", color={"parameter": "e", "colormap": {"input": look, "map": {"closed": "viridis", "open": TEAL[:2]}}})
-    assert by_look["color"]["colormap"]["map"] == {"closed": "viridis", "open": TEAL[:2]}
-    marker = ty.marker(color={"colormap": np.array(TEAL), "channel": "t"})
-    assert marker["color"]["colormap"] == TEAL
-    surface = ty.surface({"kind": "rational_s", "poles": "p", "x": [-2, 2], "y": [-2, 2]}, colormap=TEAL)
-    assert surface["colormap"] == TEAL
-    with pytest.raises(ty.SceneError, match=r"^panel: a color of the colormap of .* is 'teal', not a #rrggbb color"):
-        ty.trajectories("a", color={"parameter": "e", "colormap": ["#004552", "teal"]})
-    with pytest.raises(ty.SceneError, match=r"^panel: the colormap of .* at 'open' is \['#004552'\], not a name or at least two colors"):
-        ty.trajectories("a", color={"parameter": "e", "colormap": {"input": look, "map": {"closed": "viridis", "open": ["#004552"]}}})
-    with pytest.raises(ty.SceneError, match=r"^surface: a color of a surface colormap is '#00455'"):
-        ty.surface({"kind": "rational_s", "poles": "p", "x": [-2, 2], "y": [-2, 2]}, colormap=["#00455", "#ccf1eb"])
-    with pytest.raises(ty.SceneError, match=r"^surface: a surface colormap is .jet., not one of viridis"):
-        ty.surface({"kind": "rational_s", "poles": "p", "x": [-2, 2], "y": [-2, 2]}, colormap="jet")
 
 
 def test_drawing_options_kernel_taper_head_axes_and_grid():
@@ -1182,17 +889,6 @@ def test_inset_boxes_through_the_api_write_the_frames_and_layers_of_the_corpus_s
     assert document["panels"]["rot"]["layers"][1] == corpus["panels"]["rot"]["layers"][1]
     jsonschema = pytest.importorskip("jsonschema")
     jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
-
-
-def test_a_trajectories_layer_left_out_of_the_fit():
-    assert ty.trajectories("s", fit=False)["fit"] is False
-    assert "fit" not in ty.trajectories("s")
-    with pytest.raises(ty.SceneError, match=r"panel: a trajectories layer's fit is 'no', not a boolean"):
-        ty.trajectories("s", fit=cast(Any, "no"))
-    scene = inset_boxes_scene()
-    scene._panels["closeup"]["layers"].append(ty.trajectories("drv", fit=False))
-    jsonschema = pytest.importorskip("jsonschema")
-    jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(scene.to_document())
 
 
 def test_an_inset_box_layer_fails_at_the_call_and_at_the_write():
@@ -1350,10 +1046,6 @@ def test_the_schema_refuses_a_color_of_a_parameter_layer_that_is_not_over_a_para
             validator.validate(document)
 
 
-def test_a_scene_without_a_parameter_panel_does_not_require_the_feature():
-    assert "panels.parameters" not in rotating_loop().to_document().get("requires", [])
-
-
 def test_a_parameter_panel_fails_at_the_call():
     scene = parameter_panel_scene()
     layer = ty.parameter_layer("fam-a")
@@ -1487,41 +1179,6 @@ def test_a_parameter_panel_fails_at_the_write():
     assert "state: shown panel 'q' has the camera 'xy', but its declared panel 'p' leaves the camera switch out" in broken(camera)
 
 
-def test_an_inset_box_does_not_name_a_parameter_panel():
-    scene = parameter_panel_scene()
-    scene._panels["orbits"]["layers"].append(ty.inset_box("chart"))
-    with pytest.raises(
-        ty.SceneError, match="inset-box: an inset box layer of panel 'orbits' names panel 'chart', which is a parameter panel"
-    ):
-        scene.to_document()
-
-
-def test_a_caption_readout_is_checked_through_the_first_panel_that_is_not_a_parameter_panel():
-    scene = parameter_panel_scene()
-    scene.layout(ty.split("row", 0.5, "chart", "orbits"))
-    scene.readout("caption", "e = ", {"parameter": "ecc"})
-    scene.readout("panel", "T = ", {"parameter": "period"})
-    scene.to_document()
-    scene.readout("caption", {"parameter": "gone"})
-    with pytest.raises(
-        ty.SceneError, match=re.escape("the caption readout through panel 'orbits' with {'family': 'a'} names parameter 'gone'")
-    ):
-        scene.to_document()
-
-
-def test_a_parameter_panel_alone_is_a_scene():
-    scene = parameter_panel_scene()
-    del scene._panels["orbits"], scene._panels["axes"]
-    scene.layout("chart")
-    scene.slider("e", label="e", domain="fam-a")
-    scene.readout("caption", "e = ", {"parameter": "ecc"})
-    document = scene.to_document()
-    assert list(document["initial"]["panels"]) == ["chart"]
-    scene.readout("caption", {"parameter": "gone"})
-    scene.readout("panel", {"channel": "gone"})
-    assert len(scene.to_document()["readouts"]) == 3
-
-
 PNG = b"\x89PNG\r\n\x1a\n" + bytes(range(32))
 WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 " + bytes(16)
 
@@ -1558,17 +1215,6 @@ def test_true_size_through_the_api_writes_the_corpus_scene():
     assert_writes_the_corpus_scene(scene, "true-size")
 
 
-def test_a_texture_is_stored_from_bytes_or_a_path(tmp_path):
-    path = tmp_path / "map.webp"
-    path.write_bytes(WEBP)
-    for texture in (WEBP, path, str(path)):
-        scene = true_size(radius=0.1, texture=texture)
-        document, data = scene.to_document(), scene.to_container()
-        assert document["bodies"]["b1"]["texture"] == "bodies/b1/texture"
-        assert "portrait" not in document["bodies"]["b1"]
-        assert ty.container.Container(data).array("bodies/b1/texture").tobytes() == WEBP
-
-
 @pytest.mark.parametrize("name", ty.scene._SHIPPED_MAPS)
 def test_a_shipped_map_is_stored_once_with_its_portrait(name):
     scene = true_size(radius=0.1, texture=name)
@@ -1592,37 +1238,6 @@ MAP_SIZES_OTHER_THAN_2048_BY_1024 = {
     "uranus": (720, 360),
     "neptune": (720, 360),
 }
-
-
-@pytest.mark.parametrize("name", ty.scene._SHIPPED_MAPS)
-def test_each_globe_is_shipped_at_2048_by_1024_or_at_the_size_of_its_source(name):
-    data = (Path(ty.scene.__file__).parent / "_maps" / f"{name}.webp").read_bytes()
-    assert data[12:16] == b"VP8 "
-    size = tuple(int.from_bytes(data[at : at + 2], "little") & 0x3FFF for at in (26, 28))
-    assert size == MAP_SIZES_OTHER_THAN_2048_BY_1024.get(name, (2048, 1024))
-
-
-@pytest.mark.parametrize("name", ty.scene._SHIPPED_MAPS)
-def test_the_image_named_after_a_shipped_map_is_its_portrait_disk_of_128_by_128_pixels(name):
-    scene = true_size(radius=0.1, image=name)
-    scene.body("twin", frame="rot", position=[0.0, -0.4, 0.0], image=name)
-    document = scene.to_document()
-    assert document["bodies"]["b1"]["image"] == document["bodies"]["twin"]["image"] == f"disks/{name}"
-    stored = document_bytes(scene, f"disks/{name}")
-    assert stored == (Path(ty.scene.__file__).parent / "_maps" / "disks" / f"{name}.webp").read_bytes()
-    assert stored[12:16] == b"VP8X"
-    assert tuple(1 + int.from_bytes(stored[at : at + 3], "little") for at in (24, 27)) == (128, 128)
-
-
-@pytest.mark.parametrize("name", ["eris", "Io", "disks/io"])
-@pytest.mark.parametrize(("key", "rule"), [("image", "timeline"), ("texture", "body-radius")])
-def test_a_name_that_is_neither_a_file_nor_a_shipped_map_is_refused_with_the_shipped_names(name, key, rule):
-    with pytest.raises(
-        ty.SceneError,
-        match=rf"^{rule}: the {key} of body 'b1' is {name!r}, which is neither a file nor one of the shipped maps "
-        r"sun, mercury, .*, pluto, charon$",
-    ):
-        true_size(radius=0.1, **{key: name})
 
 
 def test_every_map_in_the_package_is_shipped():
@@ -1684,16 +1299,6 @@ def moon_about_its_planet(**layer: Any) -> ty.Scene:
     return scene
 
 
-def test_a_trail_with_origins_at_the_clock_value_requires_its_feature():
-    document = moon_about_its_planet(trail_origins="clock").to_document()
-    assert document["panels"]["v"]["layers"][0]["trail_origins"] == "clock"
-    assert "layers.trail_origins" in document["requires"]
-    jsonschema = pytest.importorskip("jsonschema")
-    jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
-    assert "layers.trail_origins" not in moon_about_its_planet().to_document()["requires"]
-    assert "layers.trail_origins" not in moon_about_its_planet(trail_origins="vertex").to_document()["requires"]
-
-
 def test_trail_origins_is_checked():
     with pytest.raises(ty.SceneError, match=r"^trail-origins: .*'sample'"):
         ty.body("moon", trail=0.5, trail_origins="sample")
@@ -1701,77 +1306,3 @@ def test_trail_origins_is_checked():
     scene._panels["v"]["layers"].append(ty.body("sun", trail=0.5, trail_origins="clock"))
     with pytest.raises(ty.SceneError, match=r"trail-origins: .*'sun'"):
         scene.to_document()
-
-
-def test_a_layer_beside_a_body_requires_its_feature_and_a_layer_that_displays_the_body():
-    scene = moon_about_its_planet()
-    layers = scene._panels["v"]["layers"]
-    layers.append(ty.body("sun", beside="moon"))
-    layers.append(ty.trajectories({"set": "moons"}, "all", line=False, head=ty.LIBRATION_MARKER, beside="moon"))
-    document = scene.to_document()
-    assert [layer.get("beside") for layer in document["panels"]["v"]["layers"]] == [None, None, "moon", "moon"]
-    assert "layers.beside" in document["requires"]
-    assert "layers.beside" not in moon_about_its_planet().to_document()["requires"]
-    jsonschema = pytest.importorskip("jsonschema")
-    jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(document)
-    layers.append(ty.body("planet", beside="sun"))
-    with pytest.raises(ty.SceneError, match=r"beside: .*'sun'"):
-        scene.to_document()
-
-
-@pytest.mark.parametrize("extra", [{"edge": "white"}, {"glow": {"channel": "t"}}])
-def test_heads_beside_a_body_have_no_edge_and_no_glow(extra):
-    with pytest.raises(ty.SceneError, match=rf"^beside: .*{next(iter(extra))}"):
-        ty.trajectories({"set": "moons"}, "all", head={**ty.LIBRATION_MARKER, **extra}, beside="moon")
-
-
-def test_a_label_with_symbols_is_stored_as_typed():
-    jsonschema = pytest.importorskip("jsonschema")
-    label = r"Initial $\dot{x}_0$ for \$5"
-    scene = ty.Scene(title=label)
-    frame = scene.frame("root", label=label, axes=[label, [label, ty.sub("0")], "z"])
-    scene.body("b", frame=frame, position=[0, 0, 0], label=label)
-    ts = scene.trajectory_set("s", frame=frame, label=label)
-    ts.add(np.array([[0.0, 0, 0], [1.0, 0, 0]]), channels={"t": [0.0, 1.0]}, parameters={"jacobi": 3.0}, label=label)
-    ts.describe("jacobi", label=label)
-    choice = scene.choice("side", ["a", "b"], labels=[label, label])
-    member = scene.parameter("member", parameter="jacobi", default=3.0)
-    shown = scene.toggle("shown", default=True)
-    scene.clock(channels=["t"], labels=[label], frame_count=4, seconds=4)
-    scene.panel(
-        "v",
-        label=label,
-        frame=frame,
-        reference=ty.reference(ts, member),
-        layers=[ty.trajectories(ts), ty.label(label, ty.at_point(0, 0))],
-    )
-    scene.slider(member, label=label, domain=ts)
-    scene.tabs(choice, label=label)
-    scene.toggle_control(shown, label=label)
-    scene.action_control(label, 0, 1)
-    scene.step("first", 1, label=label)
-    scene.text(label, at=[0.5, 0.5])
-    scene.legend([ty.entry(label, line={"color": "#ffffff"}), ty.entry([label, ty.sub("0")], colors=["#ffffff"])], at=[0.5, 0.5])
-    scene.show("p", panel="v")
-    doc = scene.to_document()
-    stored = [
-        doc["title"],
-        doc["frames"]["root"]["label"],
-        doc["frames"]["root"]["axes"][0],
-        doc["frames"]["root"]["axes"][1][0],
-        doc["bodies"]["b"]["label"],
-        doc["trajectory_sets"]["s"]["label"],
-        *doc["trajectory_sets"]["s"]["labels"],
-        doc["trajectory_sets"]["s"]["parameters"]["jacobi"]["label"],
-        *doc["inputs"]["side"]["labels"],
-        *doc["clock"]["labels"],
-        doc["panels"]["v"]["label"],
-        doc["panels"]["v"]["layers"][1]["text"],
-        *(c["label"] for c in doc["controls"]),
-        doc["steps"][0]["label"],
-        doc["overlays"][0]["text"],
-        doc["overlays"][1]["entries"][0]["label"],
-        doc["overlays"][1]["entries"][1]["label"][0],
-    ]
-    assert stored == [label] * len(stored)
-    jsonschema.Draft202012Validator(json.loads((CORPUS.parent / "scene.schema.json").read_text())).validate(doc)

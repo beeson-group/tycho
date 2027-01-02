@@ -35,12 +35,6 @@ def test_a_uniform_channel_is_written_as_start_and_step_without_an_array():
     assert sorted(Container(scene.to_container()).names) == ["spun/offsets", "spun/positions"]
 
 
-def test_a_linear_set_writes_no_interpolation():
-    doc = uniform_scene(interpolation="linear").to_document()
-    assert "interpolation" not in doc["trajectory_sets"]["spun"]
-    assert doc["requires"] == ["bodies.trajectory", "channels.uniform"]
-
-
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [

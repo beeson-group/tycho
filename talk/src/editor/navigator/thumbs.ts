@@ -416,6 +416,9 @@ function seen(m: MutationRecord): boolean {
 export const DELAY = 300;
 const THEME_DELAY = 500;
 const CANVAS_POLL = 300;
+const BLANK_POLL = 5000;
+const HIDDEN_LOOKS = 10;
+const LOOK = 64;
 const VISUAL = '.backdrop, tycho-viewer, .tikz, .plot, .surface, .bundle, video, img.for-dark, img.for-light, img.invert';
 const ownCanvases = (root: Element): HTMLCanvasElement[] => [...root.querySelectorAll('canvas')].filter((c) => !c.closest('.backdrop, .surface, .plot, .viewer-still'));
 const hasOwnCanvas = (slide: Element): boolean => ownCanvases(slide).length > 0;
@@ -424,32 +427,36 @@ const redrawnLater = (slide: Element): boolean => !!slide.querySelector('.backdr
 const WAITS = 20;
 
 let hashCanvas: HTMLCanvasElement | null = null;
-function canvasHash(sources: HTMLCanvasElement[]): number {
+function look(sources: HTMLCanvasElement[]): { hash: number; blank: boolean } {
   if (!hashCanvas) {
     hashCanvas = document.createElement('canvas');
-    hashCanvas.width = 8;
-    hashCanvas.height = 8;
+    hashCanvas.width = LOOK;
+    hashCanvas.height = LOOK;
   }
   const pen = hashCanvas.getContext('2d', { willReadFrequently: true });
-  if (!pen) return 0;
+  if (!pen) return { hash: 0, blank: false };
   let h = 2166136261;
+  let blank = false;
+  let ink = 0;
   for (const src of sources) {
     h = Math.imul(h ^ src.width, 16777619);
     h = Math.imul(h ^ src.height, 16777619);
     if (!src.width || !src.height) continue;
-    pen.clearRect(0, 0, 8, 8);
+    pen.clearRect(0, 0, LOOK, LOOK);
     try {
-      pen.drawImage(src, 0, 0, 8, 8);
-      const { data } = pen.getImageData(0, 0, 8, 8);
+      pen.drawImage(src, 0, 0, LOOK, LOOK);
+      const { data } = pen.getImageData(0, 0, LOOK, LOOK);
       for (let i = 0; i < data.length; i += 4) {
         h = Math.imul(h ^ data[i], 16777619);
         h = Math.imul(h ^ data[i + 1], 16777619);
         h = Math.imul(h ^ data[i + 2], 16777619);
         h = Math.imul(h ^ data[i + 3], 16777619);
+        ink += data[i + 3];
       }
+      blank = !ink;
     } catch {}
   }
-  return h >>> 0;
+  return { hash: h >>> 0, blank };
 }
 
 function rawTex(slide: Element): boolean {
@@ -476,7 +483,7 @@ function soonest(step: () => void): () => void {
   return () => stopped.abort();
 }
 
-type CanvasWatch = { timer: number; lastHash: number | null; stable: number };
+type CanvasWatch = { timer: number; lastHash: number | null; stable: number; blank: boolean; looks: number; delay: number };
 
 abstract class Pictures {
   protected readonly app: App;
@@ -731,7 +738,7 @@ export class Thumbs extends Pictures {
 
   private untaken(): Element[] {
     const places = this.places();
-    return [...this.hosts.keys()].filter((slide) => this.drawings.has(slide) && !this.unready.has(slide) && !this.canvasWatch.has(slide) && !this.dirty.has(slide) && !this.timers.has(slide) && (this.live(slide) || places.some((place) => place.lacks(slide))));
+    return [...this.hosts.keys()].filter((slide) => this.drawings.has(slide) && !this.unready.has(slide) && (this.canvasWatch.get(slide)?.blank ?? true) && !this.dirty.has(slide) && !this.timers.has(slide) && (this.live(slide) || places.some((place) => place.lacks(slide))));
   }
 
   private async take(slide: Element): Promise<void> {
@@ -785,21 +792,26 @@ export class Thumbs extends Pictures {
 
   private trackOwnCanvases(slide: Element): void {
     this.stopCanvasWatch(slide);
-    const state: CanvasWatch = { timer: 0, lastHash: null, stable: 0 };
+    const state: CanvasWatch = { timer: 0, lastHash: null, stable: 0, blank: false, looks: 0, delay: CANVAS_POLL };
     this.canvasWatch.set(slide, state);
     const check = () => {
       if (this.canvasWatch.get(slide) !== state) return;
       const host = this.hosts.get(slide);
-      if (!host || !slide.isConnected || !slide.classList.contains('present') || !hasOwnCanvas(slide)) {
+      if (!host || !slide.isConnected || !hasOwnCanvas(slide)) {
         this.canvasWatch.delete(slide);
         void this.takeDue();
         return;
       }
       const thumb = this.live(slide);
       const sources = ownCanvases(slide);
-      const hash = canvasHash(sources);
+      const { hash, blank } = look(sources);
       if (!thumb) {
-        if (this.filled(slide) && hash !== this.hashes.get(slide)) this.soon(slide, 0);
+        const same = hash === this.hashes.get(slide);
+        if (this.filled(slide) && !same) this.soon(slide, 0);
+        if (blank && same) {
+          state.blank = true;
+          return again();
+        }
         this.canvasWatch.delete(slide);
         return;
       }
@@ -824,16 +836,24 @@ export class Thumbs extends Pictures {
         state.lastHash = hash;
         this.hashes.set(slide, hash);
         state.stable = 0;
+        state.blank = false;
+        state.delay = CANVAS_POLL;
         this.told(slide);
       } else {
         state.stable += 1;
       }
-      if (state.stable >= 2) {
-        this.canvasWatch.delete(slide);
+      state.looks += 1;
+      if (state.stable >= 2 || (!slide.classList.contains('present') && state.looks >= HIDDEN_LOOKS)) {
+        if (blank) state.blank = true;
+        else this.canvasWatch.delete(slide);
         void this.takeDue();
-        return;
+        if (!blank) return;
       }
-      state.timer = window.setTimeout(check, CANVAS_POLL);
+      again();
+    };
+    const again = () => {
+      if (state.blank) state.delay = Math.min(2 * state.delay, BLANK_POLL);
+      state.timer = window.setTimeout(check, state.delay);
     };
     state.timer = window.setTimeout(check, CANVAS_POLL);
   }
@@ -960,7 +980,7 @@ export class Thumbs extends Pictures {
       }, () => {});
     }
     for (const v of slide.querySelectorAll<Viewer>('tycho-viewer')) this.watch(v);
-    if (slide.classList.contains('present') && hasOwnCanvas(slide)) this.trackOwnCanvases(slide);
+    if (hasOwnCanvas(slide)) this.trackOwnCanvases(slide);
     return true;
   }
 

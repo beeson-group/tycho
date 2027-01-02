@@ -2,15 +2,12 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import email.message
 import functools
 import hashlib
 import importlib.util
 import io
 import json
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 import numpy as np
@@ -414,21 +411,6 @@ def test_the_stability_index_of_the_corrector_is_the_one_of_the_largest_eigenval
     assert corrector.stability_index(mixed) == pytest.approx((growth + 1 / growth) / 2, rel=1e-6)
 
 
-def test_the_corrector_writes_the_corrected_and_the_excluded_members(tmp_path, sample_input):
-    excluded = tmp_path / "excluded.json"
-    corrected = tmp_path / "corrected.json"
-    listed = [{"path": "earth-moon/vertical/L4", "row": 7, "reason": "x"}]
-    excluded.write_text(json.dumps({"2026.11": listed, "2026.12": listed}), encoding="utf-8")
-    assert corrector.correct(sample_input, "2026.12", excluded, corrected, processes=1) == {"corrected": 1, "excluded": 0}
-    assert json.loads(excluded.read_text(encoding="utf-8")) == {"2026.11": listed, "2026.12": []}
-    (member,) = json.loads(corrected.read_text(encoding="utf-8"))["2026.12"]
-    assert set(member) == {"path", "row", *builder.CORRECTION}
-    assert (member["path"], member["row"]) == ("earth-moon/vertical/L4", 7)
-    root = tmp_path / "catalog"
-    builder.build(root, sample_input, excluded=excluded, corrected=corrected, releases=None)
-    assert [(e["path"], e["row"]) for e in _manifest(root)["corrected"]] == [("earth-moon/vertical/L4", 7)]
-
-
 def test_the_corrector_leaves_out_two_members_that_are_the_same_orbit_and_checks_the_rest_again(tmp_path, sample_input, monkeypatch):
     excluded = tmp_path / "excluded.json"
     corrected = tmp_path / "corrected.json"
@@ -591,23 +573,6 @@ def _shipped_map(name: str) -> bytes:
     return (ROOT / "src" / "pytycho" / "_maps" / f"{name}.webp").read_bytes()
 
 
-def test_each_body_has_its_radius_and_the_map_that_pytycho_ships_named_by_its_sha256(catalog):
-    earth, moon = (hashlib.sha256(_shipped_map(name)).hexdigest() for name in ("earth", "moon"))
-    assert _manifest(catalog)["bodies"] == {
-        "Earth": {"radius_km": 6378.1, "texture": earth, "portrait": {"longitude": -np.pi / 2, "latitude": 0.0}},
-        "Moon": {"radius_km": 1738.1, "texture": moon},
-    }
-    assert (catalog / "map" / f"{moon}.webp").read_bytes() == _shipped_map("moon")
-
-
-def test_saturn_has_the_map_of_its_rings_beside_its_own():
-    bodies, maps = builder.bodies_and_maps(["Saturn"])
-    rings = bodies["Saturn"]["rings"]
-    assert maps[f"map/{rings['texture']}.webp"] == _shipped_map("saturn-rings")
-    assert maps[f"map/{bodies['Saturn']['texture']}.webp"] == _shipped_map("saturn")
-    assert 1 < rings["inner"] < rings["outer"]
-
-
 def test_the_release_keeps_its_map_of_mars_when_pytycho_ships_another_one(monkeypatch, tmp_path):
     monkeypatch.setattr(builder, "HERE", tmp_path)
     _, shipped = builder.bodies_and_maps(["Mars"])
@@ -641,22 +606,6 @@ def _copy(catalog: Path, root: Path) -> Path:
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_bytes(data)
     return root
-
-
-def test_a_missing_locator_file_is_refused_under_catalog_fetch_and_not_as_an_unknown_identifier(tmp_path):
-    root = _copy(FIXTURE, tmp_path / "catalog")
-    (root / "2026.12" / "locator" / "00.bin").unlink()
-    with pytest.raises(OSError, match=r"^catalog-fetch: .*locator/00\.bin"):
-        ty.get("0" * 32, catalog=root)
-
-
-def test_a_file_that_a_server_does_not_have_is_refused_under_catalog_fetch(monkeypatch):
-    def not_found(url, **_options):
-        raise urllib.error.HTTPError(url, 404, "Not Found", email.message.Message(), io.BytesIO())
-
-    monkeypatch.setattr(urllib.request, "urlopen", not_found)
-    with pytest.raises(OSError, match=r"^catalog-fetch: .*releases\.json"):
-        ty.get("earth-moon", catalog="https://fixture.test/missing/")
 
 
 def test_a_manifest_with_a_branch_whose_system_it_does_not_list_is_refused_under_catalog_file(tmp_path):

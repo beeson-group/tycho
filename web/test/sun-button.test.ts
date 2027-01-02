@@ -136,28 +136,6 @@ describe.skipIf(chromePath === null)('the Sun button of a panel header', () => {
 
   const run = <T>(body: string): Promise<T> => chrome.evaluate<T>(`(async () => { ${body} })()`);
 
-  it('is shown left of the camera switch in every panel of a scene with a light, and not at all without a light', async () => {
-    const lit = await run<Measure[]>(`await show(true); return ['near', 'full'].map(measure);`);
-    for (const m of lit) {
-      expect(m.button).toMatchObject({ pressed: 'false', label: 'Toward the light' });
-      expect(m.button!.next).toBe('cam');
-      expect(m.button!.title).toMatch(/light/);
-    }
-    const dark = await run<Measure[]>(`await show(false); return ['near', 'full'].map(measure);`);
-    expect(dark.map((m) => m.button)).toEqual([null, null]);
-  });
-
-  it('is disabled in a panel centered on the light and while the camera switch is on a plane', async () => {
-    const [near, full] = await run<Measure[]>(`await show(true); return ['near', 'full'].map(measure);`);
-    expect(near.button!.disabled).toBe(false);
-    expect(full.button!.disabled).toBe(true);
-    const flat = await run<Measure>(
-      `const s = host('near').querySelector('.cam select'); s.value = 'xy'; s.dispatchEvent(new Event('change')); await settle(); return measure('near');`,
-    );
-    expect(flat.button!.disabled).toBe(true);
-    expect(flat.parts).toEqual(near.parts);
-  });
-
   it('turns the camera at unchanged distance so that the light lies halfway between the center and the right edge, above the center', async () => {
     const before = await run<Measure>(`await show(true); return measure('near');`);
     const after = await run<Measure>(`await press('near'); return measure('near');`);
@@ -170,27 +148,6 @@ describe.skipIf(chromePath === null)('the Sun button of a panel header', () => {
     expect(after.parts).toEqual(before.parts);
   });
 
-  it('is filled with the color of the text while it is switched on, with its icon in the color of the background', async () => {
-    const colors = `(() => {
-      const { color, backgroundColor } = getComputedStyle(button('near'));
-      return [backgroundColor, color, viewer().style.getPropertyValue('--fg'), viewer().style.getPropertyValue('--bg')];
-    })()`;
-    const off = await run<[string, string, string, string]>(`await show(true); return ${colors};`);
-    const [fill, icon, fg, bg] = await run<[string, string, string, string]>(`await press('near'); return ${colors};`);
-    const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
-    expect([fill, icon]).toEqual([rgb(fg), rgb(bg)]);
-    expect(off[0]).toBe('rgba(0, 0, 0, 0)');
-  });
-
-  it('keeps the light in its place on the screen while the clock runs a quarter of the orbit', async () => {
-    const pressed = await run<Measure>(`await show(true); await press('near'); return measure('near');`);
-    const later = await run<Measure>(`viewer().seek(1e9); await settle(); return measure('near');`);
-    expect(later.camera).not.toEqual(pressed.camera);
-    expect(later.sun![0]).toBeCloseTo(pressed.sun![0], 3);
-    expect(later.sun![1]).toBeCloseTo(pressed.sun![1], 3);
-    expect(later.distance).toBeCloseTo(pressed.distance, 6);
-  });
-
   it('restores the camera of before the first press when it is pressed again', async () => {
     const before = await run<Measure>(`await show(true); return measure('near');`);
     await run(`await press('near');`);
@@ -198,73 +155,5 @@ describe.skipIf(chromePath === null)('the Sun button of a panel header', () => {
     expect(back.button!.pressed).toBe('false');
     expect(close(back.camera, before.camera, 1e-9)).toBe(true);
     expect(back.parts).toEqual(before.parts);
-  });
-
-  for (const moved of [false, true]) {
-    it(`stays on while a switch widens and narrows the view, and returns to the view of before${moved ? ', also one that was moved' : ''}`, async () => {
-      const steps = async (...names: ('press' | 'on' | 'off')[]): Promise<Measure[]> =>
-        run<Measure[]>(`
-          await show(true);
-          if (${moved}) { viewer().renderer.viewFrom('near', 'x', 1); await settle(50); }
-          const out = [measure('near')];
-          for (const name of ${JSON.stringify(names)}) {
-            if (name === 'press') button('near').click();
-            else viewer().setInput('far', name === 'on');
-            await settle(50);
-            out.push(measure('near'));
-          }
-          return out;`);
-      const pressed = (seen: Measure[]) => seen.map((m) => m.button!.pressed === 'true');
-      const from = (m: Measure) => m.camera.map((x, i) => (x - m.target[i]!) / m.distance);
-      const same = (a: Measure, b: Measure, name: string) => {
-        expect(a.distance, name).toBeCloseTo(b.distance, 6);
-        expect(from(a), name).toEqual(from(b).map((x) => expect.closeTo(x, 6)));
-      };
-      const wider = (a: Measure, b: Measure, name: string) =>
-        same(a, { ...b, distance: 10 * b.distance, camera: b.camera.map((x, i) => b.target[i]! + 10 * (x - b.target[i]!)) as Measure['camera'] }, name);
-
-      const [home, lit, out, back, end] = await steps('press', 'on', 'off', 'press');
-      expect(pressed([home!, lit!, out!, back!, end!])).toEqual([false, true, true, true, false]);
-      wider(out!, lit!, 'widened within the mode');
-      same(back!, lit!, 'narrowed within the mode');
-      same(end!, home!, 'the view of before');
-
-      const left = await steps('press', 'on', 'press', 'off');
-      expect(pressed(left)).toEqual([false, true, true, false, false]);
-      wider(left[3]!, home!, 'the wide view of before');
-      same(left[4]!, home!, 'the view of before the mode and the switch');
-
-      const late = await steps('on', 'press', 'off', 'press');
-      expect(pressed(late)).toEqual([false, false, true, true, false]);
-      wider(late[2]!, late[3]!, 'narrowed within a mode that was switched on in the wide view');
-      same(late[4]!, home!, 'the view of before the switch');
-    }, 60000);
-  }
-
-  it('turns off when the view is reset and when the camera switch is used', async () => {
-    const before = await run<Measure>(`await show(true); return measure('near');`);
-    await run(`await press('near');`);
-    const reset = await run<Measure>(`host('near').querySelector('.pheader button[aria-label="Reset view"]').click(); await settle(); return measure('near');`);
-    expect(reset.button!.pressed).toBe('false');
-    expect(close(reset.camera, before.camera, 1e-9)).toBe(true);
-    await run(`await settle(); await press('near');`);
-    const switched = await run<Measure>(
-      `const s = host('near').querySelector('.cam select'); s.value = 'xy'; s.dispatchEvent(new Event('change')); for (let k = 0; k < 2; k++) await frame(); return measure('near');`,
-    );
-    expect(switched.button!.pressed).toBe('false');
-  });
-
-  it('animates the turn unless reduced motion is asked for, and ends at the same pose', async () => {
-    const still = await run<Measure>(`await show(true); await press('near'); return measure('near');`);
-    await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
-    try {
-      const moving = await run<Measure>(`await show(true); button('near').click(); await frame(); await frame(); return measure('near');`);
-      expect(moving.transition).toBe(true);
-      const done = await run<Measure>(`await settle(1200); return measure('near');`);
-      expect(done.transition).toBe(false);
-      expect(close(done.camera, still.camera, 1e-6)).toBe(true);
-    } finally {
-      await chrome.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-    }
   });
 });

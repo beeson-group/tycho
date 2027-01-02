@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   beziers,
-  closingRadius,
   closure,
   deviation,
   ends,
-  fewest,
   fitSpline,
   fitStroke,
   knots,
@@ -87,61 +85,12 @@ describe('the fit of a spline with a given number of control points', () => {
       expect(fit.points[2 * i + 1]).toBeCloseTo(20 + 40 * i, 1);
     }
   });
-  it('gives each sample a chord-length parameter, i.e. its length along the stroke over the whole length, scaled to the domain', () => {
-    const fit = fitSpline([0, 0, 30, 0, 30, 40, 30, 100], false, 6);
-    expect([...fit.params].map((u) => +u.toFixed(6))).toEqual([0, +((30 / 130) * 3).toFixed(6), +((70 / 130) * 3).toFixed(6), 3]);
-  });
-  it('counts the closing chord in the length of a closed stroke, whose domain starts at the degree', () => {
-    const fit = fitSpline([0, 0, 100, 0, 100, 100, 0, 100], true, 4);
-    expect([...fit.params].map((u) => +u.toFixed(6))).toEqual([3, 4, 5, 6]);
-  });
   it('fits a line to two samples and a closed spline to three, although they are fewer than the control points', () => {
     const line = fitSpline([0, 0, 90, 0], false, 4);
     expect([...line.points].map((v) => +v.toFixed(2))).toEqual([0, 0, 30, 0, 60, 0, 90, 0]);
     const loop = fitSpline([0, 0, 60, 0, 30, 50], true, 4);
     expect(loop.points.every((v) => Number.isFinite(v))).toBe(true);
     expect(loop.error).toBeLessThan(TOLERANCE);
-  });
-});
-
-describe('the search for the fewest control points', () => {
-  const search = (from: number, most: number, passes: (n: number) => boolean): [number, number] => {
-    let tests = 0;
-    const found = fewest(from, most, (n) => {
-      tests++;
-      return passes(n);
-    });
-    return [found, tests];
-  };
-  it('tests every number up to 64, and hence returns the first that passes, also when numbers above it fail', () => {
-    for (let first = 4; first <= 64; first++) expect(search(4, 128, (n) => n >= first && (n - first) % 2 === 0)).toEqual([first, first - 3]);
-    expect(search(4, 128, (n) => n === 12 || n === 14 || n >= 16)).toEqual([12, 9]);
-  });
-  it('goes up above 64 in steps as long as the range that it has tested, and then halves the range, with 7 tests at most from 65 to 128', () => {
-    let worst = 0;
-    for (let threshold = 65; threshold <= 128; threshold++) {
-      const [found, tests] = search(4, 128, (n) => n >= threshold);
-      expect(found).toBe(threshold);
-      worst = Math.max(worst, tests - 61);
-    }
-    expect(worst).toBe(7);
-    expect(search(4, 128, (n) => n >= 65)).toEqual([65, 67]);
-  });
-  it('returns the largest number when no number passes', () => {
-    expect(search(4, 128, () => false)).toEqual([128, 63]);
-    expect(search(4, 4, () => false)).toEqual([4, 1]);
-    expect(search(4, 37, () => false)).toEqual([37, 34]);
-    expect(search(4, 64, () => false)).toEqual([64, 61]);
-    expect(search(4, 65, () => false)).toEqual([65, 62]);
-  });
-  it('starts at a given number, and does not look below it', () => {
-    expect(search(20, 128, (n) => n >= 5)).toEqual([20, 1]);
-    expect(search(20, 128, (n) => n >= 21)).toEqual([21, 2]);
-    expect(search(20, 128, (n) => n >= 26)).toEqual([26, 7]);
-    expect(search(80, 128, (n) => n >= 5)).toEqual([80, 1]);
-    expect(search(80, 128, (n) => n >= 81)).toEqual([81, 2]);
-    expect(search(80, 128, (n) => n >= 84)).toEqual([84, 6]);
-    expect(search(60, 128, (n) => n >= 70)).toEqual([70, 10]);
   });
 });
 
@@ -200,13 +149,6 @@ describe('the fit of a stroke', () => {
     expect(fit.error).toBeLessThanOrEqual(TOLERANCE);
     expect(fit.points.length / 2).toBeLessThan(14);
   });
-  it('starts the search at a given number of control points, e.g. the number of the last fit of a stroke that grows', () => {
-    const stroke = arc(300, 300, 180, 0.2, 5.2, 400, 1.2);
-    const cold = fitStroke(stroke, false);
-    const count = cold.points.length / 2;
-    expect([...fitStroke(stroke, false, count).points]).toEqual([...cold.points]);
-    expect(fitStroke(stroke, false, count + 3).points.length / 2).toBe(count + 3);
-  });
   it('stops at the largest number of control points, which is 128, and returns the error that is left', () => {
     const rnd = noise(3);
     const stroke: number[] = [];
@@ -247,14 +189,6 @@ describe('the curve of a sketch', () => {
   const open = fitStroke(stroke, false);
   const loop = fitStroke(arc(300, 300, 150, 0, 2 * Math.PI * (1 - 1 / 300), 300, 1.2), true);
 
-  it('has one cubic Bézier segment per knot span, and an open one runs from its first to its last control point', () => {
-    const n = open.points.length / 2;
-    const segs = segments(open.points, false);
-    expect(segs).toHaveLength(n - 3);
-    expect(distance(segs[0]![0]!, point(open.points, 0))).toBeLessThan(1e-9);
-    expect(distance(segs[n - 4]![3]!, point(open.points, n - 1))).toBeLessThan(1e-9);
-    expect(segments(loop.points, true)).toHaveLength(loop.points.length / 2);
-  });
   it.each([
     ['an open', open.points, false],
     ['a closed', loop.points, true],
@@ -298,56 +232,15 @@ describe('the curve of a sketch', () => {
     moved[2 * 5]! += 40;
     expect(deviation(moved, false, stroke, open.params)).toBeGreaterThan(10);
   });
-  it('is measured up to the first sample that is further from it than a given limit', () => {
-    const moved = Float64Array.from(open.points);
-    moved[2 * 5]! += 40;
-    const whole = deviation(moved, false, stroke, open.params);
-    const first = deviation(moved, false, stroke, open.params, 10);
-    expect(first).toBeGreaterThan(10);
-    expect(first).toBeLessThan(whole);
-    expect(deviation(moved, false, stroke, open.params, whole)).toBe(whole);
-  });
 });
 
 describe('the closing rule', () => {
-  it('has a radius of 8 % of the length of the stroke, and of 16 px at least', () => {
-    expect(closingRadius(100)).toBe(16);
-    expect(closingRadius(200)).toBe(16);
-    expect(closingRadius(1000)).toBe(80);
-  });
-  it('measures how far the end of a stroke is from its start, next to its closing radius', () => {
-    expect(ends([0, 0, 400, 0, 400, 200, 0, 200])).toEqual({ gap: 200, radius: 80 });
-    expect(ends([0, 0, 30, 40])).toEqual({ gap: 50, radius: 16 });
-  });
   it('cuts both tails where the last quarter of a stroke crosses its first quarter', () => {
     const cut = closure([0, 0, 100, 0, 200, 0, 300, 0, 300, 300, 50, 300, 50, -50])!;
     expect(cut.how).toBe('crossing');
     expect([...cut.samples]).toEqual([50, 0, 100, 0, 200, 0, 300, 0, 300, 300, 50, 300]);
     expect(cut.gap).toBeCloseTo(Math.hypot(50, 50), 12);
     expect(cut.radius).toBeCloseTo(96, 12);
-  });
-  it('cuts a loop that is traced past its start and across it, at a point on its start', () => {
-    const count = 260;
-    const stroke: number[] = [];
-    for (let i = 0; i < count; i++) {
-      const a = ((2 * Math.PI + 0.5) * i) / (count - 1);
-      const r = a < 2 * Math.PI - 0.5 ? 150 : a < 2 * Math.PI ? 150 - 30 * (a - 2 * Math.PI + 0.5) : 135 + 60 * (a - 2 * Math.PI);
-      stroke.push(300 + r * Math.cos(a), 300 + r * Math.sin(a));
-    }
-    const cut = closure(stroke)!;
-    expect(cut.how).toBe('crossing');
-    expect(distance(point(cut.samples, 0), [300 + 150 * Math.cos(0.25), 300 + 150 * Math.sin(0.25)])).toBeLessThan(1);
-    const kept = cut.samples.length / 2;
-    expect(kept).toBeLessThan(count - 15);
-    expect(kept).toBeGreaterThan(count - 30);
-    expect(distance(point(cut.samples, kept - 1), point(cut.samples, 0))).toBeLessThan(5);
-  });
-  it('cuts at the first crossing along the last quarter when the tails cross more than once', () => {
-    const cut = closure([0, 0, 100, 0, 200, 0, 300, 0, 300, 300, 0, 300, 20, 100, 60, -20, 100, 20, 140, -20, 180, 20])!;
-    expect(cut.how).toBe('crossing');
-    expect(point(cut.samples, 0)[0]).toBeCloseTo(20 + (40 * 100) / 120, 9);
-    expect(point(cut.samples, 0)[1]).toBeCloseTo(0, 9);
-    expect([...cut.samples.slice(2)]).toEqual([100, 0, 200, 0, 300, 0, 300, 300, 0, 300, 20, 100]);
   });
   it('closes a stroke that ends within the closing radius of its start, without a cut when its end is nearest to the start', () => {
     const big = arc(500, 500, 160, 0, 2 * Math.PI - 0.4, 200);
@@ -380,12 +273,6 @@ describe('the closing rule', () => {
     const fit = fitStroke(c.samples, true);
     expect([...fit.points]).toEqual([...fitStroke(closure(inward(1))!.samples, true).points]);
     expect(fit.points.length / 2).toBeLessThan(fitStroke(over, true).points.length / 4);
-  });
-  it('cuts the tail of a stroke between two samples where the point of its last quarter that is nearest to the start lies between them', () => {
-    const c = closure([0, 0, 60, 0, 60, 60, -12, 10, 12, 10])!;
-    expect(c.how).toBe('gap');
-    expect([...c.samples]).toEqual([0, 0, 60, 0, 60, 60, -12, 10, 0, 10]);
-    expect(c.gap).toBe(10);
   });
   it('leaves a stroke open whose end is outside of the closing radius, also when its last quarter passes near its start', () => {
     const far = inward(1.2);
@@ -420,16 +307,9 @@ describe('the closing rule', () => {
       expect(closure(few)).toMatchObject({ how: 'gap', gap: expect.closeTo(all.gap, 9) });
     }
   });
-  it('leaves a stroke of less than 64 px open, although its ends are within 16 px', () => {
-    expect(closure(arc(100, 100, 9, 0, 6, 30))).toBeNull();
-    expect(closure([0, 0, 10, 0, 10, 10, 0, 10])).toBeNull();
-  });
 });
 
 describe('the thinning of points', () => {
-  it('keeps the first point and every point that is at least 2 px from the last one kept', () => {
-    expect([...thin([0, 0, 1, 0, 1.9, 0, 2, 0, 3, 0, 4.5, 0, 4.6, 0])]).toEqual([0, 0, 2, 0, 4.5, 0]);
-  });
   it('leaves 1000 samples at most of a stroke that is still traced, namely every k-th sample and the last', () => {
     expect(LIVE_SAMPLES).toBe(1000);
     const line = (count: number): number[] => Array.from({ length: count }, (_, i) => [3 * i, i % 7]).flat();

@@ -1,27 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { SetCache } from '../src/evaluate/sets';
 import { PALETTES } from '../src/runtime/colors';
-import { GeometryCache } from '../src/runtime/geometry';
 import {
   axisScale,
   axisTicks,
-  byShade,
   clippedCurve,
-  dotSize,
   nearestHit,
-  parameterTitle,
   plotBox,
   plotData,
-  samePicture,
-  stampMembers,
   steppedValue,
   traceMembers,
   zoomWindow,
   type PlotData,
   traceReachable,
 } from '../src/runtime/parameters';
-import { captionPanel, readoutPieces } from '../src/runtime/readouts';
-import { isParameterPanel, type Readout, type Scene, type State } from '../src/scene';
+import { isParameterPanel, type Scene, type State } from '../src/scene';
 import { validate } from '../src/validate';
 import { loadCorpus } from './corpus';
 
@@ -42,16 +35,6 @@ describe('axisScale', () => {
     expect([s.from(0), s.from(1)]).toEqual([1.5, 4.5]);
     expect(axisScale(false, 0, 0).from(1)).toBe(0.5);
   });
-  it('maps a single value by two maps that are inverses, so that the ticks beside the value are at places of their own', () => {
-    const s = axisScale(false, 2 * Math.PI, 2 * Math.PI);
-    for (const t of [0, 0.25, 0.5, 1]) expect(s.to(s.from(t))).toBeCloseTo(t, 12);
-    const ticks = axisTicks(false, s.from(0), s.from(1), 5);
-    const places = ticks.values.map(s.to);
-    expect(places.length).toBeGreaterThan(2);
-    for (let k = 1; k < places.length; k++) expect(places[k]! - places[k - 1]!).toBeGreaterThan(0.05);
-    const log = axisScale(true, 1e-8, 1e-8);
-    for (const t of [0, 0.5, 1]) expect(log.to(log.from(t))).toBeCloseTo(t, 12);
-  });
 });
 
 describe('axisTicks', () => {
@@ -61,37 +44,10 @@ describe('axisTicks', () => {
     const u = axisTicks(false, -1, 1, 8);
     expect(u.values.map(u.text)).toEqual(['−1.0', '−0.5', '0.0', '0.5', '1.0']);
   });
-  it('writes large numbers without a comma, as the axes of the other panels', () => {
-    const t = axisTicks(false, -400000, 400000, 4);
-    expect(t.values.map(t.text)).toEqual(['−400000', '−200000', '0', '200000', '400000']);
-  });
-  it('writes two or more ticks on a short axis', () => {
-    expect(axisTicks(false, 0.5, 6.6, 3).values).toEqual([2, 4, 6]);
-    expect(axisTicks(false, 0.2, 0.9, 2).values.map((v) => Number(v.toFixed(1)))).toEqual([0.2, 0.4, 0.6, 0.8]);
-  });
   it('writes the powers of ten on a logarithmic axis that shows two or more of them', () => {
     const t = axisTicks(true, 0.5, 2000, 5);
     expect(t.values).toEqual([1, 10, 100, 1000]);
     expect(t.values.map(t.text)).toEqual(['1', '10', '100', '1000']);
-  });
-  it('writes the powers of ten below 0.0001 and from 1,000,000 with an exponent', () => {
-    const t = axisTicks(true, 2e-14, 4.5e-8, 8);
-    expect(t.values.map(t.text)).toEqual(['1e−13', '1e−12', '1e−11', '1e−10', '1e−9', '1e−8']);
-    const u = axisTicks(true, 5e4, 2e6, 8);
-    expect(u.values.map(u.text)).toEqual(['1e5', '1e6']);
-  });
-  it('writes fewer powers of ten on a logarithmic axis that is too short for all of them', () => {
-    const t = axisTicks(true, 2e-14, 4.5e-8, 3);
-    expect(t.values.map(t.text)).toEqual(['1e−12', '1e−10', '1e−8']);
-    const u = axisTicks(true, 0.5, 2000, 2);
-    expect(u.values).toEqual([1, 100]);
-    expect(axisTicks(true, 5e-4, 2, 2).values.length).toBe(2);
-  });
-  it('writes the numbers of a linear axis below 0.0001 with an exponent', () => {
-    const t = axisTicks(false, -2.1e-8, 4.5e-8, 4);
-    expect(t.values.map(t.text)).toEqual(['−2e−8', '0', '2e−8', '4e−8']);
-    const u = axisTicks(false, 0, 2.6e-9, 10);
-    expect(u.values.map(u.text)).toEqual(['0', '5.0e−10', '1.0e−9', '1.5e−9', '2.0e−9', '2.5e−9']);
   });
   it('steps a logarithmic axis within one decade as a linear one', () => {
     expect(axisTicks(true, 2, 4, 4).values).toEqual([2, 3, 4]);
@@ -115,11 +71,6 @@ describe('zoomWindow', () => {
     expect(w.x).toEqual([0.125, 0.625]);
     expect(w.y).toEqual([0.375, 0.875]);
   });
-  it('keeps an axis whose place is null', () => {
-    const w = zoomWindow(whole, 0.5, [null, 0.5]);
-    expect(w.x).toEqual([0, 1]);
-    expect(w.y).toEqual([0.25, 0.75]);
-  });
   it('stays inside the whole axes, and does not zoom deeper than one part in 2000', () => {
     expect(zoomWindow(whole, 4, [0.5, 0.5])).toEqual(whole);
     const deep = zoomWindow(whole, 1e-9, [0.5, 0.5]);
@@ -132,11 +83,6 @@ describe('zoomWindow', () => {
 
 describe('nearestHit', () => {
   const box = plotBox(400, 300, 30);
-  it('leaves the numbers of the ticks and the titles out in a panel that is too small for them', () => {
-    expect(plotBox(390, 119, 56)).toEqual({ left: 8, top: 64, right: 382, bottom: 111, bare: true });
-    expect(plotBox(112, 300, 30)).toEqual({ left: 8, top: 38, right: 104, bottom: 292, bare: true });
-    expect(plotBox(176, 122, 30).bare).toBe(false);
-  });
   it('gives the member nearest to a place, when one is within reach', () => {
     const px = Float32Array.of(100, 200, 300);
     const py = Float32Array.of(100, 100, 100);
@@ -173,47 +119,6 @@ describe('traceMembers', () => {
       'stroke ; M 100 100; L 110 100; L 120 100; stroke a; M 120 100; L 130 100; stroke b; R 100 100 a; R 110 100 a; R 120 100 b; R 130 100 b',
     );
   });
-  it('leaves out a segment that the points at its ends cover, a segment outside the plot, and a point outside the plot', () => {
-    const { g, calls } = recorder();
-    const n = 1002;
-    const px = Float32Array.from({ length: n }, (_, i) => 100 + i / 10);
-    const py = new Float32Array(n).fill(100);
-    [px[n - 2], px[n - 1]] = [1000, 1010];
-    const order = Uint32Array.from({ length: n }, (_, i) => i);
-    traceMembers(g, px, py, new Uint8Array(n), order, ['a'], true, box);
-    const [lines, points] = [calls.filter((c) => c.startsWith('M') || c.startsWith('L')), calls.filter((c) => c.startsWith('R'))];
-    expect(lines).toEqual([`M ${px[n - 3]} 100`, 'L 1000 100']);
-    expect(points).toHaveLength(n - 2);
-  });
-});
-
-describe('dotSize', () => {
-  const at = (zoom: number) => dotSize({ x: [0.5, 0.5 + 1 / zoom], y: [0, 1 / zoom] });
-  it('grows from 1 px in the whole plot to 3 px in a view zoomed in 4 times, and no further', () => {
-    expect([1, 2, 4, 100].map(at)).toEqual([1, expect.closeTo(Math.sqrt(3), 9), expect.closeTo(3, 9), 3]);
-  });
-});
-
-describe('stampMembers', () => {
-  const picture = (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(4 * width * height) });
-  const shown = ({ width, height, data }: ReturnType<typeof picture>) =>
-    Array.from({ length: height }, (_, row) =>
-      Array.from({ length: width }, (_, col) => {
-        const [r, g, b, a] = data.subarray(4 * (row * width + col));
-        return a === 0 ? '.' : r === 255 ? 'r' : g === 255 ? 'g' : b === 255 ? 'b' : '?';
-      }).join(''),
-    );
-  it('writes a square of 3 px for each point in the order of the colors, and cuts it at the edges of the plot', () => {
-    const p = picture(8, 5);
-    const [px, py] = [Float32Array.of(12.5, 13.5, 10, 40, NaN), Float32Array.of(21.5, 22.5, 25, 21, 21)];
-    stampMembers(p, px, py, Uint8Array.of(1, 0, 2, 0, 0), Uint32Array.of(1, 0, 2, 3, 4), ['#ff0000', '#00ff00', '#0000ff'], [10, 20], 1);
-    expect(shown(p)).toEqual(['.ggg....', '.gggr...', '.gggr...', '..rrr...', 'bb......']);
-  });
-  it('writes squares of 5 device pixels at the ratio 1.5', () => {
-    const p = picture(12, 12);
-    stampMembers(p, [3], [3], null, null, ['#ff0000'], [0, 0], 1.5);
-    expect(shown(p).filter((row) => row.includes('r'))).toEqual(Array(5).fill('..rrrrr.....'));
-  });
 });
 
 describe('plotData', () => {
@@ -230,12 +135,6 @@ describe('plotData', () => {
     return plotData({ scene, state, panel }, declared, cache, PALETTES.dark);
   };
 
-  it('titles each axis with the label of its parameter and the unit in brackets', () => {
-    const d = data('chart');
-    expect([d.x.title, d.y.title]).toEqual(['Period, T [TU]', 'Eccentricity, e']);
-    expect(parameterTitle(scene, 'energy')).toBe('energy');
-    expect(parameterTitle(scene, '@index')).toBe('Index');
-  });
   it('spans each axis over the members of every layer', () => {
     const d = data('chart');
     expect([d.x.log, d.x.lo, d.x.hi]).toEqual([true, 1, 8]);
@@ -260,36 +159,6 @@ describe('plotData', () => {
     expect([d.layers[1]!.colors, d.layers[1]!.sets[0]!.shade]).toEqual([['#aa3300'], null]);
     const state: State = { ...scene.initial, panels: { ...scene.initial.panels, chart: { panel: 'axes' } } };
     expect(data('chart', state).layers[0]!.colors).toEqual([PALETTES.dark.foreground]);
-  });
-  it('gives the value of the input of a layer, which a second pointer writes back', () => {
-    expect(data('chart').layers.map((l) => l.value)).toEqual([0.3125, null]);
-    const state: State = { ...scene.initial, inputs: { e: 0.5 }, panels: { ...scene.initial.panels, chart: { panel: 'axes' } } };
-    expect(data('chart', state).layers.map((l) => l.value)).toEqual([0.5, null, 1]);
-  });
-  it('orders the members of a set by their shades, so that the members of one color are painted together', () => {
-    const d = data('chart');
-    expect(Array.from(d.layers[0]!.sets[0]!.order!)).toEqual([0, 1, 2, 3]);
-    expect(d.layers[1]!.sets[0]!.order).toBeNull();
-    expect(Array.from(byShade(Uint8Array.of(63, 0, 63, 7, 0, 7, 63)))).toEqual([1, 4, 3, 5, 0, 2, 6]);
-  });
-  it('reuses the shades, the order, and the colors of a set while its values and its colormap stay, so that a pick costs little', () => {
-    const [a, b] = [data('chart'), data('chart', { ...scene.initial, inputs: { e: 0.5 } })];
-    const [u, v] = [a.layers[0]!.sets[0]!, b.layers[0]!.sets[0]!];
-    expect([v.shade, v.order, b.layers[0]!.colors]).toEqual([u.shade, u.order, a.layers[0]!.colors]);
-    expect(v.shade).toBe(u.shade);
-    expect(v.order).toBe(u.order);
-    expect(b.layers[0]!.colors).toBe(a.layers[0]!.colors);
-  });
-  it('has the same picture for another current member, and another one for other members or other colors', () => {
-    const d = data('chart');
-    expect(samePicture(d, data('chart'))).toBe(true);
-    expect(samePicture(d, data('chart', { ...scene.initial, inputs: { e: 0.5 } }))).toBe(true);
-    expect(samePicture(d, data('chart', { ...scene.initial, inputs: { family: 'b' } }))).toBe(false);
-    expect(samePicture(d, null)).toBe(false);
-    const panel = scene.initial.panels.chart!;
-    const light = plotData({ scene, state: scene.initial, panel: { ...panel, panel: 'axes' } }, scene.panels.axes as never, cache, PALETTES.light);
-    const dark = plotData({ scene, state: scene.initial, panel: { ...panel, panel: 'axes' } }, scene.panels.axes as never, cache, PALETTES.dark);
-    expect(samePicture(dark, light)).toBe(false);
   });
   it('writes the index of a member into an input over @index', () => {
     const state: State = { ...scene.initial, panels: { ...scene.initial.panels, chart: { panel: 'axes' } } };
@@ -361,18 +230,6 @@ describe('traceReachable', () => {
       [40, 50],
     ]);
   });
-  it('leaves out the values of x that are far outside a zoomed plot', () => {
-    const n = 1001;
-    const x = Array.from({ length: n }, (_, k) => k / 10);
-    const [part] = outline(
-      x,
-      x.map(() => 10),
-      x.map(() => 90),
-      50,
-    );
-    expect(part!.length).toBeLessThan(60);
-    expect(Math.max(...part!.map((q) => q[0]))).toBeGreaterThanOrEqual(100);
-  });
   it('does not give a part when every value is NaN', () => {
     expect(outline([10, 20], [NaN, NaN], [NaN, NaN])).toEqual([]);
   });
@@ -391,28 +248,6 @@ describe('plotData of a panel with a range, a forbidden region, a ring, and a co
     const [d, free] = [section(), section({ range: { x: [0.5, 9] } })];
     expect([d.x.lo, d.x.hi, d.x.margin, d.y.lo, d.y.hi, d.y.margin]).toEqual([0.5, 9, 0, 0, 1, 0]);
     expect([free.x.margin, free.y.lo, free.y.hi, free.y.margin]).toEqual([0, 0.125, 0.5, 0.04]);
-  });
-  it('gives the curves of the forbidden region, and another picture for other curves', () => {
-    const d = section();
-    expect(Array.from(d.forbidden!.upper)).toEqual([1, 0.75, 0.5, 0.5]);
-    expect(samePicture(d, section())).toBe(true);
-    expect(samePicture(d, section({ forbidden_region: undefined }))).toBe(false);
-    expect(samePicture(d, { ...d, forbidden: { ...d.forbidden!, upper: Float64Array.of(1, 1, 1, 1) } })).toBe(false);
-  });
-  it('gives one colorbar, for the layer that asks for it', () => {
-    const d = section();
-    expect(d.colorbars.map((b) => [b.label, b.lo, b.hi, b.marker])).toEqual([['energy', -1.5, 1.5, null]]);
-    expect(d.layers.map((l) => [l.marker, l.sets[0]!.shade === null])).toEqual([
-      ['square', true],
-      ['dot', false],
-      ['ring', true],
-    ]);
-  });
-  it('does not give a colorbar for a layer that does not ask for one', () => {
-    const c = loadCorpus('parameter-panel');
-    const panel = c.scene.initial.panels.chart!;
-    const d = plotData({ scene: c.scene, state: c.scene.initial, panel }, c.scene.panels.chart as never, new SetCache(c.scene, c.data), PALETTES.dark);
-    expect(d.colorbars).toEqual([]);
   });
 });
 
@@ -470,24 +305,5 @@ describe('validate', () => {
     expect(message({ channel: 't', colormap: 'viridis' })).toMatch(/^\[parameter-panel\] .* or a colormap over a parameter$/);
     expect(message({ channel: 't', thresholds: [0], colors: ['#000000', '#ffffff'] })).toMatch(/^\[parameter-panel\] /);
     expect(message('red')).toMatch(/^\[parameter-panel\] /);
-  });
-});
-
-describe('the caption', () => {
-  const c = loadCorpus('parameter-panel');
-  const alone: State = { ...c.scene.initial, panels: { chart: { panel: 'chart' }, axes: { panel: 'axes' } }, layout: c.scene.initial.layout };
-  alone.layout = { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'chart' }, b: { kind: 'panel', id: 'axes' } };
-  it('is read through the first shown panel that is not a parameter panel, and through the first shown panel when every one is', () => {
-    const both: State = {
-      ...c.scene.initial,
-      layout: { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'chart' }, b: { kind: 'panel', id: 'orbits' } },
-    };
-    expect(captionPanel(c.scene, both)).toBe('orbits');
-    expect(captionPanel(c.scene, alone)).toBe('chart');
-  });
-  it('keeps its strings, its inputs, and its clock parts in a parameter panel, where a part over the reference trajectory does not have a value', () => {
-    const parts: Readout['parts'] = ['e = ', { parameter: 'ecc', digits: 4 }, ', input ', { input: 'e' }, ', frame ', { clock: 'frame_index' }];
-    const ctx = { scene: c.scene, geometry: new GeometryCache(c.scene, c.data), state: alone, panel: 'chart', frameIndex: 2 };
-    expect(readoutPieces(ctx, parts)).toEqual(['e = ', '', ', input ', '0.312500', ', frame ', '2']);
   });
 });

@@ -1525,7 +1525,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       }
     }
     const shown = managed && !!options.liveShow && !names.has('edit') && !names.has('session') && !names.has('print-pdf') && !names.has('version') && !names.has('aside');
-    const rewriteFp = managed && options.themeFingerprint && ((shown && navigation) || names.has('session') || names.has('from-editor')) ? options.themeFingerprint : null;
+    const rewriteFp = managed && options.themeFingerprint && ((shown && navigation) || names.has('print-pdf') || names.has('session') || names.has('from-editor')) ? options.themeFingerprint : null;
     const defer = Boolean(injectHead || (recent && shown && navigation));
     const useCold = Boolean(cold && editorUrls.length && rewriteFp);
     const liveTag = shown ? `<script defer src=".session/live-show.js" data-slides-version="${version.replace(/[^A-Za-z0-9._-]/g, '')}" data-slides-media-rev="${mediaWatcher.rev}"></script>` : '';

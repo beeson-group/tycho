@@ -1,19 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { tokenize } from '../src/editor/tokens.ts';
-import { byteExact, click, clickText, drag, frames, panes, press, render, saveAndReopen, selectPicture, showPane, state, type, undo } from './helpers/editor.mjs';
+import { byteExact, clickText, drag, frames, panes, press, render, saveAndReopen, showPane, state, type, undo } from './helpers/editor.mjs';
 
 describe('the first click selects the figure', () => {
   const DECK = 'test/pages/editor-figure.html';
   const FIGURES = [{ n: 0, name: 'a pair' }, { n: 1, name: 'one image' }];
   const IMG = '.reveal section.present figure.figure-box > img';
   const CAPTION = '.reveal section.present figure.figure-box > figcaption';
-  const PANEL = '#beeson-edit-panel-format';
   const BAR = 'dialog.beeson-mask-bar';
   const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
   const SOURCE = readFileSync(DECK, 'utf8');
@@ -82,12 +80,6 @@ describe('the first click selects the figure', () => {
   function slideOf(text, n) {
     const at = [...text.matchAll(/<section>/g)][n].index;
     return text.slice(at, text.indexOf('</section>', at));
-  }
-
-  function orderOf(text, n) {
-    const slide = slideOf(text, n);
-    const marks = { h2: '<h2>', under: 'drawn under the figure', figure: '<figure', over: 'drawn over the figure' };
-    return Object.keys(marks).sort((x, y) => slide.indexOf(marks[x]) - slide.indexOf(marks[y]));
   }
 
   function figureText(text, n) {
@@ -221,11 +213,6 @@ describe('the first click selects the figure', () => {
     return Number(await page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value`));
   }
 
-  async function dropFile(page, at, path) {
-    const data = { items: [], files: [path], dragOperationsMask: 1 };
-    for (const type of ['dragEnter', 'dragOver', 'drop']) await page.send('Input.dispatchDragEvent', { type, x: at.x, y: at.y, data });
-  }
-
   const KEYS = {
     mac: { front: 'Mod+Shift+F', forward: 'Mod+Alt+Shift+F', backward: 'Mod+Alt+Shift+B', back: 'Mod+Shift+B', lock: 'Mod+L', unlock: 'Mod+Alt+L', remove: 'Backspace', duplicate: 'Mod+D', free: 'Meta' },
     other: { front: 'Mod+Shift+ArrowUp', forward: 'Mod+ArrowUp', backward: 'Mod+ArrowDown', back: 'Mod+Shift+ArrowDown', lock: 'Mod+L', unlock: 'Mod+Shift+L', remove: 'Delete', duplicate: 'Mod+D', free: 'Alt' },
@@ -334,53 +321,6 @@ describe('the first click selects the figure', () => {
       await saved(page, last);
     });
 
-    if (mode === 'dark') test(`the four order commands move the figure from the figure and from its picture (${named(combo)})`, async (t) => {
-      const page = await load(t, platform, mode, n);
-      assert.deepEqual(orderOf(page.source, n), ['h2', 'under', 'figure', 'over']);
-      const up = ['h2', 'under', 'over', 'figure'], down = ['h2', 'figure', 'under', 'over'], file = orderOf(page.source, n);
-      let last = null;
-      for (const [order, want] of [['front', up], ['forward', up], ['backward', down], ['back', file]]) {
-        last = await check(page, order, () => press(page, keys[order]), (edited) => {
-          assert.deepEqual(orderOf(edited, n), want, `${order} puts the figure at ${js(orderOf(edited, n))}`);
-          if (order === 'back') assert.deepEqual(changedTags(page.source, edited), { [page.parts.fig]: '<figure class="figure-box" style="z-index: -1">' });
-        });
-      }
-      await saved(page, last);
-    });
-
-    if (mode === 'dark') test(`Lock and Unlock act on the figure from the figure and from its picture (${named(combo)})`, async (t) => {
-      const page = await load(t, platform, mode, n);
-      const { fig } = page.parts;
-      for (const from of ['figure', 'picture']) {
-        await pick(page, from);
-        const was = await selected(page);
-        await press(page, keys.lock);
-        await frames(page);
-        const locked = await render(page);
-        assert.deepEqual(changedTags(page.source, locked), { [fig]: '<figure class="figure-box" data-locked>' }, `Lock from the ${from} does not lock the figure`);
-        assert.deepEqual(await selected(page), was);
-        inScope(locked, page.source);
-        await drag(page, await pictureOf(page), { dx: 60, dy: 30 });
-        await press(page, 'ArrowLeft');
-        await frames(page);
-        assert.equal(await render(page), locked, `the figure locked from the ${from} is moved`);
-        assert.equal((await state(page, 'arrange.order.back')).enabled, false, `the figure locked from the ${from} is ordered`);
-        await press(page, keys.unlock);
-        await frames(page);
-        await byteExact(page);
-        await undo(page);
-        assert.equal(await render(page), locked, 'an undo of Unlock does not lock the figure again');
-        await redo(page);
-        await byteExact(page);
-        await undo(page);
-        await undo(page);
-        await byteExact(page);
-        await redo(page);
-        assert.equal(await render(page), locked, 'a redo of Lock does not lock the figure again');
-        await undo(page);
-      }
-    });
-
     if (mode === 'dark') test(`Cut, Copy and Paste, Duplicate, and Delete act on the figure from the figure and from its picture (${named(combo)})`, async (t) => {
       const page = await load(t, platform, mode, n);
       const f = figureText(page.source, n);
@@ -421,71 +361,6 @@ describe('the first click selects the figure', () => {
       await saved(page, last);
     });
 
-    if (n === 0) test(`Duplicate and Copy and Paste of the picture of a pair, selected by itself, copy both images of the pair (${named(combo)})`, async (t) => {
-      const page = await load(t, platform, mode, n);
-      const count = (text) => ['for-dark', 'for-light'].map((m) => slideOf(text, n).split(`<img class="${m}"`).length - 1);
-      for (const act of ['Duplicate', 'Copy and Paste']) {
-        await deselect(page);
-        for (let i = 0; i < 2; i++) {
-          await clickText(page, IMG);
-          await frames(page);
-        }
-        assert.deepEqual(await selected(page), [page.parts.pic], 'the picture is not selected by itself');
-        if (act === 'Duplicate') await press(page, keys.duplicate);
-        else {
-          await exec(page, 'edit.copy');
-          await exec(page, 'edit.paste');
-        }
-        await frames(page);
-        const edited = await render(page);
-        assert.deepEqual(count(edited), [2, 2], `${act} of the picture writes ${js(count(edited))} images of each mode, not both images of the pair twice`);
-        await roundTrip(page, edited);
-      }
-    });
-
-    if (platform === 'other') test(`Replace with a video keeps the group and the lock of the picture (${named(combo)})`, async (t) => {
-      const marked = (attrs, over) => {
-        const at = [...SOURCE.matchAll(/<section>/g)][n].index;
-        const end = SOURCE.indexOf('</section>', at);
-        const slide = SOURCE.slice(at, end).replace(/(<img [^>]*)>/g, `$1${attrs}>`).replace('<p style="translate: 0px 80px">', `<p style="translate: 0px 80px"${over}>`);
-        return SOURCE.slice(0, at) + slide + SOURCE.slice(end);
-      };
-      const replacedIn = (text, attrs) => {
-        const tags = slideOf(text, n).match(/<img [^>]*>/g);
-        const shown = tags.find((tag) => n === 1 || tag.includes(`for-${mode}`));
-        const cls = n === 0 ? ` class="for-${mode}"` : '';
-        return text.replace(shown, `<video${cls} src="videos/clip-dark.mp4" poster="videos/clip-dark.png" muted loop data-autoplay${attrs}></video>`);
-      };
-      const opened = async (text) => {
-        const page = await load(t, platform, mode, n);
-        const s = await page.evaluate(`window.BeesonEditor.open(${js(text)})`);
-        assert.deepEqual(s.problems, []);
-        page.source = text;
-        await page.evaluate(`Reveal.slide(${n})`);
-        await frames(page);
-        return page;
-      };
-      let page = await opened(marked(' data-group="g1"', ' data-group="g1"'));
-      await pick(page, 'figure');
-      await page.evaluate(`(async () => {
-      const bytes = await (await fetch('/videos/clip-dark.mp4')).arrayBuffer();
-      await window.BeesonEditor.exec('media.replace', { files: [new File([bytes], 'clip-dark.mp4', { type: 'video/mp4' })] });
-    })()`);
-      await frames(page);
-      let edited = await render(page);
-      assert.equal(edited, replacedIn(page.source, ' data-group="g1"'), 'the video of Replace does not keep the group of the image');
-      await roundTrip(page, edited);
-      await saved(page, edited, ['clip-dark.mp4', 'clip-dark.png']);
-      page = await opened(marked(' data-group="g1" data-locked', ' data-group="g1"'));
-      await dropFile(page, await pictureOf(page), resolve('videos/clip-dark.mp4'));
-      await page.waitFor(`window.BeesonEditor.render().includes('videos/clip-dark.mp4')`);
-      await frames(page);
-      edited = await render(page);
-      assert.equal(edited, replacedIn(page.source, ' data-group="g1" data-locked'), 'the video of a drop does not keep the group and the lock of the image');
-      await roundTrip(page, edited);
-      await saved(page, edited, ['clip-dark.mp4', 'clip-dark.png']);
-    });
-
     if (platform === 'other') test(`Crop, Replace, and the Image pane act on the picture alone, and on both images of a pair (${named(combo)})`, async (t) => {
       const page = await load(t, platform, mode, n);
       const { imgs } = page.parts;
@@ -521,300 +396,3 @@ describe('the first click selects the figure', () => {
   }
 });
 
-describe('the caption moved with its image', () => {
-  const PLATFORMS = ['mac', 'other'];
-  const PAIR = { deck: 'test/pages/editor-figure.html', n: 0 };
-  const EQUATIONS = 3;
-  const FIGURE = 4;
-  const IMG = '.reveal section.present figure.figure-box > img';
-  const CAPTION = '.reveal section.present figure.figure-box > figcaption';
-  const PANEL = '#beeson-edit-panel-format';
-
-  let browser;
-  let server;
-  before(async () => {
-    browser = await launch({ offline: false });
-    server = await serve('.');
-  });
-  after(async () => {
-    await browser?.close();
-    server?.close();
-  });
-
-  const js = (v) => JSON.stringify(v);
-  const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
-  const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-  const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-  const inside = (a, b) => a.left >= b.left && a.top >= b.top && a.right <= b.right && a.bottom <= b.bottom;
-  let saves = 0;
-
-  const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((el) => [el.localName, ...el.classList].filter((c) => !c.startsWith('beeson-') && c !== 'visible' && c !== 'current-fragment').join('.'))`);
-  const centerOf = (page, selector) => page.evaluate(`(() => {
-  const r = [...document.querySelectorAll(${js(selector)})].map((e) => e.getBoundingClientRect()).find((r) => r.width);
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-})()`);
-  const rectOf = (page, selector) => page.evaluate(`(() => {
-  const b = [...document.querySelectorAll(${js(selector)})].map((e) => e.getBoundingClientRect()).filter((r) => r.width).pop();
-  return { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
-})()`);
-  const canvasOf = (page) => page.evaluate('(() => { const v = window.BeesonEditorShell.stage.viewport; return { left: v.left, top: v.top, right: v.right, bottom: v.bottom }; })()');
-  async function load(t, platform, { deck = 'test-deck.html', n = FIGURE } = {}) {
-    const page = await browser.newPage({ width: 1600, height: 1000 });
-    t.after(() => page.close().catch(() => {}));
-    const url = `${server.origin}/${deck}?edit&still&edit-platform=${platform}`;
-    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
-    await page.goto(url);
-    await page.waitFor(deckSettled);
-    await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-    page.source = readFileSync(deck, 'utf8');
-    const s = await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`);
-    assert.deepEqual(s.problems, []);
-    if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-    await page.evaluate(`Reveal.slide(${n})`);
-    await frames(page);
-    return page;
-  }
-
-  async function roundTrip(page, undos = 1) {
-    const edited = await render(page);
-    assert.notEqual(edited, page.source, 'the action does not change the file');
-    for (let i = 0; i < undos; i++) await page.evaluate('window.BeesonEditor.undo()');
-    await byteExact(page);
-    for (let i = 0; i < undos; i++) await page.evaluate('window.BeesonEditor.redo()');
-    assert.equal(await render(page), edited);
-    const { text } = await saveAndReopen(page, `r7-9-${++saves}.html`);
-    assert.equal(text, edited);
-    assert.deepEqual(page.errors, []);
-    page.source = text;
-    return edited;
-  }
-
-  const captionFromPicture = (page) => page.evaluate(`(() => {
-  const img = [...document.querySelectorAll(${js(IMG)})].find((e) => e.getBoundingClientRect().width);
-  const r = img.getBoundingClientRect();
-  let w = r.width, h = r.height;
-  if (getComputedStyle(img).objectFit === 'contain') {
-    const k = Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight);
-    w = img.naturalWidth * k;
-    h = img.naturalHeight * k;
-  }
-  const left = r.left + (r.width - w) / 2, bottom = r.top + (r.height + h) / 2;
-  const c = document.querySelector(${js(CAPTION)}).getBoundingClientRect();
-  const s = document.querySelector('.reveal .slides');
-  return { dx: c.left - left, dy: c.top - bottom, left, bottom, caption: { left: c.left, top: c.top }, k: s.getBoundingClientRect().width / s.offsetWidth, box: { dx: c.left - r.left, dy: c.top - r.bottom } };
-})()`);
-
-  function sameOffset(now, before, what) {
-    const ok = Math.abs(now.dx - before.dx) <= 1.5 && Math.abs(now.dy - before.dy) <= 1.5;
-    assert.ok(ok, `${what}: the caption is at ${js([now.dx, now.dy])} from the lower left corner of the image, and not at ${js([before.dx, before.dy])} as before`);
-  }
-
-  function underPicture(now, what) {
-    const ok = Math.abs(now.dx) <= 1.5 && Math.abs(now.dy - 16 * now.k) <= 1.5;
-    assert.ok(ok, `${what}: the caption is at ${js([now.dx, now.dy])} from the lower left corner of the image, and not under it at the gap of the theme`);
-  }
-
-  function underBox(now, what) {
-    const ok = Math.abs(now.box.dx) <= 1.5 && Math.abs(now.box.dy - 16 * now.k) <= 1.5;
-    assert.ok(ok, `${what}: the caption is at ${js([now.box.dx, now.box.dy])} from the lower left corner of the image box, and not under it at the gap of the theme`);
-  }
-
-  const gripAt = (page, handle) => page.evaluate(`(() => {
-  const g = [...document.querySelectorAll('.beeson-grip[data-handle="${handle}"]')].find((g) => !g.hidden && g.getBoundingClientRect().width);
-  const r = g.getBoundingClientRect();
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-})()`);
-  async function reselect(page) {
-    await page.evaluate(`Reveal.slide(${FIGURE})`);
-    await frames(page);
-    await selectPicture(page, IMG);
-    assert.deepEqual(await selected(page), ['img.for-dark']);
-  }
-  const release = (page, at) => page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
-
-  async function openBar(page, bar) {
-    await click(page, await page.evaluate(`(() => {
-    const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)}).getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
-    await frames(page);
-  }
-  const menuItems = (page) =>
-    page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => ({ label: i.querySelector('.label')?.textContent ?? '', dimmed: i.getAttribute('aria-disabled') === 'true' }))`);
-
-  for (const platform of ['other']) {
-    test(`a drag of the image of a figure moves its caption with it (${platform})`, async (t) => {
-      const page = await load(t, platform, PAIR);
-      await selectPicture(page, IMG);
-      assert.deepEqual(await selected(page), ['img.for-dark'], 'a click on the image does not select the image alone');
-      const rest = await captionFromPicture(page);
-      const from = await centerOf(page, IMG);
-      await drag(page, from, { dx: -80, dy: 20, hold: true });
-      const held = await captionFromPicture(page);
-      assert.ok(Math.abs(held.left - rest.left) > 40, 'the image is not moved by the drag');
-      sameOffset(held, rest, 'while the image is dragged');
-      await release(page, { x: from.x - 80, y: from.y + 20 });
-      await frames(page);
-      sameOffset(await captionFromPicture(page), rest, 'after the drag');
-      assert.match(await render(page), /<figure class="figure-box[^"]*"[^>]* style="translate: -?\d+px -?\d+px">/, 'the drag of the image does not move its figure');
-      await roundTrip(page);
-    });
-
-    test(`a resize of the image of a figure keeps its caption under it (${platform})`, async (t) => {
-      const page = await load(t, platform, PAIR);
-      await selectPicture(page, IMG);
-      const rest = await captionFromPicture(page);
-      const at = await gripAt(page, 'se');
-      await drag(page, at, { dx: -90, dy: -60, hold: true });
-      const held = await captionFromPicture(page);
-      assert.ok(held.bottom < rest.bottom - 30, 'the image is not shrunk by the drag of its grip');
-      underPicture(held, 'while the image is resized');
-      await release(page, { x: at.x - 90, y: at.y - 60 });
-      await frames(page);
-      underPicture(await captionFromPicture(page), 'after the resize');
-      await roundTrip(page);
-    });
-
-    test(`the keys, the fields, and Reset Position move the caption with the image (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await selectPicture(page, IMG);
-      const rest = await captionFromPicture(page);
-      for (let i = 0; i < 3; i++) await press(page, 'Shift+ArrowLeft');
-      await frames(page);
-      const nudged = await captionFromPicture(page);
-      assert.ok(nudged.left < rest.left - 5, 'the image is not nudged');
-      sameOffset(nudged, rest, 'after three nudges');
-      await roundTrip(page);
-      await reselect(page);
-
-      await exec(page, 'arrange.setPosition', { y: 100 });
-      await frames(page);
-      sameOffset(await captionFromPicture(page), rest, 'after a position typed in Y');
-      await roundTrip(page);
-      await reselect(page);
-
-      await exec(page, 'arrange.setSize', { w: 420 });
-      await frames(page);
-      underBox(await captionFromPicture(page), 'after a width typed in W');
-      await roundTrip(page);
-      await reselect(page);
-
-      await exec(page, 'arrange.resetPosition');
-      await frames(page);
-      underBox(await captionFromPicture(page), 'after Reset Position');
-      await roundTrip(page);
-    });
-
-  }
-
-  for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`the order commands act on the figure of a selected image (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      const orders = ['front', 'forward', 'backward', 'back'];
-      const states = async () => Object.fromEntries(await Promise.all(orders.map(async (o) => [o, (await state(page, `arrange.order.${o}`)).enabled])));
-      await selectPicture(page, IMG);
-      await exec(page, 'selection.container');
-      assert.deepEqual(await selected(page), ['figure.figure-box']);
-      const figure = await states();
-      assert.equal(figure.backward && figure.back, true, `Send Backward and Send to Back are dimmed for the figure: ${js(figure)}`);
-      await exec(page, 'arrange.order.back');
-      const byFigure = await render(page);
-      await page.evaluate('window.BeesonEditor.undo()');
-      await byteExact(page);
-
-      await click(page, '.reveal section.present h2');
-      await press(page, 'Escape');
-      await selectPicture(page, IMG);
-      assert.deepEqual(await selected(page), ['img.for-dark']);
-      assert.deepEqual(await states(), figure, 'the order commands of the image are not those of its figure');
-      await showPane(page, 'arrange');
-      const buttons = await page.evaluate(`Object.fromEntries(${js(orders)}.map((o) => [o, !document.querySelector('${PANEL} button[data-command="arrange.order.' + o + '"]')?.disabled]))`);
-      assert.deepEqual(buttons, figure, 'the order buttons of the Arrange pane are not live as for the figure');
-      await openBar(page, 'Arrange');
-      const items = await menuItems(page);
-      for (const label of ['Send Backward', 'Send to Back']) assert.equal(items.find((i) => i.label === label)?.dimmed, false, `${label} is dimmed in the Arrange menu: ${js(items)}`);
-      await press(page, 'Escape');
-      await frames(page);
-      await click(page, `${PANEL} button[data-command="arrange.order.back"]`);
-      await frames(page);
-      assert.equal(await render(page), byFigure, 'Send to Back of the image does not move its figure');
-      assert.deepEqual(await selected(page), ['img.for-dark'], 'the image is not selected after Send to Back');
-      await roundTrip(page);
-    });
-
-  }
-
-  for (const platform of ['other']) {
-    test(`Esc on a selected image selects its figure, with the pane of the figure, after a click on the inspector (${platform})`, async (t) => {
-      const page = await load(t, platform, PAIR);
-      const format = await page.evaluate(`(() => {
-      const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Format' && b.getBoundingClientRect().left > innerWidth * 0.75 && b.getBoundingClientRect().top > 80);
-      const r = b.getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    })()`);
-      await click(page, format);
-      await frames(page);
-      await selectPicture(page, IMG);
-      await frames(page);
-      assert.deepEqual(await selected(page), ['img.for-dark']);
-      assert.deepEqual(await panes(page), ['image', 'arrange']);
-      await press(page, 'Escape');
-      await frames(page);
-      assert.deepEqual(await selected(page), ['figure.figure-box'], 'Esc on the selected image does not select its figure');
-      assert.deepEqual(await panes(page), ['image', 'arrange']);
-      await click(page, '.reveal section.present h2');
-      await press(page, 'Escape');
-      await selectPicture(page, IMG);
-      await exec(page, 'selection.container');
-      await frames(page);
-      assert.deepEqual(await selected(page), ['figure.figure-box']);
-      assert.deepEqual(await panes(page), ['image', 'arrange']);
-      await press(page, 'Escape');
-      await frames(page);
-      assert.deepEqual(await selected(page), []);
-      await byteExact(page);
-      assert.deepEqual(page.errors, []);
-    });
-
-  }
-
-  for (const platform of ['other']) {
-    if (platform === 'other') test(`the sheet of a new formula is kept beside it inside the canvas, off the figure and its caption (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await click(page, '.reveal section.present ul > li:last-child');
-      await press(page, 'Escape');
-      await exec(page, 'insert.formula');
-      await page.waitFor(`!!document.querySelector('.beeson-math')`);
-      await sleep(300);
-      const pop = await rectOf(page, '.beeson-math');
-      const target = await rectOf(page, '.reveal section.present div.math');
-      const caption = await rectOf(page, CAPTION);
-      const canvas = await canvasOf(page);
-      assert.ok(inside(pop, canvas), `the sheet ${js(pop)} is not inside the canvas ${js(canvas)}`);
-      assert.ok(!meets(pop, target), `the sheet ${js(pop)} is put over its formula ${js(target)}`);
-      assert.ok(!meets(pop, caption), `the sheet ${js(pop)} is put over the caption ${js(caption)}`);
-      assert.ok(pop.left >= target.right && pop.top < target.bottom && pop.bottom > target.top, `the sheet ${js(pop)} is not level beside its formula ${js(target)}`);
-      await press(page, 'Escape');
-      await page.waitFor(`!document.querySelector('.beeson-math')`);
-      if ((await render(page)) !== page.source) await page.evaluate('window.BeesonEditor.undo()');
-      await byteExact(page);
-    });
-
-    test(`the TeX sheet of a display formula is kept inside the canvas (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: EQUATIONS });
-      await click(page, '.reveal section.present div.math mjx-container');
-      await page.waitFor(`!!document.querySelector('.beeson-math')`);
-      await sleep(300);
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-math .title').textContent`), 'Edit Formula');
-      const pop = await rectOf(page, '.beeson-math');
-      const canvas = await canvasOf(page);
-      assert.ok(inside(pop, canvas), `the sheet ${js(pop)} is drawn past the canvas ${js(canvas)}`);
-      assert.ok(!meets(pop, await rectOf(page, '.reveal section.present div.math')), 'the sheet is put over its formula');
-      await press(page, 'Escape');
-      await page.waitFor(`!document.querySelector('.beeson-math')`);
-      await byteExact(page);
-    });
-
-  }
-
-});

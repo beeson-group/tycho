@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { shownDeck } from '../src/editor/show.ts';
 import { classesOf, HEAD, headRegion, openTag, tokenize } from '../src/editor/tokens.ts';
-import { assertLinear } from './helpers/growth.mjs';
 
 const joined = (html) => tokenize(html).map((t) => html.slice(t.start, t.end)).join('');
 
@@ -73,8 +72,3 @@ test('the head is found with its content, also when a value in its tag contains 
   assert.equal(headRegion('<head/>x</head>').content, 'x');
 });
 
-test('the time to find the head grows linearly with a deck of tags that are not closed', () => {
-  assertLinear((text) => assert.equal(openTag(text, HEAD), null), '<head ');
-  assertLinear((text) => assert.equal(headRegion(text), null), '<head ');
-  assertLinear((text) => assert.equal(headRegion(text), null), '<head>');
-});

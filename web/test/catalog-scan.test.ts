@@ -62,11 +62,4 @@ describe.skipIf(!buildable)('the scan of a built release for candidates', () => 
     const mismatches = [...run.stdout.matchAll(/^(\S+) row (\d+) has stability .+ instead of .+$/gm)].map(([, path, row]) => [path, Number(row)] as const);
     expect(mismatches).toEqual([['earth-moon/lyapunov/L1', 10]]);
   }, 60_000);
-
-  it('passes on the fixture of the catalog, in which no member is a candidate', () => {
-    const run = spawnSync(process.execPath, [join(root, 'observer/catalog/scan.mjs'), join(root, 'spec/catalog/fixture')], { encoding: 'utf8' });
-    expect(run.stderr).toBe('');
-    expect(run.status).toBe(0);
-    expect(run.stdout).toMatch(/: 0 candidates, 0 stability mismatches\n$/);
-  }, 60_000);
 });

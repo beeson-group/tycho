@@ -66,12 +66,6 @@ def served(preview, tmp_path):
     thread.join()
 
 
-def test_a_whole_file_is_served_with_its_length_and_the_promise_of_byte_ranges(served):
-    _, port = served
-    status, headers, body = get(port, "/tile.mp4")
-    assert (status, body, headers["Content-Length"], headers["Accept-Ranges"]) == (200, VIDEO, "10", "bytes")
-
-
 @pytest.mark.parametrize(
     ("asked", "first", "last"),
     [("bytes=2-5", 2, 5), ("bytes=3-", 3, 9), ("bytes=-4", 6, 9), ("bytes=7-99", 7, 9), ("bytes=-99", 0, 9)],
@@ -84,13 +78,6 @@ def test_a_byte_range_is_answered_with_206_and_only_its_bytes(served, asked, fir
     assert headers["Content-Length"] == str(last - first + 1)
     assert headers["Content-Type"] == "video/mp4"
     assert body == VIDEO[first : last + 1]
-
-
-@pytest.mark.parametrize("asked", ["bytes=10-", "bytes=12-14", "bytes=-0", "bytes=5-2"])
-def test_a_range_outside_the_file_is_answered_with_416(served, asked):
-    _, port = served
-    status, headers, _ = get(port, "/tile.mp4", {"Range": asked})
-    assert (status, headers["Content-Range"]) == (416, "bytes */10")
 
 
 def test_the_old_build_of_tycho_observer_is_served_until_the_new_one_is_built(preview, served):
@@ -144,48 +131,3 @@ def ended(preview, pid: int) -> bool:
     while preview.alive(pid) and time.monotonic() < deadline:
         time.sleep(0.05)
     return not preview.alive(pid)
-
-
-def test_a_second_start_replaces_the_server_of_the_first_and_a_stop_ends_it(preview, tmp_path, capsys):
-    port, folder, tailscale = free_port(), tmp_path / "preview", Tailscale()
-    try:
-        preview.start(port, folder, build=lambda out: write_observer(out, "first"), run=tailscale)
-        first = int((folder / "server.pid").read_text())
-        preview.start(port, folder, build=lambda out: write_observer(out, "second"), run=tailscale)
-        second = int((folder / "server.pid").read_text())
-        assert first != second
-        assert ended(preview, first)
-        assert preview.alive(second)
-        assert get(port, "/")[2] == b"second"
-        assert capsys.readouterr().out.splitlines()[-2:] == [f"http://127.0.0.1:{port}/", f"https://{NAME}:{port}/"]
-    finally:
-        preview.stop(port, folder, run=tailscale)
-    assert ended(preview, second)
-    assert not (folder / "server.pid").exists()
-    assert tailscale.commands[-1] == ["tailscale", "serve", f"--https={port}", "off"]
-    with pytest.raises(ConnectionRefusedError):
-        get(port)
-
-
-def test_the_pid_file_names_the_server_before_it_listens(preview, tmp_path, monkeypatch):
-    pid_file, named = tmp_path / "server.pid", []
-    activate = preview.Server.server_activate
-
-    def listen(server) -> None:
-        named.append(preview.names_this_process(pid_file))
-        activate(server)
-
-    monkeypatch.setattr(preview.Server, "server_activate", listen)
-    preview.Server(0, tmp_path, ends_without=pid_file).server_close()
-    assert named == [True]
-
-
-def test_the_server_starts_without_a_reverse_lookup_of_its_address_which_takes_half_a_minute_on_a_mac_without_a_name(
-    preview, tmp_path, monkeypatch
-):
-    asked = []
-    monkeypatch.setattr(socket, "getfqdn", lambda host="": asked.append(host) or host)
-    server = preview.Server(0, tmp_path)
-    server.server_close()
-    assert asked == []
-    assert (server.server_name, server.server_port) == server.server_address

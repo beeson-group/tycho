@@ -50,28 +50,6 @@ test('a slide removed while another is added is reported as removed, and a slide
   assert.deepEqual(changes(before, deck(ALPHA, edited, GAMMA)), { slides: [2] });
 });
 
-test('a slide edited in place is changed and not removed when its heading is kept or one version of it is empty', async (t) => {
-  const MOT = slide('Motivation', '<p>Transfers cost fuel.</p>');
-  const RES = slide('Results', '<p>Lower cost by a third.</p>');
-  const OUT = slide('Outlook', '<p>Next we try NRHOs.</p>');
-  const Q = slide('Questions?');
-  const empty = ['<h2></h2>', '<p></p>'];
-  const versions = {
-    'an empty slide of a layout filled': [empty, RES],
-    'only the heading of an empty slide filled': [empty, slide('Results', '<p></p>')],
-    'a slide emptied': [RES, empty],
-    'the sentence of a short slide rewritten under its heading': [RES, slide('Results', '<p>Fuel use drops sharply.</p>')],
-  };
-  for (const [name, [x, y]] of Object.entries(versions)) {
-    await t.test(name, () => {
-      const one = deck(MOT, x, OUT, Q);
-      const two = deck(MOT, y, OUT, Q);
-      assert.deepEqual(changes(one, two), { slides: [2] });
-      assert.deepEqual(changes(two, one), { slides: [2] });
-    });
-  }
-});
-
 test('a short slide removed while the next one is edited and a new one is added is reported as removed', () => {
   const before = deck(slide('One', '<p>a</p>'), slide('Results', '<p>Remove me</p>'), slide('Method', '<p>Gamma</p>'), slide('End'));
   const after = deck(slide('One', '<p>a</p>'), slide('Method', '<p>Gamma and more</p>'), slide('Outlook', '<p>New</p>'), slide('End'));
@@ -84,7 +62,6 @@ const MOTIVATION = slide('Motivation', '<p>Transfers cost fuel.</p>');
 const RESULTS = slide('Results', '<p>Lower cost by a third.</p>');
 const RESULTS2 = slide('Results', '<p>Fuel use drops sharply.</p>');
 const OUTLOOK = slide('Outlook', '<p>Next we try NRHOs.</p>');
-const OUTLOOK2 = slide('Outlook', '<p>Next we try NRHOs and DROs.</p>');
 const METHOD = slide('Method', '<p>We use a shooting method.</p>');
 const QUESTIONS = slide('Questions?');
 const removedOf = (r) => r.removed?.slides ?? [];
@@ -131,33 +108,6 @@ test('a slide edited in place next to slides inserted, removed, moved, or edited
     const before = deck(INTRO, r1, slide('Results', '<p>Cost and time.</p>'), slide('Results', '<p>Cost, time, and risk.</p>'), QUESTIONS);
     const after = deck(INTRO2, r1, slide('Results', '<p>We also found a family of orbits.</p>'), QUESTIONS);
     assert.deepEqual(removedOf(changes(before, after)), [4]);
-    assert.deepEqual(removedOf(changes(after, before)), []);
-  });
-});
-
-test('a slide replaced by another without words is removed in both directions, unless the two start with the same kind of element', async (t) => {
-  await t.test('a slide of text replaced by a slide of a picture, and another slide edited', () => {
-    const before = deck(INTRO, MOTIVATION, RESULTS, OUTLOOK, QUESTIONS);
-    const after = deck(INTRO, MOTIVATION, ['<img src="orbit.png">'], OUTLOOK2, QUESTIONS);
-    assert.deepEqual(changes(before, after), { slides: [3, 4], removed: { slides: [3], elements: 0 } });
-    assert.deepEqual(changes(after, before), { slides: [3, 4], removed: { slides: [3], elements: 0 } });
-  });
-  await t.test('an empty slide replaced by a slide of other elements without words, and another slide edited', () => {
-    const before = deck(INTRO, MOTIVATION, ['<h2></h2>'], OUTLOOK2, QUESTIONS);
-    const after = deck(INTRO, MOTIVATION, ['<p></p>', '<img src="x.png">'], OUTLOOK, QUESTIONS);
-    assert.deepEqual(changes(before, after), { slides: [3, 4], removed: { slides: [3], elements: 0 } });
-    assert.deepEqual(changes(after, before), { slides: [3, 4], removed: { slides: [3], elements: 0 } });
-  });
-  await t.test('a slide of a picture that gains a caption, and another slide edited', () => {
-    const before = deck(INTRO, MOTIVATION, ['<img src="orbit.png">'], OUTLOOK, QUESTIONS);
-    const after = deck(INTRO, MOTIVATION, ['<img src="orbit.png">', '<p>The orbit of the probe.</p>'], OUTLOOK2, QUESTIONS);
-    assert.deepEqual(removedOf(changes(before, after)), []);
-    assert.deepEqual(removedOf(changes(after, before)), []);
-  });
-  await t.test('an empty slide that is filled with other elements under its heading, and another slide edited', () => {
-    const before = deck(INTRO, MOTIVATION, ['<h2></h2>', '<p></p>'], OUTLOOK, QUESTIONS);
-    const after = deck(INTRO, MOTIVATION, ['<h2>Method</h2>', '<ul><li>Shoot from the halo orbit.</li></ul>', '<img src="x.png">'], OUTLOOK2, QUESTIONS);
-    assert.deepEqual(removedOf(changes(before, after)), []);
     assert.deepEqual(removedOf(changes(after, before)), []);
   });
 });

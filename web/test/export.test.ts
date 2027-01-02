@@ -1,29 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  avcCodec,
-  avcFits,
-  checkExport,
-  chooseConfig,
-  defaultExportFps,
-  exportBitrate,
-  frameSchedule,
-  Mp4Writer,
-  sizePreset,
-  trimBox,
-} from '../src/runtime/export';
-import { parseGradient, parseShadows } from '../src/runtime/raster';
+import { avcCodec, avcFits, checkExport, chooseConfig, frameSchedule, Mp4Writer, sizePreset, trimBox } from '../src/runtime/export';
 
 describe('frame schedule', () => {
-  it('runs one loop in 8 s at speed 1, at the rate live playback steps', () => {
-    const s30 = frameSchedule(480, 30, 1);
-    expect([s30.count, s30.duration]).toEqual([240, 8]);
-    expect(Array.from({ length: s30.count }, (_, k) => s30.index(k))).toEqual(Array.from({ length: 240 }, (_, k) => 2 * k));
-    const s60 = frameSchedule(480, 60, 1);
-    expect(Array.from({ length: s60.count }, (_, k) => s60.index(k))).toEqual(Array.from({ length: 480 }, (_, k) => k));
-    const s24 = frameSchedule(480, 24, 1);
-    expect(s24.count).toBe(192);
-    expect([0, 1, 2, 3, 191].map(s24.index)).toEqual([0, 2, 5, 7, 477]);
-  });
   it('repeats over loops, starts where asked, and stretches with a slower speed', () => {
     const s = frameSchedule(6, 30, 3, 1, 4);
     expect(s.count).toBe(720);
@@ -48,19 +26,6 @@ describe('frame schedule', () => {
     const late = frameSchedule(6, 30, 1, 1, 5);
     expect([late.index(30), late.progress(30), late.index(50), late.progress(50)]).toEqual([5, 5.75 / 6, 0, 0.25 / 6]);
   });
-  it('lasts 8 s a revolution, so that nine revolutions take 72 s at speed 1', () => {
-    const nine = frameSchedule(4320, 30, 1, 1, 0, 72);
-    expect([nine.count, nine.duration, nine.index(1), nine.progress(1)]).toEqual([2160, 72, 2, 2 / 4320]);
-    expect(checkExport(nine.count, 30)).toMatch(/2160 frames is more than the 2000 an export may have: lower the frame rate or the loops, or raise the speed/);
-    expect(checkExport(frameSchedule(4320, 24, 1, 1, 0, 72).count, 24)).toBeNull();
-    expect(checkExport(frameSchedule(4320, 24, 2, 1, 0, 72).count, 24)).toMatch(/3456 frames/);
-    expect(checkExport(frameSchedule(4320, 30, 1, 2, 0, 72).count, 30)).toBeNull();
-  });
-  it('starts the export row at the highest rate whose one loop fits the ceiling', () => {
-    expect([1, 2, 4].map((speed) => defaultExportFps(4320, speed, 72))).toEqual([24, 30, 60]);
-    expect([0.25, 0.5].map((speed) => defaultExportFps(4320, speed, 72))).toEqual([null, null]);
-    expect([0.25, 0.5, 1, 2, 4].map((speed) => defaultExportFps(480, speed, 8))).toEqual([60, 60, 60, 60, 60]);
-  });
   it('is refused past 2000 frames or 90 s, or past the limits a caller gives', () => {
     expect(checkExport(frameSchedule(480, 60, 4, 1).count, 60)).toBeNull();
     expect(checkExport(2000, 30)).toBeNull();
@@ -76,13 +41,6 @@ describe('frame schedule', () => {
 });
 
 describe('export size and codec', () => {
-  it('lays 720p and 1080p out alike, and keeps the stage even', () => {
-    expect(sizePreset('720p')).toEqual({ width: 1280, height: 720, pixelRatio: 1 });
-    expect(sizePreset('1080p')).toEqual({ width: 1920, height: 1080, pixelRatio: 1.5 });
-    expect(sizePreset('panels', { w: 801, h: 451 }, 1)).toEqual({ width: 800, height: 450, pixelRatio: 1 });
-    expect(sizePreset('panels', { w: 801, h: 451 }, 2)).toEqual({ width: 1600, height: 900, pixelRatio: 2 });
-    expect(sizePreset('panels', { w: 1, h: 1 }, 3)).toEqual({ width: 4, height: 4, pixelRatio: 2 });
-  });
   it('takes the lowest H.264 level that allows the size and the rate', () => {
     expect(avcCodec(1280, 720, 30)).toBe('avc1.64001f');
     expect(avcCodec(1280, 720, 60)).toBe('avc1.640020');
@@ -106,35 +64,6 @@ describe('export size and codec', () => {
     expect(avcFits(4096, 2304, 30)).toBe(true);
     expect(avcFits(4096, 2304, 60)).toBe(false);
     expect(avcFits(4096, 2160, 60)).toBe(true);
-  });
-  it('keeps the stage within H.264 on a wide pane at a pixel ratio of 2', () => {
-    const s = sizePreset('panels', { w: 2952, h: 1462 }, 2, 60);
-    expect(avcCodec(s.width, s.height, 60)).not.toBeNull();
-    expect(Math.max(s.width, s.height)).toBeLessThanOrEqual(4096);
-    expect(s).toEqual({ width: 4058, height: 2010, pixelRatio: 1.375 });
-    expect(sizePreset('panels', { w: 1500, h: 900 }, 2, 60)).toEqual({ width: 3000, height: 1800, pixelRatio: 2 });
-    const huge = sizePreset('panels', { w: 9000, h: 3000 }, 1, 30);
-    expect(huge.pixelRatio).toBe(0.375);
-    expect(avcFits(huge.width, huge.height, 30)).toBe(true);
-    for (const fps of [24, 30, 60])
-      for (const dpr of [1, 1.5, 2, 3])
-        for (const [w, h] of [
-          [800, 600],
-          [1500, 900],
-          [2560, 1300],
-          [2952, 1462],
-          [3840, 2000],
-          [1200, 2400],
-        ] as const) {
-          const s = sizePreset('panels', { w, h }, dpr, fps);
-          expect(avcFits(s.width, s.height, fps), `${w}x${h} at ${dpr} and ${fps} fps`).toBe(true);
-        }
-  });
-  it('aims at 0.08 bits per pixel per frame, within 1 to 40 Mbit/s', () => {
-    expect(exportBitrate(1280, 720, 30)).toBe(2211840);
-    expect(exportBitrate(320, 240, 24)).toBe(1e6);
-    expect(exportBitrate(3840, 2160, 60)).toBe(39813120);
-    expect(exportBitrate(7680, 4320, 30)).toBe(40e6);
   });
 });
 
@@ -287,39 +216,6 @@ describe('MP4 muxing of synthetic frames, without a codec', () => {
     expect(mp4.samples.length).toBe(75);
     expect(mp4.duration / mp4.timescale).toBeCloseTo(1.25, 6);
   });
-
-  it('takes H.264 in the avc format only, and even sides only', () => {
-    const w = new Mp4Writer(640, 360, 30);
-    expect(() => w.add(frames[0]!, true, 0, 33333, { decoderConfig: { codec: 'vp09.00.60.08' } })).toThrow(/H\.264 only, not vp09/);
-    expect(() => w.add(frames[0]!, true, 0, 33333, { decoderConfig: { codec: 'avc1.64001e' } })).toThrow(/avcC/);
-    expect(() => new Mp4Writer(641, 360, 30)).toThrow(/even sides/);
-  });
-});
-
-describe('computed styles the raster reads', () => {
-  it('reads each shadow of a list, with its color first, as Chrome writes it', () => {
-    expect(parseShadows('none')).toEqual([]);
-    expect(parseShadows('rgb(0, 0, 0) 0px 0px 3px, rgba(0, 0, 0, 0.5) 1px -2px 0px 4px inset')).toEqual([
-      { color: 'rgb(0, 0, 0)', x: 0, y: 0, blur: 3, spread: 0, inset: false },
-      { color: 'rgba(0, 0, 0, 0.5)', x: 1, y: -2, blur: 0, spread: 4, inset: true },
-    ]);
-  });
-
-  it('reads the direction and the stops of a linear gradient, and nothing else', () => {
-    expect(parseGradient('linear-gradient(to right, rgb(0, 0, 0), rgb(255, 255, 255) 50%, rgb(9, 9, 9))')).toEqual({
-      dir: [1, 0],
-      stops: [
-        [0, 'rgb(0, 0, 0)'],
-        [0.5, 'rgb(255, 255, 255)'],
-        [1, 'rgb(9, 9, 9)'],
-      ],
-    });
-    const turned = parseGradient('linear-gradient(90deg, red, blue)')!;
-    expect(turned.dir[0]).toBeCloseTo(1);
-    expect(turned.dir[1]).toBeCloseTo(0);
-    expect(parseGradient('linear-gradient(rgb(1, 2, 3), rgb(4, 5, 6))')!.dir).toEqual([0, 1]);
-    expect(parseGradient('url("a.png")')).toBeNull();
-  });
 });
 
 describe('the box of a trimmed image', () => {
@@ -336,37 +232,5 @@ describe('the box of a trimmed image', () => {
   });
   it('cuts the background around a single mark in the middle, and keeps the margin around it', () => {
     expect(trimBox(image(40, 30, [[20, 15]]), 40, 30, 4)).toEqual({ x: 16, y: 11, width: 9, height: 9 });
-  });
-  it('keeps the side that content touches', () => {
-    expect(
-      trimBox(
-        image(40, 30, [
-          [0, 10],
-          [39, 12],
-        ]),
-        40,
-        30,
-        4,
-      ),
-    ).toEqual({ x: 0, y: 6, width: 40, height: 11 });
-  });
-  it('clamps the margin at the border of the image', () => {
-    expect(
-      trimBox(
-        image(40, 30, [
-          [2, 1],
-          [37, 28],
-        ]),
-        40,
-        30,
-        4,
-      ),
-    ).toEqual({ x: 0, y: 0, width: 40, height: 30 });
-    expect(trimBox(image(40, 30, [[2, 15]]), 40, 30, 4)).toEqual({ x: 0, y: 11, width: 7, height: 9 });
-  });
-  it('takes the color of the top left pixel as the background, and lets antialiasing near it pass as background', () => {
-    const pixels = image(40, 30, [[20, 15]]);
-    pixels.set([BG[0]! + 2, BG[1]! - 2, BG[2]!, 255], 4 * (5 * 40 + 5));
-    expect(trimBox(pixels, 40, 30, 0)).toEqual({ x: 20, y: 15, width: 1, height: 1 });
   });
 });

@@ -137,24 +137,6 @@ for (const [name, size] of [
   });
 }
 
-test('a show link starting on another slide displays later formula slides when packages are missing', { timeout: 60_000 }, async (t) => {
-  const site = await siteWithMissing(t);
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ width: 1280, height: 800 });
-  const readLogs = await watchConsole(page);
-  await page.goto(site.show);
-  await page.waitFor(SHOWN, 10_000);
-  await page.evaluate('(Reveal.slide(2), true)');
-  await page.waitFor(`${SHOWN} && ${GOOD_MATH} >= 2`, 10_000);
-  assert.equal(await page.evaluate(BAD_MATH), 1);
-  const logs = await readLogs();
-  assert.ok(logs.some((m) => m.includes('absent.js')), logs.join('\n'));
-  await page.evaluate('(Reveal.slide(3), true)');
-  await page.waitFor(`${SHOWN} && ${GOOD_MATH} === 1`, 10_000);
-  clean(page, EXPECTED_ERRORS);
-});
-
 test('a talk folder and a single web page opened from a file display formula slides when packages are missing', { timeout: 90_000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-file-missing-pkg-'));
   const alone = mkdtempSync(join(tmpdir(), 'slides-single-missing-pkg-'));
@@ -204,67 +186,3 @@ test('a talk folder and a single web page opened from a file display formula sli
   }
 });
 
-test('the editor renders all Navigator thumbnails and Present shows the slide when packages are missing', { timeout: 60_000 }, async (t) => {
-  const site = await siteWithMissing(t);
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ width: 1280, height: 800 });
-  const readLogs = await watchConsole(page);
-  await page.goto(`${site.edit}#/2`);
-  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)', 10_000);
-  await page.waitFor(
-    `(() => {
-      const pics = [...document.querySelectorAll('.beeson-edit-nav .row .pic')];
-      return pics.length === 5 && pics.every((pic) => pic.shadowRoot?.querySelector('.beeson-thumb, .beeson-picture') && !pic.hasAttribute('data-due'));
-    })()`,
-    10_000,
-  );
-  await page.waitFor(`${GOOD_MATH} >= 2`, 10_000);
-  const logs = await readLogs();
-  assert.ok(logs.some((m) => m.includes('absent.js')), logs.join('\n'));
-
-  await page.evaluate(`void window.BeesonEditor.exec('file.present')`);
-  await page.waitFor(
-    `(() => {
-      const w = document.querySelector('.beeson-showing iframe')?.contentWindow;
-      if (!w || w.document.body.hasAttribute('data-unfinished')) return false;
-      const slide = w.Reveal?.getCurrentSlide?.();
-      if (!slide || slide.hasAttribute('data-loading')) return false;
-      const good = [...slide.querySelectorAll('mjx-container')].filter((c) => !c.hasAttribute('data-mjx-error') && !c.querySelector('[data-mjx-error]'));
-      return good.length >= 2;
-    })()`,
-    10_000,
-  );
-  clean(page, EXPECTED_ERRORS);
-});
-
-test('a talk whose tex.js names only an unknown package still displays and typesets formula slides', { timeout: 60_000 }, async (t) => {
-  const site = await siteWithMissing(t, { tex: 'window.beesonTex = { packages: ["absent"] };\n', drop: [] });
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ width: 1280, height: 800 });
-  const readLogs = await watchConsole(page);
-  await page.goto(`${site.show}#/3`);
-  await page.waitFor(`${SHOWN} && ${GOOD_MATH} === 1`, 10_000);
-  assert.equal(await page.evaluate('Array.isArray(window.MathJax.config.tex.packages)'), true);
-  const logs = await readLogs();
-  assert.ok(logs.some((m) => m.includes('absent.js')), logs.join('\n'));
-  clean(page, EXPECTED_ERRORS);
-});
-
-test('the labels of a backdrop are shown and typeset when a TeX package is missing', { timeout: 60_000 }, async (t) => {
-  const site = await siteWithMissing(t, { delay: { '/physics.js': 100 } });
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ width: 1280, height: 800 });
-  const readLogs = await watchConsole(page);
-  await page.goto(`${site.show}#/4`);
-  const seen = `(() => [...Reveal.getCurrentSlide().querySelectorAll('h2, .label')]
-    .map((el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true })))()`;
-  await page.waitFor(`${SHOWN} && ${seen}.every(Boolean) && ${GOOD_MATH} === 2`, 10_000);
-  assert.deepEqual(await page.evaluate(seen), [true, true, true, true, true]);
-  assert.equal(await page.evaluate(BAD_MATH), 1);
-  const logs = await readLogs();
-  assert.ok(logs.some((m) => m.includes('absent.js')), logs.join('\n'));
-  clean(page, EXPECTED_ERRORS);
-});

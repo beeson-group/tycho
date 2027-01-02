@@ -1,4 +1,5 @@
 import type { App } from '../app.ts';
+import { FLIP, Moon } from '../../../../web/src/runtime/theme-toggle.ts';
 import { injectStyle, make } from './dom.ts';
 import { icon } from './icons.ts';
 
@@ -34,18 +35,19 @@ dialog.beeson-edit-dialog button:focus-visible { outline: 3px solid var(--ed-foc
 dialog.beeson-edit-dialog :is(input, select, textarea):focus-visible { outline: 3px solid var(--ed-focus); outline-offset: 0; }
 dialog.beeson-edit-dialog.form label { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
 dialog.beeson-edit-dialog.form input[inputmode="decimal"] { width: 7ch; font: inherit; font-variant-numeric: tabular-nums; padding: 2px 6px; border: 1px solid var(--ed-control-line, var(--ed-line)); border-radius: 5px; background: var(--ed-control); color: var(--ed-text); }
-dialog.beeson-edit-dialog .beeson-export-mode { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; }
+dialog.beeson-edit-dialog .beeson-export-mode { position: relative; display: grid; margin: 0 0 16px; padding: 0; border: 1px solid var(--ed-control-line); border-radius: 6px; background: none; font: 500 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; cursor: default; }
 dialog.beeson-edit-dialog .beeson-export-mode[hidden] { display: none; }
-dialog.beeson-edit-dialog .beeson-export-mode .label { flex: 0 0 auto; font-weight: 500; color: var(--ed-text); }
-dialog.beeson-edit-dialog .beeson-export-mode .seg { display: flex; flex: 1; min-width: 0; padding: 2px; border-radius: 7px; background: var(--ed-pressed); }
-dialog.beeson-edit-dialog .beeson-export-mode .seg button { position: relative; flex: 1; min-width: 0; min-height: 28px; padding: 0 10px; border: 0; border-radius: 5px; background: transparent; color: var(--ed-text); display: flex; align-items: center; justify-content: center; gap: 6px; font: 500 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif; white-space: nowrap; cursor: default; }
-dialog.beeson-edit-dialog .beeson-export-mode .seg button[aria-checked="true"] { background: var(--ed-select); color: var(--ed-on-select); }
-dialog.beeson-edit-dialog .beeson-export-mode .seg button:not(:disabled):not([aria-checked="true"]):hover { background: var(--ed-hover); }
-dialog.beeson-edit-dialog .beeson-export-mode .seg button:disabled { opacity: 0.4; }
+dialog.beeson-edit-dialog .beeson-export-mode:disabled { opacity: 0.4; }
+.beeson-export-mode span { grid-area: 1 / 1; display: flex; align-items: center; gap: 7px; min-height: 30px; padding: 0 14px 0 10px; }
+.beeson-export-mode .dark { background: #161617; color: #fff; }
+.beeson-export-mode .light { background: #fff; color: #161617; clip-path: circle(0); }
+.beeson-export-mode[data-mode="light"] .light { clip-path: none; }
+.beeson-export-mode.flip .light { animation: flip-close ${FLIP}; }
+.beeson-export-mode.flip[data-mode="light"] .light { animation: flip-open ${FLIP}; }
 dialog.beeson-edit-dialog .command { margin: 0 0 16px; padding: 8px 10px; border-radius: 6px; background: var(--ed-pressed); }
 dialog.beeson-edit-dialog .status { width: 0; min-width: 100%; height: 1.4em; margin: 0 0 16px; line-height: 1.4em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (pointer: coarse), (hover: none) {
-  dialog.beeson-edit-dialog .beeson-export-mode .seg button { min-height: 36px; }
+  .beeson-export-mode span { min-height: 44px; }
 }
 [data-beside] { --arrow: 50%; }
 [data-beside]::before { content: ""; position: absolute; width: 12px; height: 12px; box-sizing: border-box; background: inherit; border: 0 solid; border-color: inherit; transform: rotate(45deg); pointer-events: none; }
@@ -199,57 +201,45 @@ export type ModePicker = {
 export const currentMode = (): ExportMode => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
 
 export function modePicker(initial: ExportMode = currentMode(), onChange?: (mode: ExportMode) => void): ModePicker {
+  const el = make('button', 'beeson-export-mode');
+  el.type = 'button';
+  const faces = { dark: make('span', 'dark'), light: make('span', 'light') };
+  faces.dark.append(icon('contrast', 16), 'Dark');
+  faces.light.append(icon('contrast', 16), 'Light');
+  el.append(faces.dark, faces.light);
   let value: ExportMode = initial;
-  const el = make('div', 'beeson-export-mode');
-  const label = make('span', 'label', 'Mode');
-  label.id = `beeson-export-mode-${Math.random().toString(36).slice(2, 8)}`;
-  const seg = make('div', 'seg');
-  seg.setAttribute('role', 'radiogroup');
-  seg.setAttribute('aria-labelledby', label.id);
-  const options: { mode: ExportMode; text: string; button: HTMLButtonElement }[] = [
-    { mode: 'dark', text: 'Dark', button: make('button') },
-    { mode: 'light', text: 'Light', button: make('button') },
-  ];
-  const sync = () => {
-    for (const o of options) {
-      const on = o.mode === value;
-      o.button.setAttribute('aria-checked', String(on));
-      o.button.tabIndex = on ? 0 : -1;
-    }
-  };
-  const choose = (mode: ExportMode, moveFocus = false) => {
-    const changed = mode !== value;
-    value = mode;
-    sync();
-    if (moveFocus) options.find((o) => o.mode === mode)?.button.focus();
-    if (changed) onChange?.(mode);
-  };
-  for (const o of options) {
-    o.button.type = 'button';
-    o.button.setAttribute('role', 'radio');
-    o.button.dataset.mode = o.mode;
-    o.button.append(icon(`mode-${o.mode}`, 14), make('span', '', o.text));
-    o.button.addEventListener('click', () => choose(o.mode));
-    seg.append(o.button);
-  }
-  seg.addEventListener('keydown', (ev) => {
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(ev.key)) return;
-    if (options.some((o) => o.button.disabled)) return;
-    ev.preventDefault();
-    choose(value === 'dark' ? 'light' : 'dark', true);
+  const other = (): ExportMode => (value === 'dark' ? 'light' : 'dark');
+  const moon = new Moon((now, old) => {
+    faces[value].firstElementChild!.lastElementChild!.setAttribute('d', now);
+    faces[other()].firstElementChild!.lastElementChild!.setAttribute('d', old);
   });
-  sync();
-  el.append(label, seg);
+  const show = (mode: ExportMode) => {
+    value = el.dataset.mode = mode;
+    faces[value].ariaHidden = null;
+    faces[other()].ariaHidden = 'true';
+  };
+  el.addEventListener('click', (ev) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    const [x, y] = ev.detail > 0 ? [ev.clientX - left, ev.clientY - top] : [width / 2, height / 2];
+    const r = Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
+    for (const [name, size] of Object.entries({ x, y, r })) el.style.setProperty(`--flip-${name}`, `${size}px`);
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.classList.toggle('flip', !still);
+    show(other());
+    if (still) moon.rest();
+    else moon.turn();
+    onChange?.(value);
+  });
+  show(initial);
   return {
     el,
     get: () => value,
     set: (mode) => {
-      value = mode;
-      sync();
+      el.classList.remove('flip');
+      show(mode);
+      moon.rest();
     },
-    setDisabled: (disabled) => {
-      for (const o of options) o.button.disabled = disabled;
-    },
+    setDisabled: (disabled) => void (el.disabled = disabled),
   };
 }
 

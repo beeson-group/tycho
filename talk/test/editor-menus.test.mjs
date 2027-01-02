@@ -301,8 +301,8 @@ describe('Paste and Match Style and Open Recent', () => {
     })()`);
       await choose(page, 'File', 'Export To', 'PDF…');
       await page.waitFor(`!!document.querySelector('dialog.beeson-edit-dialog.export-pdf[open]')`);
-      assert.equal(await page.evaluate(`document.querySelector('dialog.beeson-edit-dialog.export-pdf .beeson-export-mode [aria-checked="true"]')?.dataset.mode`), 'dark');
-      await clickText(page, await page.evaluate(`(() => { const r = document.querySelector('dialog.beeson-edit-dialog.export-pdf [data-mode="light"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+      assert.equal(await page.evaluate(`document.querySelector('dialog.beeson-edit-dialog.export-pdf .beeson-export-mode')?.dataset.mode`), 'dark');
+      await clickText(page, await page.evaluate(`(() => { const r = document.querySelector('dialog.beeson-edit-dialog.export-pdf .beeson-export-mode').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
       await cardButton(page, 'export-pdf', 'Export');
       await page.waitFor('window.__printed === 1', 60000);
       const url = new URL(await page.evaluate('window.__url'));
@@ -372,7 +372,7 @@ describe('Paste and Match Style and Open Recent', () => {
       await type(page, '!');
       await choose(page, 'File', 'Export To', 'Editable HTML…');
       await page.waitFor(`!!document.querySelector('dialog.beeson-edit-dialog.export-html[open]')`);
-      assert.equal(await page.evaluate(`document.querySelector('dialog.beeson-edit-dialog.export-html .beeson-export-mode [aria-checked="true"]')?.dataset.mode`), 'dark');
+      assert.equal(await page.evaluate(`document.querySelector('dialog.beeson-edit-dialog.export-html .beeson-export-mode')?.dataset.mode`), 'dark');
       await cardButton(page, 'export-html', 'Export');
       await page.waitFor(`(async () => { try { return (await (await (await navigator.storage.getDirectory()).getFileHandle(${js(darkName)})).getFile()).size > 0; } catch { return false; } })()`);
       const edited = page.source.replace(PARAGRAPH, PARAGRAPH.replace('inline.</p>', 'inline.!</p>'));
@@ -383,7 +383,7 @@ describe('Paste and Match Style and Open Recent', () => {
       await page.evaluate(`window.__target = ${js(lightName)}`);
       await choose(page, 'File', 'Export To', 'Editable HTML…');
       await page.waitFor(`!!document.querySelector('dialog.beeson-edit-dialog.export-html[open]')`);
-      await clickText(page, await page.evaluate(`(() => { const r = document.querySelector('dialog.beeson-edit-dialog.export-html [data-mode="light"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+      await clickText(page, await page.evaluate(`(() => { const r = document.querySelector('dialog.beeson-edit-dialog.export-html .beeson-export-mode').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
       await cardButton(page, 'export-html', 'Export');
       await page.waitFor(`(async () => { try { return (await (await (await navigator.storage.getDirectory()).getFileHandle(${js(lightName)})).getFile()).size > 0; } catch { return false; } })()`);
       const lightCopy = await page.evaluate(`(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle(${js(lightName)})).getFile()).text())()`);

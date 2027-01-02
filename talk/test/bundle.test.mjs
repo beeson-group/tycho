@@ -226,7 +226,7 @@ test('a strip is grown from its first segment to its last and then as a sheet, a
   assert.deepEqual(page.errors, []);
 });
 
-test('a bundle is turned by a drag in the editor, shown in the Surface pane without heights, and its camera is written by Use Current View', { timeout: 120000 }, async (t) => {
+test('a bundle is turned by a drag in the editor, shown in the Format column without Z Scale, and its camera is written by Use Current View', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await editorPage(browser, { deck: DECK });
@@ -239,8 +239,7 @@ test('a bundle is turned by a drag in the editor, shown in the Surface pane with
   assert.ok(turned.elevation > 32, `the elevation is ${turned.elevation}`);
   const PANES = '#beeson-edit-panel-format .ed-panes';
   await page.waitFor(`!!document.querySelector('${PANES} [data-pane="surface"]')`);
-  const sections = await page.evaluate(`[...document.querySelectorAll('${PANES} .ed-sec > h5')].map((h) => h.textContent)`);
-  assert.ok(sections.includes('Camera') && !sections.includes('Heights'), JSON.stringify(sections));
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${PANES} [data-pane="surface"] .label')].map((el) => el.textContent)`), ['Azimuth', 'Elevation', 'Zoom', 'Turn']);
   await page.evaluate(`window.BeesonEditor.exec('surface.useView')`);
   const az = Math.round(turned.azimuth), el = Math.round(turned.elevation);
   await page.waitFor(`window.BeesonEditor.render().includes('<div class="surface" data-bundle="ring" data-azimuth="${az}" data-elevation="${el}">')`);

@@ -27,7 +27,7 @@ import { counting, typedSlide } from './counting.ts';
 import { forDeck, get, hold, initSwitcher, initTheme, set, toggle } from './switcher.ts';
 import { coverAll, initVideos } from './video.ts';
 import { typesetLabel } from './drawn-text.ts';
-import { initViewers } from './viewers.ts';
+import { initViewers, rewindViewers } from './viewers.ts';
 import { scenes, serveScenes } from './scene-files.ts';
 import { COVER_LIMIT } from './cover-limit.ts';
 import { slideFinished } from './first-slide.ts';
@@ -462,6 +462,7 @@ function loadMathJax(): Promise<void> {
     await loadScript(d.mathjax!);
   })().catch((e) => {
     mathjaxLoad = null;
+    delete document.body.dataset.mathjax;
     console.warn(e);
   }));
 }
@@ -709,6 +710,7 @@ async function uncover(deck: Deck, mathFor: (slide: HTMLElement) => Promise<unkn
   const slide = deck.getCurrentSlide();
   if (!still()) show(slide);
   for (const video of slide.querySelectorAll('video')) if (!video.paused) video.currentTime = 0;
+  rewindViewers(slide);
   delete document.body.dataset.unfinished;
   if (!Orbits.reduced()) document.body.animate({ opacity: [0, 1] }, { duration: 400, easing: 'ease-out' });
   if (PLAYED) toEditor('finished');
@@ -733,6 +735,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   numberTheorems();
   mountCitations();
   const lazy = !!deferred() && !/print-pdf/.test(location.search);
+  if (!EDITING && (deferred()?.mathjax || window.MathJax?.startup?.promise)) document.body.dataset.mathjax = '';
   if (!lazy) void mountFigures(document, get());
   markViewers();
   const slides = new Set(document.querySelectorAll('.reveal .slides section'));

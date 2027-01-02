@@ -184,30 +184,20 @@ export function videoPane(app: App, run: Run): Control[] {
 
 export const viewerPane = (app: App, run: Run): Control[] => [rows([checkbox(app, run, 'figure.startOnClick', 'Start on a click')])];
 
-const LOGO_MAX = capacity(40, 'H');
-
-const withLogo = (qr: Element) => {
-  const image = getComputedStyle(qr).getPropertyValue('--logo').trim();
-  return image !== '' && image !== 'none';
-};
-
 export function qrPane(app: App, run: Run): Control[] {
   const qr = qrOf(app);
   return [
-    section(null, [textField(app, {
+    rows([textField(app, {
       label: 'Text',
       name: 'qr',
       multiline: true,
-      placeholder: 'https://example.com',
       value: () => qr?.getAttribute('data-qr') ?? '',
       enabled: () => !!qr?.isConnected,
       commit: (value) => run('figure.qr', { value, el: qr }),
-      hint: (text) => {
+      warning: (text) => {
         const n = bytesOf(text);
-        const plain = n > LOGO_MAX && n <= QR_MAX && !!qr && withLogo(qr) ? ', displayed without the logo' : '';
-        return { text: !text.trim() ? 'The text cannot be empty.' : `${n} of ${QR_MAX} bytes${plain}`, warn: !text.trim() || n > QR_MAX };
+        return !text.trim() ? 'The text cannot be empty.' : n > QR_MAX ? `${n} of ${QR_MAX} bytes` : '';
       },
     })]),
-    section(null, [note(() => 'A shorter text is displayed with fewer and larger modules, which are read from farther back in the room.')]),
   ];
 }

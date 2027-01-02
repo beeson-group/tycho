@@ -778,6 +778,7 @@ test('an upload that stalls fails at its deadline, and Try again sends the pictu
   p.next('stall');
   await show(ann, 'One');
   await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT)]);
+  await ann.waitFor(`${IMAGES} === 1`);
   await edit(ann, 1, 'p', ' typed');
   await ann.waitFor(`${STATE} === ${JSON.stringify(FAILED('figures/plot.png'))}`, 15_000);
   assert.equal(await ann.evaluate(ACTION), 'Try again');

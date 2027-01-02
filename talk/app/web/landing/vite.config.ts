@@ -21,7 +21,6 @@ addEventListener('keydown', (ev) => ev.key.toLowerCase() === 'e' && ev.stopPropa
   ],
   ['<script src="theme/vendor/reveal/notes.js"></script>', ''],
   ['<body>', '<body class="no-lockup no-logo">'],
-  ['data-duration="20"', 'data-duration="3.5"'],
 ];
 
 const filesOf = (path: string): string[] =>

@@ -13,6 +13,7 @@ const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const GITHUB = { githubClientId: 'id', githubClientSecret: 'secret', devAuth: false, deckPort: 0 };
 const LANDING = /id="engraving"/;
 const APP = /<div id="root">/;
+const QUIET = `document.getAnimations().every(({ playState }) => playState !== 'running')`;
 const SLIDE = (n) => `document.querySelector('main').dataset.slide === '${n}'`;
 
 async function boot(t, extra = GITHUB) {
@@ -165,8 +166,8 @@ test(
     const running = await boot(t);
     const page = await open(t);
     const choose = async (n) => {
-      await page.evaluate(`document.querySelectorAll('nav button')[${n}].click()`);
-      await page.waitFor(`${SLIDE(n)} && !document.getAnimations().length`);
+      await page.evaluate(`document.querySelectorAll('nav > button')[${n}].click()`);
+      await page.waitFor(`${SLIDE(n)} && ${QUIET}`);
     };
     await page.goto(`${running.url}/`);
     await page.waitFor(`!!document.querySelector('.theme-switch')`);
@@ -189,7 +190,7 @@ test(
       assert.equal(await page.evaluate(`${box}.hasAttribute('aria-invalid')`), false);
     }
 
-    await choose(4);
+    await choose(5);
     const deck = `document.querySelector('iframe').contentWindow`;
     await page.waitFor(`!!${deck}?.Reveal?.isReady?.()`, 30_000);
     assert.equal(await page.evaluate(`${deck}.document.documentElement.requestFullscreen().then(() => !${deck}.document.fullscreenElement)`), true);
@@ -209,7 +210,7 @@ test('every slide of the landing page works, its diagram stays as it was left, a
   await page.evaluate('document.fonts.ready.then(() => true)');
   const next = async (n) => {
     await page.evaluate(`document.querySelector('#next').click()`);
-    await page.waitFor(`${SLIDE(n)} && !document.getAnimations().length`);
+    await page.waitFor(`${SLIDE(n)} && ${QUIET}`);
   };
   const places = (...queries) =>
     page.evaluate(
@@ -291,12 +292,12 @@ test('every slide of the landing page works, its diagram stays as it was left, a
   assert.match(await page.evaluate(`document.querySelector('#agents h2').textContent`), /you$/);
   assert.deepEqual(await places(...agents), there);
   await page.evaluate(`document.querySelector('#prev').click()`);
-  await page.waitFor(`${SLIDE(2)} && !document.getAnimations().length`);
+  await page.waitFor(`${SLIDE(2)} && ${QUIET}`);
   assert.deepEqual(await page.evaluate(diagram), ['earth', 0.3, '3d']);
   await spin();
   const prev = async (n) => {
     await page.evaluate(`document.querySelector('#prev').click()`);
-    await page.waitFor(`${SLIDE(n)} && !document.getAnimations().length`);
+    await page.waitFor(`${SLIDE(n)} && ${QUIET}`);
   };
   await prev(1);
   const turned = await labels();
@@ -309,6 +310,7 @@ test('every slide of the landing page works, its diagram stays as it was left, a
   assert.deepEqual(await labels(), turned, 'the view is kept under the lens');
 
   await next(4);
+  await next(5);
   const deck = `document.querySelector('iframe').contentWindow`;
   await page.waitFor(`!!${deck}?.Reveal?.isReady?.() && !document.querySelector('#forward').disabled`, 30_000);
   assert.equal(await page.evaluate(`document.querySelector('#back').disabled`), true);
@@ -330,13 +332,105 @@ test('every slide of the landing page works, its diagram stays as it was left, a
   assert.deepEqual(page.errors, []);
 });
 
+test('the objects of the slide designed around you are pulled off the orbit, changed, and deleted, and nothing else moves', { timeout: 120_000 }, async (t) => {
+  const running = await boot(t);
+  await Promise.all(
+    [
+      [1440, 900, 1],
+      [390, 844, 2],
+    ].map(async ([width, height, rows]) => {
+      const at = `at ${width} by ${height}`;
+      const page = await open(t, { width, height });
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      await page.goto(`${running.url}/`);
+      await page.waitFor(`!!document.querySelector('.theme-switch')`);
+      await page.evaluate('document.fonts.ready.then(() => true)');
+      await page.evaluate(`document.querySelectorAll('nav > button')[4].click()`);
+      await page.waitFor(`${SLIDE(4)} && document.querySelector('#you').hasAttribute('data-complete') && ${QUIET}`);
+      await page.evaluate(`window.ink = (q) => { const range = document.createRange(); range.selectNodeContents(document.querySelector(q)); return range; }`);
+      assert.equal(
+        await page.evaluate(`new Set([...ink('#you h2').getClientRects()].map(({ y }) => Math.round(y))).size`),
+        rows,
+        `the title has ${rows} rows ${at}`,
+      );
+      assert.equal(await page.evaluate(`document.querySelector('#deserve p').textContent`), 'You deserve better presentation software.');
+      const rest = () =>
+        page.evaluate(
+          `['#you h2', '#deserve p', '#edge', '#cue', '#number', '#prev', '#next', '.mark', ...[1, 2, 3, 4, 5, 6].map((n) => 'nav > button:nth-child(' + n + ')')].map((q) => { const r = document.querySelector(q).getBoundingClientRect(); return [q, r.x, r.y, r.width, r.height].map((v) => Math.round(v) || v); }).concat([...document.querySelectorAll('.leaf')].map((leaf) => [leaf.dataset.path, leaf.offsetLeft, leaf.offsetTop]))`,
+        );
+      const placed = await rest();
+      const body = (label) => `document.querySelector('#bodies > .body[aria-label="${label}"]')`;
+      assert.equal(await page.evaluate(`getComputedStyle(${body('Text')}).visibility`), 'hidden', `the text was taken off the orbit ${at}`);
+      const object = (kind) => `document.querySelector('#objects .object[data-kind=${kind}]')`;
+      for (const [label, kind] of [
+        ['Formula', 'formula'],
+        ['Shape', 'shape'],
+        ['QR Code', 'qr'],
+      ]) {
+        await page.evaluate(`${body(label)}.click()`);
+        await page.waitFor(
+          `${object(kind)}?.classList.contains('selected') && (!!${object(kind)}.querySelector('svg') || '${kind}' === 'shape') && getComputedStyle(${body(label)}).visibility === 'hidden'`,
+        );
+        const over = await page.evaluate(`(() => {
+          const a = ${object(kind)}.getBoundingClientRect(), frame = document.querySelector('#edge').getBoundingClientRect();
+          const meets = (b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+          return [a.left >= frame.left && a.right <= frame.right && a.top >= frame.top && a.bottom <= frame.bottom, meets(ink('#you h2').getBoundingClientRect()), meets(ink('#deserve p').getBoundingClientRect())];
+        })()`);
+        assert.deepEqual(over, [true, false, false], `the ${label} is on the page and beside the text ${at}`);
+        assert.deepEqual(await rest(), placed, `${label} ${at}`);
+      }
+      const field = `document.querySelector('#panel textarea')`;
+      const write = (text) => page.evaluate(`${field}.value = String.raw\`${text}\`, ${field}.dispatchEvent(new Event('input', { bubbles: true })), true`);
+      const note = `document.querySelector('#panel .note').textContent`;
+      const drawn = (kind) => page.evaluate(`${object(kind)}.querySelector('svg').outerHTML`);
+      const code = await drawn('qr');
+      const size = await page.evaluate(`document.querySelector('#panel .note').getBoundingClientRect().width`);
+      await write('https://tycho.talk');
+      assert.equal(await page.evaluate(note), '18 of 84 bytes');
+      assert.notEqual(await drawn('qr'), code, `the code is drawn again ${at}`);
+      await write('x'.repeat(85));
+      assert.deepEqual(await page.evaluate(`[${note}, ${field}.getAttribute('aria-invalid'), ${object('qr')}.querySelector('.qr').dataset.qr]`), [
+        '85 of 84 bytes',
+        'true',
+        'https://tycho.talk',
+      ]);
+      assert.equal(await page.evaluate(`document.querySelector('#panel .note').getBoundingClientRect().width`), size);
+      await page
+        .evaluate(
+          `${object('formula')}.focus(), ${object('formula')}.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: 1, clientY: 1 }))`,
+        )
+        .catch(() => {});
+      await page.waitFor(`${field}?.classList.contains('tex')`);
+      await write('x');
+      await page.waitFor(`${object('formula')}.querySelectorAll('[data-mml-node=mi]').length === 1`);
+      await write('\\unknowncmd{x}');
+      await page.waitFor(`${field}.getAttribute('aria-invalid') === 'true'`);
+      assert.equal(await page.evaluate(`${object('formula')}.querySelectorAll('[data-mml-node=mi]').length`), 1);
+      assert.deepEqual(await rest(), placed, `an edit moves nothing ${at}`);
+      await page.evaluate(`${object('formula')}.focus(), dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }))`);
+      await page.waitFor(`!${object('formula')} && getComputedStyle(${body('Formula')}).visibility !== 'hidden'`);
+      await page.evaluate(`document.querySelector('#prev').click()`);
+      await page.waitFor(`${SLIDE(3)} && ${QUIET}`);
+      await page.evaluate(`document.querySelector('#next').click()`);
+      await page.waitFor(`${SLIDE(4)} && ${QUIET}`);
+      assert.deepEqual(
+        await page.evaluate(`[...document.querySelectorAll('#objects .object[data-kind]')].map((el) => el.dataset.kind)`),
+        ['shape', 'qr'],
+        `the objects stay ${at}`,
+      );
+      assert.deepEqual(await rest(), placed);
+      assert.deepEqual(page.errors, []);
+    }),
+  );
+});
+
 test('the code stays in place while the lens moves over it, in one text size and in boxes that do not overlap', { timeout: 60_000 }, async (t) => {
   const running = await boot(t);
   const page = await open(t);
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await page.goto(`${running.url}/`);
   await page.evaluate('document.fonts.ready.then(() => true)');
-  await page.evaluate(`document.querySelectorAll('nav button')[3].click()`);
+  await page.evaluate(`document.querySelectorAll('nav > button')[3].click()`);
   await page.waitFor(`document.querySelector('#lens').dataset.owner === 'you'`);
   for (const [width, height] of [
     [1440, 900],
@@ -369,7 +463,7 @@ test('the code stays in place while the lens moves over it, in one text size and
   const logos = await page.evaluate(
     `[...document.querySelectorAll('.flag img')].map((el) => { const { backgroundColor, borderRadius } = getComputedStyle(el); return backgroundColor + ' ' + borderRadius; })`,
   );
-  assert.deepEqual(logos, ['rgb(0, 0, 0) 50%', 'rgb(0, 0, 0) 50%']);
+  assert.deepEqual(logos, ['rgb(0, 0, 0) 50%', 'rgb(0, 0, 0) 50%', 'rgb(0, 0, 0) 50%']);
   assert.deepEqual(page.errors, []);
 });
 
@@ -378,7 +472,7 @@ test('the HTML under the lens is read while it is typed, and nothing but words, 
   const page = await open(t);
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await page.goto(`${running.url}/`);
-  await page.evaluate(`document.querySelectorAll('nav button')[3].click()`);
+  await page.evaluate(`document.querySelectorAll('nav > button')[3].click()`);
   await page.waitFor(`document.querySelector('#lens').dataset.owner === 'you'`);
   const write = (label, text, shown) =>
     page.evaluate(`(() => {
@@ -409,7 +503,7 @@ test('the Earth of the first slide is fetched only once the diagram has the Eart
   const page = await open(t);
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   const fetched = `performance.getEntriesByType('resource').flatMap((r) => /earth-(day|relief)/.exec(r.name)?.[0] ?? []).sort().join()`;
-  const choose = (n) => page.evaluate(`document.querySelectorAll('nav button')[${n}].click()`);
+  const choose = (n) => page.evaluate(`document.querySelectorAll('nav > button')[${n}].click()`);
   const settle = () => page.evaluate(`new Promise((done) => setTimeout(done, 1500))`);
   await page.goto(`${running.url}/`);
   await page.waitFor(`/relief-/.test(performance.getEntriesByType('resource').map((r) => r.name).join())`);
@@ -438,7 +532,7 @@ test('the Earth of the diagram has no line through its center when the canvas is
   }`;
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source });
   await page.goto(`${running.url}/`);
-  await page.evaluate(`document.querySelectorAll('nav button')[3].click()`);
+  await page.evaluate(`document.querySelectorAll('nav > button')[3].click()`);
   await page.waitFor(`document.querySelector('#areas').dataset.orbit === 'earth' && document.querySelector('#lens').dataset.owner === 'you'`);
   const look = () =>
     page.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -488,7 +582,7 @@ test('the globe of the first slide is turned by a drag, and the theme icon is as
     return changed(from);
   };
   const cursor = async (x, y) => (await mouse('mouseMoved', x, y), page.evaluate(`document.querySelector('#sky').style.cursor`));
-  const choose = (n) => page.evaluate(`document.querySelectorAll('nav button')[${n}].click()`);
+  const choose = (n) => page.evaluate(`document.querySelectorAll('nav > button')[${n}].click()`);
   const strength = (q) => page.evaluate(`(({ color, opacity }) => [color, opacity])(getComputedStyle(document.querySelector('${q}')))`);
   assert.deepEqual(await strength('.theme-switch'), await strength('.github'));
   while ((await cursor(1060, 380)) !== 'grab');
@@ -517,7 +611,7 @@ test('the areas fan out each time the first slide becomes the diagram, and the t
   await page.waitFor(`!!document.querySelector('.theme-switch')`);
   const fan = () =>
     page.evaluate(`new Promise((done) => {
-      const buttons = document.querySelectorAll('nav button'), areas = document.querySelector('#areas'), pen = areas.querySelector('canvas').getContext('2d');
+      const buttons = document.querySelectorAll('nav > button'), areas = document.querySelector('#areas'), pen = areas.querySelector('canvas').getContext('2d');
       const filled = [], start = performance.now();
       buttons[1].click();
       const look = () => {
@@ -528,10 +622,10 @@ test('the areas fan out each time the first slide becomes the diagram, and the t
     })`);
   for (let i = 0; i < 2; i++) {
     assert.deepEqual(await fan(), [false, true], `passage ${i + 1}`);
-    await page.evaluate(`document.querySelectorAll('nav button')[0].click()`);
+    await page.evaluate(`document.querySelectorAll('nav > button')[0].click()`);
     await page.evaluate(`new Promise((done) => setTimeout(done, 1300))`);
   }
-  await page.evaluate(`document.querySelectorAll('nav button')[3].click()`);
+  await page.evaluate(`document.querySelectorAll('nav > button')[3].click()`);
   const deck = `document.querySelector('iframe').contentWindow`;
   await page.waitFor(`!!${deck}?.Reveal?.isReady?.()`, 30_000);
   await page.evaluate(`new Promise((done) => setTimeout(done, 500))`);
@@ -542,7 +636,7 @@ test('the areas fan out each time the first slide becomes the diagram, and the t
     backdrop.start = () => { starts++; start.call(backdrop); };
     view.requestAnimationFrame(count);
   }`);
-  const choose = (n) => page.evaluate(`document.querySelectorAll('nav button')[${n}].click(), new Promise((done) => setTimeout(done, 1000))`);
+  const choose = (n) => page.evaluate(`document.querySelectorAll('nav > button')[${n}].click(), new Promise((done) => setTimeout(done, 1000))`);
   const hidden = async () => {
     await page.evaluate('window.drawn = 0');
     assert.deepEqual(await page.evaluate(`new Promise((done) => setTimeout(() => done([${deck}.innerWidth > 600, drawn > 1]), 600))`), [true, false]);
@@ -550,7 +644,7 @@ test('the areas fan out each time the first slide becomes the diagram, and the t
   await hidden();
   assert.equal(await page.evaluate('starts'), 0);
   for (let i = 0; i < 2; i++) {
-    await choose(4);
+    await choose(5);
     await page.waitFor('drawn > 10');
     assert.equal(await page.evaluate('starts'), 1);
     await choose(3);

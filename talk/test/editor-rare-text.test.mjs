@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckUrl, launch } from '../scripts/chrome.mjs';
-import { launch as launchDriver, serve } from '../scripts/webdriver.mjs';
+import { launch as launchDriver, safariSkip, serve } from '../scripts/webdriver.mjs';
 import { editorPage, frames, press, render, typeKeys, undo } from './helpers/editor.mjs';
 import { firefoxSkip } from './helpers/firefox.mjs';
 
@@ -12,7 +12,7 @@ const CODES = { Backspace: '\ue003', Enter: '\ue007', End: '\ue010', Home: '\ue0
 const SKIP = {
   chrome: false,
   firefox: firefoxSkip(),
-  safari: !process.env.SAFARI && 'Safari opens a window, hence it is tested only with SAFARI=1',
+  safari: safariSkip(),
 };
 
 const CASES = [

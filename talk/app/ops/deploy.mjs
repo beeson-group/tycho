@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,61 +60,6 @@ function versionOf(checkout) {
     if (typeof version === 'string' && VERSION.test(version) && !version.includes('..')) return version;
   } catch {}
   throw new Stop(`${join(checkout, 'package.json')} does not give a theme version, hence ${checkout} is not a checkout of tycho.talk.`);
-}
-
-function filesOf(dir) {
-  const out = new Map();
-  const walk = (d, rel) => {
-    for (const name of readdirSync(d).sort()) {
-      const full = join(d, name);
-      if (statSync(full).isDirectory()) walk(full, `${rel}/${name}`);
-      else out.set(`${rel}/${name}`, readFileSync(full));
-    }
-  };
-  for (const name of ['theme', 'brand']) if (existsSync(join(dir, name))) walk(join(dir, name), name);
-  return out;
-}
-
-function sameRelease(source, target) {
-  const a = filesOf(source);
-  const b = filesOf(target);
-  return a.size === b.size && [...a].every(([rel, bytes]) => b.get(rel)?.equals(bytes));
-}
-
-function installRelease({ source, version, themesDir, dryRun, log, refresh = false }) {
-  const target = join(themesDir, version);
-  const partial = join(themesDir, `.${version}.partial`);
-  const replaced = join(themesDir, `.${version}.replaced`);
-  const movedAside = !existsSync(target) && existsSync(join(replaced, 'theme'));
-  if (movedAside) {
-    log(`Putting back release ${version}, which an interrupted deploy had moved aside in ${themesDir}`);
-    if (!dryRun) renameSync(replaced, target);
-  }
-  const current = movedAside && dryRun ? replaced : target;
-  const installed = existsSync(join(current, 'theme'));
-  if (installed && !refresh) {
-    log(`Release ${version} is installed in ${themesDir} already, and is kept as it is`);
-    return;
-  }
-  if (installed && sameRelease(source, current)) {
-    log(`Release ${version} in ${themesDir} has theme/ and brand/ of ${source} already`);
-    return;
-  }
-  log(`${installed ? 'Refreshing' : 'Installing'} theme/ and brand/ of ${source} as release ${version} in ${themesDir}`);
-  if (!installed && existsSync(target))
-    throw new Stop(`${target} exists but does not contain theme/, hence it is not a release: move it away and run the deploy again.`);
-  if (!existsSync(join(source, 'theme')) || !statSync(join(source, 'theme')).isDirectory())
-    throw new Stop(`${source} does not have theme/, hence release ${version} cannot be installed.`);
-  if (dryRun) return;
-  rmSync(partial, { recursive: true, force: true });
-  rmSync(replaced, { recursive: true, force: true });
-  mkdirSync(partial, { recursive: true });
-  for (const name of ['theme', 'brand']) {
-    if (existsSync(join(source, name))) cpSync(join(source, name), join(partial, name), { recursive: true, dereference: true });
-  }
-  if (installed) renameSync(target, replaced);
-  renameSync(partial, target);
-  rmSync(replaced, { recursive: true, force: true });
 }
 
 function planProjects(projectsDir, log) {
@@ -272,11 +217,6 @@ async function steps(options, log) {
       }
     }
   }
-  const themesDir = env.TYCHO_TALK_THEMES_DIR?.trim() ? resolve(checkout, env.TYCHO_TALK_THEMES_DIR.trim()) : join(dataDir, 'themes');
-
-  if (inPlace) log(`The update is made in place, hence the releases in ${themesDir} are left as they are`);
-  else if (previousVersion !== version) installRelease({ source: previous, version: previousVersion, themesDir, dryRun, log });
-  else log(`The previous checkout serves ${version} as well, hence a release of an older theme is not needed`);
 
   const app = join(checkout, 'app');
   const builds = [
@@ -370,7 +310,6 @@ async function steps(options, log) {
     if (health.last) log(`The server answers with ${health.last}`);
   }
 
-  installRelease({ source: checkout, version, themesDir, dryRun, log, refresh: true });
   return 0;
 }
 

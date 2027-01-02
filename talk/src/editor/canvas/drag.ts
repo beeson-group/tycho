@@ -704,6 +704,7 @@ export function install(app: App): void {
   };
 
   const onUp = (ev: PointerEvent | null) => {
+    if (ev && words && ev.pointerId !== words.id) return;
     const t = tapped;
     tapped = null;
     setWords(null);

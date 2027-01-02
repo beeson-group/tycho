@@ -462,7 +462,7 @@ export class ExportQueue {
           stopped = true;
           await Promise.all(browsers.map((browser) => browser.close().catch(() => {})));
         },
-        `the export did not finish within ${seconds} s, hence it was stopped`,
+        `the export did not finish within ${seconds} s, so it was stopped`,
       );
       await this.finish(task, fileName, readyMessage([], await externalOf(root, html, resolved.overlays, check)));
     } catch (e) {

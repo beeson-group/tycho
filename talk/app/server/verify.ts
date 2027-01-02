@@ -439,7 +439,7 @@ export class WarmVerifier {
         };
         await Promise.race([draw(staged), stopped, watch.over]);
       } catch (e) {
-        if (watch.late()) throw new Error(`the thumbnail was not displayed within ${Math.round(this.thumbnailMs / 1000)} s, hence it was stopped`);
+        if (watch.late()) throw new Error(`the thumbnail was not displayed within ${Math.round(this.thumbnailMs / 1000)} s, so it was stopped`);
         if (!stop.aborted) throw e;
       } finally {
         try {
@@ -541,7 +541,7 @@ export class WarmVerifier {
         Array.isArray(listed) && listed.every((c) => Array.isArray(c) && c.length === 2 && c.every(Number.isSafeInteger)) ? (listed as [number, number][]) : [];
       if (coords.length > source.sections || !Array.isArray(listed)) {
         const shown = Array.isArray(listed) ? listed.length : 'no list of';
-        const text = `reveal.js shows ${shown} slides, and the source of the talk has ${source.sections} sections, hence the talk was not checked`;
+        const text = `reveal.js shows ${shown} slides, and the source of the talk has ${source.sections} sections, so the talk was not checked`;
         return {
           version,
           slidesChecked: [],
@@ -620,7 +620,7 @@ export class WarmVerifier {
               for (const p of stepProblems(last)) report(slideNo, found.allow, p);
             }
             if (guard > this.stepGuard && (await page.evaluate('!!Reveal.availableFragments().next'))) {
-              report(slideNo, null, { kind: 'steps', text: `the check stopped after ${this.stepGuard} steps of this slide, hence its later steps were not checked: split the slide` });
+              report(slideNo, null, { kind: 'steps', text: `the check stopped after ${this.stepGuard} steps of this slide, so its later steps were not checked: split the slide` });
             } else {
               for (const p of outsideProblems(last)) report(slideNo, found.allow, p);
             }
@@ -664,7 +664,7 @@ export class WarmVerifier {
       this.remember(cacheKey, options.projectId, result);
       return result;
     } catch (e) {
-      throw watch.late() ? new Error(`the check did not finish within ${Math.round(this.checkMs / 1000)} s, hence it was stopped`) : e;
+      throw watch.late() ? new Error(`the check did not finish within ${Math.round(this.checkMs / 1000)} s, so it was stopped`) : e;
     } finally {
       watch.stop();
       try {

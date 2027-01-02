@@ -145,7 +145,7 @@ test('while the comments are read only, a draft and a reply stay in their fields
   await click(a, '.reveal .slides > section:nth-child(1) p');
   await comment(a, 'Before');
   const id = await a.evaluate(`document.querySelector('${PANE} article').dataset.id`);
-  const reason = 'the comments could not be read at the start, hence they are read only until the edit command is started again';
+  const reason = 'the comments could not be read at the start, so they are read only until the edit command is started again';
   const told = `Not sent. ${reason[0].toUpperCase()}${reason.slice(1)}.`;
   await a.evaluate(`(() => {
     window.__posts = 0;

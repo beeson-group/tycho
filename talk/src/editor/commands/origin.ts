@@ -227,7 +227,7 @@ function nameOwnFiles(_app: App, arrival: Arrival): void {
   const text = styles.length
     ? `${named} styled by ${listed(styles)} of the talk that you copied from, which this talk does not load${scripts.length ? `, nor its ${by(scripts)}` : ''}.`
     : `${named} styled by files of the talk that you copied from, and this talk does not load its ${by(scripts)}.`;
-  arrival.notes.push(`${text} Copy these files into the folder of this talk and link them in its head, or what you pasted is not displayed as in that deck.`);
+  arrival.notes.push(`${text} Copy these files into the folder of this talk and link them in its head, or what you pasted is not displayed as in that talk.`);
 }
 
 export const AFTER: Step[] = [nameMacros, nameTheme, nameOwnFiles];

@@ -50,7 +50,7 @@ const tooLarge = () => fail(413, 'the comments of the talk are too large');
 const copyKept = (k: Kept): Kept => (typeof k === 'string' ? unsliced(k) : { tag: unsliced(k.tag), sum: k.sum });
 const copyRemoved = (r: NonNullable<Anchored['removed']>) => (r.slide === undefined ? { text: r.text && copyKept(r.text) } : { text: r.text && copyKept(r.text), slide: copyKept(r.slide) });
 const NOT_SAVED = 'The host could not save the comment';
-const readOnly = () => fail(503, 'the comments could not be read at the start, hence they are read only until the edit command is started again');
+const readOnly = () => fail(503, 'the comments could not be read at the start, so they are read only until the edit command is started again');
 
 function cleanText(raw: unknown): string | Failure {
   if (typeof raw !== 'string' || !raw.trim()) return fail(400, 'the text is empty');

@@ -332,7 +332,7 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
         case 'theoremstyle': {
           const [named, end] = group(space(i));
           style = STYLES.includes(named.trim()) ? (named.trim() as Style) : 'plain';
-          if (style !== named.trim()) note(end, `the style ${named.trim()} is not plain, definition, or remark, hence plain is used`);
+          if (style !== named.trim()) note(end, `the style ${named.trim()} is not plain, definition, or remark, so plain is used`);
           return end;
         }
         case 'newtheorem': {
@@ -346,8 +346,8 @@ export function readPreamble(source: string, options: Options = {}): Preamble {
           if (!starred && shared) {
             const other = theorems[shared[0].trim()]?.counter;
             if (other) counter = other;
-            else note(end, `the counter ${shared[0].trim()} is not the counter of a kind, hence ${kind} is numbered by itself`);
-          } else if (!starred && within) note(end, `a number within ${within[0].trim()} is not read, hence ${kind} is numbered through the deck`);
+            else note(end, `the counter ${shared[0].trim()} is not the counter of a kind, so ${kind} is numbered by itself`);
+          } else if (!starred && within) note(end, `a number within ${within[0].trim()} is not read, so ${kind} is numbered through the talk`);
           theorems[kind] = { title: plainText(title), style, counter };
           return end;
         }

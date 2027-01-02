@@ -578,6 +578,7 @@ export function install(app: App): void {
     id: 'insert.theorem',
     label: 'Theorem',
     keys: { mac: ['Ctrl+Mod+T'], other: ['Alt+Shift+T'] },
+    keyArg: 'theorem',
     in: ['canvas', 'navigator', 'text'],
     menu: { ...insertMenu(20.5), submenu: 'Theorem' },
     enabled: ready,

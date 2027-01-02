@@ -64,7 +64,7 @@ export function install(app: App): void {
   const right = make('div', 'right');
   const which = make('button', 'which');
   which.type = 'button';
-  which.title = 'List the texts that cannot be edited';
+  which.title = 'List the elements that cannot be edited';
   which.setAttribute('aria-label', which.title);
   which.hidden = true;
   which.append(icon('warning', 16));

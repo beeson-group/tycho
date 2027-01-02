@@ -121,6 +121,7 @@ import { onRightButton, type RightPress } from './right-button.js';
 import { keepNextTap } from './touch.js';
 import { PoleZeroPicker, type Points2dControl } from './picker.js';
 import { defineSlider } from './slider.js';
+import { switchCss } from './inputs.js';
 import { defineUnits } from './units.js';
 import { defineDivider, type TychoDividerElement } from './divider.js';
 import { defineClock, type PlayDetail, type TychoClockElement } from './clock.js';
@@ -289,8 +290,7 @@ select { -webkit-appearance: none; appearance: none; background: var(--surface);
 .sel > .chev { position: absolute; right: 8px; width: 12px; height: 12px; color: var(--dim); pointer-events: none; }
 .sel:has(select:open) > .chev { transform: rotate(90deg); color: var(--highlight); }
 select option { background: var(--raised); color: var(--fg); }
-input[type=checkbox] { accent-color: var(--accent); }
-
+${switchCss()}
 .handle { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: 6px; background: var(--surface);
   color: var(--fg); user-select: none; -webkit-user-select: none; white-space: nowrap; }
 .handle .body { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 4px; cursor: grab; touch-action: none; border-radius: 5px; }
@@ -3485,11 +3485,14 @@ export class TychoViewerElement extends Base {
     if (control.kind === 'toggle' && v.kind === 'toggle') {
       const box = el('input');
       box.type = 'checkbox';
+      box.setAttribute('role', 'switch');
       box.addEventListener('change', () => write(box.checked));
       const f = field();
       if (control.color !== undefined) {
         const sw = el('span', 'swatch');
-        sw.style.background = box.style.accentColor = cssColor(control.color);
+        const color = cssColor(control.color);
+        sw.style.background = color;
+        box.style.setProperty('--on', color);
         f.insertBefore(sw, f.firstChild);
       }
       f.prepend(box);

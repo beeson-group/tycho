@@ -159,8 +159,8 @@ export async function readClipboard(): Promise<{ text: string; refused: boolean 
 }
 
 export function refusedRead(app: App): void {
-  const how = touchOnly() ? 'Choose Paste again and allow it when the browser asks' : `Press ${display('Mod+V', app.platform)} to paste`;
-  app.note = { text: `The browser did not let the editor read the clipboard. ${how}`, warn: true };
+  const how = touchOnly() ? 'Choose “Paste” again, and allow it when your browser asks.' : `Press ${display('Mod+V', app.platform)} to paste.`;
+  app.note = { text: `Your browser blocked the clipboard. ${how}`, warn: true };
   app.report();
 }
 

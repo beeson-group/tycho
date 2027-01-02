@@ -206,9 +206,11 @@ export function originOf(text: string): Origin | null {
 export type Arrival = { origin: Origin; texts: string[]; notes: string[] };
 export type Step = (app: App, arrival: Arrival) => void | Promise<void>;
 
+const released = (version: string): string => (version.includes('-') ? version : `${version}-zz`);
+
 function nameTheme(_app: App, arrival: Arrival): void {
   const [there, here] = [arrival.origin.version, themeVersion()];
-  if (there && here && there !== here) arrival.notes.push(`The deck you pasted from has theme version ${there}, and this deck version ${here}, hence what you pasted may be displayed differently.`);
+  if (there && here && there !== here) arrival.notes.push(`Copied from a talk with ${released(there).localeCompare(released(here), 'en', { numeric: true }) < 0 ? 'an older' : 'a newer'} theme. It may look different here.`);
 }
 
 export const BEFORE: Step[] = [carryFiles, carryPlots];
@@ -220,12 +222,12 @@ function nameOwnFiles(_app: App, arrival: Arrival): void {
   if (!styles.length && !scripts.length) return;
   const n = own.classes.length > 1;
   const shown = own.classes.length > 5 ? [...own.classes.slice(0, 5), `${own.classes.length - 5} more`] : own.classes;
-  const named = `The class${n ? 'es' : ''} ${listed(shown)} of the paste ${n ? 'are' : 'is'}`;
+  const named = `The class${n ? 'es' : ''} ${listed(shown)} of what you pasted ${n ? 'are' : 'is'}`;
   const by = (files: string[]) => `${files.length > 1 ? 'scripts' : 'script'} ${listed(files)}`;
   const text = styles.length
     ? `${named} styled by ${listed(styles)} of the deck that you copied from, which this deck does not load${scripts.length ? `, nor its ${by(scripts)}` : ''}.`
     : `${named} styled by files of the deck that you copied from, and this deck does not load its ${by(scripts)}.`;
-  arrival.notes.push(`${text} Copy these files into the folder of this talk and link them in its head, or the paste is not displayed as in that deck.`);
+  arrival.notes.push(`${text} Copy these files into the folder of this talk and link them in its head, or what you pasted is not displayed as in that deck.`);
 }
 
 export const AFTER: Step[] = [nameMacros, nameTheme, nameOwnFiles];

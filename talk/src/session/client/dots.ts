@@ -46,7 +46,7 @@ export function install(client: Client): void {
   const sentence = (slide: Element): string => {
     const author = by.get(slide);
     if (!author) return '';
-    return author === 'file' ? 'Changed in index.html since you last saw it.' : `Changed by ${callName(client, author)} since you last saw it.`;
+    return author === 'file' ? 'Edited in index.html since you last saw it.' : `Edited by ${callName(client, author)} since you last saw it.`;
   };
 
   const put = (owner: HTMLElement, on: On[], changed: string) => {

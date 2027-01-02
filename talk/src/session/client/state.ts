@@ -59,7 +59,7 @@ function view(client: Client, done: Compile): View {
   }
 }
 
-const ACTIONS = { retry: ['Try now', 'Reconnect now'], reload: ['Load again', 'Load the page again'], upload: ['Try again', 'Send the file again'] } as const;
+const ACTIONS = { retry: ['Try now', 'Reconnect now'], reload: ['Reload', 'Reload the page'], upload: ['Try again', 'Send the file again'] } as const;
 
 export function install(client: Client): void {
   style('state', CSS);

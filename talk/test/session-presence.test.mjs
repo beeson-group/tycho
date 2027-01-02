@@ -148,7 +148,7 @@ test('a selection is read at its element after another person inserts text and a
 });
 
 const BUBBLE = `document.querySelector('.beeson-bubble')?.textContent ?? null`;
-const REFUSED = 'Ana is typing here. You can do this once they leave it or stop for 30 s.';
+const REFUSED = 'Ana is typing here. Try again in a moment.';
 const HOLDER = (expression) => `${P}.holderOf(${expression})?.name ?? null`;
 const unbubble = (page) => page.evaluate(`document.querySelector('.beeson-bubble')?.remove()`);
 

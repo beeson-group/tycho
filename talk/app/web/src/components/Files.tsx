@@ -37,7 +37,7 @@ export function Files(props: Props) {
   const holder = useRef<HTMLDivElement>(null);
   const panel = useRef<FilesPanel | null>(null);
   const [menu, setMenu] = useState<{ anchor: HTMLElement; items: MenuEntry[]; label: string; byKey?: boolean } | null>(null);
-  const [question, setQuestion] = useState<{ title: string; act: string; answer: (yes: boolean) => void } | null>(null);
+  const [question, setQuestion] = useState<{ title: string; act: string; names: string[]; answer: (yes: boolean) => void } | null>(null);
   useLayoutEffect(() => {
     const { projectId, open } = now.current;
     const made = filesPanel(
@@ -63,11 +63,12 @@ export function Files(props: Props) {
         insert: (path, at) => now.current.onInsert(path, at),
         hint: (path, at) => now.current.onHint(path, at),
         menu: (anchor, items, label, asked) => setMenu({ anchor, items, label, byKey: asked }),
-        ask: (title, act) =>
+        ask: (title, act, names) =>
           new Promise((done) =>
             setQuestion({
               title,
               act,
+              names,
               answer(yes) {
                 flushSync(() => setQuestion(null));
                 done(yes);
@@ -106,6 +107,13 @@ export function Files(props: Props) {
       {menu && <Menu anchor={menu.anchor} items={menu.items} label={menu.label} byKey={menu.byKey} onClose={() => setMenu(null)} />}
       {question && (
         <Dialog title={question.title} onClose={() => question.answer(false)}>
+          {question.names.length > 0 && (
+            <ul className="names">
+              {question.names.map((name) => (
+                <li key={name}>{name}</li>
+              ))}
+            </ul>
+          )}
           <div className="end">
             <button type="button" className="btn" onClick={() => question.answer(false)}>
               Cancel

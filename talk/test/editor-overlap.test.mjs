@@ -200,7 +200,7 @@ describe('when and how an overlap is reported', () => {
       assert.ok(c.under.length > 0, 'the new table does not cover a text');
       const n = c.under.length;
       const s = await status(page);
-      assert.ok(s.message.includes(`${n} text${n === 1 ? ' is' : 's are'} under a table`), `the status reads ${js(s.message)} for ${js(c.under)}`);
+      assert.ok(s.message.includes(`${n} element${n === 1 ? ' is' : 's are'} under a table`), `the status reads ${js(s.message)} for ${js(c.under)}`);
       assert.ok(!/over a figure/.test(s.message), s.message);
       assert.deepEqual(c.marked, c.under, 'the outlined texts are not those under the table');
       assert.equal(await onTop(page, ':scope > table', c.under[0]), 'figure', 'the table is not drawn over the text');
@@ -238,7 +238,7 @@ describe('when and how an overlap is reported', () => {
       assert.ok(c.under.length >= 2, `the layout Wide does not leave two texts under the picture: ${js(c.under)}`);
       assert.equal(await onTop(page, ':scope > figure img', c.under[0]), 'figure');
       const n = c.under.length;
-      assert.ok((await status(page)).message.includes(`${n} texts are under a picture`), (await status(page)).message);
+      assert.ok((await status(page)).message.includes(`${n} elements are under a picture`), (await status(page)).message);
       assert.deepEqual(c.marked, c.under);
       await clickText(page, await lineStart(page, '.reveal section.present > p'));
       await press(page, 'Escape');
@@ -250,7 +250,7 @@ describe('when and how an overlap is reported', () => {
       assert.ok(!p.marked.includes(para), `the nudged paragraph is outlined: ${js(p.marked)}`);
       assert.deepEqual(p.marked, p.under.filter((x) => x !== para), 'the other texts left the report');
       const rest = p.under.length - 1;
-      assert.ok((await status(page)).message.includes(`${rest} text${rest === 1 ? ' is' : 's are'} under a picture`), (await status(page)).message);
+      assert.ok((await status(page)).message.includes(`${rest} element${rest === 1 ? ' is' : 's are'} under a picture`), (await status(page)).message);
       await clickText(page, '.reveal section.present figure img');
       await press(page, 'ArrowLeft');
       await settle(page);

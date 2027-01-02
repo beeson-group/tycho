@@ -111,6 +111,6 @@ test('an error in the render of a draft is caught and shown in the status line',
   await type(page, ' A');
   await page.evaluate(`MathJax.startup.document.getMathItemsWithin = () => { throw new Error('the render broke'); }`);
   await page.waitFor(`/the render broke/.test(window.BeesonEditor.status().message)`, 3000);
-  assert.match((await page.evaluate('window.BeesonEditor.status()')).message, /could not be kept in this browser/);
+  assert.match((await page.evaluate('window.BeesonEditor.status()')).message, /could not be kept in your browser/);
   assert.deepEqual(page.errors, []);
 });

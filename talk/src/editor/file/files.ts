@@ -36,7 +36,7 @@ export const canWrite = (): boolean => typeof pickers.showSaveFilePicker === 'fu
 
 export const fileName = (): string => decodeURIComponent(location.pathname.split('/').pop() || '') || 'index.html';
 export const folder = (): string => decodeURIComponent(location.pathname).replace(/[^/]*$/, '');
-const REPLACE = (): string => `Replace ${fileName()} in ${folder()} with it, or set the browser to ask where to save each download`;
+const REPLACE = (): string => `Replace ${fileName()} in ${folder()} with it, or set your browser to ask where to save each download`;
 export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 const clock = (): string => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -103,22 +103,22 @@ const ASK = {
     discard: ['Open without saving', 'Put the slides back as saved, then choose a file'],
   },
   present: {
-    text: 'Save them into the file first, discard them and present the saved file, or go on editing.',
+    text: 'Save your edits before you present?',
     save: ['Save and present', 'Save the edits into the file, then play the show'],
-    discard: ['Discard changes', 'Put the slides back as saved, then play the show'],
+    discard: ['Discard edits', 'Put the slides back as saved, then play the show'],
   },
   export: {
-    text: 'The PDF is printed from the file. Save the edits into it first, export the saved file without them, or go on editing.',
+    text: 'Only saved edits are exported.',
     save: ['Save and export', 'Save the edits into the file, then open its print view in a new tab'],
     discard: ['Export the saved file', 'Open the print view of the deck as saved in a new tab, and keep the edits here'],
   },
   pptx: {
-    text: 'The PowerPoint file is written from the file. Save the edits into it first, export the saved file without them, or go on editing.',
+    text: 'Only saved edits are exported.',
     save: ['Save and export', 'Save the edits into the file, then export it to a PowerPoint file'],
     discard: ['Export the saved file', 'Export the deck as saved to a PowerPoint file, and keep the edits here'],
   },
   print: {
-    text: 'The slides are printed from the file. Save the edits into it first, print the saved file without them, or go on editing.',
+    text: 'Only saved edits are printed.',
     save: ['Save and print', 'Save the edits into the file, then open its print view in a new tab'],
     discard: ['Print the saved file', 'Open the print view of the deck as saved in a new tab, and keep the edits here'],
   },
@@ -158,7 +158,7 @@ export function install(app: App): void {
 
   const revertDialog = new Dialog({
     title: 'Do you want to revert to the most recently saved version?',
-    text: 'Your current changes will be lost.',
+    text: 'Your current edits will be lost.',
     buttons: [
       { label: 'Revert', title: 'Forget the edits since the last save, and show the deck as it is saved in its file', value: 'revert', danger: true },
       { label: 'Cancel', title: 'Go on editing', value: 'cancel' },
@@ -166,7 +166,7 @@ export function install(app: App): void {
     className: 'revert',
   });
 
-  const ask = new Dialog({ title: 'The deck has unsaved changes', text: '', buttons: [], className: 'ask' });
+  const ask = new Dialog({ title: 'The deck has unsaved edits', text: '', buttons: [], className: 'ask' });
 
   let pptxName = 'index.html';
   const pptxCommand = make('code');
@@ -299,7 +299,7 @@ export function install(app: App): void {
 
   const problemsList = make('ul');
   const problemsDialog = new Dialog({
-    title: 'Texts that cannot be edited',
+    title: 'Elements that cannot be edited',
     body: problemsList,
     buttons: [{ label: 'Close', value: 'close', primary: true }],
     className: 'problems',
@@ -347,17 +347,17 @@ export function install(app: App): void {
     const problems = pairing.problems;
     const { note, session } = app;
     const told = note && (session || !app.dirty || note.warn) ? note : null;
-    const first = session ? session.status : app.dirty ? 'Unsaved changes' : told ? null : 'No unsaved changes';
+    const first = session ? session.status : app.dirty ? 'Unsaved edits' : told ? null : 'No unsaved edits';
     const lasting: string[] = [];
-    if (problems.length) lasting.push(`${plural(problems.length, 'text')} cannot be edited`);
+    if (problems.length) lasting.push(`${plural(problems.length, 'element')} cannot be edited`);
     const past = app.overflow - app.overFigure;
-    if (past) lasting.push(`${plural(past, 'text')} run${past === 1 ? 's' : ''} past the slide or into its footnote`);
+    if (past) lasting.push(`${plural(past, 'element')} run${past === 1 ? 's' : ''} past the slide or into the footnote`);
     if (app.overFigure) lasting.push(...coverSentences());
     const rest = [...lasting];
     if (app.autosave && !app.handle && canWrite() && !session) rest.push('autosave starts after the first save');
     const changed = app.follow?.line();
     if (changed) rest.push(changed);
-    const state = [first ?? (told?.warn && !session ? 'No unsaved changes' : null), told?.warn ? null : told?.text, ...rest];
+    const state = [first ?? (told?.warn && !session ? 'No unsaved edits' : null), told?.warn ? null : told?.text, ...rest];
     return { text: sentences([first, told?.text, ...rest]), state: sentences(state), title: problems.map(problemText).join('\n'), lasting: lasting.map((text) => ({ key: text, text })) };
   }
 
@@ -466,7 +466,7 @@ export function install(app: App): void {
       return;
     }
     if (!(await permitted(r.handle))) {
-      app.note = { text: `The browser was not allowed to open ${r.name}`, warn: true };
+      app.note = { text: `Your browser was not allowed to open ${r.name}`, warn: true };
       app.report();
       return;
     }
@@ -515,13 +515,13 @@ export function install(app: App): void {
       win = window.open(deckAddress(['print-pdf', 'still'], { theme: currentMode() }), '_blank');
     } else {
       pdfMode.set(currentMode());
-      pdfDialog.text.textContent = `Open the print view of ${fileName()} in a new tab, with one page per step. In its print dialog, choose Save as PDF.`;
+      pdfDialog.text.textContent = `Open the print view of ${fileName()} in a new tab, with one page per step. In its print dialog, choose “Save as PDF”.`;
       pdfWindow = null;
       if ((await pdfDialog.open('export')) !== 'export') return;
       win = takePdfWindow();
     }
     const key = display('Mod+P', app.platform);
-    const then = action === 'print' ? 'choose a printer' : 'choose Save as PDF';
+    const then = action === 'print' ? 'choose a printer' : 'choose “Save as PDF”';
     if (!win) {
       app.note = { text: `The print view could not be opened. Allow this page to open a tab, and ${action} again`, warn: true };
       app.report();
@@ -557,7 +557,7 @@ export function install(app: App): void {
       return;
     }
     htmlMode.set(currentMode());
-    htmlDialog.text.textContent = `Save a copy of ${fileName()} with your edits. The copy starts in the chosen mode in a browser that has not saved a mode, and the open deck keeps its file.`;
+    htmlDialog.text.textContent = `Save a copy of ${fileName()} with your edits. The copy starts in the chosen mode, and the open deck keeps its file.`;
     htmlPick = null;
     htmlText = '';
     if ((await htmlDialog.open('export')) !== 'export') return;
@@ -732,8 +732,8 @@ export function install(app: App): void {
     const when = last ? new Date(last.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
     const again = last ? ` Open ${last.name}, the file of this deck that you chose on ${when}, or choose it again.` : '';
     fileDialog.text.textContent = canWrite()
-      ? `A browser writes only to a file that you have chosen. Choose ${where}, and your edits are saved into it.${again}`
-      : `This browser does not write to a file by itself. Choose ${where}. A save is then a download of a copy with your edits. Set the browser to ask where to save each download, and you choose ${fileName()} in its folder and replace it.`;
+      ? `Your browser writes only to a file that you have chosen. Choose ${where}, and your edits are saved into it.${again}`
+      : `Your browser does not write to a file by itself. Choose ${where}. A save is then a download of a copy with your edits. Set your browser to ask where to save each download, and you choose ${fileName()} in its folder and replace it.`;
     if (last !== fileDialogRecent) {
       fileDialogRecent = last;
       fileDialog.setButtons(last

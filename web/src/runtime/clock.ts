@@ -1,4 +1,5 @@
 import { icon } from './icons.js';
+import { fillRange, rangeCss } from './inputs.js';
 import { partStyle } from './tokens.js';
 
 /** The detail of the event `tycho-play` of a {@link TychoClockElement} and of a `<tycho-viewer>`, with the state asked for by the press. */
@@ -15,15 +16,10 @@ button { width: 28px; height: 28px; flex: none; display: inline-grid; place-item
   color: var(--fg); cursor: pointer; }
 @media (hover: hover) { button:hover:enabled { background: var(--raised); } }
 button svg { width: 16px; height: 16px; }
-input { flex: 1 1 auto; width: auto; min-width: 0; height: 18px; margin: 0 6px; -webkit-appearance: none; appearance: none; background: none; cursor: pointer; }
-input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--fg) var(--p, 0%), var(--track) var(--p, 0%)); }
-input::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 0; border-radius: 50%;
-  background: var(--fg); box-shadow: 0 0 0 2px var(--bg); }
-input::-moz-range-track { height: 4px; border-radius: 2px; background: var(--track); }
-input::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--fg); }
-input::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--fg); box-shadow: 0 0 0 2px var(--bg); }
-@media (pointer: coarse) { input { height: 28px; } }
-:host([disabled]) button, :host([disabled]) input { opacity: 0.45; cursor: default; }
+${rangeCss('input')}
+input { flex: 1 1 auto; width: auto; margin: 0 6px; }
+@media (pointer: coarse) { input { margin-block: -6px; } }
+:host([disabled]) button { opacity: 0.45; cursor: default; }
 `;
 
 /**
@@ -70,7 +66,7 @@ export class TychoClockElement extends Base {
     this.scrub.setAttribute('aria-label', 'Frame');
     this.scrub.addEventListener('input', (e) => {
       e.stopPropagation();
-      this.fill();
+      fillRange(this.scrub);
       this.dispatchEvent(new CustomEvent<number>('input', { detail: this.value, bubbles: true }));
     });
     this.scrub.addEventListener('change', (e) => e.stopPropagation());
@@ -88,7 +84,7 @@ export class TychoClockElement extends Base {
   }
   set max(frame: number) {
     this.scrub.max = String(Math.max(1, Math.floor(frame)));
-    this.fill();
+    fillRange(this.scrub);
   }
 
   /** The frame shown by the scrubber, from 0. */
@@ -99,7 +95,7 @@ export class TychoClockElement extends Base {
     const text = String(Math.round(frame));
     if (this.scrub.value === text) return;
     this.scrub.value = text;
-    this.fill();
+    fillRange(this.scrub);
   }
 
   /** The accessible name of the scrubber, `Frame` unless set. */
@@ -145,11 +141,6 @@ export class TychoClockElement extends Base {
     }
     this.button.disabled = this.disabled;
     this.scrub.disabled = this.disabled;
-  }
-
-  private fill(): void {
-    const span = Number(this.scrub.max) - Number(this.scrub.min);
-    this.scrub.style.setProperty('--p', `${span > 0 ? (100 * (Number(this.scrub.value) - Number(this.scrub.min))) / span : 0}%`);
   }
 }
 

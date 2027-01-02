@@ -296,15 +296,15 @@ async function askEarlier(client: Client, copy: Copy, made: number): Promise<boo
   style('earlier', CSS);
   const day = new Date(made).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
   const dialog = client.shell.dialog({
-    title: 'Changes from an earlier session',
-    text: `This browser kept your changes${client.shell.onSlides(client.shell.changedSlides(copy.base, copy.mine))} from ${day}, which were not sent. The deck was modified since then.`,
+    title: 'Edits from an earlier session',
+    text: `Your browser kept your edits${client.shell.onSlides(client.shell.changedSlides(copy.base, copy.mine))} from ${day}, which were not sent. The deck was modified since then.`,
     className: 'beeson-session-earlier',
     dismissable: false,
     stay: ['download'],
     buttons: [
-      { label: 'Download my version', title: 'Download the deck as it was with your changes', value: 'download' },
-      { label: 'Discard them', title: 'Delete the changes kept in this browser', value: 'discard', danger: true },
-      { label: 'Add my changes', title: 'Add your changes to the deck as it is now', value: 'add', primary: true },
+      { label: 'Download my version', title: 'Download the deck as it was with your edits', value: 'download' },
+      { label: 'Discard them', title: 'Delete the edits kept in your browser', value: 'discard', danger: true },
+      { label: 'Add my edits', title: 'Add your edits to the deck as it is now', value: 'add', primary: true },
     ],
     onButton: (value) => {
       if (value === 'download') client.shell.download(copy.mine);
@@ -483,10 +483,10 @@ function waiting(client: Client, st: State, s: Copy): number[] {
 export function keptLine(client: Client): { text: string; key: string } | null {
   const st = states.get(client);
   if (!st || client.acked() || !current(client, st)) return null;
-  if (st.unavailable) return { text: 'Offline. Keep this page open, since your changes cannot be kept in this browser', key: 'not kept' };
+  if (st.unavailable) return { text: 'Offline. Keep this page open, since your edits cannot be kept in your browser', key: 'not kept' };
   if (!st.kept) return null;
   const numbers = waiting(client, st, st.kept);
-  return { text: `Offline. ${numbers.length ? `Changes${client.shell.onSlides(numbers)}` : 'Your changes'} are kept in this browser`, key: 'kept' };
+  return { text: `Offline. ${numbers.length ? `Edits${client.shell.onSlides(numbers)}` : 'Your edits'} are kept in your browser`, key: 'kept' };
 }
 
 export const keeps = (client: Client): boolean => {
@@ -608,7 +608,7 @@ export function install(client: Client): void {
     if (st.restored) {
       const numbers = st.restored;
       st.restored = null;
-      st.note = `Sent your changes${client.shell.onSlides(numbers)} from before the page was closed`;
+      st.note = `Sent your edits${client.shell.onSlides(numbers)} from before the page was closed`;
       client.refresh();
     }
     if (st.left && !st.merging) void rest(client, st, update);

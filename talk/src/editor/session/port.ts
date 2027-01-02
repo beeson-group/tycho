@@ -109,7 +109,7 @@ export function install(app: App): Port {
     sent: async () => {
       let timer = 0;
       const late = new Promise<never>((_, fail) => {
-        timer = window.setTimeout(() => fail(new Error('Your last changes are not sent yet. Try again once they are saved')), SEND_WAIT);
+        timer = window.setTimeout(() => fail(new Error('Your last edits are not sent yet. Try again once they are saved')), SEND_WAIT);
       });
       try {
         await Promise.race([session.save(), late]);

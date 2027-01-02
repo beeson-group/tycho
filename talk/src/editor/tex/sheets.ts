@@ -242,8 +242,8 @@ function sheets(host: TexHost): TexSheets {
   right.append(slice, preview);
   const row = make('div', 'row');
   const done = make('button', 'primary', 'Done');
-  const theirsButton = make('button', '', 'Use Their Text');
-  const mineButton = make('button', '', 'Keep My Text');
+  const theirsButton = make('button', '', 'Use Their Version');
+  const mineButton = make('button', '', 'Keep My Version');
   for (const b of [done, theirsButton, mineButton]) b.type = 'button';
   theirsButton.hidden = mineButton.hidden = true;
   row.append(theirsButton, mineButton, done);
@@ -468,7 +468,7 @@ function sheets(host: TexHost): TexSheets {
       ...section('Environments', Object.entries(preamble.environments).map(([name, def]) => line({ 'data-environment': name }, code(name), span(plural(def[2] ?? 0, 'argument'))))),
       ...section('Kinds of Theorem', Object.entries(preamble.theorems).map(([name, kind]) => line({ 'data-kind': name }, code(name), span(`${kind.title}, ${kind.style}, ${kindText(name, kind.counter)}`)))),
       ...section('Skipped Lines', preamble.skipped.map(skippedLine)),
-      ...section('Unread Files', unread.map((name) => line({ 'data-unread': name }, code(name), span('is not read, hence tex.js is not written')))),
+      ...section('Unread Files', unread.map((name) => line({ 'data-unread': name }, code(name), span('is not read, so tex.js is not written')))),
     );
   }
 
@@ -528,14 +528,14 @@ function sheets(host: TexHost): TexSheets {
       fillSlice();
     }
     theirsButton.hidden = mineButton.hidden = held[shown] === null;
-    if (held[shown] !== null) note.textContent = `Someone else saved ${SOURCE[shown]} since you read it, and your edits clash with theirs. Keep your text, or use theirs.`;
-    else if (said) note.textContent = said;
+    if (held[shown] !== null) note.replaceChildren(make('code', '', SOURCE[shown]), ' was edited by someone else. Use their version, or overwrite it with yours.');
+    else if (said.length) note.replaceChildren(...said);
     else if (loaded) {
       const unread = unreadNames(unreadFollowed);
       pick.hidden = !(choosing && unread.length);
       note.textContent = [
-        start ? '' : `${app.handle?.name ?? 'This deck'} does not load tex.js, hence put <script src="tex.js"></script> before the script of theme/mathjax-config.js.`,
-        unread.length ? `tex.js is not written while ${listed(unread)} ${unread.length > 1 ? 'are' : 'is'} not read${choosing ? ', hence choose them too' : ''}.` : '',
+        start ? '' : `${app.handle?.name ?? 'This deck'} does not load tex.js, so put <script src="tex.js"></script> before the script of theme/mathjax-config.js.`,
+        unread.length ? `tex.js is not written while ${listed(unread)} ${unread.length > 1 ? 'are' : 'is'} not read${choosing ? ', so choose them too' : ''}.` : '',
       ].filter(Boolean).join(' ');
     }
   }
@@ -668,7 +668,7 @@ function sheets(host: TexHost): TexSheets {
       if (kept.length && session()) for (const [which, found] of kept) conflict(which, found);
       else if (kept.length) {
         out = out.filter(([name]) => name !== 'tex.js' && !names.includes(name));
-        why = `${listed(names)} ${kept.length > 1 ? 'were' : 'was'} changed next to the deck since ${kept.length > 1 ? 'they were' : 'it was'} read, hence ${kept.length > 1 ? 'they' : 'it'} and tex.js were not written: copy your edits, and open the deck again`;
+        why = `${listed(names)} ${kept.length > 1 ? 'were' : 'was'} changed next to the deck since ${kept.length > 1 ? 'they were' : 'it was'} read, so ${kept.length > 1 ? 'they' : 'it'} and tex.js were not written: copy your edits, and open the deck again`;
       }
       if (session()) ({ out } = pending(deck));
       for (const [name, value] of out) {
@@ -706,7 +706,7 @@ function sheets(host: TexHost): TexSheets {
   }
 
   const held: Record<Which, string | null> = { preamble: null, bibliography: null };
-  let said = '';
+  let said: (string | Node)[] = [];
   let saveTimer = 0;
   let saving: Promise<void> = Promise.resolve();
   function dirtied(): void {
@@ -720,12 +720,12 @@ function sheets(host: TexHost): TexSheets {
       for (let tries = 0; tries < 3; tries++) {
         try {
           await write(deckText(), null);
-          if (said.startsWith('Could not save')) said = '';
+          if (String(said[0]).startsWith('Could not save')) said = [];
           break;
         } catch (e) {
           const which = (Object.keys(SOURCE) as Which[]).find((w) => e instanceof Refused && SOURCE[w] === e.file);
           if (!which || !(e instanceof Refused)) {
-            said = `Could not save: ${e instanceof Error ? e.message : String(e)}`;
+            said = [`Could not save: ${e instanceof Error ? e.message : String(e)}`];
             break;
           }
           conflict(which, e.text);
@@ -742,7 +742,7 @@ function sheets(host: TexHost): TexSheets {
     if (merged && !merged.conflicts.length) {
       if (which === 'bibliography') refind(merged.text);
       text[which] = merged.text;
-      said = `Someone else saved ${SOURCE[which]} since you read it, and your edits are merged into their text.`;
+      said = [make('code', '', SOURCE[which]), ' was edited by someone else. Your edits were merged.'];
     } else held[which] = theirs;
     typing = null;
     if (shown === which && which === 'preamble') source.value = text.preamble;
@@ -761,7 +761,7 @@ function sheets(host: TexHost): TexSheets {
   });
   mineButton.addEventListener('click', () => {
     held[shown] = null;
-    said = '';
+    said = [];
     void push();
   });
 

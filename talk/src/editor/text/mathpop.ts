@@ -315,7 +315,7 @@ export function install(app: App): void {
       if (kept.length && kept.every((el) => el.isConnected)) app.selection.set('elements', kept);
     };
     await (kept.length ? app.history.selecting('Formula', write) : write());
-    if (host.querySelectorAll('mjx-container').length !== count) throw new Error('MathJax does not find the formula with this TeX. Choose Undo to put the slide back');
+    if (host.querySelectorAll('mjx-container').length !== count) throw new Error('MathJax does not find the formula with this TeX. Choose “Undo” to put the slide back');
     if (active?.isConnected && !host.contains(active)) active.focus({ preventScroll: true });
   }
 
@@ -445,7 +445,7 @@ export function install(app: App): void {
       const all = textEl.isConnected ? textEl.querySelectorAll('mjx-container') : [];
       const candidate = all[at];
       if (candidate && all.length === count && mathLookup()(candidate)?.tex === info.tex) return candidate;
-      throw new Error('Another person changed the formulas of this text. Copy your TeX, press Cancel, and open the formula again.');
+      throw new Error('Someone else edited the formulas. Copy your TeX edits, press “Cancel”, and open the formula again.');
     };
     openSheet({
       title: fresh ? 'Insert Formula' : 'Edit Formula',

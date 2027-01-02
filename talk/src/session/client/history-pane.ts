@@ -315,7 +315,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
       by: timeline.nameOf(p),
       now: 'Current',
       title: () => p.title || when,
-      sub: (changes) => `${plural(changes.length, 'slide')} changed since then`,
+      sub: (changes) => `${plural(changes.length, 'slide')} edited since then`,
       restore: {
         slide: ({ old, change }) => enterText((text) => withSlide(text, old, change.before, placesOf(old, text)[change.before]), { time: p.time, slide: true }, 'Restore Slide'),
         all: (old) => restoreAll(p, old),
@@ -335,7 +335,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
       now: 'Mine',
       only: met.slides,
       start,
-      title: (change) => `Slide ${change?.number ?? met.slides[0].number} was changed twice`,
+      title: (change) => `Slide ${change?.number ?? met.slides[0].number} was edited twice`,
       sub: (changes, change) => `${Math.max(0, changes.indexOf(change!)) + 1} of ${plural(changes.length, 'slide')}`,
       picks: {
         of: (slide) => picks.get(slide),

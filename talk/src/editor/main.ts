@@ -25,6 +25,7 @@ import { install as installMenuData, menuBar, runEntry } from './shell/menu-data
 import { install as installKeysSheet } from './shell/keys-sheet.ts';
 import { install as installMenu } from './ui/menu.ts';
 import { install as installDialog } from './ui/dialog.ts';
+import { install as installInputs } from './ui/inputs.ts';
 import { install as installSelection } from './selection.ts';
 import { twinOf } from './canvas/hit.ts';
 import { install as installFrames } from './canvas/frames.ts';
@@ -114,6 +115,7 @@ app.onRefresh([...ALL, 'live'], () => {
 app.onRefresh(ALL, (flags) => (flags.has('content') || flags.has('structure') ? nav.refresh() : nav.follow()));
 
 installTrusted();
+installInputs();
 installCanvas(app);
 installNotes(app);
 installStatusbar(app);

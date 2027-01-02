@@ -72,7 +72,7 @@ test('a picture over the limit of a session is not added by a paste, and the lat
   assert.match(after, /<p>First slide typed<\/p>/);
   assert.match(after, /<img src="figs\/orbit\.png"/);
   assert.deepEqual(media(server), ['figures/shared.png', 'videos/clip.mp4', 'videos/clip.png']);
-  assert.ok(message.includes('figs/orbit.png was not copied: orbit.png is larger than 16 MB, the largest file that can be sent to the others.'), message);
+  assert.ok(message.includes('figs/orbit.png was not copied: orbit.png is too large. The limit is 16 MB.'), message);
   clean(ann, [PROBED]);
 });
 

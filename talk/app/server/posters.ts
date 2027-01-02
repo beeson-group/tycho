@@ -59,7 +59,7 @@ const LAYOUTS: Record<PosterTemplate, (size: Size) => { scene: Scene; margin: nu
     const unit = upright ? (width - 230) / 1.805 : 900 * Math.min(1, height / 1440);
     const margin = upright ? 60 : 70;
     const scene = { x: margin + 0.72 * unit, y: height * (upright ? 0.56 : 0.54), unit };
-    return { scene, margin, body: [`<h1 ${at(margin, 60, width - 2 * margin)}>Invariant Manifolds in the Cislunar Domain</h1>`, ...labels(scene), motion(scene)] };
+    return { scene, margin, body: [`<h1 ${at(margin, 60, width - 2 * margin)}>Invariant manifolds shadow the cislunar domain</h1>`, ...labels(scene), motion(scene)] };
   },
   manifolds: ({ width, height }) => {
     const upright = height > width;

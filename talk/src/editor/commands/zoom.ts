@@ -1,5 +1,6 @@
 import type { App, Region } from '../app.ts';
 import { ZOOMS } from '../shell/canvas.ts';
+import { isPoster } from '../poster.ts';
 
 const CANVAS_ZOOM: Region[] = ['canvas', 'text', 'navigator', 'inspector', 'notes'];
 
@@ -14,7 +15,7 @@ export function install(app: App): void {
   const menu = (group: string, order: number) => ({ bar: 'View', group, order, submenu: 'Zoom' });
   c.define({
     id: 'zoom.fit',
-    label: 'Fit Slide',
+    label: () => (isPoster() ? 'Fit Poster' : 'Fit Slide'),
     keys: { mac: ['Mod+Alt+0', 'Shift+1'], other: ['Shift+1'] },
     inText: true,
     menu: menu('zoom', 20),

@@ -67,10 +67,12 @@ const signMacApp = (app) => run('/usr/bin/codesign', '--force', '--deep', '--sig
 function finishMacApp(app, version) {
   const contents = join(app, 'Contents');
   rmSync(join(contents, 'Resources', 'electron.icns'));
+  renameSync(join(contents, 'MacOS', 'Electron'), programOf(app));
   compileMacIcon(contents);
   plist(
     join(contents, 'Info.plist'),
     {
+      CFBundleExecutable: NAME,
       CFBundleIdentifier: IDENTIFIER,
       CFBundleName: NAME,
       CFBundleDisplayName: NAME,
@@ -149,7 +151,7 @@ function universalElectron() {
 }
 
 const SYSTEMS = {
-  darwin: { folder: `${NAME}.app`, from: 'Electron.app', resources: 'Contents/Resources', program: 'Contents/MacOS/Electron', addGit: addMacGit, finish: finishMacApp },
+  darwin: { folder: `${NAME}.app`, from: 'Electron.app', resources: 'Contents/Resources', program: `Contents/MacOS/${NAME}`, addGit: addMacGit, finish: finishMacApp },
   win32: { folder: NAME, from: '.', resources: 'resources', program: `${NAME}.exe`, addGit: addWindowsGit, finish: finishWindowsApp },
 };
 const SYSTEM = SYSTEMS[process.platform];

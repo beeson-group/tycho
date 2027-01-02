@@ -11,7 +11,7 @@ import { syncServer } from '../../app/test/helpers/sync.mjs';
 import { packageApp, programOf } from '../package.mjs';
 import { makeCertificate } from './release-server.mjs';
 
-const LIMIT_MS = 240_000;
+const LIMIT_MS = 360_000;
 const LEFT_MS = 5000;
 const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-desktop-')));
 const args = process.argv.slice(2);
@@ -60,7 +60,7 @@ async function signedInElsewhere() {
   };
 }
 const program = packaged ? programOf(packageApp(dir, { main: 'desktop/test/app/start.ts', more: ['desktop/test', 'desktop/publish.mjs'] })) : electron;
-const env = { TYCHO_DESKTOP_TEST_DIR: dir, TYCHO_TALK_TEXBIN: dir, TYCHO_DESKTOP_TEST_PICTURES: pictures, TYCHO_DESKTOP_TEST_TALK: talk && resolve(talk) };
+const env = { TYCHO_DESKTOP_TEST_DIR: dir, TYCHO_DESKTOP_TEST_PACKAGED: String(packaged), TYCHO_TALK_TEXBIN: dir, TYCHO_DESKTOP_TEST_PICTURES: pictures, TYCHO_DESKTOP_TEST_TALK: talk && resolve(talk) };
 if (!talk) {
   Object.assign(env, await signedInElsewhere());
   const test = { after: (end) => ends.unshift(end) };

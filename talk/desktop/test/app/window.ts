@@ -248,6 +248,7 @@ export const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     'in the packaged app nothing loads the window again, and a development build has Reload',
     async (desktop) => {
       const { window, home, cached } = desktop;
+      assert.equal(app.isPackaged, process.env.TYCHO_DESKTOP_TEST_PACKAGED === 'true');
       const reloads = items().filter((item) => /reload/i.test(`${item.role} ${item.label}`) || /\+(R|F5)$|^F5$/i.test(String(item.accelerator ?? '')));
       assert.deepEqual(
         reloads.map((item) => item.label),

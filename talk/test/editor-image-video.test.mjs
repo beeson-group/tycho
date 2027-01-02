@@ -228,7 +228,7 @@ for (const platform of PLATFORMS) {
     const page = await load(t, platform, { n: FIGURE });
     const before = await page.evaluate(LAID);
     assert.equal(before.figures.length, 1);
-    await dropFiles(page, await centerOf(page, '.reveal .slides > section.present > p'), [resolve('figures/figure-light.png')]);
+    await choose(page, 'insert.image', [resolve('figures/figure-light.png')]);
     await page.waitFor(`window.BeesonEditor.render().includes('<img src="figures/figure-light')`, 20000);
     await sleep(300);
     await frames(page);

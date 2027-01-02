@@ -3,8 +3,9 @@ import type { Edit } from '../merge.ts';
 import type { MathLookup } from '../math.ts';
 import type { Pairing, TextElement } from '../render.ts';
 import type { Piece, Source, SrcEl, SrcText } from '../source.ts';
+import type { TagState, Translate } from '../tags.ts';
 import type { Attr } from '../tokens.ts';
-import { caretOf, contentRange, detached, elementRange, isTextElement, mapOffset, mathIn, mathLookup, media, pair, pairElement, parseSource, putCaret, RAW_TEXT, refreshHeads, renderDeck, renderTextElement, runsOf, setContentWithTex, stateOf, textIn, unitsWithin, virtualChildren, VOID } from './host.ts';
+import { caretOf, carry, contentRange, detached, elementRange, isTextElement, mapOffset, mathIn, mathLookup, media, pair, pairElement, parseSource, putCaret, RAW_TEXT, refreshHeads, renderDeck, renderTextElement, runsOf, setContentWithTex, stateOf, textIn, translateIn, unitsWithin, virtualChildren, VOID } from './host.ts';
 import { atPath, closing, decodedIn, graft, liveChild, pathOf, retag, retext, startTag, textAt, type Spot, type Window } from './tree.ts';
 
 export const NO_MATH: MathLookup = () => null;
@@ -27,6 +28,7 @@ type Ctx = {
   pairing: Pairing;
   text: string;
   touched: Set<Element>;
+  shifted: Map<Element, Translate>;
   reordered: Set<Element>;
   gone: Element[];
   cuts: Element[];
@@ -39,6 +41,11 @@ type Ctx = {
 };
 
 const done = (ctx: Ctx, structural: boolean, caret: (() => void) | null): Done => {
+  const alone = !(ctx.touched.size || ctx.reordered.size || ctx.gone.length || ctx.placed.length);
+  for (const [el, by] of ctx.shifted) {
+    if (alone) ctx.touched.add(el);
+    else carry(el, by);
+  }
   const marks = [...ctx.touched, ...ctx.placed, ...ctx.cuts].filter((el) => el.isConnected);
   return {
     changed: [...new Set(ctx.changed)].filter((el) => el.isConnected),
@@ -240,6 +247,12 @@ function liveName(el: Element, name: string): string {
   }
 }
 
+function shiftOf(a: TagState, b: TagState): Translate | null {
+  const rest = (s: TagState) => JSON.stringify([s.classes, { ...s.attrs, style: '' }, { ...s.style, translate: '' }]);
+  const [from, to] = [a, b].map((s) => translateIn(`translate: ${s.style.translate}`));
+  return from && to && rest(a) === rest(b) ? { x: to.x - from.x, y: to.y - from.y } : null;
+}
+
 function setTag(ctx: Ctx, el: Element, from: Attr[], to: Attr[]): boolean {
   const a = stateOf(from);
   const b = stateOf(to);
@@ -287,7 +300,9 @@ function setTag(ctx: Ctx, el: Element, from: Attr[], to: Attr[]): boolean {
     any = true;
   }
   if (any || more) {
-    ctx.touched.add(el);
+    const by = shiftOf(a, b);
+    if (by) ctx.shifted.set(el, by);
+    else ctx.touched.add(el);
     ctx.changed.push(el);
   }
   return more;
@@ -341,7 +356,7 @@ export function refresh(app: App): void {
 }
 
 function makeCtx(app: App, text: string, window: Window, live: boolean): Ctx {
-  return { app, source: app.source!, pairing: app.pairing!, text, touched: new Set(), reordered: new Set(), gone: [], cuts: [], changed: [], hosts: [], placed: [], typeset: [], window, live };
+  return { app, source: app.source!, pairing: app.pairing!, text, touched: new Set(), shifted: new Map(), reordered: new Set(), gone: [], cuts: [], changed: [], hosts: [], placed: [], typeset: [], window, live };
 }
 
 export function partial(target?: string): never {

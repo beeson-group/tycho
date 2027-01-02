@@ -1,7 +1,6 @@
 import type { App } from '../app.ts';
 import { CONTAINER, snapBoxOf } from '../canvas/hit.ts';
 import { inkBox, meets, promptBox, slideBox, takenBox, type Box } from './insert.ts';
-import { keepPlaces } from '../canvas/drag.ts';
 
 const SHOWN_CHILD = '.r-stack > :not(.beeson-off, [data-generated])';
 export const FLOW_KIDS = [':scope > :not(.r-stack)', ':scope > .col > *', ':scope > .text-column > :not(.r-stack)', ':scope > .title-text > *', ':scope > .sec > *', `:scope > ${SHOWN_CHILD} > *`, `:scope > .text-column > ${SHOWN_CHILD} > *`].join(', ');
@@ -77,6 +76,7 @@ export function freePlace(app: App, el: Element, picture?: HTMLElement): { x: nu
   if (!slide || !el.getClientRects().length) return null;
   const w = slide.offsetWidth || 1920;
   const h = slide.offsetHeight || 1080;
+  app.places.settle();
   const others: { box: Box; text: boolean; ground: boolean }[] = [];
   const num = document.querySelector('.reveal .slide-number');
   for (const o of [...slide.querySelectorAll(FLOW_KIDS), ...(num ? [num] : [])]) {
@@ -141,6 +141,7 @@ export function piecesOf(app: App, el: Element): Pieces {
   const w = slide.offsetWidth || 1920;
   const h = slide.offsetHeight || 1080;
   const out = { solids: [] as Box[], texts: [] as Box[], heads: [] as Box[], chrome: [] as Box[] };
+  app.places.settle();
   const add = (o: Element, box: Box | null) => {
     if (!box || box.right - box.left <= 1 || box.bottom - box.top <= 1) return;
     (o.matches(SOLID) || o.matches('.slide-number') ? out.solids : out.texts).push(box);
@@ -221,10 +222,6 @@ export function placeNew(app: App, el: Element, picture?: HTMLElement): void {
   if (f.width && picture) app.doc.setTag(picture, { style: { width: `${f.width}px` } }, 'move');
   const t = translateOf(el);
   app.doc.setTag(el, { translate: { x: t.x + f.x, y: t.y + f.y } }, 'move');
-}
-
-export function keepBeside(app: App, outer: Element[]): (move: (el: Element, translate: { x: number; y: number }) => void) => void {
-  return keepPlaces(app, outer.filter((el) => el.matches('section.figure .plate')), outer);
 }
 
 export function titlePlace(app: App, el: HTMLElement): { x: number; y: number; width?: number } {

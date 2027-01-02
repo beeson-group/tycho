@@ -30,6 +30,7 @@ import { install as installSelection } from './selection.ts';
 import { twinOf } from './canvas/hit.ts';
 import { install as installFrames } from './canvas/frames.ts';
 import { install as installDrag } from './canvas/drag.ts';
+import { Places } from './canvas/keep.ts';
 import { install as installNavigator } from './navigator/navigator.ts';
 import { install as installThumbs } from './navigator/thumbs.ts';
 import { install as installFileCommands } from './commands/file.ts';
@@ -87,6 +88,7 @@ const doc = new Doc({
   },
   restore: (host, content) => app.typing.restoreHost(host, content),
   twin: (el) => twinOf(app, el),
+  keep: (edited) => app.places.keep(edited),
 });
 app.doc = doc;
 
@@ -115,6 +117,7 @@ app.onRefresh([...ALL, 'live'], () => {
 app.onRefresh(ALL, (flags) => (flags.has('content') || flags.has('structure') ? nav.refresh() : nav.follow()));
 
 installTrusted();
+app.places = new Places(app);
 installCanvas(app);
 installNotes(app);
 installStatusbar(app);

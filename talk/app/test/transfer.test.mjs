@@ -3,9 +3,13 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { launch } from '../../scripts/chrome.mjs';
+import { callIn, waitIn } from '../../test/helpers/apply.mjs';
 import { compiled, put } from '../../test/helpers/copied-figures.mjs';
+import { type } from '../../test/helpers/editor.mjs';
 import { figureScript, parseFigure } from '../../scripts/figures.mjs';
 import { transferSlideAssets } from '../server/transfer.ts';
+import { call, deckWith, openTalk, rig, slide, SLIDES } from './helpers/history.mjs';
 
 const talks = (t, files) => {
   const root = mkdtempSync(join(tmpdir(), 'transfer-'));
@@ -117,4 +121,31 @@ test('two figures of one name that are imported from two talks do not share the 
     ids.push(/id='([^']+)'/.exec(parseFigure(readFileSync(join(into, 'tikz', `${name}.js`), 'utf8'), name).dark)[1]);
   }
   assert.deepEqual(ids, ['tikz-figure-dark-g0', 'tikz-figure-2-dark-g0', 'tikz-figure-3-dark-g0']);
+});
+
+test('a slide is imported after the current one, and one Undo removes it and keeps the words typed before', { timeout: 180_000 }, async (t) => {
+  const talk = await rig(t, { connected: false, slides: SLIDES.slice(0, 3) });
+  const made = await call(talk.app.url, '/api/projects', { method: 'POST', cookie: talk.cookie, body: { title: 'other', template: 'blank' } });
+  writeFileSync(join(talk.app.pool.projectDir(made.data.project.id), 'index.html'), deckWith(talk.read(), [slide(8)]));
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const { page, run, until } = await openTalk(browser, talk);
+  const inApp = 'function (code) { return (0, eval)(code); }';
+  const saved = async (order) => {
+    const titles = () => [...talk.read().matchAll(/<h2>(.*?)<\/h2>/g)].map((m) => m[1]).join();
+    for (let i = 0; i < 100 && titles() !== order.join(); i++) await new Promise((done) => setTimeout(done, 100));
+    assert.equal(titles(), order.join());
+    assert.match(talk.read(), /The text of slide 2, typed before/);
+  };
+  await run(`Reveal.slide(1), window.focus()`);
+  await run(`(() => { const p = Reveal.getCurrentSlide().querySelector('p'); p.focus(); getSelection().selectAllChildren(p); getSelection().collapseToEnd(); })()`);
+  await type(page, ', typed before');
+  await run(`void window.BeesonEditor.exec('app.slides')`);
+  await waitIn(page, inApp, [`document.querySelectorAll('.dialog .list button').length === 1`, []], 20_000);
+  await callIn(page, inApp, `document.querySelector('.dialog .list button').click()`, []);
+  await until(`Reveal.getCurrentSlide().querySelector('h2').textContent === 'The Transfer'`);
+  await saved(['A Talk with Versions', 'Outline', 'The Transfer', 'A Halo Orbit']);
+  await run(`window.BeesonEditor.exec('edit.undo')`);
+  await until(`document.querySelectorAll('.reveal .slides > section').length === 3`);
+  await saved(['A Talk with Versions', 'Outline', 'A Halo Orbit']);
 });

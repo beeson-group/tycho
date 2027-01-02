@@ -10,7 +10,7 @@ import { mergeTexts } from '../../session/patch.ts';
 import { fragmentRoot, parseFragment } from '../model/fragments.ts';
 import { detached, isTextElement, pair, pairElement, renderDeck, renderTextElement, unitsWithin, virtualChildren } from '../render.ts';
 import { contentRange, decode, elementRange, parseSource, segmentsOf, VOID } from '../source.ts';
-import { stateOf } from '../tags.ts';
+import { carry, stateOf, translateIn } from '../tags.ts';
 import { redrawTex as redrawDeckTex } from '../tex/install.ts';
 import { setFigureLink, type FigureLink } from '../tex/request.ts';
 import { headRegion, RAW_TEXT, tokenize } from '../tokens.ts';
@@ -20,7 +20,7 @@ import type { Host } from './host.ts';
 
 const SEND_WAIT = 4000;
 
-const host: Host = { caretOf, mapOffset, markOf, moved, putCaret, runsOf, textIn, fragmentRoot, parseFragment, refreshHeads, mathIn, mathLookup, setContentWithTex, apply, charEdits, edits, mergeTexts, shared, detached, isTextElement, pair, pairElement, renderDeck, renderTextElement, unitsWithin, virtualChildren, contentRange, decode, elementRange, parseSource, segmentsOf, VOID, media, movePage, onlyMoved, stateOf, headRegion, RAW_TEXT, tokenize };
+const host: Host = { caretOf, mapOffset, markOf, moved, putCaret, runsOf, textIn, fragmentRoot, parseFragment, refreshHeads, mathIn, mathLookup, setContentWithTex, apply, charEdits, edits, mergeTexts, shared, detached, isTextElement, pair, pairElement, renderDeck, renderTextElement, unitsWithin, virtualChildren, contentRange, decode, elementRange, parseSource, segmentsOf, VOID, media, movePage, onlyMoved, carry, stateOf, translateIn, headRegion, RAW_TEXT, tokenize };
 
 export type Applied = { reload: boolean; changed: Element[] };
 
@@ -28,7 +28,7 @@ export type Port = {
   text(): string;
   places(): number[];
   copy(): string;
-  apply(text: string, places?: readonly number[], moves?: readonly Move[]): Promise<Applied>;
+  apply(text: string, places?: readonly number[], moves?: readonly Move[], merged?: boolean): Promise<Applied>;
   rebase(): Promise<Applied>;
   onChange(fn: () => void): () => void;
   onReload(fn: (target?: string) => void): () => void;

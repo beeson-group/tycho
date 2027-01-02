@@ -237,9 +237,13 @@ export function install(app: App): void {
   const renumber = (kind: Kind) => {
     if (kind === 'theorem') (window as { Beeson?: { refreshChrome?(): void } }).Beeson?.refreshChrome?.();
   };
+  const remove = (p: { el: Element; parent: Element }) => {
+    p.el.remove();
+    app.places.toFile(p.parent.closest('section'));
+  };
   const take = () => {
     if (!pending) return;
-    pending.el.remove();
+    remove(pending);
     renumber(pending.kind);
     pending = null;
     app.invalidate('content');
@@ -279,7 +283,9 @@ export function install(app: App): void {
       },
     };
     const show = () => {
+      const settle = app.places.hold([], () => {});
       parent.insertBefore(el, next && next.parentNode === parent ? next : null);
+      settle();
       if (kind === 'text' && parent.matches('section:is(.title, .closing)')) {
         el.style.translate = '';
         el.style.width = '';
@@ -300,6 +306,7 @@ export function install(app: App): void {
       }
       pending = { el, kind, parent, show, entry };
       renumber(kind);
+      settle();
       placeCaret(el);
       app.invalidate('content');
     };
@@ -364,7 +371,7 @@ export function install(app: App): void {
               p.show();
             },
             redo: () => {
-              p.el.remove();
+              remove(p);
               pending = null;
             },
             selects: 'undo',
@@ -379,7 +386,7 @@ export function install(app: App): void {
         const [node] = await docOf(app).insert(def.html(text, p.parent, p.el), p.parent, p.el, def.label);
         written!.node = node;
         made = [node];
-        p.el.remove();
+        remove(p);
         renumber(p.kind);
         const end = node.lastChild;
         if (end instanceof Text && end.data.endsWith(' ')) end.data = `${end.data.slice(0, -1)} `;

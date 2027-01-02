@@ -4,15 +4,13 @@ import { hasTex } from '../math.ts';
 import type { Translate } from '../tags.ts';
 import { insertFiles } from '../media/actions.ts';
 import { kindOf } from '../media/store.ts';
-import { insertPlain, pasteItems, pastesItems, spaced, typesetTyped } from '../text/typing.ts';
+import { execute, insertPlain, pasteItems, pastesItems, spaced, typesetTyped } from '../text/typing.ts';
 import { movableOf, objectsOf } from '../canvas/hit.ts';
 import { fieldOf, settleCopies } from './order.ts';
 import { withTwins } from '../canvas/hit.ts';
 import { fullText, LOADING, unloaded } from '../scenes.ts';
 import { VOID } from '../source.ts';
 import { tokenize } from '../tokens.ts';
-import { keepBeside } from './place.ts';
-import { keepPlaces } from '../canvas/drag.ts';
 import { MARK, docOf, readClipboard, refusedRead, slidesIn } from './slide.ts';
 import { arrive, originComment } from './origin.ts';
 import { cellAt, clearRange, pasteAtCell, pasteRange, pasteTable, rangeText, selectedRange } from './table.ts';
@@ -144,20 +142,18 @@ function inFlow(app: App, el: Element): boolean {
   return !!slide && !!up && (up === slide || up === columnOf(slide)) && !el.matches('.backdrop') && /^(static|relative)$/.test(getComputedStyle(el).position);
 }
 
-function keepAll(app: App, near: Element[]): (move: (el: Element, translate: Translate) => void) => void {
-  const keep = keepPlaces(app, near);
+function keepFlow(app: App, near: Element[]): () => void {
   const slide = app.current();
   const ups = new Set(near.map((el): Element | null => el.parentElement).filter((up): up is Element => !!slide && (up === slide || up === columnOf(slide))));
   const free = [...ups].flatMap((up) => [...up.children]).filter((el) => !(el as HTMLElement).style?.translate && !!app.pairing?.elements.has(el));
   const places = free.map((el) => boxOf(app, el));
-  return (move) => {
-    keep(move);
+  return () => {
     free.forEach((el, i) => {
       const b = boxOf(app, el);
       const [dx, dy] = [places[i].x - b.x, places[i].y - b.y].map((d) => Math.round(d * 10) / 10);
       if (!el.isConnected || !(dx || dy)) return;
       bare.add(el);
-      move(el, { x: dx, y: dy });
+      docOf(app).setTag(el, { translate: { x: dx, y: dy } }, 'move');
     });
   };
 }
@@ -165,9 +161,14 @@ function keepAll(app: App, near: Element[]): (move: (el: Element, translate: Tra
 const floating = new WeakSet<Element>();
 const bare = new WeakSet<Element>();
 
-export function keepCopies(app: App, els: Element[]): (move: (el: Element, translate: Translate | null) => void) => void {
-  const keep = keepPlaces(app, els.filter((el) => floating.has(el)), els);
-  return (move) => keep((el, t) => move(el, bare.has(el) && Math.abs(t.x) < 0.5 && Math.abs(t.y) < 0.5 ? null : t));
+export function freeFlow(app: App, els: Element[]): () => void {
+  const beside = [...new Set(els.filter((el) => floating.has(el)).flatMap((el) => [...(el.parentElement?.children ?? [])]))].filter((el) => bare.has(el) && !els.includes(el));
+  const places = beside.map((el) => boxOf(app, el));
+  return () =>
+    beside.forEach((el, i) => {
+      const t = translateOf(docOf(app).tagState(el).style.translate), b = boxOf(app, el);
+      if (Math.abs(t.x + places[i].x - b.x) < 0.5 && Math.abs(t.y + places[i].y - b.y) < 0.5) docOf(app).setTag(el, { translate: null }, 'move');
+    });
 }
 
 function onto(app: App, copy: Element, source: Element): void {
@@ -196,7 +197,7 @@ async function pasted(app: App, texts: string[]): Promise<Element[]> {
   if (!slide) return [];
   const doc = docOf(app);
   const own = clip && clip.sources.length === texts.length && clip.sources.every((s) => s.isConnected && slide.contains(s)) ? clip : null;
-  const keep = keepAll(app, own?.sources ?? []);
+  const keep = keepFlow(app, own?.sources ?? []);
   const away = clip && clip.sources.length === texts.length ? (clip.away ??= new Map()) : null;
   const on = away && (away.get(slide) ?? away.set(slide, { pastes: [] }).get(slide));
   const copies = new Set((on?.pastes ?? []).flat().filter((c: Element) => c.isConnected));
@@ -226,13 +227,14 @@ async function pasted(app: App, texts: string[]): Promise<Element[]> {
     nodes.push(node);
     grounds.push(ground);
   }
+  app.places.settle();
   const flow = nodes.map((n, i) => !!own && !grounds[i] && !covers(app, n, own.sources[i]) && inFlow(app, n));
   if (on && own && !flow.some(Boolean)) placeOwn(app, own, on, nodes, grounds);
   else if (on && !own) placeAway(app, on, nodes, grounds);
   const older = on ? [...on.pastes] : [];
   on?.pastes.push(nodes);
   settleCopies(app, nodes);
-  keep((el, translate) => doc.setTag(el, { translate }, 'move'));
+  keep();
   if (own) {
     const inflow = flow.map((f, i) => f && inFlow(app, nodes[i]));
     inflow.forEach((f, i) => f && (floating.add(nodes[i]), onto(app, nodes[i], own.sources[i])));
@@ -278,14 +280,15 @@ export function duplicateElements(app: App, els: Element[]): Promise<Element[]> 
 async function duplicated(app: App, els: Element[]): Promise<Element[]> {
   const doc = docOf(app);
   const copies: Element[] = [];
-  const keep = keepAll(app, els);
+  const keep = keepFlow(app, els);
   for (const el of els) copies.push(await doc.duplicate(el));
+  app.places.settle();
   const slide = app.current();
   const roots = els.map((el) => origins.get(el) ?? el);
   const cover = copies.map((dup, i) => !dup.matches('.backdrop') && covers(app, dup, els[i]));
   const family = (i: number) => [els[i], roots[i], ...(duplicates.get(roots[i]) ?? [])].filter((c) => slide?.contains(c));
   settleCopies(app, copies);
-  keep((el, translate) => doc.setTag(el, { translate }, 'move'));
+  keep();
   const flow = copies.map((dup, i) => !cover[i] && inFlow(app, dup));
   flow.forEach((f, i) => f && (floating.add(copies[i]), onto(app, copies[i], els[i])));
   const boxes = copies.map((c) => boxOf(app, c));
@@ -356,18 +359,16 @@ export function install(app: App): void {
     undoable: true,
     run: async (a, arg) => {
       const data = arg instanceof DataTransfer ? arg : null;
-      if (inText(a)) return void document.execCommand('cut');
+      if (inText(a)) return execute(a, 'cut');
       if (copyRange(a, data)) return clearRange(a);
       const els = withTwins(a, selectedElements(a));
       if (!els.length) return a.commands.run('slide.cut', data ?? undefined);
       copy(a, els, data);
-      const keep = keepBeside(a, els);
-      const held = keepCopies(a, els);
+      const free = freeFlow(a, els);
       await a.history.selecting('Cut', async () => {
         a.selection.clear();
         await removeJoining(a, [...els].reverse(), 'cut');
-        keep((el, translate) => docOf(a).setTag(el, { translate }, 'move'));
-        held((el, translate) => docOf(a).setTag(el, { translate }, 'move'));
+        free();
       });
     },
   });
@@ -412,6 +413,7 @@ export function install(app: App): void {
       const at = getSelection()?.anchorNode ?? document.activeElement;
       const host = a.hostOf(at instanceof Element ? at : at?.parentElement ?? null);
       const plain = !els && !slides;
+      const settle = a.places.keep(host ? [host] : []);
       if (host && plain && pastesItems(a, host, text)) await pasteItems(a, text);
       else {
         if (match && host) insertPlain(host, plain ? spaced(host, text) : wordsOf(text));
@@ -419,6 +421,7 @@ export function install(app: App): void {
           const html = cellAt(a) ? (text === clip?.text ? clip.html : '') || (read ? await readHtml() : '') : '';
           if (!(await pasteAtCell(a, text, html))) document.execCommand('insertText', false, host ? spaced(host, text) : text);
         }
+        settle();
         if (host && plain && hasTex(text) && !host.closest('pre')) await typesetTyped(a, host);
       }
     } else if (els) await arrive(a, text, els, (from) => pasteElements(a, from));

@@ -6,6 +6,7 @@ import { contentWithTex } from './math.ts';
 import { Commands } from './commands.ts';
 import type { Selection } from './selection.ts';
 import type { Doc } from './model/doc.ts';
+import type { Places } from './canvas/keep.ts';
 
 export type Deck = {
   isReady(): boolean;
@@ -139,6 +140,43 @@ const detectSafari = (): boolean => {
   return /Safari\//.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|FxiOS|Firefox|Edg/.test(navigator.userAgent);
 };
 
+class KeepingHistory extends History {
+  private kept: (() => void) | null = null;
+  private readonly places: () => Places;
+
+  constructor(places: () => Places, options: ConstructorParameters<typeof History>[0]) {
+    super(options);
+    this.places = places;
+  }
+
+  override transact<T>(label: string, fn: () => T | Promise<T>): Promise<T> {
+    return super.transact(label, () => this.places().during(fn));
+  }
+
+  override undo(): Promise<void> {
+    return this.places().during(() => super.undo());
+  }
+
+  override redo(): Promise<void> {
+    return this.places().during(() => super.redo());
+  }
+
+  override retract(entry: Entry, quiet?: boolean): Promise<void> {
+    return this.places().during(() => super.retract(entry, quiet));
+  }
+
+  override beforeTyping(host: Element, label?: string): void {
+    this.kept = this.places().hold([host]);
+    super.beforeTyping(host, label);
+  }
+
+  override afterTyping(host: Element): void {
+    this.kept?.();
+    this.kept = null;
+    super.afterTyping(host);
+  }
+}
+
 export class App {
   source: Source | null = null;
   saved: string | null = null;
@@ -172,6 +210,7 @@ export class App {
   doc!: Doc;
   nav!: Pane;
   steps!: Pane;
+  places!: Places;
 
   private readonly listeners = new Map<Event, (() => void)[]>();
   private readonly refreshers: { flags: Flag[]; refresh(flags: ReadonlySet<Flag>): void }[] = [];
@@ -183,7 +222,7 @@ export class App {
   private notedIn: object | null = null;
 
   constructor() {
-    this.history = new History({
+    this.history = new KeepingHistory(() => this.places, {
       snapshot: contentWithTex,
       restore: (host, content, place) => this.typing.restoreHost(host, content, place),
       place: (host) => this.typing.placeOf(host),

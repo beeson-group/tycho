@@ -73,6 +73,22 @@ export function translateIn(style: string | null | undefined): Translate | null 
 
 export const translateText = (t: Translate): string => `${px(t.x)} ${px(t.y)}`;
 
+const carried = new WeakMap<Element, Translate>();
+
+export function carry(el: Element, by: Translate): void {
+  const was = carried.get(el);
+  carried.set(el, { x: (was?.x ?? 0) + by.x, y: (was?.y ?? 0) + by.y });
+}
+
+export function carriedSince(el: Element): <T extends { translate?: Translate | null }>(place: T) => T {
+  const was = carried.get(el);
+  return (place) => {
+    const now = carried.get(el),
+      t = place.translate;
+    return !t || !now || now === was ? place : { ...place, translate: { x: t.x + now.x - (was?.x ?? 0), y: t.y + now.y - (was?.y ?? 0) } };
+  };
+}
+
 export function mergeEdit(a: TagEdit | undefined, b: TagEdit): TagEdit {
   const whole = b.attrs ?? {};
   const before: TagEdit = { ...a };

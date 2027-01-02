@@ -1071,7 +1071,7 @@ function installLineDrag(app: App, cols: HTMLElement, rows: HTMLElement, shown: 
 
 function installColumnDrag(app: App, shown: () => Target | null): HTMLElement {
   const grips = make('div', 'grips');
-  let resize: { cells: HTMLTableCellElement[]; widths: number[]; styles: string[]; least: number[]; i: number; x: number; scale: number; on: boolean } | null = null;
+  let resize: { cells: HTMLTableCellElement[]; widths: number[]; styles: string[]; least: number[]; i: number; x: number; scale: number; on: boolean; settle(): void } | null = null;
   const sized = (ev: PointerEvent): Map<HTMLTableCellElement, number> => {
     const r = resize!;
     const d = (ev.clientX - r.x) / r.scale;
@@ -1096,7 +1096,7 @@ function installColumnDrag(app: App, shown: () => Target | null): HTMLElement {
     const least = columnWidths(table);
     resize = {
       cells, widths, styles: cells.map((c) => c.style.width), least: cells.map((c, i) => Math.min(widths[i], Math.max(NARROWEST, least.get(c) ?? widths[i]))),
-      i: Number(grip.dataset.grip), x: ev.clientX, scale: box.width / (table.offsetWidth || 1) || 1, on: false,
+      i: Number(grip.dataset.grip), x: ev.clientX, scale: box.width / (table.offsetWidth || 1) || 1, on: false, settle: app.places.hold([table]),
     };
     grip.setPointerCapture(ev.pointerId);
     grip.classList.add('on');
@@ -1111,6 +1111,7 @@ function installColumnDrag(app: App, shown: () => Target | null): HTMLElement {
     }
     resize.on = true;
     for (const [cell, w] of sized(ev)) cell.style.width = `${Math.round(w)}px`;
+    resize.settle();
     overlay().draw();
   });
   const drop = (ev: PointerEvent | null) => {
@@ -1123,6 +1124,7 @@ function installColumnDrag(app: App, shown: () => Target | null): HTMLElement {
     r.cells.forEach((c, i) => {
       c.style.width = r.styles[i];
     });
+    r.settle();
     if (widths && [...widths].some(([c, w]) => Math.abs(w - r.widths[r.cells.indexOf(c)]) >= 0.5) && !refusedDrag(app, 'arrange.setSize', r.cells[0].closest('table'))) {
       void app.history.transact('Resize Column', () => writeWidths(app, widths, 'resize column')).catch((e) => app.fail(e));
     }
@@ -1174,7 +1176,7 @@ function installSizeDrag(app: App, shown: () => Target | null) {
   });
   let widening: {
     table: HTMLTableElement; cells: HTMLTableCellElement[]; outer: number[]; content: number[]; styles: string[]; rows: HTMLTableRowElement[]; tall: number[]; least: number[]; heights: string[];
-    at: number[]; moved: string; handle: string; x: number; y: number; scale: number; width: number; height: number; on: boolean;
+    at: number[]; moved: string; handle: string; x: number; y: number; scale: number; width: number; height: number; on: boolean; settle(): void;
   } | null = null;
   const widen = (ev: PointerEvent) => {
     const r = widening!;
@@ -1189,6 +1191,7 @@ function installSizeDrag(app: App, shown: () => Target | null) {
     r.rows.forEach((tr, i) => (tr.style.height = heights ? (heights.get(tr) === null ? '' : `${heights.get(tr)}px`) : r.heights[i]));
     const shift = [sx < 0 ? r.width - r.table.offsetWidth : 0, sy < 0 ? r.height - r.table.offsetHeight : 0];
     r.table.style.translate = shift[0] || shift[1] ? `${r.at[0] + shift[0]}px ${r.at[1] + shift[1]}px` : r.moved;
+    r.settle();
     return { widths, heights, shift };
   };
   for (const g of sides) {
@@ -1203,6 +1206,7 @@ function installSizeDrag(app: App, shown: () => Target | null) {
         rows, tall: rows.map((tr) => tr.offsetHeight), least: rows.map(leastHeight), heights: rows.map((tr) => tr.style.height),
         at: [at[0] ?? 0, at[1] ?? 0], moved: table.style.translate, handle: g.dataset.handle ?? 'e', x: ev.clientX, y: ev.clientY,
         scale: table.getBoundingClientRect().width / (table.offsetWidth || 1) || 1, width: table.offsetWidth || 1, height: table.offsetHeight || 1, on: false,
+        settle: app.places.hold([table]),
       };
       g.setPointerCapture(ev.pointerId);
       document.documentElement.classList.add('beeson-resizing');
@@ -1228,6 +1232,7 @@ function installSizeDrag(app: App, shown: () => Target | null) {
       r.cells.forEach((c, i) => (c.style.width = r.styles[i]));
       r.rows.forEach((tr, i) => (tr.style.height = r.heights[i]));
       r.table.style.translate = r.moved;
+      r.settle();
       if (!done || (!done.widths && !done.heights) || refusedDrag(app, 'arrange.setSize', r.table)) return;
       void app.history.transact('Resize Table', () => {
         if (done.widths) writeWidths(app, done.widths, 'resize table');

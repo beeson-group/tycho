@@ -30,6 +30,7 @@ const placeOf = (el: Element, slide: Element): string => {
 
 export function checkOverlaps(app: App, slide: Element | null, scope: Element | null = null): void {
   if (!slide) return;
+  app.places.settle();
   const seen = new Map<Element, string>();
   for (const el of slide.querySelectorAll('*')) if (app.pairing?.elements.has(el)) seen.set(el, placeOf(el, slide));
   const all = [...(checks.get(slide) ?? []).filter((c) => !c.scope || c.scope.isConnected), { scope, seen }];

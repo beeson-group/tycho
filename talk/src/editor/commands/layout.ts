@@ -258,7 +258,7 @@ export async function changeLayout(app: App, slides: Element[], layout: Layout):
     if (slides.includes(s)) return;
     if (layout !== from[k].layout) keepCodes(app, s, codes[k]);
     const words = wordsOf(app, s);
-    for (const i of shrunk[k]) if (words[i]) app.doc.setTag(words[i], { classes: { small: false } }, 'layout');
+    for (const i of shrunk[k]) if (words[i]) app.doc.setTag(words[i], { classes: { small: false } }, 'layout', s);
     fitPanel(app, s);
     origins.set(s, { ...from[k], last: app.doc.elementText(s) });
     checkOverlaps(app, s);
@@ -286,7 +286,7 @@ function keepCodes(app: App, slide: Element, was: Drawn[]): void {
     const old = was[i];
     if (!old || !app.pairing?.elements.get(q)?.open || (old.translate === undefined && old.w === undefined)) return;
     const put = (key: 'translate' | 'width', value: string | undefined) => {
-      if (app.doc.tagState(q).style[key] !== value) app.doc.setTag(q, { style: { [key]: value ?? null } }, 'layout');
+      if (app.doc.tagState(q).style[key] !== value) app.doc.setTag(q, { style: { [key]: value ?? null } }, 'layout', slide);
     };
     const first = app.doc.tagState(q).style.width;
     put('width', old.w);
@@ -336,7 +336,7 @@ function fitPanel(app: App, slide: Element): void {
     if (!app.pairing?.elements.get(el)?.open) continue;
     const classes = app.doc.tagState(el).classes.filter((c) => c !== 'fragment');
     if (classes.length) continue;
-    app.doc.setTag(el, { classes: { small: true } }, 'layout');
+    app.doc.setTag(el, { classes: { small: true } }, 'layout', slide);
     fitted.add(el);
   }
 }

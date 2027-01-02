@@ -185,7 +185,7 @@ test('a new code box gets a language, is colored, and is shown in the Code pane'
   await type(page, 'for x in range(3):');
   await sleep(200);
   await frames(page);
-  assert.match(await rendered(page), /<pre><code class="language-python">for x in range\(3\):<\/code><\/pre>/);
+  assert.match(await rendered(page), /<pre[^>]*><code class="language-python">for x in range\(3\):<\/code><\/pre>/);
   assert.ok((await ranges(page, 'keyword')) >= 2, 'the keywords of a new code box are not colored');
   assert.ok((await ranges(page, 'number')) >= 1, 'the number of a new code box is not colored');
   assert.deepEqual(await panes(page), ['code', 'arrange']);

@@ -90,6 +90,24 @@ describe('keys typed right after an insert', () => {
     { id: 'insert.footnote', slide: 3, keys: 'a\nbc d', written: /<div class="foot">a<br>bc d<\/div>/ },
   ];
 
+  test('a paragraph placed by hand is not moved by words typed above it or by a new text box, and Undo gives back each byte', async () => {
+    const page = await editor('mac', 0, 'test/pages/editor-r32-2.html');
+    const top = () => page.evaluate(`Reveal.getCurrentSlide().querySelector('p[style]').getBoundingClientRect().top`);
+    const was = await top();
+    const still = async (what) => assert.ok(Math.abs((await top()) - was) < 1, `${what}: the top went from ${was} to ${await top()}`);
+    await page.evaluate(`(() => { const p = Reveal.getCurrentSlide().querySelector('p'); p.focus(); getSelection().selectAllChildren(p); getSelection().collapseToEnd(); })()`);
+    await type(page, ' More words are typed here.'.repeat(5));
+    await wait(page, 300);
+    await still('after the words');
+    await exec(page, 'insert.text');
+    await type(page, 'abc');
+    await wait(page, 300);
+    await still('after the text box');
+    while ((await state(page, 'edit.undo')).enabled) await undo(page);
+    await still('after Undo');
+    await byteExact(page);
+  });
+
   for (const platform of ['other']) {
     test(`every key typed back to back lands at the end of a code box, and in a new text of ${NEW_TEXTS.map((n) => n.id).join(', ')} on ${platform}`, async () => {
       const page = await editor(platform, 5);

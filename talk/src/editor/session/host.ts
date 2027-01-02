@@ -23,7 +23,7 @@ export type Host = Pick<typeof caret, 'caretOf' | 'mapOffset' | 'markOf' | 'move
   Pick<typeof render, 'detached' | 'isTextElement' | 'pair' | 'pairElement' | 'renderDeck' | 'renderTextElement' | 'unitsWithin' | 'virtualChildren'> &
   Pick<typeof source, 'contentRange' | 'decode' | 'elementRange' | 'parseSource' | 'segmentsOf' | 'VOID'> &
   Pick<typeof store, 'media'> &
-  Pick<typeof tags, 'stateOf'> &
+  Pick<typeof tags, 'carry' | 'stateOf' | 'translateIn'> &
   Pick<typeof tokens, 'headRegion' | 'RAW_TEXT' | 'tokenize'>;
 
 export let caretOf: Host['caretOf'], mapOffset: Host['mapOffset'], markOf: Host['markOf'], moved: Host['moved'], putCaret: Host['putCaret'], runsOf: Host['runsOf'], textIn: Host['textIn'];
@@ -34,7 +34,7 @@ export let apply: Host['apply'], charEdits: Host['charEdits'], edits: Host['edit
 export let detached: Host['detached'], isTextElement: Host['isTextElement'], pair: Host['pair'], pairElement: Host['pairElement'], renderDeck: Host['renderDeck'], renderTextElement: Host['renderTextElement'], unitsWithin: Host['unitsWithin'], virtualChildren: Host['virtualChildren'];
 export let contentRange: Host['contentRange'], decode: Host['decode'], elementRange: Host['elementRange'], parseSource: Host['parseSource'], segmentsOf: Host['segmentsOf'], VOID: Host['VOID'];
 export let media: Host['media'], movePage: Host['movePage'], onlyMoved: Host['onlyMoved'];
-export let stateOf: Host['stateOf'];
+export let carry: Host['carry'], stateOf: Host['stateOf'], translateIn: Host['translateIn'];
 export let headRegion: Host['headRegion'], RAW_TEXT: Host['RAW_TEXT'], tokenize: Host['tokenize'];
 
 export function take(h: Host): void {
@@ -46,6 +46,6 @@ export function take(h: Host): void {
   ({ detached, isTextElement, pair, pairElement, renderDeck, renderTextElement, unitsWithin, virtualChildren } = h);
   ({ contentRange, decode, elementRange, parseSource, segmentsOf, VOID } = h);
   ({ media, movePage, onlyMoved } = h);
-  ({ stateOf } = h);
+  ({ carry, stateOf, translateIn } = h);
   ({ headRegion, RAW_TEXT, tokenize } = h);
 }

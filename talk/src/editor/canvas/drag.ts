@@ -1,5 +1,5 @@
 import type { App } from '../app.ts';
-import type { TagEdit, Translate } from '../tags.ts';
+import { carriedSince, type TagEdit, type Translate } from '../tags.ts';
 import type { Box, Handle, Targets } from './snap.ts';
 import { LAYOUT_GUIDES, anchored, fitPicture, lockedAxis, resizeBox, snapMove, snapResize } from './snap.ts';
 import { BOXED, BY_ITSELF, CONTAINER, RESIZABLE, STRETCHED, aspectOf, bandAt, captionsOf, constrained, containerOf, cssWidth, figureFrame, frameOf, frameRect, hasText, innerBandAt, isTextSized, linePoints, linesOf, lineTouches, mediaIn, movableOf, movablesOf, objectOf, objectsOf, onCanvas, orientedBox, pickOf, pictureOf, pictureReach, sizedOf, snapBoxOf, stackAt, toSlide, twinOf, unturnedRect, visualRect } from './hit.ts';
@@ -65,6 +65,8 @@ export function writePlace(app: App, el: Element, p: Place, force = false, twin 
   if (locked(el) && !force) return;
   const other = twin ? twinOf(app, el) : null;
   if (other) writePlace(app, other, p, force, false);
+  const was = placeOf(el);
+  const settle = was.width !== p.width || (was.height ?? null) !== (p.height ?? null) ? app.places.keep([el]) : null;
   const style = (el as HTMLElement).style;
   const r = p.translate ? { x: Math.round(p.translate.x), y: Math.round(p.translate.y) } : null;
   const t = r && (r.x || r.y) ? r : null;
@@ -73,6 +75,7 @@ export function writePlace(app: App, el: Element, p: Place, force = false, twin 
   if (el.matches(RESIZABLE) || isTextSized(el)) declare(el, edit, 'width', p.width === null ? null : `${Math.round(p.width)}px`);
   if (el.matches(STRETCHED) && p.height !== undefined) declare(el, edit, 'height', p.height === null ? null : `${Math.round(p.height)}px`);
   app.tagEdits.set(el, edit);
+  settle?.();
   app.markDirty();
 }
 
@@ -81,12 +84,13 @@ export function record(app: App, label: string, changes: { el: Element; from: Pl
   if (!moved.length) return moved;
   const before = selected.slice();
   const listed = new Map(changes.map((c) => [c.el, c]));
+  const since = new Map(changes.map((c) => [c.el, carriedSince(c.el)]));
   const apply = (way: 'from' | 'to') => {
     app.showSlide(moved[0].el);
     for (const c of moved) {
       const twin = twinOf(app, c.el), own = twin ? listed.get(twin) : undefined;
-      writePlace(app, c.el, c[way], true, !own);
-      if (twin && own) writePlace(app, twin, own[way], true, false);
+      writePlace(app, c.el, since.get(c.el)!(c[way]), true, !own);
+      if (twin && own) writePlace(app, twin, since.get(twin)!(own[way]), true, false);
     }
     const kept = before.filter((el) => el.isConnected);
     const els = moved.map((c) => c.el);
@@ -168,6 +172,7 @@ type Press = {
   size?: { width: number; height: number };
   framed?: Element | null;
   picture?: Box;
+  settle?: () => void;
 };
 
 type Follower = { el: Element; sized: Element[]; pic: Element; deg: number; base: Box };
@@ -230,27 +235,6 @@ export function standIns() {
       list = on ? p.els.map((el) => make(el, p.from.get(el) as Place)) : [];
     },
   };
-}
-
-export function keepPlaces(app: App, near: Element[], left: Element[] = []): (move: (el: Element, translate: Translate) => void) => void {
-  const beside = [...new Set(near.flatMap((el) => [...(el.parentElement?.children ?? [])]))].filter(
-    (el) => !left.includes(el) && !!(el as HTMLElement).style?.translate && !!app.pairing?.elements.has(el),
-  );
-  const at = (el: Element) => {
-    const s = app.slides() as HTMLElement;
-    const k = s.offsetWidth ? s.getBoundingClientRect().width / s.offsetWidth : 1;
-    const r = el.getBoundingClientRect();
-    return { x: r.left / k, y: r.top / k };
-  };
-  const places = beside.map(at);
-  return (move) =>
-    beside.forEach((el, i) => {
-      const now = at(el);
-      const [dx, dy] = [places[i].x - now.x, places[i].y - now.y].map((d) => Math.round(d * 10) / 10);
-      if (!dx && !dy) return;
-      const t = placeOf(el).translate ?? { x: 0, y: 0 };
-      move(el, { x: t.x + dx, y: t.y + dy });
-    });
 }
 
 export function install(app: App): void {
@@ -498,7 +482,9 @@ export function install(app: App): void {
     let dy = (ev.clientY - f.top) / f.scale - p.at.y;
     app.stage?.edgeScroll(ev, () => press === p && onMove(ev));
     if (p.kind === 'resize') {
+      p.settle ??= app.places.hold([...p.els, ...(p.followers ?? []).map((m) => m.el)]);
       resize(p, ev, dx, dy);
+      p.settle();
       return;
     }
     if (!p.els.length) return;
@@ -709,6 +695,7 @@ export function install(app: App): void {
           writeLive(el, from);
           if (twin && !els.includes(twin)) writeLive(twin, from);
         }
+        p.settle?.();
       } else if (ev) p.click?.();
     } else if (!p.moved && ev) p.click?.();
     if (p.kind === 'move' && p.moved) quiet = true;
@@ -721,7 +708,6 @@ export function install(app: App): void {
     const f = frameOf(app);
     const dropped = p.els.map((el) => ({ el, box: toSlide(f, frameRect(el)) }));
     for (const el of p.els) writeLive(el, p.from.get(el) as Place);
-    const keep = keepPlaces(app, p.els);
     await app.history.selecting('Duplicate', async () => {
       const copies: Element[] = [];
       for (const { el, box } of dropped) {
@@ -732,7 +718,6 @@ export function install(app: App): void {
         app.doc.setTag(copy, { translate: { x: Math.round(t.x + box.left - now.left), y: Math.round(t.y + box.top - now.top) } }, 'move');
         copies.push(copy);
       }
-      keep((el, translate) => app.doc.setTag(el, { translate }, 'move'));
       app.selection.set('elements', copies);
     });
     frames.draw();

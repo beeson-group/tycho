@@ -383,9 +383,9 @@ for (const [name, move] of Object.entries(MOVES)) {
       await a.evaluate('(window.__held = false, true)');
     }
     const moved = await converge(server, [a, b]);
-    assert.match(moved, /<p style="translate: \d+px \d+px">Second slide<\/p>/);
+    assert.match(moved, /<p style="translate: [-\d.]+px [-\d.]+px">Second slide<\/p>/);
     assert.notEqual(moved, dragged, 'Ben moved the list');
-    const want = move.same ? moved : moved.replace(/<p style="translate: \d+px \d+px">Second slide<\/p>/, '<p>Second slide</p>');
+    const want = move.same ? moved : moved.replace(/<p style="translate: [-\d.]+px [-\d.]+px">Second slide<\/p>/, '<p>Second slide</p>');
     await front(a);
     await press(a, 'Mod+Z');
     assert.equal(await converge(server, [a, b]), want, 'the paragraph is back, and the list stays where Ben moved it');

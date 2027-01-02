@@ -12,7 +12,7 @@ import { tokenize } from '../tokens.ts';
 import { nextShown, setTransition, transitionOf } from '../review/transitions.ts';
 import { sample } from './layout.ts';
 import { injectStyle, touchOnly } from '../ui/dom.ts';
-import { arrive, originComment } from './origin.ts';
+import { arrive, originComment, ownOrigin } from './origin.ts';
 import { display } from '../keymap.ts';
 
 export const MARK = '<!--beeson-->';
@@ -199,6 +199,8 @@ async function pasteSlides(app: App, text: string, focusNav: boolean): Promise<b
   });
   return true;
 }
+
+export const importSlide = async (app: App, text: string): Promise<void> => void (await pasteSlides(app, `${MARK}${ownOrigin()}${text}`, false));
 
 export type MoveSection = { head: Element; gap: number };
 export type RenameSection = { head: Element; text: string };

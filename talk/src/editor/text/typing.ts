@@ -119,7 +119,9 @@ export async function typesetTyped(app: App, host: Element): Promise<void> {
   const behind = place === null ? null : size() - place;
   await app.doc.during(async () => {
     await mathReady();
+    const settle = app.places.keep([host]);
     await mj.typesetPromise!([host]);
+    settle();
   });
   app.invalidate('content');
   if (behind === null || placeOf(host) === null) return;
@@ -195,6 +197,13 @@ export function toggleFormat(host: Element, tag: 'strong' | 'em'): void {
     selection.addRange(selected);
   }
   host.normalize();
+}
+
+export function execute(app: App, command: 'cut' | 'delete'): void {
+  const host = app.caretHost();
+  const settle = app.places.keep(host ? [host] : []);
+  document.execCommand(command);
+  settle();
 }
 
 export function insertPlain(host: Element, text: string): void {
@@ -725,7 +734,9 @@ export function install(app: App): void {
     app.showSlide(host);
     if (host.matches('aside.notes') && !app.notes.shown()) app.notes.toggle();
     const before = host.textContent ?? '';
+    const settle = app.places.keep([host]);
     await setContentWithTex(host, content);
+    settle();
     (window as { Beeson?: { refreshChrome?(): void } }).Beeson?.refreshChrome?.();
     history.track(host);
     app.markDirty();

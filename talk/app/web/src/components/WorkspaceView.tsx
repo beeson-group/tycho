@@ -27,7 +27,7 @@ type DrawerKind = null | 'exports';
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
-type FromDeck = { type?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; covers?: unknown; ok?: unknown; error?: unknown };
+type FromDeck = { type?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; covers?: unknown; ok?: unknown; error?: unknown; inserts?: unknown };
 
 const PHONE = '(max-width: 599.98px)';
 
@@ -180,6 +180,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const [ready, setReady] = useState(false);
   const [waited, setWaited] = useState(false);
   const fromDeck = useRef<(data: FromDeck) => void>(() => {});
+  const insertsSlides = useRef(false);
   const inserts = useRef({ asked: 0, waiting: new Map<number, { done(): void; fail(e: Error): void }>() });
 
   const canEdit = project ? project.role === 'owner' || project.role === 'editor' : false;
@@ -322,7 +323,8 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     setCopying(true);
     try {
       const transferred = await api.transferSlide(projectId, sourceProjectId, slideHtml);
-      for (let attempt = 1; ; attempt++) {
+      if (insertsSlides.current) await insertInDeck({ slide: transferred.slideHtml });
+      else for (let attempt = 1; ; attempt++) {
         const current = await api.readFile(projectId, 'index.html');
         const deckText = current.text ?? '';
         const insertAt = slidesEnd(deckText);
@@ -342,7 +344,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
         const shown = own.classes.length > 5 ? [...own.classes.slice(0, 5), `${own.classes.length - 5} more`] : own.classes;
         setError(`The class${n ? 'es' : ''} ${listed(shown)} of the imported slide ${n ? 'are' : 'is'} styled or displayed by ${listed(files)} of the other talk, which this talk does not load. Copy ${files.length > 1 ? 'these files' : 'this file'} into this talk and link ${files.length > 1 ? 'them' : 'it'} in its head, or the slide is not displayed as there.`);
       }
-      return 'Imported at the end of the talk';
+      return insertsSlides.current ? null : 'Imported at the end of the talk';
     } catch (err) {
       throw err instanceof HttpError && err.status === 412 ? new Error('The deck kept changing while the slide was imported. Try again.') : err;
     } finally {
@@ -414,6 +416,12 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     return { x: at.x - r.left, y: at.y - r.top };
   };
   const hintOnSlide = (path: string, at: Point | null) => toDeck({ type: 'slides:insert-hint', path, at: at && !openedFile ? inFrame(at) : null });
+  const insertInDeck = (what: object) =>
+    new Promise<void>((done, fail) => {
+      const id = ++inserts.current.asked;
+      inserts.current.waiting.set(id, { done, fail });
+      toDeck({ type: 'slides:insert', id, ...what });
+    });
   const insertOnSlide = (path: string, at: Point | null) =>
     new Promise<void>((done, fail) => {
       const point = at && !openedFile ? inFrame(at) : null;
@@ -422,11 +430,9 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
         setOpened(null);
         if (phone) showTree(false);
       }
-      const id = ++inserts.current.asked;
-      inserts.current.waiting.set(id, { done, fail });
       const folder = path.slice(0, path.lastIndexOf('/') + 1);
       const near = files.map((f) => f.path).filter((p) => p.startsWith(folder) && !p.slice(folder.length).includes('/'));
-      toDeck({ type: 'slides:insert', id, path, near, at: point });
+      insertInDeck({ path, near, at: point }).then(done, fail);
     }).catch((err: unknown) => {
       if (phone) setError(failure(err, 'That did not work'));
       throw err;
@@ -473,8 +479,10 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       inserts.current.waiting.delete(data.id);
       if (data.ok === true) w?.done();
       else w?.fail(new Error(typeof data.error === 'string' && data.error ? data.error : 'That did not work'));
-    } else if (data.type === 'slides:command' && typeof data.id === 'string' && Object.hasOwn(COMMANDS, data.id)) void COMMANDS[data.id]!();
-    else if (data.type === 'slides:git' && typeof data.id === 'number' && typeof data.op === 'string' && Object.hasOwn(GIT, data.op)) {
+    } else if (data.type === 'slides:command' && typeof data.id === 'string' && Object.hasOwn(COMMANDS, data.id)) {
+      insertsSlides.current = data.inserts === true;
+      void COMMANDS[data.id]!();
+    } else if (data.type === 'slides:git' && typeof data.id === 'number' && typeof data.op === 'string' && Object.hasOwn(GIT, data.op)) {
       const reply = (answer: object) => toDeck({ type: 'slides:git', id: data.id, ...answer });
       GIT[data.op]!(data.args && typeof data.args === 'object' ? (data.args as Record<string, unknown>) : {}).then(
         (value) => reply({ ok: true, value }),

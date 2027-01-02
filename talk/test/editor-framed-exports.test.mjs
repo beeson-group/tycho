@@ -48,7 +48,7 @@ const exportHtml = async (page, run, until) => {
   return run(`({ note: ${C}.app.note, downloads: window.__downloads })`);
 };
 
-test('in a frame of another origin, Editable HTML is downloaded, and PowerPoint is exported on the server only', { timeout: 120_000 }, async (t) => {
+test('in a frame of another origin, Editable HTML is downloaded, and PowerPoint is exported on the server or by the desktop app', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const { edit } = await managed(t, TALK);
@@ -59,6 +59,12 @@ test('in a frame of another origin, Editable HTML is downloaded, and PowerPoint 
     const entries = await run(ENTRIES);
     assert.ok(!entries.includes('PowerPoint…'), entries.join(', '));
     for (const label of ['PDF…', 'Editable HTML…', 'On the Server…']) assert.ok(entries.includes(label), `${label} in ${entries.join(', ')}`);
+  });
+  await t.test('the desktop app, which makes the file on the device, has the entry PowerPoint', async () => {
+    await page.evaluate(`(document.querySelector('iframe').contentWindow.postMessage({ type: 'slides:app', title: 'A talk', shown: ['exports'], exportTo: true }, '*'), true)`);
+    await until(`!!${C}.app.exportTo`);
+    const entries = await run(ENTRIES);
+    assert.ok(entries.includes('PowerPoint…'), entries.join(', '));
   });
 });
 

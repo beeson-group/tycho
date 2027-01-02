@@ -20,7 +20,7 @@ const DEVICES = ['/dev/null', '/dev/random', '/dev/urandom'];
 export const STAGED_MAX = 16 * 1024 * 1024;
 const LOCKED_MAX = 16 * STAGED_MAX;
 const FIELDS_MAX = 100;
-const LIST_MAX = 1024 * 1024;
+const LISTS_MAX = 64 * 1024;
 const FORGED = { '\xc0': '\x01', '\xc1': '\x02', '\xe0': '\x03', '\xf0': '\x04', '\xf1': '\x05', '\xf2': '\x06', '\xf3': '\x07', '\xf4': '\x08', '\xf8': '\x0b', '\xfc': '\x0e' };
 const LOCK = { '/': '\x7f', '\\': '\x10', ':': '\x11', $: '\x13', '\0': '\x14', ...(process.platform === 'win32' && FORGED) };
 const LETTERS = Object.fromEntries(Array.from({ length: 128 }, (_, i) => String.fromCharCode(128 + i)).map((c) => [c, c]));
@@ -556,11 +556,12 @@ export function parseFigure(text, name) {
   };
   if (nextLine() !== `(window.beesonFigures ??= {})[${ascii(name)}] = {`) return null;
   const figure = {};
+  let lists = 0;
   for (let fields = 0; fields <= FIELDS_MAX; fields++) {
     const line = nextLine();
-    if (line === '};') return text.slice(at).trim() === '' ? figure : null;
+    if (line === '};') return text.slice(at).trim() === '' && [figure.inputs ?? []].flat().every((input) => typeof input === 'string') ? figure : null;
     const entry = /^  ("(?:[^"\\]|\\.){0,99}"): (.*),$/.exec(line);
-    if (!entry || (/^[[{]/.test(entry[2]) && entry[2].length > LIST_MAX)) return null;
+    if (!entry || (!entry[2].startsWith('"') && (lists += entry[2].length) > LISTS_MAX)) return null;
     try {
       figure[JSON.parse(entry[1])] = JSON.parse(entry[2]);
     } catch {

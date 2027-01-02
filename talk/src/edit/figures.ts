@@ -228,7 +228,7 @@ export class FigureWatcher {
         const { name, box } = figure;
         const output = once(`${name}.js`, [], (reader) => this.outputOf(name, reader));
         const tried = this.tried.get(name);
-        const { hash, ...state } = once(name, [box.width, box.height, output, tried, this.watch(STYLE)], (reader) => {
+        const { hash, ...state } = once(name, [box.width, box.height, output, tried, this.watch(STYLE), this.watch(join(this.dir, TIKZ, `${name}.tex`))], (reader) => {
           const state = this.stateOf(figure, reader, output);
           return { ...state, text: null, hash: tried && state.text !== null ? this.hashOf(state, tried.inputs, reader) : null };
         });

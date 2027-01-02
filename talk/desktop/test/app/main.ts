@@ -217,6 +217,15 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       cached.open(second);
       await until(() => refused === 1, 'the first refusal');
       cached.open(third);
+      await until(() => refused === 2, 'the second refusal');
+      let dropped = false;
+      page.loadURL = async () => {
+        delete (page as Partial<typeof page>).loadURL;
+        await sleep(10);
+        dropped = page.emit('did-stop-loading');
+        throw new Error('dropped');
+      };
+      await until(() => dropped, 'the load that the browser drops');
       await until(() => refused >= 4 || loaded.length, 'more refusals');
       assert.deepEqual(loaded, []);
       await inPage(window, `window.removeEventListener('beforeunload', window.unsaved)`);

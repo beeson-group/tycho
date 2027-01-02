@@ -316,9 +316,7 @@ function deckEntries(app: App): Entry[] {
 
 export function library(app: App): Entry[] {
   const mark = (e: Entry) => ({ ...e, missing: (fileOf(e) ? found.get(urlOf(fileOf(e))) : true) === false });
-  const deck = deckEntries(app).map(mark);
-  const offered = new Set(deck.filter((e) => !e.missing).map((e) => e.name));
-  return [...builtIn(app).map(mark).filter((e) => !e.missing || !offered.has(e.name)), ...deck];
+  return [...builtIn(app).map(mark).filter((e) => !e.missing), ...deckEntries(app).map(mark)];
 }
 
 async function windowFor(entry: Entry, el: HTMLElement): Promise<View | null> {

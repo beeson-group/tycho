@@ -156,6 +156,8 @@ test('the submenu Theorem of the Insert menu lists the kinds of the deck, read w
   await clickText(page, await rowAt(page, 'Theorem'));
   await sleep(150);
   assert.deepEqual(await rows(page), kinds.map(([, k]) => k.title));
+  const keyed = await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')].at(-1).querySelectorAll('.item')].filter((i) => i.querySelector('.keys')?.textContent).map((i) => i.querySelector('.label').textContent)`);
+  assert.deepEqual(keyed, ['Theorem'], 'the kinds beside which the menu shows the key');
   await clickText(page, await rowAt(page, 'Lemma'));
   await sleep(300);
   await settle(page);

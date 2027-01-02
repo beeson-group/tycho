@@ -49,7 +49,8 @@ const ACCELERATORS = {
   other: { 'text.bold': 'Control+B', 'edit.redo': 'Control+Y', 'edit.paste': 'Control+V', 'slide.moveUp': 'Alt+Up', 'play.presenter': 'Alt+Return' },
 };
 const PLAIN = ['element.delete', 'help.keys', 'navigate.first', 'navigate.goTo', 'navigate.last', 'navigate.next', 'navigate.previous', 'view.slideDark'];
-const SHOWN_ONLY = { mac: PLAIN, other: [...PLAIN, 'text.indent', 'text.outdent', 'zoom.fit'] };
+const NAVIGATOR = ['slide.moveDown', 'slide.moveUp'];
+const SHOWN_ONLY = { mac: [...PLAIN, ...NAVIGATOR], other: [...PLAIN, ...NAVIGATOR, 'text.indent', 'text.outdent', 'zoom.fit'] };
 const GRAMMAR = /^((Command|Control|Alt|Shift|Meta)\+)*([A-Z0-9]|F\d\d?|Plus|Space|Tab|Backspace|Delete|Return|Up|Down|Left|Right|Home|End|PageUp|PageDown|Escape|[!-/:-@[-`{-~])$/;
 
 describe('the menu bar as data', () => {
@@ -78,6 +79,7 @@ describe('the menu bar as data', () => {
       assert.deepEqual(entries.filter((e) => e.accelerator && !GRAMMAR.test(e.accelerator)), []);
       assert.deepEqual(entries.filter((e) => e.registerAccelerator === false).map((e) => e.id).sort(), SHOWN_ONLY[platform].toSorted());
       for (const [id, accelerator] of Object.entries(ACCELERATORS[platform])) assert.equal(entries.find((e) => e.id === id)?.accelerator, accelerator, id);
+      assert.deepEqual(entries.filter((e) => e.id === 'insert.theorem' && e.accelerator).map((e) => e.arg), ['theorem']);
     });
   }
 

@@ -69,7 +69,7 @@ const FIT = /^(h[1-6]|p|ul|ol|blockquote|pre)$/;
 const NAVIGATION = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 const MEASURE = [0, 150, 600, 1500];
 const EDITS_STOPPED = 1000;
-const ALL = 'Restore All Slides';
+export const ALL = 'Restore All Slides';
 
 type RevealLike = { isReady?(): boolean; on?(type: string, fn: () => void): void; configure?(o: object): void; getIndices(el: Element): { h: number; v?: number }; slide(h: number, v?: number): void };
 

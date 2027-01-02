@@ -3,7 +3,7 @@ import { placesOf, withSlide } from '../decks.ts';
 import type { Client } from './client.ts';
 import { make, style } from './dom.ts';
 import { ChangesBox, CHANGES_CSS, messageFor, type Change, type Changes, type ChangeKind, type State } from './history-changes.ts';
-import { Compare, type Choice, type Opened } from './history-compare.ts';
+import { ALL, Compare, type Choice, type Opened } from './history-compare.ts';
 import { installGithub } from './history-github.ts';
 import type { HistoryEntry, HistoryHost, HistoryPane } from './history.ts';
 import { Timeline, TIMELINE_CSS } from './history-timeline.ts';
@@ -35,7 +35,7 @@ const kindOf = (status: string): ChangeKind => (/[?A]/.test(status) ? 'A' : /D/.
 function install(client: Client, host: HistoryHost): HistoryPane {
   const shell = client.shell.history;
   const restoreWait = Number(new URLSearchParams(location.search).get('session-restore-wait')) || RESTORE_WAIT;
-  const { toast, stopFollowing, presenceOf } = host;
+  const { toast, stopFollowing, presenceOf, undoable } = host;
   let el: HTMLElement | null = null;
   let box: ChangesBox;
   let timeline: Timeline;
@@ -313,7 +313,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
       title: () => p.title || when,
       sub: (changes) => `${plural(changes.length, 'slide')} changed since then`,
       restore: {
-        slide: ({ old, change }) => enterText((text) => withSlide(text, old, change.before, placesOf(old, text)[change.before]), { time: p.time, slide: true }),
+        slide: ({ old, change }) => enterText((text) => withSlide(text, old, change.before, placesOf(old, text)[change.before]), { time: p.time, slide: true }, 'Restore Slide'),
         all: (old) => restoreAll(p, old),
       },
     };
@@ -350,13 +350,16 @@ function install(client: Client, host: HistoryHost): HistoryPane {
   async function restoreAll(p: Point, old: string): Promise<void> {
     if (p.kind === 'version') {
       await client.flush();
-      const a = await client.transport.post<RestoreAnswer>(`history/${encodeURIComponent(p.id)}/restore`, { token: client.token });
-      await reached(a.v, old);
-    } else await enterText(() => old, { time: p.time });
+      await undoable(client, ALL, async () => {
+        const a = await client.transport.post<RestoreAnswer>(`history/${encodeURIComponent(p.id)}/restore`, { token: client.token });
+        await reached(a.v, old);
+        return a.v;
+      });
+    } else await enterText(() => old, { time: p.time }, ALL);
     choose(null);
   }
 
-  async function enterText(change: (text: string) => string | null, from: Pick<Restored, 'time' | 'slide'>): Promise<void> {
+  async function enterText(change: (text: string) => string | null, from: Pick<Restored, 'time' | 'slide'>, label: string): Promise<void> {
     for (let n = 1; ; n++) {
       await client.flush();
       const now = client.snapshot();
@@ -367,8 +370,11 @@ function install(client: Client, host: HistoryHost): HistoryPane {
       const text = change(now.mine);
       if (text === null) throw new Error('The slide could not be restored');
       try {
-        const a = await client.transport.post<RestoreAnswer>('history/replace', { token: client.token, v: now.v, text, ...from });
-        await reached(a.v, text);
+        await undoable(client, label, async () => {
+          const a = await client.transport.post<RestoreAnswer>('history/replace', { token: client.token, v: now.v, text, ...from });
+          await reached(a.v, text);
+          return a.v;
+        });
         compare?.refresh();
         return;
       } catch (e) {

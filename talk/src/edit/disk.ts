@@ -3,9 +3,10 @@ import { open, readFile, realpath, rename, stat } from 'node:fs/promises';
 import { isUtf8 } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, join } from 'node:path';
-import type { Authority } from '../session/authority.ts';
+import type { Authority, DeckCheck } from '../session/authority.ts';
 import { apply, diff, mergePatches, type Patch } from '../session/patch.ts';
 import { BUDGET, EarlierTexts } from './earlier.ts';
+import { reasonOf } from './http.ts';
 
 export const AUTHOR = 'file';
 const QUIET = 250;
@@ -15,6 +16,8 @@ const STABLE = 300;
 const SETTLE = 2000;
 const SETTLE_EMPTY = 5000;
 const SETTLE_AT_STOP = 7000;
+const FILES_PER_DECK = 3;
+const READ_LEAST = 64 * 1024;
 
 export class NotUtf8 extends Error {}
 
@@ -418,7 +421,7 @@ export class Disk {
       this.log(`could not write ${this.file}${this.stopped ? '' : ', trying again'}: ${message}`);
       this.failures++;
       this.retryAt = performance.now() + Math.min(5000, this.timing.quiet * 2 ** this.failures);
-      this.onWriteError({ message, unwritten: this.authority.n - this.writtenN });
+      this.onWriteError({ message: reasonOf(e), unwritten: this.authority.n - this.writtenN });
       this.schedule();
       return;
     } finally {
@@ -437,6 +440,19 @@ export class Disk {
     yield { syncFolder: dirname(this.target) };
   }
 
+  private refused(info: Stats): boolean {
+    try {
+      this.authority.check(info.size);
+      return false;
+    } catch (e) {
+      this.log(`the change of ${this.file} was not taken: ${(e as Error).message}`);
+      this.known = signature(info);
+      this.written = '';
+      this.schedule();
+      return true;
+    }
+  }
+
   private *check(limit: number): Task<boolean> {
     const target: string = yield { resolve: this.file };
     if (target !== this.target) [this.target, this.known] = [target, ''];
@@ -447,7 +463,7 @@ export class Disk {
     }
     this.mode = modeOf(info);
     let sig = signature(info);
-    if (sig === this.known) return true;
+    if (sig === this.known || this.refused(info)) return true;
     let bytes: Buffer = yield { read: this.target };
     const { stable, partial } = this.timing;
     const before = Buffer.byteLength(this.written), ended = endsHtml(this.written), started = performance.now();
@@ -466,6 +482,7 @@ export class Disk {
         return true;
       }
       if (signature(now) !== sig) {
+        if (this.refused(now)) return true;
         [sig, since] = [signature(now), performance.now()];
         bytes = yield { read: this.target };
       } else if (performance.now() - since >= wait) {
@@ -496,7 +513,11 @@ export class Disk {
       this.known = sig;
       return true;
     }
-    yield* this.merge(read.text);
+    try {
+      yield* this.merge(read.text);
+    } catch (e) {
+      this.log(`the change of ${this.file} was not taken: ${(e as Error).message}`);
+    }
     this.known = sig;
     this.bom = read.bom;
     this.written = this.taken = read.text;
@@ -510,6 +531,7 @@ export class Disk {
 
   private *merge(theirs: string): Task {
     if (theirs !== this.authority.text) {
+      this.authority.check(theirs, this.authority.text);
       const base = this.taken !== null && theirs.startsWith(this.taken) ? this.taken : yield* this.nearest(theirs);
       if (base === theirs) this.log(`${this.file} was written with an earlier text of the session, and the edit command keeps the newer edits and writes them back`);
       const current = this.authority.text;
@@ -530,6 +552,21 @@ export class Disk {
   }
 }
 
-export function readText(file: string): { text: string; bom: boolean } {
-  return decode(readFileSync(file));
+export function readChecked(file: string, check?: DeckCheck, flags = constants.O_RDONLY): Buffer {
+  const fd = openSync(file, flags);
+  try {
+    check?.(fstatSync(fd).size);
+    const bytes = readFileSync(fd);
+    check?.(bytes.toString('utf8'));
+    return bytes;
+  } finally {
+    closeSync(fd);
+  }
 }
+
+export function meterOf(check?: DeckCheck): (bytes: number) => void {
+  let total = 0;
+  return (bytes) => check?.((total += Math.max(bytes, READ_LEAST)) / FILES_PER_DECK);
+}
+
+export const readText = (file: string, check?: DeckCheck): { text: string; bom: boolean } => decode(readChecked(file, check));

@@ -1,9 +1,13 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, readdirSync, renameSync, statSync } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { basename, join } from 'node:path';
+import { MAX_TALKS } from '../convex/lib.ts';
 import { readProjectMeta } from '../../src/edit/project.ts';
 import { paperIn, paperText } from '../../src/paper.ts';
+import type { DeckCheck } from '../../src/session/authority.ts';
 import { deleteProjectFolder, duplicateProjectFolder } from './files.ts';
+import { StorageFull } from './storage.ts';
 
 export type OwnTemplate = { id: string; name: string; paper: string };
 
@@ -11,6 +15,7 @@ const ID = /^[0-9a-f]{16}$/;
 
 export class OwnTemplates {
   private readonly root: string;
+  private readonly known = new Map<string, Promise<OwnTemplate | null>>();
 
   constructor(root: string) {
     this.root = root;
@@ -22,38 +27,54 @@ export class OwnTemplates {
     return statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? dir : null;
   }
 
-  list(userId: string): OwnTemplate[] {
-    let ids: string[] = [];
-    try {
-      ids = readdirSync(join(this.root, basename(userId)));
-    } catch {}
-    return ids
-      .flatMap((id) => {
-        const dir = this.find(userId, id);
-        const paper = dir && paperIn(readFileSync(join(dir, 'index.html'), 'utf8'));
-        return dir && paper ? [{ id, name: readProjectMeta(dir)?.title ?? '', paper: paperText(paper) }] : [];
-      })
-      .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  async list(userId: string): Promise<OwnTemplate[]> {
+    const own: OwnTemplate[] = [];
+    for (const id of await readdir(join(this.root, basename(userId))).catch(() => [])) {
+      const dir = this.find(userId, id);
+      if (!dir) continue;
+      if (!this.known.has(dir)) this.known.set(dir, this.read(dir));
+      const template = await this.known.get(dir);
+      if (template) own.push(template);
+    }
+    return own.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   }
 
-  save(userId: string, sourceDir: string, { name, themeVersion, deck }: { name: string; themeVersion: string; deck?: Buffer }): string {
+  private async read(dir: string): Promise<OwnTemplate | null> {
+    try {
+      const paper = paperIn(await readFile(join(dir, 'index.html'), 'utf8'));
+      return paper && { id: basename(dir), name: readProjectMeta(dir)?.title ?? '', paper: paperText(paper) };
+    } catch {
+      this.known.delete(dir);
+      return null;
+    }
+  }
+
+  async save(
+    userId: string,
+    sourceDir: string,
+    { name, themeVersion, deck, checkDeck }: { name: string; themeVersion: string; deck?: Buffer; checkDeck?: DeckCheck },
+  ): Promise<string> {
     const own = join(this.root, basename(userId));
     mkdirSync(own, { recursive: true });
+    if (readdirSync(own).length >= MAX_TALKS) throw new StorageFull();
     const id = randomBytes(8).toString('hex');
     const unfinished = join(own, `${id}.partial`);
     try {
-      duplicateProjectFolder(sourceDir, unfinished, { title: name, kind: 'poster', themeVersion, deck });
+      await duplicateProjectFolder(sourceDir, unfinished, { title: name, kind: 'poster', themeVersion, deck, checkDeck });
       renameSync(unfinished, join(own, id));
     } catch (e) {
-      rmSync(unfinished, { recursive: true, force: true });
+      await deleteProjectFolder(unfinished);
       throw e;
     }
     return id;
   }
 
-  remove(userId: string, id: string): boolean {
+  async remove(userId: string, id: string): Promise<boolean> {
     const dir = this.find(userId, id);
-    if (dir) deleteProjectFolder(dir);
-    return !!dir;
+    if (!dir) return false;
+    renameSync(dir, `${dir}.partial`);
+    this.known.delete(dir);
+    await deleteProjectFolder(`${dir}.partial`);
+    return true;
   }
 }

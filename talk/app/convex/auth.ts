@@ -93,7 +93,7 @@ export const authenticateOAuth = mutation({
       status: 'active',
       createdAt: now,
       lastLoginAt: now,
-      isOrgMember: args.isOrgMember,
+      isOrgMember: args.isOrgMember ?? false,
     });
     await ctx.db.insert('sessions', {
       tokenHash: args.sessionTokenHash,

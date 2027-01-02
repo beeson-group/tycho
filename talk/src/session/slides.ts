@@ -13,6 +13,7 @@ export type SlideChanges = { slides: number[]; removed?: { slides: number[]; ele
 type Range = { start: number; end: number };
 
 const CELLS = 1 << 18;
+const MOST_COMPARED = 40_000_000;
 const AROUND = 32;
 
 export const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
@@ -106,11 +107,13 @@ export function pairs(a: string[], b: string[], half = false, mid = false): { i:
 
 function lcsAnchors(a: string[], b: string[]): [number, number][] {
   const n = a.length, m = b.length;
+  const ids = new Map<string, number>();
+  const [x, y] = [a, b].map((list) => list.map((t) => ids.get(t) ?? ids.set(t, ids.size).get(t)!));
   const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i][j] = x[i] === y[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
   const anchors: [number, number][] = [];
   for (let i = 0, j = 0; i < n && j < m; ) {
-    if (a[i] === b[j]) anchors.push([i++, j++]);
+    if (x[i] === y[j]) anchors.push([i++, j++]);
     else if (lcs[i + 1][j] >= lcs[i][j + 1]) i++;
     else j++;
   }
@@ -157,11 +160,19 @@ function bestPairs(a: string[], b: string[], half: boolean, mid: boolean): [numb
   if (half) return closePairs(a, b, mid);
   if (n === m) return a.map((_, i) => [i, i]);
   const k = Math.min(n, m);
-  if ((n + 1) * (m + 1) > CELLS) return Array.from({ length: k }, (_, i) => [i, i]);
+  const inOrder = (): [number, number][] => Array.from({ length: k }, (_, i) => [i, i]);
+  if ((n + 1) * (m + 1) > CELLS) return inOrder();
   const [short, long, flip] = n < m ? [a, b, false] : [b, a, true];
   const score: number[][] = Array.from({ length: k + 1 }, () => new Array(long.length + 1).fill(-Infinity));
   for (let j = 0; j <= long.length; j++) score[0][j] = 0;
-  for (let i = 1; i <= k; i++) for (let j = i; j <= long.length; j++) score[i][j] = Math.max(score[i][j - 1], score[i - 1][j - 1] + shared(short[i - 1], long[j - 1]));
+  let compared = 0;
+  for (let i = 1; i <= k; i++) {
+    for (let j = i; j <= long.length; j++) {
+      const same = shared(short[i - 1], long[j - 1]);
+      if ((compared += same) > MOST_COMPARED) return inOrder();
+      score[i][j] = Math.max(score[i][j - 1], score[i - 1][j - 1] + same);
+    }
+  }
   const out: [number, number][] = [];
   for (let i = k, j = long.length; i > 0; j--) {
     if (score[i][j] !== score[i][j - 1]) {
@@ -172,7 +183,8 @@ function bestPairs(a: string[], b: string[], half: boolean, mid: boolean): [numb
   return out.reverse();
 }
 
-const inner = (x: string) => x.slice(x.indexOf('>') + 1, x.lastIndexOf('<')).replace(/\s+/g, ' ').trim();
+const spaced = (x: string) => x.replace(/\s{2,}|[^\S ]/g, ' ').trim();
+const inner = (x: string) => spaced(x.slice(x.indexOf('>') + 1, x.lastIndexOf('<')));
 const words = (x: string) => x.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
 function core(x: string, y: string, start: number, least: number) {
@@ -201,9 +213,11 @@ function closePairs(a: string[], b: string[], mid: boolean): [number, number][] 
   if ((n + 1) * (m + 1) > CELLS) return [];
   const wa = a.map(words), wb = b.map(words);
   const ia: string[] = [], ib: string[] = [];
+  let compared = 0;
   const gain = (i: number, j: number) => {
     const [x, y] = wa[i] || wb[j] ? [wa[i], wb[j]] : [(ia[i] ??= inner(a[i])), (ib[j] ??= inner(b[j]))];
     const [p, e] = ends(x, y);
+    compared += p + e;
     const s = mid && (i === j || n - i === m - j) ? Math.max(p + e, core(x, y, p, p + e)) : p + e;
     return s > 0 && 2 * s >= Math.min(x.length, y.length) ? s : -1;
   };
@@ -212,6 +226,7 @@ function closePairs(a: string[], b: string[], mid: boolean): [number, number][] 
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
       const g = (gains[i][j] = gain(i, j));
+      if (compared > MOST_COMPARED) return [];
       score[i][j] = Math.max(score[i + 1][j], score[i][j + 1], g < 0 ? -1 : g + score[i + 1][j + 1]);
     }
   }

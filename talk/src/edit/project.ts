@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { MOST_TEXT, readPreamble } from '../preamble.ts';
-import { Authority } from '../session/authority.ts';
+import { Authority, type DeckCheck } from '../session/authority.ts';
 import { apply, checksum, valid } from '../session/patch.ts';
 import { FOLDER, NAMED } from '../embedded.ts';
 import { canEdit, formatVersion, FULL, isToken, parseVersion, PAST_MAX, type Comment, type HelloRequest, type NameRequest, type Newer, type OpPost, type OpRequest, type Role, type Version } from '../session/protocol.ts';
@@ -16,7 +16,7 @@ import { Comments, isCommentId, isFailure, type CommentsOptions, type Failure } 
 import { AUTHOR, Disk, readOwnFile, readText, renameRetried } from './disk.ts';
 import { Files, Shared, toFull, toShort } from './embedded.ts';
 import { deckFigures, UNCONFINED } from '../../scripts/figures.mjs';
-import { FigureWatcher, type Box } from './figures.ts';
+import { FigureWatcher, type Box, type FigureOptions } from './figures.ts';
 import { assertSafeProjectPath, deleteProjectFile, deleteProjectSubfolder, editablePath, listProjectTree, makeProjectFolder, normalizeRelPath, ProjectPathError, writeProjectFile, writtenFile } from './files.ts';
 import { MoveWatcher } from './moves.ts';
 import { followMoves, renameInProject } from './rename.ts';
@@ -24,7 +24,7 @@ import { ENGINE_FOLDER, ENGINE_WORKER, isWritten, ROLE_FOLDERS, writtenRefusal }
 import { History, operationOf, type HistoryOptions } from './history.ts';
 import { Journal } from './journal.ts';
 import { isEarlier, Lineage, merged, type Fork } from './lineage.ts';
-import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
+import { error, fileInside, hiddenSegment, json, paramNames, reasonOf, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
 import { hostPolicy, refusedScripts, workerPolicy } from './policy.ts';
 import { MediaWatcher } from './media.ts';
 import { MAX_STATE, People, personIdOf, type AuthIdentity } from './people.ts';
@@ -85,6 +85,7 @@ export type ProjectLimits = {
   zipHeld?: number;
   zipKeptMs?: number;
   sourceMax?: number;
+  checkDeck?: DeckCheck;
 };
 
 export type ProjectOptions = {
@@ -100,6 +101,8 @@ export type ProjectOptions = {
   log?: (message: string) => void;
   onShare?: (request: Request) => Promise<Response>;
   liveShow?: string;
+  room?: FigureOptions['room'];
+  turn?: FigureOptions['turn'];
 };
 
 export type CloseOptions = {
@@ -597,7 +600,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     writeFileSync(join(sessionDir, '.gitignore'), '*\n', { flag: 'wx' });
   } catch {}
   const index = join(root, 'index.html');
-  const { text: onDisk, bom } = readText(index);
+  const { text: onDisk, bom } = readText(index, options.limits?.checkDeck);
   const journal = new Journal(join(sessionDir, 'journal.jsonl'), onDisk, log);
   const lineageFile = join(sessionDir, 'lineage.jsonl');
   let unwrittenEdits = journal.read();
@@ -611,6 +614,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const zipName = exportName(options.name ?? basename(root));
   const appliedFile = join(sessionDir, 'applied.json');
   const authority = new Authority(text, {
+    check: options.limits?.checkDeck,
     applied: [...readApplied(appliedFile), ...(unwrittenEdits?.applied ?? [])],
     knows: (v) => lineage.knows(v),
   });
@@ -626,7 +630,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const touch = () => {
     lastActive = Date.now();
   };
-  const tex = new TexWriter(root, onDisk, { log, onChange: () => people.texChanged(), onWriteError: (m) => people.texFailed(m) });
+  const tex = new TexWriter(root, onDisk, { log, check: options.limits?.checkDeck, onChange: () => people.texChanged(), onWriteError: (m) => people.texFailed(m) });
   const onWritten = (n: number, written: string) => {
     touch();
     if (authority.written(n)) appliedTable.write(authority.table());
@@ -650,7 +654,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const ownEngine = managed ? null : engineIn(root);
   const engine = options.engine ?? (ownEngine && `${ENGINE_FOLDER}/${ownEngine}`);
   const offers = new FigureOffers({ present: (client) => people.present(client), trusted: (client) => people.isHost(client), changed: () => figures.offered() });
-  const figures = new FigureWatcher(root, onDisk, { log, isolated: managed, offers, onChange: () => people.news() });
+  const figures = new FigureWatcher(root, onDisk, { log, isolated: managed, offers, room: options.room, turn: options.turn, check: options.limits?.checkDeck, onChange: () => people.news() });
   const mediaWatcher = new MediaWatcher(root, () => people.news());
   people.feed({
     rev: () => mediaWatcher.rev,
@@ -729,7 +733,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const text = merged(shared.version, fork.text, lost ? apply(newer, sent!) : newer, shared.text);
     if (split && files.missing(text).length) return false;
     const ours = operationOf(authority.text, split ? files.full(text) : text);
-    if (ours.length && !authority.enter(ours, person).answer.ok) return false;
+    try {
+      if (ours.length && !authority.enter(ours, person).answer.ok) return false;
+    } catch {
+      return false;
+    }
     lineage.learn(past, newer, fork.v, lost ? { v: lost.v, patches: sent! } : undefined);
     if (lost) authority.restored(was);
     return true;
@@ -791,7 +799,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (client === null || !people.present(client)) return error(404, 'say hello first');
     const folder = route === 'zip' && request.method === 'POST' ? query.get('folder') : null;
     if (folder === null && request.method === 'POST' && (route === 'zip' || route === 'single')) {
-      const external = await externalOf(root, authority.text, overlays);
+      const external = await externalOf(root, authority.text, overlays, authority.check);
       if (external.length) return json(422, { error: `The deck needs the network at show time, for ${external.join(', ')}.`, external });
     }
     if (route === 'zip') {
@@ -800,7 +808,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       dropZip(client);
       const below = folder === null ? null : folderBelow(folder);
       if (isResponse(below)) return below;
-      const texOut = deriveTex(root, authority.text);
+      const texOut = deriveTex(root, authority.text, authority.check);
       const deck = { html: authority.text, bom: disk.bom, tex: texOut.sources && !texOut.unread.length ? texOut.text : null };
       let reserved = 0;
       let zip: Zip | null;
@@ -828,11 +836,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const asked = query.get('mode');
       if (asked !== null && asked !== 'dark' && asked !== 'light') return error(400, 'mode must be dark or light');
       dropZip(client);
-      const texOut = deriveTex(root, authority.text);
+      const texOut = deriveTex(root, authority.text, authority.check);
       let built;
       let reserved = 0;
       try {
-        built = await singleOf(root, authority.text, texOut.sources && !texOut.unread.length ? texOut.text : null, limits.zipMax, overlays, (more) => !zipsFull(more) && ((building += more), (reserved += more), true), asked ?? undefined);
+        built = await singleOf(root, authority.text, texOut.sources && !texOut.unread.length ? texOut.text : null, limits.zipMax, overlays, (more) => !zipsFull(more) && ((building += more), (reserved += more), true), asked ?? undefined, authority.check);
       } catch (e) {
         if (!(e instanceof SingleTooLarge)) throw e;
         const size = (Math.ceil((e.bytes / MB) * 10) / 10).toFixed(1);
@@ -979,7 +987,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       });
     } catch (e) {
       await revert(root, undo);
-      return error(409, (e as Error).message);
+      return error(409, reasonOf(e));
     }
   }
 
@@ -1088,7 +1096,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         await renameRetried(tmp, file);
       } catch (e) {
         await unlink(tmp).catch(() => {});
-        return error(500, `could not write ${folder}/${name}.tex: ${(e as Error).message}`);
+        return error(500, `could not write ${folder}/${name}.tex: ${reasonOf(e)}`);
       }
       if (guest) uploaded(added, files);
       figures.changed();
@@ -1189,7 +1197,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
         await renameRetried(tmp, file);
       } catch (e) {
         await unlink(tmp).catch(() => {});
-        return error(500, `could not write ${name}: ${(e as Error).message}`);
+        return error(500, `could not write ${name}: ${reasonOf(e)}`);
       }
       tex.sourceWritten();
       return json(200, {});

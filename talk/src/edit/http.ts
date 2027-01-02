@@ -1,5 +1,5 @@
 import { open, realpath, stat } from 'node:fs/promises';
-import { extname, join, relative, sep } from 'node:path';
+import { basename, extname, join, relative, sep } from 'node:path';
 import { MIME as TYPES } from '../mime.mjs';
 
 export const MIME: Record<string, string> = TYPES;
@@ -24,6 +24,11 @@ export const json = (status: number, value: unknown): Response => ({
 });
 
 export const error = (status: number, message: string): Response => json(status, { error: message });
+
+export const reasonOf = (e: unknown): string => {
+  const { message, path, dest } = e as NodeJS.ErrnoException & { dest?: string };
+  return [path, dest].reduce((text: string, full) => (full ? text.replaceAll(full, basename(full)) : text), message);
+};
 
 export const hiddenSegment = (s: string) => s.startsWith('.') || s.endsWith('.') || s.endsWith(' ') || s.toLowerCase() === 'node_modules';
 

@@ -27,6 +27,12 @@ export const restorable = (project: Deletable, now: number): boolean =>
 
 export const expired = (project: Deletable, now: number): boolean => project.archived && project.deletedAt !== undefined && !restorable(project, now);
 
+export const onDisk = (project: Deletable): boolean => !project.archived || project.deletedAt !== undefined;
+
+export const MAX_TALKS = 200;
+export const MAX_OPEN_INVITES = 100;
+export const STORAGE_FULL = 'Storage Full';
+
 export const MAX_CLI_TOKENS = 10;
 export const CLI_TOKEN_IDLE_DAYS = 90;
 export const CLI_TOKEN_EXPIRED = `This CLI token expired after ${CLI_TOKEN_IDLE_DAYS} days without use. Sign in to the dashboard and create a new one under CLI tokens in the account menu.`;

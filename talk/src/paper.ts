@@ -29,7 +29,7 @@ export const paperText = (p: Paper): string => `${p.width}${p.unit} ${p.height}$
 
 export const paperOf = (body: { dataset: Record<string, string | undefined> } | null): Paper | null => parsePaper(body?.dataset.paper);
 
-const PAPER_IN = /(<body\b[^>]*\sdata-paper=")([^"]*)/;
+const PAPER_IN = /(<body\b[^<>]*\sdata-paper=")([^"]*)/;
 export const paperIn = (html: string): Paper | null => parsePaper(PAPER_IN.exec(html)?.[2]);
 export const withPaper = (html: string, paper: Paper): string => html.replace(PAPER_IN, (_, before: string) => before + paperText(paper));
 

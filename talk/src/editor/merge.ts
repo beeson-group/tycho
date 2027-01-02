@@ -2,6 +2,15 @@ export type Edit = { start: number; end: number; text: string };
 export type Merge = { text: string; conflicts: Edit[] };
 
 const MAX_LINES = 2000;
+const LEAST_WORK = 200_000_000;
+const WORK_PER_CHARACTER = 10;
+
+class Costly extends Error {}
+
+let workLeft = Infinity;
+const spend = (work: number): void => {
+  if ((workLeft -= work) < 0) throw new Costly();
+};
 
 const linesOf = (text: string): string[] => text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 
@@ -35,6 +44,7 @@ export function myers(a: ArrayLike<string>, b: ArrayLike<string>, max: number): 
   const trace: Int32Array[] = [];
   let found = -1;
   for (let d = 0; d <= limit && found < 0; d++) {
+    spend(limit / 4 + 4 * d);
     trace.push(v.slice());
     for (let k = -d; k <= d; k += 2) {
       let x = k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]) ? v[off + k + 1] : v[off + k - 1] + 1;
@@ -92,18 +102,20 @@ function joined(a: ArrayLike<string>, b: ArrayLike<string>, hunks: Hunk[]): Hunk
   return out;
 }
 
-const skeleton = (line: string) => line.replace(/<(\/?[\w-]+)[^<>]*>|[^<>]+/g, (_, t) => (t ? `<${t}>` : ''));
+const skeleton = (line: string) => (spend(4 * line.length), line).replace(/<(\/?[\w-]+)(?![\w-])[^<>]*>|[^<]+/g, (_, t) => (t ? `<${t}>` : ''));
 
 function split(a: string[], b: string[], pre: number, h: Hunk): Hunk[] {
   const n = h.a1 - h.a0, m = h.b1 - h.b0, u = a.slice(pre + h.a0, pre + h.a1), v = b.slice(pre + h.b0, pre + h.b1);
   const p = u.join(''), q = v.join(''), [x, y] = shared(p, q), mid = [p.slice(x, p.length - y), q.slice(x, q.length - y)];
   if (!n || !m || n + m > 64 || !mid[0] || !mid[1]) return [h];
-  const cost: number[][] = [], way: number[][] = [];
+  const cost: number[][] = [], way: number[][] = [], [su, sv] = [u, v].map((lines) => lines.map(skeleton)), [tu, tv] = [u, v].map((lines) => lines.map((line) => line.includes('\0')));
   for (let i = n; i >= 0; i--) {
     [cost[i], way[i]] = [[], []];
     for (let j = m; j >= 0; j--) {
-      const both = i < n && j < m, [c, e] = both ? shared(u[i], v[j]) : [0, 0];
-      const apart = !both || /\0/.test(u[i] + v[j]) ? Infinity : skeleton(u[i]) !== skeleton(v[j]) ? 1 : -2 * (c + e);
+      const both = i < n && j < m, alike = both && !tu[i] && !tv[j] && su[i] === sv[j];
+      spend(20 + (alike ? 4 * Math.min(u[i].length, v[j].length, CHUNK) : 0));
+      const [c, e] = alike ? shared(u[i], v[j]) : [0, 0];
+      const apart = !both || tu[i] || tv[j] ? Infinity : alike ? -2 * (c + e) : 1;
       const all = i < n || j < m ? [both ? u[i].length + v[j].length + apart + cost[i + 1][j + 1] : Infinity, i < n ? u[i].length + cost[i + 1][j] : Infinity, j < m ? v[j].length + cost[i][j + 1] : Infinity] : [0];
       cost[i][j] = Math.min(...all);
       way[i][j] = all.indexOf(cost[i][j]);
@@ -122,7 +134,7 @@ function split(a: string[], b: string[], pre: number, h: Hunk): Hunk[] {
   return out;
 }
 
-const SECTION = /^[ \t]*<\/?section[\s>]/m;
+const SECTION = /^[ \t]*<\/?section[\s>]/;
 
 function slidesOf(lines: string[]): [number, number, string][] {
   const out: [number, number, string][] = [], open: number[] = [];
@@ -130,6 +142,7 @@ function slidesOf(lines: string[]): [number, number, string][] {
     const t = line.trimStart();
     if (/^<section[\s>]/.test(t) && !t.includes('</section')) open.push(i);
     const from = t.startsWith('</section') ? open.pop() ?? -1 : -1;
+    if (from >= 0) spend(20 * (i + 1 - from));
     if (from >= 0) out.push([from, i + 1 - from, lines.slice(from, i + 1).join('')]);
   });
   return out;
@@ -153,6 +166,7 @@ function markMoved(a: string[], b: string[]): [string[], string[]] | null {
     let out = shapes.get(s);
     if (!out) {
       const lines = linesOf(s[2]).map((l) => l.trim());
+      spend(800 * lines.length);
       out = { lines, skeleton: lines.map(skeleton).join('\n'), worded: lines.map((l, i) => `${i}\n${l}`).filter((_, i) => WORDED.test(lines[i])) };
       shapes.set(s, out);
     }
@@ -164,15 +178,30 @@ function markMoved(a: string[], b: string[]): [string[], string[]] | null {
   };
   const like = (s: S, t: S) => {
     const [u, v] = [shape(s), shape(t)];
+    spend(20 * u.lines.length);
     return u.skeleton === v.skeleton && u.lines.every((l, i) => l === v.lines[i] || shareWord(l, v.lines[i])) && 2 * u.lines.filter((l, i) => l === v.lines[i] && WORDED.test(l)).length > u.worded.length;
   };
   const byLine = (l: S[]) => {
     const out = new Map<string, S[]>();
-    for (const s of l) for (const key of shape(s).worded) out.set(key, [...(out.get(key) ?? []), s]);
+    for (const s of l) {
+      for (const key of shape(s).worded) {
+        const same = out.get(key);
+        if (same) same.push(s);
+        else out.set(key, [s]);
+      }
+    }
     return out;
   };
   const [lineA, lineB] = [restA, restB].map(byLine);
-  const near = (keys: string[], index: Map<string, S[]>) => [...new Set(keys.flatMap((key) => index.get(key) ?? []))];
+  const near = (keys: string[], index: Map<string, S[]>) => {
+    const found = new Set<S>();
+    for (const key of keys) {
+      const all = index.get(key) ?? [];
+      spend(100 * all.length);
+      for (const s of all) found.add(s);
+    }
+    return [...found];
+  };
   const fewest = (keys: string[], index: Map<string, S[]>) => keys.map((key) => [key, index.get(key)?.length ?? 0] as const).sort((x, y) => x[1] - y[1]).slice(0, Math.ceil(keys.length / 2)).map(([key]) => key);
   const loose = restA.flatMap((s) => {
     const t = near(fewest(shape(s).worded, lineB), lineB).filter((x) => like(s, x));
@@ -202,7 +231,19 @@ function markMoved(a: string[], b: string[]): [string[], string[]] | null {
   return [x, y];
 }
 
-export function changes(base: string, theirs: string, plain?: boolean): Edit[] | null {
+export function changes(base: string, theirs: string): Edit[] | null {
+  workLeft = LEAST_WORK + WORK_PER_CHARACTER * (base.length + theirs.length);
+  try {
+    return compared(base, theirs);
+  } catch (e) {
+    if (!(e instanceof Costly)) throw e;
+    return null;
+  } finally {
+    workLeft = Infinity;
+  }
+}
+
+function compared(base: string, theirs: string, plain?: boolean): Edit[] | null {
   if (base === theirs) return [];
   const [head, tail] = shared(base, theirs);
   const end = base.length - tail;
@@ -216,8 +257,8 @@ export function changes(base: string, theirs: string, plain?: boolean): Edit[] |
     while (suf < x.length - pre && suf < y.length - pre && x[x.length - 1 - suf] === y[y.length - 1 - suf]) suf++;
   };
   trim();
-  const slides = (l: string[]) => l.slice(pre, l.length - suf).join('').split(SECTION).length;
-  const moved = !plain && slides(a) > 1 && slides(a) === slides(b) && markMoved(a, b);
+  const slides = (l: string[]) => l.slice(pre, l.length - suf).filter((line) => SECTION.test(line)).length;
+  const moved = !plain && slides(a) > 0 && slides(a) === slides(b) && markMoved(a, b);
   if (moved) {
     [x, y] = moved;
     trim();
@@ -241,7 +282,7 @@ export function changes(base: string, theirs: string, plain?: boolean): Edit[] |
   }
   if (moved) {
     const m = movesIn(base, out, false).flatMap((v) => v.was);
-    if (hunks.some((h, i) => !m.includes(out[i]) && /\0/.test(marks(h).join('')) && !/^(\0[ab])*$/.test(marks(h).join('')))) return changes(base, theirs, true) ?? out;
+    if (hunks.some((h, i) => !m.includes(out[i]) && /\0/.test(marks(h).join('')) && !/^(\0[ab])*$/.test(marks(h).join('')))) return compared(base, theirs, true) ?? out;
   }
   const back = new Map<string, number>();
   for (const e of out) for (const l of linesOf(e.text)) back.set(l.trim(), (back.get(l.trim()) ?? 0) + 1);
@@ -260,7 +301,8 @@ function parted(base: string, list: Edit[]): Edit[] {
     const lines = linesOf(base.slice(e.start, e.end)), flat = lines.map((l) => l.trim());
     for (const t of puts) {
       if (t.length > lines.length || !WORDED.test(t.join('\n'))) continue;
-      const same = (k: number) => t.filter((l, i) => flat[(i + k) % flat.length] === l).length;
+      spend(20 * lines.length);
+      const same = (k: number) => (spend(20 * t.length), t.filter((l, i) => flat[(i + k) % flat.length] === l).length);
       const turned = t.length === lines.length ? flat.reduce((best, _, k) => (k > 0 && 2 * same(k) > t.length && same(k) > same(best) ? k : best), 0) : -1;
       const at = turned > 0 ? turned : t.length < lines.length ? flat.findIndex((_, i) => t.every((l, k) => flat[i + k] === l)) : -1;
       if (at < 0) continue;
@@ -308,14 +350,15 @@ export function edits(base: string, theirs: string): Edit[] {
 type Move = { cuts: Edit[]; put: Edit; was: Edit[] };
 
 const WORDED = /(^|>)[^<]*[^\s<]/;
-const flat = (s: string) => s.replace(/\s*\n\s*/g, '\n').trim();
+const flat = (s: string) => s.replace(/\s+/g, (m) => (m.includes('\n') ? '\n' : m)).trim();
 const CJK = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}';
 const WORD = new RegExp(`[${CJK}]|(?:(?![${CJK}])[\\p{L}\\p{N}])+`, 'gu');
-const wordsOf = (s: string) => s.replace(/<[^<>]*>/g, ' ').match(WORD) ?? [];
+const wordsOf = (s: string) => (spend(20 * s.length), s).replace(/<[^<>]*>/g, ' ').match(WORD) ?? [];
 
 export function balanced(s: string): boolean {
+  spend(4 * s.length);
   const closed = new Set([...s.matchAll(/<\/([\w-]+)/g)].map((m) => m[1].toLowerCase())), open: string[] = [];
-  for (const m of s.matchAll(/<(\/?)([\w-]+)(?:[^<>"']|"[^"]*"|'[^']*')*?(\/?)>/g)) {
+  for (const m of s.matchAll(/<(\/?)([\w-]+)(?![\w-])(?:[^<>"']|"[^"]*"|'[^']*')*?(\/?)>/g)) {
     const name = m[2].toLowerCase();
     if (!closed.has(name) || m[3]) continue;
     if (!m[1]) open.push(name);
@@ -332,6 +375,7 @@ function turn(base: string, e: Edit): Edit {
   for (const way of [-1, 1]) {
     let at = e.start, t = lines;
     for (let k = 0; k < lines.length; k++) {
+      spend(4 * text.length + 20 * lines.length);
       const end = cut ? at + t.join('').length : at;
       const line = way < 0 ? base.slice(base.lastIndexOf('\n', at - 2) + 1, at) : base.slice(end, base.indexOf('\n', end) + 1 || base.length);
       if (!line || line !== (way < 0 ? t[t.length - 1] : t[0])) break;
@@ -352,6 +396,7 @@ function movesIn(base: string, list: Edit[], fuzzy = true): Move[] {
   const cut = new Map<string, Edit | null>(), put = new Map(cut), was = new Map<Edit, Edit>();
   for (const x of list) {
     const e = turn(base, x);
+    spend(20 * list.length);
     if (e !== x && list.some((f) => f !== x && (e.text ? clash(e, f) || (f.start === f.end && f.start === e.start) : overlaps(e, f)))) continue;
     was.set(e, x);
     const w = !e.text && e.end > e.start && (base[e.start - 1] ?? '\n') + base[e.end - 1] === '\n\n', by = w ? cut : put;
@@ -360,11 +405,13 @@ function movesIn(base: string, list: Edit[], fuzzy = true): Move[] {
   }
   const of = (cuts: Edit[], put: Edit): Move => ({ cuts, put, was: [...cuts, put].map((e) => was.get(e)!) });
   const out: Move[] = [], used = new Set<Edit>();
+  const keys = [...cut.keys()].reduce((sum, k) => sum + 20 + k.length, 0);
   for (const [t, f] of put) {
     let r = t + '\n';
     const g: Edit[] = [];
     for (let more = true; more && r; ) {
       more = false;
+      spend(keys);
       for (const [k, e] of cut) if (e && !used.has(e) && !g.includes(e) && r.startsWith(k + '\n')) [r, more] = [r.slice(g.push(e) && k.length + 1), true];
     }
     if (f && !r) {

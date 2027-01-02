@@ -47,6 +47,7 @@ export type Hooks = {
 };
 
 export const RETRY = [1, 2, 4, 8, 16, 30];
+const STORAGE_FULL = 507;
 const SAVING = 500;
 const LATE_CHANGE = 2000;
 const BOUNCE = 5000;
@@ -79,6 +80,7 @@ export class Client {
   retryAt: number | null = null;
   lostAt: number | null = null;
   full = false;
+  storageFull = false;
   blocked = false;
   reloadPending = false;
   private pendingUnshown: string | null = null;
@@ -624,10 +626,12 @@ export class Client {
 
   private async send(op: OpPost): Promise<void> {
     this.sending = op;
+    let unanswered = false;
     try {
       for (;;) {
         try {
           const answer = await this.transport.op(op);
+          this.storageFull = false;
           if (answer.ok || answer.reason !== 'unknown') this.online();
           this.sync!.answer(op, answer);
           break;
@@ -637,8 +641,14 @@ export class Client {
             this.sync!.answer(op, { ok: false, reason: 'invalid', v: this.sync!.version });
             break;
           }
+          this.storageFull = e instanceof Failure && e.status === STORAGE_FULL;
           await this.offline(e);
           if (this.ended) return;
+          if (this.storageFull) {
+            this.sync!.answer(op, { ok: false, reason: unanswered ? 'unknown' : 'conflict', v: this.sync!.version });
+            break;
+          }
+          unanswered = true;
         }
       }
     } finally {
@@ -823,7 +833,7 @@ export class Client {
       this.retry = { finish, promise };
       this.retryAt = Date.now() + delay;
     }
-    this.setConnection(e instanceof Failure && e.status === 502 ? 'no-host' : 'offline');
+    if (!this.storageFull) this.setConnection(e instanceof Failure && e.status === 502 ? 'no-host' : 'offline');
     this.emit('state');
     return this.retry.promise;
   }

@@ -18,6 +18,8 @@ const SYSTEM_READS = ['/System', '/usr/lib', '/usr/bin', '/bin', '/usr/share/loc
 const DEVICES = ['/dev/null', '/dev/random', '/dev/urandom'];
 export const STAGED_MAX = 16 * 1024 * 1024;
 const LOCKED_MAX = 16 * STAGED_MAX;
+const FIELDS_MAX = 100;
+const LIST_MAX = 1024 * 1024;
 const FORGED = { '\xc0': '\x01', '\xc1': '\x02', '\xe0': '\x03', '\xf0': '\x04', '\xf1': '\x05', '\xf2': '\x06', '\xf3': '\x07', '\xf4': '\x08', '\xf8': '\x0b', '\xfc': '\x0e' };
 const LOCK = { '/': '\x7f', '\\': '\x10', ':': '\x11', $: '\x13', '\0': '\x14', ...(process.platform === 'win32' && FORGED) };
 const LETTERS = Object.fromEntries(Array.from({ length: 128 }, (_, i) => String.fromCharCode(128 + i)).map((c) => [c, c]));
@@ -395,7 +397,7 @@ function stageFigures(dir, stage, lock) {
   return copied;
 }
 
-export async function compileFigure({ dir, name, source, box = {}, tools = findTools(), signal, isolated = false, locked: guest = false, session = false, engine = null }) {
+export async function compileFigure({ dir, name, source, box = {}, tools = findTools(), signal, isolated = false, locked: guest = false, session = false, engine = null, turn = (work) => work() }) {
   const started = Date.now();
   dir = resolve(dir);
   const lock = !isolated && (guest || texLocked(dir));
@@ -430,7 +432,7 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
   let passes = 0;
   const tooLarge = (what) => ({ errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: `${what} would be larger than ${STAGED_MAX / 1024 / 1024} MB` }] });
   const compiled = (out) => (out.errors ? { ...out, hash: used(out.inputs).hash } : finish(out));
-  const again = () => compileFigure({ dir, name, source, box, tools, signal, session, engine });
+  const again = () => compileFigure({ dir, name, source, box, tools, signal, session, engine, turn });
   const reads = `While tikz/locked.txt is in the talk, ${LOCK_READS}`;
   if (engine) {
     let answer = null;
@@ -458,6 +460,7 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
     return !local || local.startsWith('..') || isAbsolute(local) ? null : local.split('\\').join('/');
   };
   const spawned = isolated ? { cwd: temporary, env, confine: temporary, project: dir, personal: lock, timeout: CONFINED_PASS_TIME } : { cwd: dir, env, ended: () => texLocked(dir) };
+  const native = (tool, args) => turn(() => run(tool, args, spawned, signal));
   const bounded = (file, encoding) => (isolated && sizeOf(file) > STAGED_MAX ? false : read(file, encoding));
   const told = (file) => {
     const text = bounded(file, lock ? 'latin1' : 'utf8');
@@ -468,7 +471,7 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
     const wrapper = (lock ? LOCK_LINE : '') + wrapperOf({ mode, preamble: preamble !== null, ...fit });
     writeFileSync(join(temporary, `${WRAPPER}.tex`), wrapper);
     const out = lock ? mkdtempSync(join(temporary, 'pass-')) : temporary;
-    const latex = await run(tools.latex, [...LATEX_ARGS, '-max-print-line=10000', `-output-directory=${out}`, ...(lock ? ['--strict', `-translate-file=${join(temporary, 'lock.tcx')}`, '\\input'] : []), `${WRAPPER}.tex`], spawned, signal);
+    const latex = await native(tools.latex, [...LATEX_ARGS, '-max-print-line=10000', `-output-directory=${out}`, ...(lock ? ['--strict', `-translate-file=${join(temporary, 'lock.tcx')}`, '\\input'] : []), `${WRAPPER}.tex`]);
     if (latex.error) return { errors: [{ file: null, line: null, message: `latex does not run: ${latex.error.message}` }] };
     const fls = told(join(out, `${WRAPPER}.fls`));
     if (fls === false) return tooLarge(`${WRAPPER}.fls`);
@@ -484,7 +487,7 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
     if (refused !== null) return { errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: refusedSpecial(unlocked(refused)) }], inputs: [...inputs].sort() };
     if (dvi) writeFileSync(join(out, `${WRAPPER}.dvi`), dvi);
     const file = join(out, `${WRAPPER}.svg`);
-    const svg = await run(tools.dvisvgm, [...DVISVGM_ARGS, ...(lock ? ['--no-mktexmf', '--cache=none'] : []), `--output=${file}`, join(out, `${WRAPPER}.dvi`)], spawned, signal);
+    const svg = await native(tools.dvisvgm, [...DVISVGM_ARGS, ...(lock ? ['--no-mktexmf', '--cache=none'] : []), `--output=${file}`, join(out, `${WRAPPER}.dvi`)]);
     const text = bounded(file);
     if (text === false) return tooLarge(`${TIKZ}/${name}.js`);
     if (svg.error || svg.status !== 0 || text === null) {
@@ -539,20 +542,27 @@ export function writeFigure(dir, name, text) {
 }
 
 export function parseFigure(text, name) {
-  const lines = text.replace(/\r\n/g, '\n').split('\n');
-  if (lines[0] !== `(window.beesonFigures ??= {})[${ascii(name)}] = {`) return null;
+  let at = 0;
+  const nextLine = () => {
+    const end = text.indexOf('\n', at);
+    const line = text.slice(at, end < 0 ? text.length : end);
+    at = end < 0 ? text.length : end + 1;
+    return line.endsWith('\r') ? line.slice(0, -1) : line;
+  };
+  if (nextLine() !== `(window.beesonFigures ??= {})[${ascii(name)}] = {`) return null;
   const figure = {};
-  let i = 1;
-  for (; i < lines.length && lines[i] !== '};'; i++) {
-    const entry = /^  ("(?:[^"\\]|\\.)*"): (.*),$/.exec(lines[i]);
-    if (!entry) return null;
+  for (let fields = 0; fields <= FIELDS_MAX; fields++) {
+    const line = nextLine();
+    if (line === '};') return text.slice(at).trim() === '' ? figure : null;
+    const entry = /^  ("(?:[^"\\]|\\.){0,99}"): (.*),$/.exec(line);
+    if (!entry || (/^[[{]/.test(entry[2]) && entry[2].length > LIST_MAX)) return null;
     try {
       figure[JSON.parse(entry[1])] = JSON.parse(entry[2]);
     } catch {
       return null;
     }
   }
-  return i < lines.length && lines.slice(i + 1).every((line) => line.trim() === '') ? figure : null;
+  return null;
 }
 
 export function readFigure(dir, name, reader = readerOf(dir)) {

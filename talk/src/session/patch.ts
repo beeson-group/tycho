@@ -457,6 +457,7 @@ function byLine(base: string, p: Patch): Patch[] {
 const LINES = /[^\n]*\n|[^\n]+$/g;
 const WORDS = /\w+|\s+|[^\w\s]+/g;
 const LONG = 1000;
+const LEAST_BY_WORD = 300_000;
 
 function pieces(text: string, a: number, b: number, unit: RegExp): { parts: string[]; at: number[] } {
   const parts: string[] = [], at: number[] = [];
@@ -540,7 +541,10 @@ export function diff(base: string, text: string): Patch[] {
   if (base === text) return [];
   const found = changes(base, text);
   const lines = found ? found.flatMap((p) => byLine(base, p)) : aligned(base, 0, base.length, text, 0, text.length, LINES);
-  const patches = lines.flatMap((p) => (p.end - p.start > LONG ? aligned(base, p.start, p.end, p.text, 0, p.text.length, WORDS) : [p]));
+  let byWord = LEAST_BY_WORD + (base.length + text.length) / 4;
+  const patches = lines.flatMap((p) =>
+    p.end - p.start > LONG && (byWord -= p.end - p.start + p.text.length) > 0 ? aligned(base, p.start, p.end, p.text, 0, p.text.length, WORDS) : [p],
+  );
   return widen(base, cap(base, patches)).map((p, i, all) => {
     const c = base[p.start - 1] ?? '', at = p.start - 1;
     return p.start < p.end || c !== ' ' || !p.text.endsWith(c) || spaced(p.text) || goesOn(base[p.start]) || all[i - 1]?.end === p.start ? p : { start: at, end: at, text: c + p.text.slice(0, -1) };

@@ -82,6 +82,7 @@ export function chromeArgs({ profile, offline = true, proxy = null, trust = null
     `--host-resolver-rules=MAP * ~NOTFOUND${offline && !proxy ? '' : ', EXCLUDE 127.0.0.1'}`,
     ...(proxy ? [`--proxy-server=${proxy}`, '--proxy-bypass-list=<-loopback>'] : []),
     ...(trust ? [`--ignore-certificate-errors-spki-list=${trust}`] : []),
+    '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
     '--disable-lcd-text',
     'about:blank',
   ];

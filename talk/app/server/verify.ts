@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { deckSettled, deckUrl, launch } from '../../scripts/chrome.mjs';
 import { allowable, allowedOf, headingProblems, notesProblem, outsideProblems, overlapProblems, slideFacts, stepHalfway, stepProblems, stepResumed, stepSettled, stepsMeasured, stepsSheet, stepWatch } from '../../scripts/slide-problems.mjs';
 import { applyTextEdits, classesOf, tokenize, type Attr, type Range, type TextEdit, type Token } from '../../src/editor/tokens.ts';
 import { paperIn, slideSizeOf } from '../../src/paper.ts';
+import type { DeckCheck } from '../../src/session/authority.ts';
 import { VOID } from '../../src/session/slides.ts';
 import type { ServerConfig } from './config.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
@@ -396,8 +397,9 @@ export class WarmVerifier {
     poster: boolean,
     slides: number[],
     keep: (slide: number, picture: Buffer) => void | Promise<void>,
-    html = readFileSync(join(root, 'index.html'), 'utf8'),
+    html: string,
     signal = new AbortController().signal,
+    check?: DeckCheck,
   ): Promise<void> {
     const left = [...slides];
     while (left.length && !signal.aborted) {
@@ -414,7 +416,7 @@ export class WarmVerifier {
         const stopped = new Promise<never>((_, refuse) => stop.addEventListener('abort', () => refuse(new Error('the thumbnail was stopped'))));
         stopped.catch(() => {});
         stop.throwIfAborted();
-        staged = stage(root, withLeaves(html), projectTex(root, html), resolveTheme(this.config, themeVersion).overlays);
+        staged = stage(root, withLeaves(html), projectTex(root, html, check), resolveTheme(this.config, themeVersion).overlays);
         opening = this.getBrowser(this.previewing).then((browser) => browser.newPage(pictureSize(html, poster)));
         const draw = async ({ url, open }: Staged) => {
           page = await opening!;
@@ -500,7 +502,7 @@ export class WarmVerifier {
     const slides = source.leaves;
     const totalSlides = slides.length;
     let hashes = slides.map(hashOf);
-    const tex = projectTex(session.root, html);
+    const tex = projectTex(session.root, html, session.authority.check);
     const stamp = `${options.themeVersion}:${inputsStamp(session.root, tex)}:${hashOf(source.frame)}`;
     let known = this.known.get(options.projectId);
     if (known && known.stamp !== stamp) known = undefined;

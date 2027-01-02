@@ -30,6 +30,7 @@ function view(client: Client, done: Compile): View {
   if (client.blocked) return { text: BLOCKED, warn: true, action: 'reload' };
   if (client.reloadPending) return { text: 'Script updated in deck', warn: true, action: 'reload' };
   if (isLeaving()) return { text: 'Leaving…', warn: false, action: null };
+  if (client.storageFull && !client.acked()) return { text: 'Storage Full', warn: true, action: retry };
   switch (client.connection) {
     case 'joining':
       return { text: 'Joining…', warn: false, action: retry };

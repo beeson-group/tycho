@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { ConvexHttpClient } from 'convex/browser';
 import { makeFunctionReference } from 'convex/server';
 import type { ProjectKind } from '../../src/edit/project.ts';
-import { capped, CLI_TOKEN_EXPIRED, cliTokenExpired, expired, MAX_NAME, MAX_NOTE, MAX_TITLE, newCliTokenName, restorable } from '../convex/lib.ts';
+import { capped, CLI_TOKEN_EXPIRED, cliTokenExpired, expired, MAX_NAME, MAX_NOTE, MAX_OPEN_INVITES, MAX_TALKS, MAX_TITLE, newCliTokenName, onDisk, restorable, STORAGE_FULL } from '../convex/lib.ts';
 import type { Role } from '../../src/session/protocol.ts';
 
 export type UserRecord = {
@@ -21,6 +21,7 @@ export type UserRecord = {
   lastLoginAt: number;
   isOrgMember?: boolean;
   logos?: { lockup?: string; logo?: string };
+  storageLimitBytes?: number;
 };
 
 export type ProjectRecord = {
@@ -35,7 +36,6 @@ export type ProjectRecord = {
   githubRepo?: string;
   githubBranch?: string;
   autoBackupMinutes?: number;
-  sizeBytes: number;
   archived: boolean;
   deletedAt?: number;
   createdAt: number;
@@ -137,6 +137,10 @@ export type OAuthAuthInput = {
   sessionExpiresAt: number;
 };
 
+export type AccountStorage = { ownerId: string; ofLab: boolean; limitBytes?: number; projectIds: string[] };
+
+export const isOfLab = (user: Pick<UserRecord, 'role' | 'isOrgMember'>): boolean => user.role === 'admin' || user.isOrgMember !== false;
+
 export type GitBinding = { repo: string | null; branch: string; minutes: number };
 
 export type ScheduledBackup = {
@@ -156,6 +160,8 @@ export interface AppStore {
   touchCliToken(tokenHash: string): Promise<void>;
   signOut(tokenHash: string): Promise<void>;
   setLogo(tokenHash: string, name: 'lockup' | 'logo', choice: string): Promise<void>;
+  storageOf(projectOrUserId: string): Promise<AccountStorage | null>;
+  setStorageLimit(userId: string, limitBytes: number): Promise<void>;
   createCliToken(sessionTokenHash: string, cliTokenHash: string, name: string): Promise<{ id: string }>;
   listCliTokens(tokenHash: string): Promise<CliTokenSummary[]>;
   revokeCliToken(tokenHash: string, id: string): Promise<void>;
@@ -168,7 +174,7 @@ export interface AppStore {
   updateProject(
     tokenHash: string,
     projectId: string,
-    patch: { title?: string; themeVersion?: string; sizeBytes?: number },
+    patch: { title?: string; themeVersion?: string },
   ): Promise<ProjectRecord>;
   setGitBinding(projectId: string, binding: GitBinding): Promise<void>;
   setThemeVersion(projectId: string, themeVersion: string): Promise<string | null>;
@@ -211,6 +217,9 @@ const newId = (prefix: string) => `${prefix}_${randomBytes(12).toString('base64u
 const shown = (p: ProjectRecord): ShownProject => ({ id: p.id, slug: p.slug, title: p.title, kind: p.kind, themeVersion: p.themeVersion, showLinkEnabled: p.showLinkEnabled });
 
 const CLI_TOUCH_MS = 60_000;
+const SESSIONS_KEPT = 20;
+const EXPORTS_LISTED = 20;
+const EXPORTS_STORED = 100;
 
 const UNSHARED_OWNER = 'the talk must be shared with its new owner';
 export const AMBIGUOUS_LOGIN = 'several active accounts use this login, an admin has to disable the stale ones first';
@@ -346,10 +355,13 @@ export class FileStore implements AppStore {
         status: 'active',
         createdAt: now,
         lastLoginAt: now,
-        isOrgMember: input.isOrgMember,
+        isOrgMember: input.isOrgMember ?? false,
       };
       this.state.users.push(user);
     }
+    const alive = this.state.sessions.filter((s) => s.expiresAt > now);
+    const own = new Set(alive.filter((s) => s.userId === user.id).slice(0, 1 - SESSIONS_KEPT));
+    this.state.sessions = alive.filter((s) => !own.has(s));
     this.state.sessions.push({ tokenHash: input.sessionTokenHash, userId: user.id, expiresAt: input.sessionExpiresAt, createdAt: now });
     this.save();
     return { user: { ...user } };
@@ -384,6 +396,24 @@ export class FileStore implements AppStore {
   async setLogo(tokenHash: string, name: 'lockup' | 'logo', choice: string): Promise<void> {
     const user = this.activeUser(tokenHash);
     user.logos = { ...user.logos, [name]: choice };
+    this.save();
+  }
+
+  async storageOf(projectOrUserId: string): Promise<AccountStorage | null> {
+    const ownerId = this.state.projects.find((p) => p.id === projectOrUserId)?.ownerId ?? this.state.users.find((u) => u.id === projectOrUserId)?.id;
+    if (!ownerId) return null;
+    const owner = this.state.users.find((u) => u.id === ownerId);
+    return { ownerId, ofLab: !owner || isOfLab(owner), limitBytes: owner?.storageLimitBytes, projectIds: this.ownedOnDisk(ownerId).map((p) => p.id) };
+  }
+
+  private ownedOnDisk(userId: string): ProjectRecord[] {
+    return this.state.projects.filter((p) => p.ownerId === userId && onDisk(p));
+  }
+
+  async setStorageLimit(userId: string, limitBytes: number): Promise<void> {
+    const user = this.state.users.find((u) => u.id === userId);
+    if (!user) throw new Error('user not found');
+    user.storageLimitBytes = limitBytes;
     this.save();
   }
 
@@ -489,6 +519,7 @@ export class FileStore implements AppStore {
     input: { slug: string; title: string; kind: ProjectKind; themeVersion: string },
   ): Promise<ProjectRecord> {
     const user = this.activeUser(tokenHash);
+    if (this.ownedOnDisk(user.id).length >= MAX_TALKS) throw new Error(STORAGE_FULL);
     const now = Date.now();
     const project: ProjectRecord = {
       id: newId('prj'),
@@ -498,7 +529,6 @@ export class FileStore implements AppStore {
       ownerId: user.id,
       themeVersion: capped(input.themeVersion, MAX_NAME, 'the theme version'),
       showLinkEnabled: false,
-      sizeBytes: 0,
       archived: false,
       createdAt: now,
       updatedAt: now,
@@ -511,7 +541,7 @@ export class FileStore implements AppStore {
   async updateProject(
     tokenHash: string,
     projectId: string,
-    patch: { title?: string; themeVersion?: string; sizeBytes?: number },
+    patch: { title?: string; themeVersion?: string },
   ): Promise<ProjectRecord> {
     const user = this.activeUser(tokenHash);
     const role = this.roleOf(user, projectId);
@@ -523,7 +553,6 @@ export class FileStore implements AppStore {
     const before = { ...project };
     if (title !== undefined) project.title = title;
     if (patch.themeVersion !== undefined) project.themeVersion = patch.themeVersion;
-    if (patch.sizeBytes !== undefined) project.sizeBytes = patch.sizeBytes;
     project.updatedAt = Date.now();
     try {
       this.save();
@@ -644,6 +673,8 @@ export class FileStore implements AppStore {
       this.save();
       return { status: existing.status, targetUserId: target.id };
     }
+    const owned = new Set(this.ownedOnDisk(user.id).map((p) => p.id));
+    if (this.state.memberships.filter((m) => m.status === 'pending' && owned.has(m.projectId)).length >= MAX_OPEN_INVITES) throw new Error('access denied');
     this.state.memberships.push({
       id: newId('mem'),
       projectId,
@@ -803,6 +834,9 @@ export class FileStore implements AppStore {
     const user = this.activeUser(tokenHash);
     if (!this.roleOf(user, projectId)) throw new Error('access denied');
     const now = Date.now();
+    const ended = this.state.exportJobs.filter((j) => j.projectId === projectId && (j.status === 'done' || j.status === 'failed'));
+    const old = new Set(ended.slice(0, 1 - EXPORTS_STORED));
+    this.state.exportJobs = this.state.exportJobs.filter((j) => !old.has(j));
     const job: ExportJobRecord = { id: newId('exp'), projectId, userId: user.id, format, mode, status: 'queued', progress: 0, createdAt: now, updatedAt: now };
     this.state.exportJobs.push(job);
     this.save();
@@ -826,7 +860,7 @@ export class FileStore implements AppStore {
       .filter((j) => j.projectId === projectId)
       .reverse()
       .sort((a, b) => b.createdAt - a.createdAt)
-      .slice(0, 20)
+      .slice(0, EXPORTS_LISTED)
       .map((j) => ({ ...j }));
   }
 
@@ -899,6 +933,14 @@ export class ConvexStore implements AppStore {
     await this.m('auth:setLogo', { tokenHash, name, choice });
   }
 
+  storageOf(projectOrUserId: string): Promise<AccountStorage | null> {
+    return this.q('projects:storageOf', { secret: this.secret, projectOrUserId });
+  }
+
+  async setStorageLimit(userId: string, limitBytes: number): Promise<void> {
+    await this.m('projects:setStorageLimit', { secret: this.secret, userId, limitBytes });
+  }
+
   createCliToken(sessionTokenHash: string, cliTokenHash: string, name: string): Promise<{ id: string }> {
     return this.m('auth:createCliToken', { sessionTokenHash, cliTokenHash, name });
   }
@@ -938,7 +980,7 @@ export class ConvexStore implements AppStore {
   async updateProject(
     tokenHash: string,
     projectId: string,
-    patch: { title?: string; themeVersion?: string; sizeBytes?: number },
+    patch: { title?: string; themeVersion?: string },
   ): Promise<ProjectRecord> {
     return clean<ProjectRecord>(await this.m('projects:updateProject', { tokenHash, projectId, ...patch }));
   }

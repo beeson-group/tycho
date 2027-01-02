@@ -1,10 +1,17 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { openProject, type ProjectSession } from '../../src/edit/project.ts';
+import type { DeckCheck } from '../../src/session/authority.ts';
 import type { Person } from '../../src/session/protocol.ts';
 import type { ServerConfig } from './config.ts';
 import { deleteProjectFolder, projectFolder } from './files.ts';
 import { resolveTheme, themeFingerprint } from './themes.ts';
+
+export type Guard = {
+  checkDeck?: (projectId: string) => Promise<DeckCheck>;
+  room?: (projectId: string, bytes: number) => Promise<void>;
+  turn?: <T>(projectId: string, work: () => Promise<T>) => Promise<T>;
+};
 
 type Entry = {
   projectId: string;
@@ -16,6 +23,7 @@ export class ProjectPool {
   private readonly config: ServerConfig;
   private readonly log: (message: string) => void;
   private readonly engine: () => string | null;
+  private readonly guard: Guard;
   private readonly active = new Map<string, Entry>();
   private readonly inFlight = new Map<string, Promise<void>>();
   private readonly deleting = new Set<string>();
@@ -29,10 +37,16 @@ export class ProjectPool {
   private readonly edited = new Set<(projectId: string, themeVersion: string) => void>();
   private readonly returned = new Set<(projectId: string, themeVersion: string) => void>();
 
-  constructor(config: ServerConfig, log: (message: string) => void = (m) => process.stderr.write(`${m}\n`), engine: () => string | null = () => null) {
+  constructor(
+    config: ServerConfig,
+    log: (message: string) => void = (m) => process.stderr.write(`${m}\n`),
+    engine: () => string | null = () => null,
+    guard: Guard = {},
+  ) {
     this.config = config;
     this.log = log;
     this.engine = engine;
+    this.guard = guard;
     if (config.idleEvictMs > 0) {
       const interval = Math.max(1000, Math.min(60_000, Math.floor(config.idleEvictMs / 3)));
       this.sweeper = setInterval(() => void this.sweepIdle(), interval);
@@ -133,6 +147,8 @@ export class ProjectPool {
         await current.session.close();
         this.active.delete(projectId);
       }
+      const { room, turn } = this.guard;
+      const checkDeck = await this.guard.checkDeck?.(projectId);
       const session = openProject({
         root,
         name,
@@ -140,7 +156,9 @@ export class ProjectPool {
         themeFingerprint: fingerprint,
         engine: this.engine(),
         managed: true,
-        limits: { mediaMax: this.config.uploadMaxBytes },
+        room: room && ((bytes) => room(projectId, bytes)),
+        turn: turn && ((work) => turn(projectId, work)),
+        limits: { mediaMax: this.config.uploadMaxBytes, checkDeck },
         history: { maxBytes: this.config.historyMaxBytes },
         comments: { maxThreads: this.config.commentThreadsMax },
         log: (m) => this.log(`[${projectId}] ${m}`),
@@ -206,7 +224,7 @@ export class ProjectPool {
       await this.evict(projectId);
       await this.serial(projectId, async () => {
         await this.drained(projectId);
-        deleteProjectFolder(this.projectDir(projectId));
+        await deleteProjectFolder(this.projectDir(projectId));
       });
       this.dropped(projectId);
     } finally {

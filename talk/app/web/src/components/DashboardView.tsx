@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { inInches, LONGEST, PAPERS, paperText, parsePaper, SHORTEST } from '../../../../src/paper.ts';
 import { inkOf, toneOf } from '../../../../src/session/protocol.ts';
-import { api, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch, type User } from '../api.ts';
+import { api, HttpError, type DeletedProject, type PendingInvite, type PreloadedProject, type Project, type ProjectLaunch, type User } from '../api.ts';
 import { CoverDialog, useCovers } from './CoverDialog.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
 import { Shell, type Section } from './Shell.tsx';
@@ -233,7 +233,7 @@ export function DashboardView({ user, first, onGo, onOpenProject, onLogout }: Pr
 
       {choosing && <CoverDialog project={shown.project} {...covers} onSet={() => void load()} onError={fail} onClose={() => setShown(null)} />}
 
-      {showNew && <NewTalkDialog onCreated={(id) => onOpenProject(id)} onClose={() => setShowNew(false)} />}
+      {showNew && <NewTalkDialog onError={fail} onCreated={(id) => onOpenProject(id)} onClose={() => setShowNew(false)} />}
 
       {note && <Toast key={note.id} text={note.text} error={note.error} undo={note.undo ? () => void undo(note.undo!) : undefined} onDone={() => setNote(null)} />}
     </Shell>
@@ -320,7 +320,7 @@ function SideField({ label, value, onChange }: { label: string; value: number; o
   );
 }
 
-function NewTalkDialog({ onCreated, onClose }: { onCreated: (id: string) => void; onClose: () => void }) {
+function NewTalkDialog({ onCreated, onClose, onError }: { onCreated: (id: string) => void; onClose: () => void; onError: (text: string) => void }) {
   const [title, setTitle] = useState('');
   const [start, setStart] = useState<Start>('blank');
   const [poster, setPoster] = useState(POSTERS[0]);
@@ -334,7 +334,11 @@ function NewTalkDialog({ onCreated, onClose }: { onCreated: (id: string) => void
     if (p.paper) setPaper(p.paper);
   };
   const remove = async () => {
-    await api.deleteTemplate(poster.id);
+    try {
+      await api.deleteTemplate(poster.id);
+    } catch (err) {
+      if (!(err instanceof HttpError && err.status === 404)) return onError('That did not work');
+    }
     setOwn(own.filter((p) => p.id !== poster.id));
     setPoster(POSTERS[0]);
   };

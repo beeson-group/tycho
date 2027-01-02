@@ -25,7 +25,14 @@ const AUTOSAVE_DELAY = 1500;
 
 const pickers = window as unknown as Pickers;
 export const canPick = (): boolean => typeof pickers.showOpenFilePicker === 'function';
-export const canWrite = (): boolean => typeof pickers.showSaveFilePicker === 'function';
+const apart = ((): boolean => {
+  try {
+    return !window.top!.document;
+  } catch {
+    return true;
+  }
+})();
+export const canWrite = (): boolean => typeof pickers.showSaveFilePicker === 'function' && !apart;
 
 export const fileName = (): string => decodeURIComponent(location.pathname.split('/').pop() || '') || 'index.html';
 export const folder = (): string => decodeURIComponent(location.pathname).replace(/[^/]*$/, '');
@@ -63,7 +70,7 @@ export async function write(to: FileSystemFileHandle, text: string): Promise<str
 }
 
 export async function pickTarget(app: App): Promise<boolean> {
-  if (!pickers.showSaveFilePicker) return false;
+  if (!canWrite() || !pickers.showSaveFilePicker) return false;
   try {
     app.handle = await pickers.showSaveFilePicker({ suggestedName: app.handle?.name ?? fileName(), types: SAVE_TYPES });
     return true;
@@ -280,7 +287,7 @@ export function install(app: App): void {
         fail(error);
         return;
       }
-      if (pickers.showSaveFilePicker) {
+      if (canWrite() && pickers.showSaveFilePicker) {
         htmlPick = pickers.showSaveFilePicker({ suggestedName: fileName(), types: SAVE_TYPES }).then((to) => ({ to }), (error) => ({ error }));
       } else {
         const also = download(fileName(), htmlText);

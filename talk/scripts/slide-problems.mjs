@@ -264,7 +264,7 @@ export const stepWatch = String.raw`(() => {
     const before = last?.slide === slide ? last.seen : null;
     last = { slide, seen: now };
     const { h, v, f } = Reveal.getIndices();
-    const found = { h, v: v ?? 0, step: (f ?? -1) + 1, allow: slide.dataset.allow ?? null, copies: [], moves: [], outside, overlaps };
+    const found = { h, v: v ?? 0, step: (f ?? -1) + 1, allow: slide.dataset.allow ?? null, copies: [], moves: [], outside, overlaps, size: [Reveal.getConfig().width, Reveal.getConfig().height] };
     if (!before) return found;
     const was = (el) => before.get(el)?.shown ?? false;
     for (const [el, at] of now) {
@@ -331,7 +331,7 @@ export function stepProblems(found) {
 }
 
 export function outsideProblems(found) {
-  return found.outside.map(({ text, out }) => ({ kind: 'outside', text: `at the last step, ${quote(text)} runs ${out.toFixed(0)} px off the slide: shorten it, or move it into the slide` }));
+  return found.outside.map(({ text, out }) => ({ kind: 'outside', text: `at the last step, ${quote(text)} runs ${out.toFixed(0)} px off the slide: shorten it, or move it into the ${found.size.join(' by ')} px of the slide` }));
 }
 
 export function overlapProblems(found) {

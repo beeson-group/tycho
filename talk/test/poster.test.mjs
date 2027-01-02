@@ -101,7 +101,7 @@ test('the canvases of a poster printed on a phone are within the area limit of S
   await printView(page, printedDeck(t, `<section>${LOOP}</section>`));
   await page.waitFor(`document.querySelector('.backdrop canvas')?.width > 2000`);
   const [width, height] = await page.evaluate(`(() => { const c = document.querySelector('.backdrop canvas'); return [c.width, c.height]; })()`);
-  assert.ok(width * height <= 4097 * 4097, `${width} by ${height} px`);
+  assert.ok(width * height <= 4096 * 4096, `${width} by ${height} px`);
 });
 
 for (const [browser, skip] of Object.entries({ firefox: false, safari: safariSkip() })) {

@@ -27,7 +27,7 @@ type DrawerKind = null | 'exports';
 
 type Rect = { x: number; y: number; width: number; height: number };
 type Point = { x: number; y: number };
-type FromDeck = { type?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; covers?: unknown; ok?: unknown; error?: unknown };
+type FromDeck = { type?: unknown; poster?: unknown; id?: unknown; op?: unknown; args?: unknown; shown?: unknown; rect?: unknown; main?: unknown; covers?: unknown; ok?: unknown; error?: unknown };
 
 const PHONE = '(max-width: 599.98px)';
 
@@ -178,6 +178,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const [frameKey, setFrameKey] = useState(0);
   const [missing, setMissing] = useState(false);
   const [ready, setReady] = useState(false);
+  const [poster, setPoster] = useState(false);
   const [waited, setWaited] = useState(false);
   const fromDeck = useRef<(data: FromDeck) => void>(() => {});
   const inserts = useRef({ asked: 0, waiting: new Map<number, { done(): void; fail(e: Error): void }>() });
@@ -457,6 +458,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   fromDeck.current = (data) => {
     if (data.type === 'slides:ready') {
       setReady(true);
+      setPoster(data.poster === true);
       tellDeck();
     } else if (data.type === 'slides:back') onBack();
     else if (data.type === 'slides:files' && typeof data.shown === 'boolean') {
@@ -647,7 +649,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
             {(
               [
                 ['pdf', 'PDF'],
-                ['pptx', 'PowerPoint'],
+                ...(poster ? [] : [['pptx', 'PowerPoint'] as const]),
                 ['single', 'Single web page'],
                 ['zip', 'Talk folder'],
               ] as const

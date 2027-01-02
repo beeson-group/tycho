@@ -74,7 +74,10 @@ const LAYOUTS: Record<PosterTemplate, (size: Size) => { scene: Scene; margin: nu
       return [rule(x, y, column), `<h3 ${at(x, y + 16, column)}>${title}</h3>`, ...body(x, y + 78)];
     };
     const tall = (wide: number, high: number) => (upright ? high : wide * k);
-    const inside = (aspect: number, x: number, y: number, high: number): [number, number, number, number] => [x + (column - high * aspect) / 2, y, high * aspect, high];
+    const inside = (aspect: number, x: number, y: number, high: number): [number, number, number, number] => {
+      const wide = Math.min(high * aspect, column);
+      return [x + (column - wide) / 2, y + (high - wide / aspect) / 2, wide, wide / aspect];
+    };
     const formula = (text: string, x: number, y: number) => `<div class="math center" ${at(x, y, column)}>\\[${text}\\]</div>`;
     return {
       scene,
@@ -104,7 +107,7 @@ export function posterSlide({ template, paper }: NewPoster, logo: string | null 
   const size = slideSizeOf(paper);
   const { scene, margin, body } = LAYOUTS[template](size);
   const place = at(size.width - margin - LOGO.width, size.height - margin - LOGO.height + 12, LOGO.width, LOGO.height);
-  const logos = logo === null ? [] : logo === undefined ? ['light', 'dark'].map((mode) => `<img src="brand/lockup-${mode}.png" alt="" class="for-${mode}" ${place}>`) : [`<img src="${logo}" alt="" ${place}>`];
+  const logos = logo === null ? [] : logo === undefined ? ['light', 'dark'].map((mode) => `<img src="brand/lockup-${mode}.png" alt="" class="for-${mode}" ${place}>`) : [`<img src="${logo}" alt="" ${place.replace(/"$/, '; object-fit: contain; object-position: right bottom"')}>`];
   const html = `<section>\n  ${[inBothModes('manifolds-*.svg', 0, 0, size.width, size.height, ' data-locked'), ...body, ...foot(size, margin), ...logos].join('\n  ')}\n</section>`;
   return { html, scene, size };
 }

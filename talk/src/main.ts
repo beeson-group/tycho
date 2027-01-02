@@ -87,7 +87,7 @@ const DEFAULTS: RevealOptions = {
   scrollActivationWidth: 0,
 };
 
-const POSTER_OPTIONS: RevealOptions = { progress: false, slideNumber: false, pdfSeparateFragments: false, showNotes: false };
+const POSTER_OPTIONS: RevealOptions = { progress: false, slideNumber: false, pdfSeparateFragments: false, showNotes: false, autoPlayMedia: false };
 
 const TRACED = ['title', 'section', 'closing'];
 

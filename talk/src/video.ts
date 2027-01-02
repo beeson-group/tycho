@@ -36,6 +36,7 @@ export function coverAll(root: ParentNode): void {
 }
 
 const plays = (v: HTMLVideoElement, slide: Element) => {
+  if (v.closest('body[data-paper]')) return false;
   if (v.hasAttribute('data-autoplay')) return true;
   const step = v.closest('.fragment.play');
   return !!step && slide.contains(step);

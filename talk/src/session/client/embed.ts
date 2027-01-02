@@ -167,5 +167,5 @@ export function install(client: Client): void {
     named();
     tell();
   });
-  post({ type: 'slides:ready' });
+  post({ type: 'slides:ready', poster: !!document.body.dataset.paper });
 }

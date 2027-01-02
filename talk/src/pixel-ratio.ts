@@ -2,7 +2,7 @@ import { paperOf } from './paper.ts';
 
 const PRINTED_RATIO = 2;
 const CANVAS_SIDE = 8192;
-const PHONE_AREA = 4096 * 4096;
+const PHONE_AREA = 4095 * 4095;
 
 const isPrinted = () => /print-pdf/.test(location.search) || !!window.Reveal?.isPrintView?.();
 

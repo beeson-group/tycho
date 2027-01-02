@@ -526,6 +526,60 @@ test('a show link reads the deck and its live text without the speaker notes, an
   assert.equal((await live(owner, '')).text, text);
 });
 
+test('a show link reads no part of a hidden slide on any route, and a member reads every byte', async (t) => {
+  const { base, projectDir, themeDir, brandDir } = makeFixture();
+  const hide = (html) => html.replace('<section', '<section data-visibility="hidden"');
+  const secret = '<section id="secret-id" class="closing secret-class" data-run="secret run" data-background-image="figures/secret.png">\r\n<h2>Secret</h2><script src="figures/secret.js"></script><section>secret inner</section><!-- secret --><aside class="notes">secret notes</aside></section>';
+  const nested = '<section data-name="secret"><p>secret step</p></section>';
+  const deckOf = (top, inner) => `\ufeff<!doctype html>\r\n<html><head></head><body><div class="reveal"><div class="slides">\r\n<section><h2>One</h2></section>\r\n${top}\r\n<section>${inner}<section><p>Shown step</p></section></section>\r\n<SECTION class=x DATA-VISIBILITY='&#104;idden'>secret upper</SECTION>\r\n<section data-visibility="uncounted"><h2>Last</h2><script>"<section data-visibility=hidden>"</script></section>\r\n</div></div></body></html>\r\n`;
+  const deck = deckOf(hide(secret), hide(nested));
+  const empty = '<section data-visibility="hidden"></section>';
+  const stripped = deckOf('<section class="closing" data-visibility="hidden"></section>', empty).replace(/<SECTION.*<\/SECTION>/, empty);
+  writeFileSync(join(projectDir, 'index.html'), deck);
+  const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir }, liveShow: join(themeDir, 'beeson.js'), themeFingerprint: 'a1b2c3d4e5f6' });
+  t.after(async () => {
+    await project.close();
+    rmSync(base, { recursive: true, force: true });
+  });
+  const show = { userId: 'show-anon', name: 'Show', role: 'show' };
+  const owner = { userId: 'gh-owner-1', name: 'Claudio', role: 'owner' };
+  const navigate = { 'sec-fetch-mode': 'navigate' };
+  const get = async (path, caller, query = '', headers = {}) => {
+    const answer = await project.handle(req('GET', `/p/1/${path}`, { query, headers }), path, caller);
+    return { status: answer.status, version: answer.headers['x-session-version'], text: Buffer.isBuffer(answer.body) ? answer.body.toString('utf8') : String(answer.body ?? '') };
+  };
+  const withoutTag = (text) => text.replace(/<script defer src="\.session\/live-show\.js"[^>]*><\/script>\n/, '');
+  const page = await get('index.html', show);
+  assert.equal(withoutTag(page.text), stripped);
+  assert.equal((await get('index.html', show, 'print-pdf')).text, stripped);
+  for (const query of ['', 'print-pdf', 'from-editor', 'far', 'receiver']) {
+    for (const headers of [{}, navigate]) {
+      const { status, text } = await get('index.html', show, query, headers);
+      assert.equal(status, 200, query);
+      assert.match(text, /Shown step/, query);
+      assert.doesNotMatch(text, /secret/i, `${query} ${JSON.stringify(headers)}`);
+    }
+  }
+  const since = `since=${encodeURIComponent(page.version)}`;
+  assert.equal(JSON.parse((await get('.session/live', show)).text).text, stripped.slice(1));
+  assert.equal(JSON.parse((await get('.session/live', show, `${since}&base`)).text).base, stripped.slice(1));
+  for (const query of ['edit', 'session', 'edit&session', `version=${encodeURIComponent(page.version)}`, 'aside=1']) assert.equal((await get('index.html', show, query, navigate)).status, 403, query);
+  for (const route of ['hello', 'events', 'history', 'aside', 'comments', 'zip', 'single', 'files', 'source/index.html', 'figures/source', 'media/x.png', 'share']) assert.equal((await get(`.session/${route}`, show)).status, 403, route);
+
+  const shown = deckOf(secret, nested);
+  const at = deck.slice(1).indexOf(' data-visibility="hidden"');
+  const first = [{ start: at, end: at + ' data-visibility="hidden"'.length, text: '' }];
+  project.authority.enter(first, 'test');
+  const second = project.authority.text.indexOf(' data-visibility="hidden"');
+  project.authority.enter([{ start: second, end: second + ' data-visibility="hidden"'.length, text: '' }], 'test');
+  const back = JSON.parse((await get('.session/live', show, `${since}&base`)).text);
+  assert.equal(back.text, shown.slice(1).replace('<aside class="notes">secret notes</aside>', '').replace(/<SECTION.*<\/SECTION>/, empty));
+  assert.equal(back.base, undefined);
+
+  assert.equal(withoutTag((await get('index.html', owner)).text), shown);
+  assert.equal(JSON.parse((await get('.session/live', owner, `${since}&base`)).text).base, deck.slice(1));
+});
+
 test('a viewer comments up to the configured number of threads and writes no figure, source, or version, and an editor cannot submit with the token of another editor', async (t) => {
   const { base, projectDir, themeDir, brandDir } = makeFixture();
   const project = openProject({ root: projectDir, managed: true, overlays: { theme: themeDir, brand: brandDir }, comments: { maxThreads: 1 } });

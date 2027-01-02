@@ -742,6 +742,7 @@ function buildSettings() {
   );
   const bodies = el('input', {
     type: 'checkbox',
+    role: 'switch',
     name: 'bodies',
     checked: view.bodies,
     onchange: () => {

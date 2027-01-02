@@ -1,6 +1,7 @@
 import type { App } from '../app.ts';
 import { injectStyle, make, PHONE, stored, store } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
+import { slider, slideTo, switchInput } from '../ui/inputs.ts';
 import { transitionOf } from '../review/transitions.ts';
 import type { MoveSection, RenameSection } from '../commands/slide.ts';
 import { describe, droppedOrder, isHidden, showPlaces, type MoveTo, type Navigator } from './navigator.ts';
@@ -64,17 +65,16 @@ html.beeson-editor body > .beeson-edit-sorter[hidden], .beeson-edit-sorter[hidde
 .beeson-edit-sorter .bar label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .beeson-edit-sorter .bar .count { color: var(--ed-muted); }
 .beeson-edit-sorter .bar .size { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--ed-muted); }
-.beeson-edit-sorter .bar input[type="range"] { width: 140px; accent-color: var(--ed-select); }
-.beeson-edit-sorter .bar input[type="checkbox"] { accent-color: var(--ed-select); }
+.beeson-edit-sorter .bar .ed-slider { width: 140px; }
 .beeson-edit-sorter .bar .done { height: 24px; padding: 0 12px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: inherit; }
-.beeson-edit-sorter .bar .done:focus-visible, .beeson-edit-sorter .bar input:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
+.beeson-edit-sorter .bar .done:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
 @media ${PHONE} {
   .beeson-edit-sorter .bar { flex-wrap: wrap; gap: 0 12px; height: auto; padding: 4px 12px; }
   .beeson-edit-sorter .bar label { height: 44px; }
   .beeson-edit-sorter .bar .done { position: relative; height: 36px; margin-left: auto; }
   .beeson-edit-sorter .bar .done::after { content: ''; position: absolute; inset: -5px; }
   .beeson-edit-sorter .bar .size { order: 1; flex: 1 1 100%; margin: 0; }
-  .beeson-edit-sorter .bar input[type="range"] { flex: 1; min-width: 0; }
+  .beeson-edit-sorter .bar .ed-slider { flex: 1; }
 }
 `;
 
@@ -119,8 +119,8 @@ export class Sorter {
   private readonly scroller = make('div', 'groups');
   private readonly drop = make('div', 'drop');
   private readonly count = make('span', 'count');
-  private readonly hide = make('input');
-  private readonly slider = make('input');
+  private readonly hide = switchInput();
+  private readonly slider = slider('Size of the thumbnails', MIN, MAX, 10);
   private readonly tiles = new Map<Element, Tile>();
   private readonly closed = new Set<Element | string>();
   private readonly groups = new Map<Element | string, { head: HTMLButtonElement; title: HTMLElement; count: HTMLElement; box: HTMLElement; slides: Element[] }>();
@@ -142,7 +142,6 @@ export class Sorter {
     this.drop.hidden = true;
     const bar = make('div', 'bar');
     const hideLabel = make('label');
-    this.hide.type = 'checkbox';
     this.hide.checked = stored(HIDE_KEY) === '1';
     this.hide.addEventListener('change', () => {
       store(HIDE_KEY, this.hide.checked ? '1' : null);
@@ -150,12 +149,7 @@ export class Sorter {
     });
     hideLabel.append(this.hide, document.createTextNode('Hide Hidden Slides'));
     const size = make('label', 'size');
-    this.slider.type = 'range';
-    this.slider.min = String(MIN);
-    this.slider.max = String(MAX);
-    this.slider.step = '10';
-    this.slider.value = String(Math.min(MAX, Math.max(MIN, Number(stored(SIZE_KEY)) || DEFAULT)));
-    this.slider.setAttribute('aria-label', 'Size of the thumbnails');
+    slideTo(this.slider, Number(stored(SIZE_KEY)) || DEFAULT);
     this.slider.addEventListener('input', () => {
       store(SIZE_KEY, this.slider.value);
       this.measure();

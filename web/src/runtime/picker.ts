@@ -138,6 +138,7 @@ export class PoleZeroPicker {
     const lockLbl = makeEl('label', 'pz-lock');
     this.lockInput = makeEl('input');
     this.lockInput.type = 'checkbox';
+    this.lockInput.setAttribute('role', 'switch');
     this.lockInput.checked = this.conjugateLock;
     this.lockInput.addEventListener('change', () => {
       this.conjugateLock = this.lockInput.checked;
@@ -148,6 +149,7 @@ export class PoleZeroPicker {
     const snapLbl = makeEl('label', 'pz-snap');
     this.snapInput = makeEl('input');
     this.snapInput.type = 'checkbox';
+    this.snapInput.setAttribute('role', 'switch');
     this.snapInput.checked = this.snapAxes;
     this.snapInput.addEventListener('change', () => {
       this.snapAxes = this.snapInput.checked;

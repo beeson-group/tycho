@@ -1,11 +1,14 @@
 import { icon } from './icons.js';
+import { switchCss } from './inputs.js';
 import { placePopup } from './popup.js';
 import { partStyle } from './tokens.js';
 
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement;
 
+const SWITCHES = 'tycho-settings-switches';
+
 const CSS = `
-:host { display: inline-block; vertical-align: middle; accent-color: var(--accent); }
+:host { display: inline-block; vertical-align: middle; }
 :host([hidden]) { display: none; }
 .open { display: grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; margin: 0; padding: 0; border: 1px solid var(--line);
   border-radius: 4px; background: var(--surface); color: var(--fg); font: inherit; cursor: pointer; touch-action: manipulation; }
@@ -16,6 +19,7 @@ svg.i { width: 16px; height: 16px; }
   border: 1px solid var(--line); border-radius: 6px; background: var(--bg); box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
 .popup[hidden] { display: none; }
 ::slotted(label) { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 13px; line-height: 1.4; cursor: pointer; }
+@media (pointer: coarse) { ::slotted(label) { min-height: 44px; } }
 `;
 
 /**
@@ -84,6 +88,15 @@ export class TychoSettingsElement extends Base {
     this.button.setAttribute('aria-expanded', 'false');
     this.listening?.abort();
     this.listening = null;
+  }
+
+  connectedCallback(): void {
+    const root = this.getRootNode() as Document | ShadowRoot;
+    if (root.getElementById(SWITCHES) !== null) return;
+    const style = document.createElement('style');
+    style.id = SWITCHES;
+    style.textContent = switchCss('tycho-settings input[type=checkbox]');
+    (root instanceof Document ? root.head : root).append(style);
   }
 
   disconnectedCallback(): void {

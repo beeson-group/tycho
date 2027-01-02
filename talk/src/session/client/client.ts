@@ -748,7 +748,9 @@ export class Client {
     }
     this.texCount(answer.tex);
     this.takeFigures(answer.figures);
-    if (answer.writeError !== undefined) this.setWarning(answer.writeError ? `${answer.writeError.file ?? 'The deck'} cannot be written on the host machine: ${answer.writeError.message}` : null);
+    const { writeError } = answer;
+    if (writeError) this.setWarning(writeError.isSentence ? writeError.message : `${writeError.file ?? 'The deck'} cannot be written on the host machine: ${writeError.message}`);
+    else if (writeError === null) this.setWarning(null);
     this.people = answer.people;
     this.presence = answer.presence;
     this.emit('people');

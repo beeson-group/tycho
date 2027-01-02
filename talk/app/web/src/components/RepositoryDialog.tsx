@@ -4,6 +4,8 @@ import { ago, Avatar, Dialog, failure, Icon, useLatest } from './ui.tsx';
 
 const SLUG = /^(?:(?:https:\/\/|git@)?github\.com[/:])?([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/;
 const NAME = /^[\w.-]+$/;
+const SIGNED_OUT = 'Sign in to list your repositories, or type owner/name.';
+const NO_MATCH = 'No repository was found. Type owner/name for another one.';
 const SEARCH_AFTER_MS = 250;
 const LIST_AGAIN_AFTER_MS = 1000;
 
@@ -137,6 +139,7 @@ export function RepositoryDialog({ title, user, list, newName, action, run, fail
       <div className="repositories" role="listbox" aria-label="Repositories" aria-busy={!listed} tabIndex={0} onKeyDown={move}>
         {refused && <p className="muted">{refused}</p>}
         {!found && <p className="muted">Loading…</p>}
+        {listed && !refused && !rows.length && <p className="muted">{owner ? NO_MATCH : SIGNED_OUT}</p>}
         {rows.map((r) => (
           <div key={r.repo} ref={r === chosen ? row : undefined} role="option" aria-selected={r === chosen} aria-disabled={busy || undefined} onClick={() => !busy && setPicked(r.repo)}>
             <Icon name={r.private ? 'octicon-lock' : 'octicon-repo'} />

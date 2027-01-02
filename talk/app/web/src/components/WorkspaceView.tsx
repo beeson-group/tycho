@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { desktop, type TalkPart } from '../desktop.ts';
-import { SHOW_PLACE } from '../desktop-labels.ts';
+import { desktop, type Desktop, type TalkPart } from '../desktop.ts';
+import { MISSING, SHOW_PLACE } from '../desktop-labels.ts';
 import { api, HttpError, type ExportJob, type FileEntry, type GitPullResult, type PreloadedProject, type Project, type User } from '../api.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
 import { editsOf } from '../drafts.ts';
@@ -27,6 +27,7 @@ type Props = {
 };
 
 const COPY_ATTEMPTS = 3;
+const AWAY_MS = 1000;
 
 type DrawerKind = null | 'exports';
 
@@ -131,6 +132,7 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
   const [statusNote, setStatusNote] = useState('');
   const [error, setError] = useState('');
   const [missing, setMissing] = useState(false);
+  const [away, setAway] = useState(false);
   const [ready, setReady] = useState(false);
   const [hasGit, setHasGit] = useState(!desktop);
   const [untrusted, setUntrusted] = useState('');
@@ -143,12 +145,14 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
   const canEdit = project ? project.role === 'owner' || project.role === 'editor' : false;
   const canManage = project ? project.role === 'owner' : false;
 
+  const fallbackTicket = useRef<Promise<{ launchUrl: string; ticket: string }> | null>(null);
   const loadMeta = async () => {
     try {
       const res = await api.getProject(projectId);
       setProject(res.project);
       setSizeWarning(res.sizeWarning);
       setDeckOrigin(new URL(res.deckOrigin).origin);
+      setAway(res.missing);
     } catch (err) {
       if (err instanceof HttpError && (err.status === 403 || err.status === 404)) setMissing(true);
       else setError(err instanceof Error ? err.message : 'Could not open project');
@@ -169,8 +173,32 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
     return () => window.removeEventListener('message', onMessage);
   }, [deckOrigin]);
 
-  const loaded = !!project;
-  const fallbackTicket = useRef<Promise<{ launchUrl: string; ticket: string }> | null>(null);
+  useEffect(() => {
+    if (!away) return;
+    fallbackTicket.current = null;
+    const timer = window.setInterval(() => void loadMeta(), AWAY_MS);
+    return () => window.clearInterval(timer);
+  }, [projectId, away]);
+
+  const find = async (on: Desktop, { id, title, folder }: Project) => {
+    const found = await on.chooseFolder(folder?.slice(0, folder.lastIndexOf('/')) ?? '');
+    if (!found) return null;
+    const { otherTitle } = await api.findProject(id, found, false);
+    if (otherTitle !== undefined) {
+      if (!window.confirm(MISSING.isOther(otherTitle, title))) return null;
+      await api.findProject(id, found, true);
+    }
+    await loadMeta();
+    return null;
+  };
+
+  const remove = async (on: Desktop, { id }: Project) => {
+    await api.deleteProject(id);
+    on.showHome();
+    return null;
+  };
+
+  const loaded = !!project && !away;
   useEffect(() => {
     if (!initialLaunch.current) {
       fallbackTicket.current = api.createProjectTicket(projectId);
@@ -522,11 +550,11 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
   };
 
   const titlebar = (
-    <header className={missing ? 'titlebar' : 'titlebar over'}>
+    <header className={missing || away ? 'titlebar' : 'titlebar over'}>
       <button type="button" className="back" onClick={onBack} title="Back to the talks" aria-label="Back to the talks">
         <Home />
       </button>
-      {(missing || waited) && project && <strong>{project.title}</strong>}
+      {(missing || away || waited) && project && <strong>{project.title}</strong>}
     </header>
   );
 
@@ -535,6 +563,28 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
       <div className="workspace">
         {titlebar}
         <p className="center muted">This project does not exist, or it is not shared with you.</p>
+      </div>
+    );
+
+  if (away && desktop && project)
+    return (
+      <div className="workspace">
+        {titlebar}
+        <div className="center">
+          <div className="stack">
+            <p>{MISSING.text}</p>
+            <p className="muted">{project.folder}</p>
+            <div className="row">
+              <Action run={() => remove(desktop!, project)} failed={MISSING.notRemoved}>
+                {MISSING.remove}
+              </Action>
+              <Action className="btn primary" run={() => find(desktop!, project)} failed={MISSING.notFound}>
+                {MISSING.find}
+              </Action>
+            </div>
+          </div>
+        </div>
+        {error && <Toast text={error} error onDone={() => setError('')} />}
       </div>
     );
 

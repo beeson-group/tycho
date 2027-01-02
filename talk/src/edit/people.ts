@@ -347,7 +347,7 @@ export class People {
 
   writeFailed(error: WriteError | null): void {
     if (JSON.stringify(error) === JSON.stringify(this.writeError)) return;
-    this.writeError = error && { message: error.message, unwritten: error.unwritten };
+    this.writeError = error && { message: error.message, unwritten: error.unwritten, isSentence: error.isSentence };
     this.writeRev++;
     this.changed();
   }

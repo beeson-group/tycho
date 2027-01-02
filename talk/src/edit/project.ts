@@ -102,6 +102,7 @@ export type ProjectOptions = {
   onShare?: (request: Request) => Promise<Response>;
   liveShow?: string;
   journal?: EditJournal;
+  cannotWrite?: (error: NodeJS.ErrnoException['code']) => string | null;
 };
 
 export type CloseOptions = {
@@ -655,7 +656,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
       figures.poll();
       lookForMoves();
     },
-    onWriteError: (e) => people.writeFailed(e),
+    onWriteError: (e) => {
+      const sentence = e && options.cannotWrite?.(e.code);
+      people.writeFailed(sentence ? { ...e, message: sentence, isSentence: true } : e);
+    },
   });
   const people = new People(shared, join(sessionDir, 'people.json'), log);
   const ownEngine = managed ? null : engineIn(root);

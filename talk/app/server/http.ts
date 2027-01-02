@@ -3,7 +3,7 @@ import { lstat, open, readFile, rm } from 'node:fs/promises';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { extname, isAbsolute, join, resolve } from 'node:path';
+import { basename, extname, isAbsolute, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream';
 import { promisify } from 'node:util';
 import { brotliCompress, brotliCompressSync, constants as zlibConstants, createBrotliCompress, gzip, gzipSync } from 'node:zlib';
@@ -1049,7 +1049,8 @@ export async function startAppServer(
     }
 
     if (device && path === '/api/device/repositories' && method === 'GET') {
-      writeJson(res, 200, (await hasGit()) ? await ownRepositories(config, 'read', url.searchParams.get('q') ?? '') : { owner: '', repositories: [] });
+      if (await hasGit()) writeJson(res, 200, await ownRepositories(config, 'read', url.searchParams.get('q') ?? ''));
+      else writeJson(res, 404, { error: 'git was not found' });
       return;
     }
 
@@ -1113,7 +1114,8 @@ export async function startAppServer(
         if (method === 'GET') {
           const sizeBytes = await projectSizeBytes(dir);
           writeJson(res, 200, {
-            project: forRole({ ...project, sizeBytes, role }),
+            project: forRole({ ...project, sizeBytes, role, ...(device && { folder: dir }) }),
+            missing: !!device && !pool.current(project.id) && !existsSync(join(dir, 'index.html')),
             deckOrigin: deckOf(project.id),
             showLinkUrl: role === 'owner' && project.showLinkEnabled && project.showLinkToken ? showUrlOf(project.id, project.showLinkToken) : null,
             sizeWarning: sizeBytes >= config.projectWarnBytes,
@@ -1146,7 +1148,23 @@ export async function startAppServer(
       }
 
       if (device && sub === 'move' && method === 'POST') {
-        writeJson(res, 200, { folder: await pool.moveProject(device, project.id, String((await readJsonBody(req)).to ?? '')) });
+        const to = String((await readJsonBody(req)).to ?? '');
+        writeJson(res, 200, { folder: await pool.relocate(project.id, () => device.move(project.id, to)) });
+        return;
+      }
+
+      if (device && sub === 'folder' && method === 'POST') {
+        const body = await readJsonBody(req);
+        const found = readTalkFolder(String(body.folder ?? ''));
+        if (found.title !== project.title && body.isSure !== true) {
+          writeJson(res, 200, { otherTitle: found.title });
+          return;
+        }
+        await withFileLock('opened folders', async () => {
+          if (![null, project.id].includes(device.idOf(found.dir))) throw new ProjectPathError(409, `${basename(found.dir)} is the folder of another talk`);
+          await pool.relocate(project.id, () => device.add(project.id, found.dir));
+        });
+        writeJson(res, 200, {});
         return;
       }
 

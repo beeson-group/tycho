@@ -62,6 +62,21 @@ const inodeOf = (dir: string) => statSync(join(dir, '.git'), { bigint: true, thr
 
 const titleOf = (html: string) => /<title>([^<]*)<\/title>/i.exec(html)?.[1].trim();
 
+export function cannotWrite(dir: string, code: string | undefined, isKept: boolean): string | null {
+  const isThere = existsSync(dir);
+  const [what, next] =
+    code === 'ENOENT'
+      ? isThere
+        ? ['The file index.html of this talk was not found.', `Put it back into ${shownPath(dir)} to save them.`]
+        : ['The folder of this talk was not found.', `Put it back at ${shownPath(dir)} to save them.`]
+      : ['EACCES', 'EPERM', 'EROFS'].includes(code ?? '')
+        ? ['The folder of this talk is read-only.', `Allow changes to ${shownPath(dir)} to save them.`]
+        : code === 'ENOSPC'
+          ? ['The disk is full.', 'Free some space to save them.']
+          : [];
+  return what ? `${what} New edits are ${isKept ? 'kept in the app' : 'not saved'}. ${next}` : null;
+}
+
 export function readTalkFolder(path: string): OpenedFolder {
   const dir = realFolder(path);
   const deck = join(dir, 'index.html');

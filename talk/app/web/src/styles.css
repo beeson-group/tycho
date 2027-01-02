@@ -2021,6 +2021,20 @@ button:focus-visible > .home-logo .home {
   margin: 0;
 }
 
+.workspace .center .stack {
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.workspace .center .stack p {
+  margin: 0;
+  max-width: 100%;
+}
+
+.workspace .center .row {
+  margin-top: 8px;
+}
+
 .titlebar .back:hover {
   background: var(--hover);
 }

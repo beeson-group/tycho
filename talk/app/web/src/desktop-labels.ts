@@ -26,6 +26,15 @@ export type Mark = keyof typeof MARKS;
 
 export const SHOW_PLACE = 'window';
 
+export const MISSING = {
+  text: 'The folder of this talk was not found.',
+  find: 'Find Folder…',
+  remove: 'Delete',
+  isOther: (found: string, wanted: string) => `This folder contains “${found}”. Use it for “${wanted}”?`,
+  notFound: 'The folder could not be used',
+  notRemoved: 'The talk could not be deleted',
+} as const;
+
 export const SYSTEM_LABELS = {
   settings: 'Settings…',
   settingsWindow: 'Settings',

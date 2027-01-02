@@ -5,7 +5,7 @@ import type { EditJournals } from '../../src/edit/journal.ts';
 import type { Person } from '../../src/session/protocol.ts';
 import { DELETED_KEPT_DAYS } from './limits.ts';
 import type { ServerConfig } from './config.ts';
-import type { Device } from './device.ts';
+import { cannotWrite, type Device } from './device.ts';
 import { deleteProjectFolder, projectFolder } from './files.ts';
 import { resolveTheme, themeFingerprint, type ResolvedTheme } from './themes.ts';
 
@@ -68,14 +68,14 @@ export class ProjectPool {
     return this.device ? this.device.addNew(projectId, title) : this.projectDir(projectId);
   }
 
-  async moveProject(device: Device, projectId: string, to: string): Promise<string> {
+  async relocate(projectId: string, work: () => string): Promise<string> {
     if (this.deleting.has(projectId)) throw new Error('project not found');
     this.deleting.add(projectId);
     try {
       await this.evict(projectId);
       return await this.serial(projectId, async () => {
         await this.drained(projectId);
-        return device.move(projectId, to);
+        return work();
       });
     } finally {
       this.deleting.delete(projectId);
@@ -194,6 +194,7 @@ export class ProjectPool {
       if (!existsSync(join(root, 'index.html'))) throw new Error('project not found');
       const resolved = this.theme;
       const fingerprint = await themeFingerprint(resolved.overlays);
+      const journal = this.journals?.of(projectId);
       const session = openProject({
         root,
         name,
@@ -206,7 +207,8 @@ export class ProjectPool {
         comments: { maxThreads: this.config.commentThreadsMax },
         log: (m) => this.log(`[${projectId}] ${m}`),
         liveShow: join(realpathSync.native(this.config.repoRoot), 'theme', 'live-show.js'),
-        journal: this.journals?.of(projectId),
+        journal,
+        cannotWrite: this.device ? (code) => cannotWrite(root, code, !!journal && !journal.failed) : undefined,
       });
       session.authority.observe(() => {
         for (const fn of this.edited) fn(projectId, themeVersion);

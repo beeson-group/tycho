@@ -237,6 +237,8 @@ export const api = {
   cloneRepository: (repo: string, folder: string, signal: AbortSignal) =>
     request<{ id: string }>('/api/device/clone', { method: 'POST', body: JSON.stringify({ repo, folder }), signal }),
   deviceRepositories: (query: string) => request<Repositories>(`/api/device/repositories?q=${encodeURIComponent(query)}`),
+  findProject: (id: string, folder: string, isSure: boolean) =>
+    request<{ otherTitle?: string }>(`/api/projects/${encodeURIComponent(id)}/folder`, { method: 'POST', body: JSON.stringify({ folder, isSure }) }),
   moveProject: (id: string, to: string) =>
     request<{ folder: string }>(`/api/projects/${encodeURIComponent(id)}/move`, { method: 'POST', body: JSON.stringify({ to }) }),
 
@@ -247,6 +249,7 @@ export const api = {
   getProject: (id: string) =>
     request<{
       project: Project;
+      missing: boolean;
       deckOrigin: string;
       showLinkUrl: string | null;
       sizeWarning: boolean;

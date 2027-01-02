@@ -112,7 +112,7 @@ export type OpAnswer = { ok: true; v: Version } | { ok: false; reason: RefusalRe
 
 export type Ended = { by: string | null; removed?: true };
 
-export type WriteError = { message: string; unwritten: number; file?: 'tex.js' };
+export type WriteError = { message: string; unwritten: number; file?: 'tex.js'; isSentence?: true };
 
 export type EventsAnswer = {
   v: Version;

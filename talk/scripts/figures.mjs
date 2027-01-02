@@ -299,12 +299,14 @@ export function deckFigures(html) {
   return figures;
 }
 
+const FADINGS = /^ *\\def\\pgfsys@fadingfrombox[\s\S]*?(?=^\\else\r?$)/m;
+
 export function figureHash({ dir, source, box = {}, inputs, texts = {}, reader = read }) {
   const hash = createHash('sha256');
   const add = (label, text) => hash.update(`${label}\0${text === null ? '\u0001' : text.replace(/\r\n/g, '\n')}\0`);
   const given = (key, file, encoding) => (Object.hasOwn(texts, key) ? texts[key] : file === STYLE ? read(file, encoding) : reader(file, encoding));
   add('source', source);
-  add('style', given('style', STYLE));
+  add('style', given('style', STYLE).replace(FADINGS, ''));
   add('wrapper', wrapperOf());
   add('preamble', given('preamble', join(dir, 'preamble.tex')));
   for (const file of [...(inputs ?? [])].sort()) add(`input ${file}`, given(file, join(dir, file), 'latin1'));

@@ -1,5 +1,5 @@
 (window.beesonFigures ??= {})["cr3bp"] = {
-  "hash": "aa1534cde0c53e07",
+  "hash": "5b21dc89628fea22",
   "width": 567.59,
   "height": 395.96,
   "scale": 0.7761,

@@ -134,7 +134,7 @@ export async function finishGithubOAuth(
   store: AppStore,
 ): Promise<{ user: UserRecord; sessionCookie: string; clearStateCookie: string }> {
   const stateCookie = hostCookieName('slides_oauth_state', config.secureCookies);
-  if (!state || parseCookies(req.headers.cookie)[stateCookie] !== state) throw new Error('invalid OAuth state');
+  if (!state || parseCookies(req.headers.cookie)[stateCookie] !== state) throw new Error('The sign-in expired. Please try again.');
   let inviteToken = '';
   try {
     const parsed = JSON.parse(Buffer.from(state, 'base64url').toString('utf8'));

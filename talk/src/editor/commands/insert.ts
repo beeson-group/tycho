@@ -16,9 +16,9 @@ import { liveSubmenu } from '../ui/menu.ts';
 import { isPoster } from '../poster.ts';
 
 const CSS = `
-html.beeson-editor body:not([data-paper]) .reveal .slides .beeson-pending:not(.foot):not(.figure-box > .caption) { position: relative; }
+html.beeson-editor :where(body:not([data-paper])) .reveal .slides .beeson-pending:not(.foot):not(.figure-box > .caption) { position: relative; }
 html.beeson-editor .reveal .slides .beeson-pending { min-height: 1.4em; min-width: 8em; }
-html.beeson-editor body:not([data-paper]) .reveal .slides p.beeson-pending:not(:first-child):not(.caption) { margin-top: 24px; }
+html.beeson-editor :where(body:not([data-paper])) .reveal .slides p.beeson-pending:not(:first-child):not(.caption) { margin-top: 24px; }
 html.beeson-editor .reveal .slides section:is(.title, .closing) .title-text > p.beeson-pending { margin-top: 0; }
 html.beeson-editor .reveal .slides .foot.beeson-pending { min-width: 13em; }
 html.beeson-editor .reveal .slides .beeson-pending[data-prompt][contenteditable]:empty::before { content: attr(data-prompt); position: absolute; left: 0; top: 0; color: var(--muted, #888); white-space: nowrap; pointer-events: none; }

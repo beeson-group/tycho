@@ -310,7 +310,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     setShowTransfer(true);
     try {
       const dash = await api.dashboard();
-      const others = dash.projects.filter((p) => p.id !== projectId);
+      const others = dash.projects.filter((p) => p.id !== projectId && !p.paper);
       setOtherProjects(others);
       if (others.length && !sourceProjectId) await loadCopySourceSlides(others[0].id);
     } catch (err) {

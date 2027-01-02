@@ -1,6 +1,7 @@
 import type { App, Warning } from '../app.ts';
-import { canWrite, fileName, sentences } from '../file/files.ts';
+import { canWrite, fileName } from '../file/files.ts';
 import { keepFocus } from '../inspector/controls.ts';
+import { sentences } from '../text/sentences.ts';
 import { injectStyle, make, wire } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { closeMenus, menuOpen, openMenu, type MenuItem, type OpenMenu } from '../ui/menu.ts';

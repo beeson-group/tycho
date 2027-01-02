@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { open, TALK } from './helpers/client.mjs';
-import { byteExact, click, clickText, drag, frames, LIVE_THUMBS, press, render, saveAndReopen, selectFigure, type } from './helpers/editor.mjs';
+import { byteExact, choose as chooseValue, click, clickText, drag, frames, LIVE_THUMBS, press, render, saveAndReopen, selectFigure, type } from './helpers/editor.mjs';
 import { managed } from './helpers/managed.mjs';
 import { lineText } from '../src/editor/commands/line.ts';
 
@@ -542,25 +542,6 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
     page.source = text;
   }
 
-  async function tap(page, name) {
-    const at = await page.evaluate(`(() => {
-    const b = [...document.querySelectorAll('${PANEL} button')].find((b) => b.textContent.trim() === ${js(name)} || b.title === ${js(name)} || b.getAttribute('aria-label') === ${js(name)});
-    if (!b) return null;
-    const r = b.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-    assert.ok(at, `the inspector does not have a button ${name}`);
-    await click(page, at);
-    await frames(page);
-  }
-
-  const itemAt = (page, label) => page.evaluate(`(() => {
-  const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
-  if (!item) return null;
-  const r = item.getBoundingClientRect();
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-})()`);
-
   function reordered(source, order) {
     const units = [...source.matchAll(/\s*(?:<!--[\s\S]*?-->\s*)*<section[\s\S]*?<\/section>/g)];
     const start = units[0].index;
@@ -719,10 +700,10 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       assert.ok(start.includes('<line x1="0" y1="0" x2="500" y2="0" marker-start="url(#line-1)"></line>'));
       page.source = await render(page);
       assert.ok(page.source.includes(plain));
-      await tap(page, 'Arrowhead at Start');
+      await chooseValue(page, 'Arrowheads', 'Arrowhead at Start');
       await byteExact(page, [[plain, start]]);
       assert.equal((await state(page, 'line.heads.start')).checked, true);
-      assert.equal(await page.evaluate(`document.querySelector('${PANEL} [data-command="line.heads.start"]').getAttribute('aria-pressed')`), 'true');
+      assert.equal(await page.evaluate(`document.querySelector('${PANEL} [aria-label="Arrowheads"]').title`), 'Arrowhead at Start');
       const grips = await page.evaluate(`Object.fromEntries([...document.querySelectorAll('.beeson-line-end')].filter((g) => !g.hidden).map((g) => { const r = g.getBoundingClientRect(); return [g.dataset.end, r.left + r.width / 2]; }))`);
       const ends = await page.evaluate(`(() => { const s = document.querySelector('.reveal .slides'), r = s.getBoundingClientRect(), k = r.width / s.offsetWidth; return [r.left + 300 * k, r.left + 800 * k]; })()`);
       assert.ok(Math.abs(grips[1] - ends[0]) <= 1, `the grip of the start is at ${grips[1]}, and the start at ${ends[0]}`);
@@ -735,7 +716,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       await frames(page);
       page.source = await render(page);
       assert.ok(page.source.includes(end));
-      await tap(page, 'Arrowhead at Start');
+      await chooseValue(page, 'Arrowheads', 'Arrowhead at Start');
       await byteExact(page, [[end, start]]);
       await roundTrip(page, await render(page));
       assert.deepEqual(page.errors, []);

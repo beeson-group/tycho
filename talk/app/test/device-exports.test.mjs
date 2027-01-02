@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../../scripts/chrome.mjs';
@@ -8,23 +7,18 @@ import { withoutEncoder } from '../../test/helpers/without-encoder.mjs';
 import { deliver } from '../server/deliver.ts';
 import { startDeviceServer } from '../server/device-server.ts';
 import { LEFT_OUT, leftOutOf } from '../../src/left-out.ts';
+import { atEnd, folder } from './helpers/device.mjs';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 
-const folder = (t) => {
-  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-device-exports-')));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  return dir;
-};
-
 async function boot(t, { html, ...options } = {}) {
-  const dir = folder(t);
+  const dir = folder(t, 'tycho-device-exports-');
   const [dataDir, place] = [join(dir, 'data'), join(dir, 'place')];
   mkdirSync(place);
   const { running, origin, key, session } = await startDeviceServer({ dataDir, repoRoot: REPO_ROOT, userName: 'Ann', log: () => {}, ...options });
   let closed;
   const close = () => (closed ??= running.close());
-  t.after(close);
+  atEnd(t, close);
   const { host, port } = new URL(origin);
   const ask = async (path, body) => {
     const headers = { host, origin, 'x-slides-app': '1', 'x-tycho-app': key, cookie: `slides_session=${session}`, 'content-type': 'application/json' };

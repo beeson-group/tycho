@@ -4,7 +4,8 @@ import { CLIPBOARD_REGIONS, keysOf, type Command } from '../commands.ts';
 import { matches } from '../keymap.ts';
 import { childSpace } from '../render.ts';
 import { contentWithTex, mathLookup } from '../math.ts';
-import { emptySlot } from '../media/actions.ts';
+import { emptySlot, pictureText } from '../media/actions.ts';
+import { isPdf, kindOf } from '../media/store.ts';
 import { textStyle } from '../model/templates.ts';
 import {
   CELL, GRID, MOST, around, boxOf, cellAfter, cellBeside, cellHtml, cellOver, columnName, columnsOf, emptyRows, gridOf, grow, hasHeader,
@@ -88,7 +89,10 @@ const isCell = (el: unknown): el is HTMLTableCellElement => el instanceof HTMLTa
 
 export function cellAt(app: App): HTMLTableCellElement | null {
   const sel = app.selection;
-  const item = sel.kind === 'text' ? sel.items[0] : app.hostOf(document.activeElement);
+  return openCell(app, sel.kind === 'text' ? sel.items[0] : app.hostOf(document.activeElement));
+}
+
+export function openCell(app: App, item: unknown): HTMLTableCellElement | null {
   if (!isCell(item) || !app.current()?.contains(item) || !app.pairing?.byLive.has(item)) return null;
   const table = item.closest('table');
   return table && app.pairing.elements.get(table)?.open ? item : null;
@@ -673,7 +677,7 @@ export function cellForPicture(app: App): HTMLTableCellElement | null {
   return rangeHeld(app) && cellRange!.anchor === cellRange!.focus ? cellRange!.anchor : null;
 }
 
-export async function pictureInCell(app: App, cell: HTMLTableCellElement, html: string): Promise<void> {
+async function pictureInCell(app: App, cell: HTMLTableCellElement, html: string): Promise<void> {
   const table = cell.closest('table') as HTMLTableElement;
   const p = placeOf(cell)!;
   const top = gridOf(table).grid[0]?.[p.col]?.cell;
@@ -682,6 +686,13 @@ export async function pictureInCell(app: App, cell: HTMLTableCellElement, html: 
   await app.doc.setContent(cell, before ? `${before}<br>${html}` : html, 'insert image');
   if (top && top.colSpan === 1 && !top.style.width) writeWidths(app, new Map([[top, Math.min(320, Math.max(160, width - 40))]]), 'insert image');
   selectCells(app, cell, cell);
+}
+
+export const fitsCell = (files: { type: string; name: string }[]): boolean => files.length === 1 && kindOf(files[0]) === 'image' && !isPdf(files[0]);
+
+export async function insertInCell(app: App, cell: HTMLTableCellElement, file: File): Promise<void> {
+  const html = await pictureText(app, file);
+  await app.history.transact('Insert Image', () => pictureInCell(app, cell, html));
 }
 
 export const selectedRange = (app: App): Target | null => (rangeHeld(app) ? targetOf(app) : null);
@@ -1527,8 +1538,8 @@ export function install(app: App): void {
       kept();
     },
   });
-  rowCommand('table.rowAbove', 'Add Row Above', 80, false, 'Alt+ArrowUp');
-  rowCommand('table.rowBelow', 'Add Row Below', 81, true, 'Alt+ArrowDown');
+  rowCommand('table.rowAbove', 'Add Row Above', 8, false, 'Alt+ArrowUp');
+  rowCommand('table.rowBelow', 'Add Row Below', 8.01, true, 'Alt+ArrowDown');
   const columnCommand = (id: string, label: string, order: number, after: boolean, key: string) => c.define({
     id,
     label,
@@ -1546,8 +1557,8 @@ export function install(app: App): void {
       kept();
     },
   });
-  columnCommand('table.columnBefore', 'Add Column Before', 82, false, 'Alt+ArrowLeft');
-  columnCommand('table.columnAfter', 'Add Column After', 83, true, 'Alt+ArrowRight');
+  columnCommand('table.columnBefore', 'Add Column Before', 8.02, false, 'Alt+ArrowLeft');
+  columnCommand('table.columnAfter', 'Add Column After', 8.03, true, 'Alt+ArrowRight');
   const moveCommand = (id: string, label: string, order: number, kind: Line, way: -1 | 1) => c.define({
     id,
     label,
@@ -1564,16 +1575,16 @@ export function install(app: App): void {
       else if (t.cell) focusCell(t.cell, 'start');
     },
   });
-  moveCommand('table.moveRowUp', 'Move Row Up', 83.1, 'row', -1);
-  moveCommand('table.moveRowDown', 'Move Row Down', 83.2, 'row', 1);
-  moveCommand('table.moveColumnLeft', 'Move Column Left', 83.3, 'column', -1);
-  moveCommand('table.moveColumnRight', 'Move Column Right', 83.4, 'column', 1);
+  moveCommand('table.moveRowUp', 'Move Row Up', 8.1, 'row', -1);
+  moveCommand('table.moveRowDown', 'Move Row Down', 8.11, 'row', 1);
+  moveCommand('table.moveColumnLeft', 'Move Column Left', 8.12, 'column', -1);
+  moveCommand('table.moveColumnRight', 'Move Column Right', 8.13, 'column', 1);
   c.define({
     id: 'table.deleteRow',
     label: 'Delete Row',
     keys: { mac: ['Mod+Alt+Backspace'], other: ['Ctrl+Shift+Backspace'] },
     in: ['text', 'canvas'],
-    menu: menu('delete', 84),
+    menu: menu('delete', 8.2),
     enabled: withCell,
     undoable: true,
     run: (a, arg) => deleteRow(a, need(a, arg)),
@@ -1583,7 +1594,7 @@ export function install(app: App): void {
     label: 'Delete Column',
     keys: { mac: ['Ctrl+Mod+Backspace'], other: ['Alt+Shift+Backspace'] },
     in: ['text', 'canvas'],
-    menu: menu('delete', 85),
+    menu: menu('delete', 8.21),
     enabled: withCell,
     undoable: true,
     run: (a, arg) => deleteColumn(a, need(a, arg)),
@@ -1591,7 +1602,6 @@ export function install(app: App): void {
   c.define({
     id: 'table.header',
     label: 'Header Row',
-    menu: menu('options', 86),
     enabled: withTable,
     checked: (a) => {
       const t = targetOf(a);
@@ -1615,7 +1625,7 @@ export function install(app: App): void {
   c.define({
     id: 'table.delete',
     label: 'Delete Table',
-    menu: menu('table', 88),
+    menu: menu('table', 8.5),
     enabled: withTable,
     undoable: true,
     run: (a, arg) => deleteTable(a, need(a, arg)),
@@ -1626,7 +1636,7 @@ export function install(app: App): void {
     label: 'Merge Cells',
     keys: { mac: ['Ctrl+Mod+M'], other: ['Alt+Shift+M'] },
     in: ['text', 'canvas'],
-    menu: menu('merge', 79.7),
+    menu: menu('merge', 8.3),
     enabled: (a, arg?: unknown) => ready(a) && mergeable(targetOf(a, arg)),
     undoable: true,
     run: (a, arg) => mergeCells(a, need(a, arg)),
@@ -1634,7 +1644,7 @@ export function install(app: App): void {
   c.define({
     id: 'table.unmerge',
     label: 'Unmerge Cells',
-    menu: menu('merge', 79.8),
+    menu: menu('merge', 8.31),
     enabled: (a, arg?: unknown) => ready(a) && unmergeable(targetOf(a, arg)),
     undoable: true,
     run: (a, arg) => unmergeCells(a, need(a, arg)),
@@ -1651,14 +1661,14 @@ export function install(app: App): void {
   c.define({
     id: 'table.selectRow',
     label: 'Select Row',
-    menu: menu('select', 79),
+    menu: menu('select', 8.4),
     enabled: withCell,
     run: (a, arg) => selectLine(a, need(a, arg), 'row'),
   });
   c.define({
     id: 'table.selectColumn',
     label: 'Select Column',
-    menu: menu('select', 79.5),
+    menu: menu('select', 8.41),
     enabled: withCell,
     run: (a, arg) => selectLine(a, need(a, arg), 'column'),
   });

@@ -1040,11 +1040,11 @@ describe('the Table pane, merged cells, and locked controls', () => {
   .map((e) => ({ text: e.textContent.trim(), on: e.getAttribute('aria-disabled') !== 'true' }))`);
 
   const CHANGES = [
-    'media.replace', 'figure.invert', 'figure.mode.dark', 'image.editMask', 'image.crop',
+    'media.replace', 'figure.invert', 'figure.mode.dark', 'image.editMask',
     'edit.cut', 'element.delete', 'selection.editText', 'arrange.align.left', 'arrange.order.back', 'arrange.nudge.left',
     'steps.add',
   ];
-  const KEPT = ['Copy', 'Paste', 'Duplicate', 'Save as Picture…', 'Unlock'];
+  const KEPT = ['Copy', 'Paste', 'Duplicate', 'Save as Picture…', 'Lock'];
 
   for (const platform of ['mac', 'other']) {
     test(`a locked figure cannot be changed from the inspector, the menus, or its context menu until it is unlocked (${platform})`, async (t) => {
@@ -1068,7 +1068,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
       await click(page, figure, { button: 'right' });
       await settle(page);
       const on = (await menuItems(page)).filter((i) => i.on).map((i) => i.text);
-      assert.ok(on.some((text) => text.startsWith('Unlock')), 'Unlock is not in the context menu');
+      assert.ok(on.some((text) => text.startsWith('Lock')), 'Lock is not in the context menu');
       assert.deepEqual(on.filter((text) => !KEPT.some((k) => text.startsWith(k))), [], 'the context menu has enabled items that change the figure');
       await press(page, 'Escape');
       const edited = await roundTrip(page);

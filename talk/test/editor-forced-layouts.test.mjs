@@ -17,7 +17,8 @@ after(async () => {
 });
 
 const PICS = '.beeson-edit-nav .row .pic';
-const FILLED = `document.querySelector('${PICS}') && [...document.querySelectorAll('${PICS}')].every((pic) => !pic.checkVisibility() || pic.shadowRoot?.querySelector('.beeson-thumb')) && !document.querySelector('.beeson-edit-nav [data-due]')`;
+const FILLED = `document.querySelector('${PICS}') && [...document.querySelectorAll('${PICS}')].every((pic) => !pic.checkVisibility() || pic.shadowRoot?.querySelector('.beeson-thumb, .beeson-picture')) && !document.querySelector('.beeson-edit-nav [data-due]')`;
+const PICTURED = `document.querySelector('${PICS}') && [...document.querySelectorAll('${PICS}')].every((pic) => pic.shadowRoot?.querySelector('.beeson-picture')) && !document.querySelector('.beeson-edit-nav [data-due]')`;
 
 const MARK_DRAWN = `(() => {
   new MutationObserver((records) => {
@@ -155,6 +156,8 @@ test('when Format is opened or closed, the document is not searched for the part
       return all.call(document, at);
     };
   })()`);
+  await page.waitFor(PICTURED, 30000);
+  assert.deepEqual(await page.evaluate('window.searched'), [], 'while the pictures of the Navigator are made');
   for (let i = 0; i < 2; i++) {
     const scale = await page.evaluate('Reveal.getScale()');
     await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
@@ -175,7 +178,7 @@ test('when Format is opened or closed, no style is computed in the pictures of t
   await go();
   await page.waitFor(deckSettled);
   await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-  await page.waitFor(FILLED, 30000);
+  await page.waitFor(PICTURED, 30000);
   const toggle = async () => {
     await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
     await frames(page);

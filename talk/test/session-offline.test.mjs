@@ -303,7 +303,7 @@ test('a picture dropped by one page is uploaded into figures/ before the operati
     await front(ann);
     await ann.evaluate('window.__failMedia = true');
     await show(ann, 'One');
-    await dropFiles(ann, [IMAGE]);
+    await dropFiles(ann, [IMAGE], { across: 0.15 });
     await ann.waitFor(`/^Could not send figures\\/figure-light-[0-9a-z]{4}\\.png\\. Try again$/.test(${STATE})`);
     assert.equal(await ann.evaluate(ACTION), 'Try again');
     assert.equal(server.read(), before);

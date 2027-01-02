@@ -173,7 +173,7 @@ test('the removed commands are not commands of the editor, and the menus and the
     const walk = (items) => items.flatMap((i) => i.rule ? [] : i.command ? [window.BeesonEditor.state(i.command).label] : [i.label, ...(i.items ? walk(typeof i.items === 'function' ? i.items() : i.items) : [])]);
     return ['Edit', 'Format'].flatMap((bar) => walk(window.BeesonEditorShell.menuItems(bar)));
   })()`);
-  assert.ok(menu.includes('Paste') && menu.includes('Bold') && menu.includes('Small') && menu.includes('Arrows'), menu.join(' | '));
+  assert.ok(menu.includes('Paste') && menu.includes('Bold') && menu.includes('Clear Formatting'), menu.join(' | '));
   const controls = await page.evaluate(`[...document.querySelectorAll('${PANEL} [data-command], ${PANEL} [role="group"]')].map((e) => e.dataset.command ?? e.getAttribute('aria-label'))`);
   assert.ok(controls.includes('text.bold') && controls.includes('text.list.ul'), controls.join(' | '));
   assert.deepEqual(menu.filter((label) => [...Object.values(REMOVED), 'Baseline', 'Speech'].includes(label)), []);

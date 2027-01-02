@@ -38,7 +38,7 @@ export type Note = { text: string; warn: boolean };
 export type Warning = { key: string | object; text: string };
 export type Line = { text: string; state: string; title: string; lasting: Warning[] };
 
-export type Event = 'report' | 'history' | 'dirty' | 'slide' | 'resize' | 'open' | 'session' | 'sheet';
+export type Event = 'report' | 'command' | 'history' | 'dirty' | 'slide' | 'resize' | 'open' | 'session' | 'sheet';
 
 export const HOST = '[contenteditable="true"]';
 

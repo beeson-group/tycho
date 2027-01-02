@@ -20,11 +20,14 @@ export interface Theme {
   interaction?: string;
 }
 
-/** The colors with a meaning and the colors of the bodies, by the names that a scene gives them. The name `text` is the foreground of the theme. */
+/**
+ * The colors with a meaning and the colors of the bodies, by the names that a scene gives them. The colors `stable` and `unstable` have one code
+ * for a dark and one for a light background. The name `text` is the foreground of the theme.
+ */
 export const COLORS = {
   gray: '#999999',
-  stable: '#8b5cf6',
-  unstable: '#ee7410',
+  stable: { dark: '#a970ff', light: '#7433dd' },
+  unstable: { dark: '#ff7a3d', light: '#dc4c12' },
   center: '#5aa9ff',
   error: '#ef4444',
   sun: '#daa800',
@@ -52,16 +55,30 @@ export const COLORS = {
   pluto: '#c1ac93',
   charon: '#a8a098',
   halley: '#9fb2c4',
-} as const satisfies Record<Exclude<ColorName, 'text'>, string>;
+} as const satisfies Record<Exclude<ColorName, 'text'>, string | Record<'dark' | 'light', string>>;
 
 const isNamed = (color: string): color is keyof typeof COLORS => Object.hasOwn(COLORS, color);
 
 export const isColor = (color: unknown): boolean => typeof color === 'string' && (color === 'text' || isNamed(color) || /^#[0-9a-fA-F]{6}$/.test(color));
 
-export const colorCode = (color: string, text: string): string => (color === 'text' ? text : isNamed(color) ? COLORS[color] : color);
+export function colorCode(color: string, theme: Pick<Theme, 'background' | 'foreground'>): string {
+  if (color === 'text') return theme.foreground;
+  if (!isNamed(color)) return color;
+  const code = COLORS[color];
+  return typeof code === 'string' ? code : code[isDark(theme.background) ? 'dark' : 'light'];
+}
+
+export const bySchemeOfPage = (light: string, dark: string): string => `light-dark(${light}, ${dark})`;
+
+export function cssColor(color: string): string {
+  if (color === 'text') return 'var(--fg)';
+  if (!isNamed(color)) return color;
+  const code = COLORS[color];
+  return typeof code === 'string' ? code : bySchemeOfPage(code.light, code.dark);
+}
 
 export function themed(color: string, theme: Theme): string {
-  const code = colorCode(color, theme.foreground);
+  const code = colorCode(color, theme);
   if (code !== color) return code;
   const h = color.toLowerCase();
   if (h === theme.sceneForeground?.toLowerCase()) return theme.foreground;
@@ -264,7 +281,7 @@ export type ChoiceValue = (input: string) => string | undefined;
 export const isByChoice = (colormap: Colormap | ColormapByChoice): colormap is ColormapByChoice => typeof colormap === 'object' && !Array.isArray(colormap);
 
 export function chosenColormap(colormap: Colormap | ColormapByChoice, theme: Theme, value?: ChoiceValue): ColormapId {
-  if (!isByChoice(colormap)) return typeof colormap === 'string' ? colormap : colormap.map((c) => colorCode(c, theme.foreground));
+  if (!isByChoice(colormap)) return typeof colormap === 'string' ? colormap : colormap.map((c) => colorCode(c, theme));
   const v = value?.(colormap.input);
   const named = v !== undefined && Object.hasOwn(colormap.map, v) ? colormap.map[v] : undefined;
   return chosenColormap(named ?? Object.values(colormap.map).find((c) => c !== undefined) ?? 'viridis', theme);

@@ -1649,7 +1649,7 @@ export class TrajectoryDraw implements Draw {
     if (hasHead(layer)) {
       if (marker.glow !== undefined) {
         const g = marker.glow;
-        this.glow = new MarkerSprites({ shape: 'disc', color: colorCode(g.color ?? '#d62728', ctx.theme.foreground) }, g.size ?? 2.4 * this.headSize, false);
+        this.glow = new MarkerSprites({ shape: 'disc', color: colorCode(g.color ?? '#d62728', ctx.theme) }, g.size ?? 2.4 * this.headSize, false);
         this.glow.setOpacity(g.opacity ?? 0.35);
         this.group.add(this.glow.points);
       }

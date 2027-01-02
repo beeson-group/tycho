@@ -100,7 +100,7 @@ for (const [name, font] of [['the font of the system', null], ['a wider font', '
 test('each choice of a dropdown is displayed in its row, and the other parts stay in place', async (t) => {
   const page = await open(t);
   for (const [selector, name, labels] of [
-    [null, 'Transition', ['None', 'Magic Move', 'Push', 'Fade']],
+    [null, 'Transition', ['None', 'Magic Move', 'Push ←', 'Push ↑', 'Fade']],
     ['.reveal .theorem', 'Kind', ['Lemma', 'Proposition', 'Theorem']],
     ['.reveal pre', 'Language', ['Automatic', 'Plain Text', 'Python']],
     ['.reveal .shape.loose', 'Fill', ['None', 'Translucent', 'Tint']],
@@ -355,6 +355,6 @@ test('Arrange opened on a locked object does not have a control that can be used
   await click(page, FOLD);
   await frames(page);
   const live = await page.evaluate(`[...document.querySelectorAll('${PANEL} :is(button, input, select, textarea)')].filter((el) => !el.disabled).map((el) => el.title || el.textContent || el.name)`);
-  assert.deepEqual(live, ['Arrange', 'Lock']);
+  assert.deepEqual(live, ['Arrange', 'Lock (⌘L)']);
   assert.deepEqual(page.errors, []);
 });

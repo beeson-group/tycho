@@ -500,7 +500,7 @@ describe('the contrast of muted labels and placeholders', () => {
         return { what: getComputedStyle(a, '::before').content, fg: getComputedStyle(a, '::before').color, bg: ${GROUND}(a) };
       })()`)];
         await page.evaluate(`(() => { window.open = () => null; return true; })()`);
-        await exec(page, 'play.customizePresenter');
+        await exec(page, 'play.rehearse');
         await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open] .notes .text.empty')`);
         seen.push(await page.evaluate(`(() => {
         const e = document.querySelector('dialog.beeson-edit-presenter .notes .text.empty');
@@ -525,8 +525,8 @@ describe('the contrast of muted labels and placeholders', () => {
       if (platform === 'other') test(`the focus ring of the presenter display has a contrast of 3:1 on each of its grounds (${platform}, ${scheme})`, async (t) => {
         const page = await load(t, platform, scheme);
         await page.evaluate(`(() => { window.open = () => null; return true; })()`);
-        await exec(page, 'play.customizePresenter');
-        await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open] .parts:not([hidden])')`);
+        await exec(page, 'play.rehearse');
+        await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open]')`);
         const seen = [];
         for (let i = 0; i < 16; i++) {
           await press(page, 'Tab');

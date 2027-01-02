@@ -8,6 +8,7 @@ import { currentMode, Dialog, host, modePicker } from '../ui/dialog.ts';
 import { display } from '../keymap.ts';
 import { forget, loadRecents, pageOf, recentsOfPage, remember, type Recent } from './recent.ts';
 import { shownDeck, startShow, writeDeck } from '../show.ts';
+import { sentences } from '../text/sentences.ts';
 import { withTheme } from '../tokens.ts';
 import { themeUrl } from '../ui/script.ts';
 import { texScript, type Tex } from '../../texfile.ts';
@@ -130,11 +131,6 @@ export function fileActions(): FileActions {
 }
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
-
-export function sentences(list: (string | null | undefined)[]): string {
-  const said = [...new Set(list.filter((p) => !!p))] as string[];
-  return said.map((p, i) => (i < said.length - 1 ? p.replace(/\.$/, '') : p)).join('. ');
-}
 
 export function install(app: App): void {
   const fail = (e: unknown) => app.fail(e);

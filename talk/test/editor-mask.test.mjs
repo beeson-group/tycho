@@ -165,8 +165,8 @@ for (const platform of PLATFORMS) {
     const page = await maskPage(platform, 2);
     const lab = `(() => { const r = document.querySelector('section.present .backdrop .label').getBoundingClientRect(); return { x: r.left, y: r.top }; })()`;
     const before = await page.evaluate(lab);
-    assert.equal((await state(page, 'backdrop.editWindow')).enabled, true);
-    await exec(page, 'backdrop.editWindow');
+    assert.equal((await state(page, 'backdrop.edit')).enabled, true);
+    await exec(page, 'backdrop.edit');
     await page.waitFor(`!!document.querySelector('${BAR}[open]')`);
     assert.equal(await page.evaluate(`document.querySelector('${BAR} .what').textContent`), 'Window');
     const box = await page.evaluate(`(() => { const r = document.querySelector('.beeson-mask-window').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);

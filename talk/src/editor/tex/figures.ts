@@ -1,6 +1,7 @@
 import { ROLE_FOLDERS } from '../../layout.mjs';
 import type { FigureError } from '../../session/protocol.ts';
 import type { FigureOutput } from '../../tikz.ts';
+import type { Point } from '../commands/place.ts';
 import type { FigureLink } from '../session/port.ts';
 import { code as asCode, markLines } from '../ui/code.ts';
 import { trapTab } from '../ui/dialog.ts';
@@ -263,29 +264,25 @@ export function figures(host: TexHost): Pick<TexSheets, 'newFigure' | 'editSourc
 
   return {
     editSource: (el) => void editSource(el).catch(note),
-    async newFigure(from: Starter, file: File | null) {
+    async newFigure(from: Starter, file: File | null, slot: Element | null = null, at: Point | null = null) {
       const link = host.link();
       if (!link) return;
-      try {
-        if (from === 'blank') return await editSource(null, BLANK);
-        if (!file) return;
-        let stem = file.name.replace(/\.tex$/i, '');
-        let source = await file.text();
-        if (from === 'data') {
-          const { text, columns } = csvOf(file.name, source);
-          const data = await post(link, 'data', { stem: file.name, text });
-          const path = data.value?.path;
-          if (data.status !== 200 || typeof path !== 'string') throw failure(data);
-          stem = path.slice(path.lastIndexOf('/') + 1, -'.csv'.length);
-          source = writeFigure(fromHeader(path, columns));
-        }
-        const made = await post(link, 'source', { stem, source, base: null });
-        const name = made.value?.name;
-        if (made.status !== 200 || typeof name !== 'string') throw failure(made);
-        await host.place(name);
-      } catch (e) {
-        note(e);
+      if (from === 'blank') return editSource(null, BLANK);
+      if (!file) return;
+      let stem = file.name.replace(/\.tex$/i, '');
+      let source = await file.text();
+      if (from === 'data') {
+        const { text, columns } = csvOf(file.name, source);
+        const data = await post(link, 'data', { stem: file.name, text });
+        const path = data.value?.path;
+        if (data.status !== 200 || typeof path !== 'string') throw failure(data);
+        stem = path.slice(path.lastIndexOf('/') + 1, -'.csv'.length);
+        source = writeFigure(fromHeader(path, columns));
       }
+      const made = await post(link, 'source', { stem, source, base: null });
+      const name = made.value?.name;
+      if (made.status !== 200 || typeof name !== 'string') throw failure(made);
+      await host.place(name, slot, at);
     },
   };
 }

@@ -31,10 +31,9 @@ const nameOf = (s: Element | null) => {
 const isHidden = (s: Element) => s.getAttribute('data-visibility') === 'hidden';
 
 export function commands(): Command[] {
-  return WIDTHS.map((w, i) => ({
+  return WIDTHS.map((w) => ({
     id: `slide.width.${w}`,
     label: w === 'narrow' ? 'Narrow' : w === 'wide' ? 'Wide' : 'Normal',
-    menu: { bar: 'Slide', group: 'width', order: 60 + i, submenu: 'Text Column' },
     undoable: true,
     undo: 'Text Column Width',
     enabled: (app) => contentSlides(app).length > 0,

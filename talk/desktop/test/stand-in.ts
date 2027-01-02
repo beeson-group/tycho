@@ -46,7 +46,7 @@ export const system: System = {
 
 const PROBE_MS = 2000;
 export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
-export async function until<T>(read: () => Promise<T> | T, what: string, ms = 60_000): Promise<T> {
+export async function until<T>(read: () => Promise<T> | T, what: string, ms = 15_000): Promise<T> {
   for (const end = Date.now() + ms; ; await sleep(30)) {
     const value = await Promise.race([
       Promise.resolve()
@@ -91,6 +91,13 @@ export const picture = async (window: Page, name: string) => {
   const image = await capture();
   assert.ok(!image.isEmpty(), name);
   if (pictures) writeFileSync(join(pictures, `${name}.png`), image.toPNG());
+};
+const COVERS = `['.tile .thumb img', '.tile'].map((at) => document.querySelectorAll(at).length)`;
+export const covered = async (home: Page, atLeast: number) => {
+  for (let before = -1, all = Infinity; before < Math.max(all, atLeast); ) {
+    const counts = () => inPage<number[]>(home, COVERS).then((now) => (now[0] > before || (now[0] >= atLeast && now[0] === now[1])) && now);
+    [before, all] = (await until(counts, `the next cover after ${before} of ${all}`)) as number[];
+  }
 };
 export const originOf = (page: Electron.WebContents) => (URL.canParse(page.getURL()) ? new URL(page.getURL()).origin : '');
 export const deckFrame = (window: Page) => window.webContents.mainFrame.framesInSubtree.find((f) => f.origin.includes('-deck.'));

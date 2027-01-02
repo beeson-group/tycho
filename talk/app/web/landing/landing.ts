@@ -189,7 +189,6 @@ function paint() {
     unit = mix(from.unit, to.unit, progress),
     { style } = areas.host;
   place = { x, y, unit };
-  areas.girth = mix(MOON / view.near, RADIUS, gpu ? progress : 1);
   const away = progress < 1,
     level = clamp((progress - 0.6) / 0.4);
   if (gpu && away && sent !== globe.version) {
@@ -268,6 +267,7 @@ function tick(now: number) {
     areas.bare = bare;
     areas.redraw();
   }
+  areas.girth = mix(MOON / areas.view.near, RADIUS, gpu ? progress : 1);
   areas.playing = play && progress > 0.6 && sky.classList.contains('shown');
   busy = areas.frame(dt, dark) || busy;
   if (dirty) paint();
@@ -464,13 +464,14 @@ function source(label: string, tag: string, text: string, seat: () => Seat, appl
 }
 const title = $('#agents h2'),
   sentence = $('#together p');
-const upon = (el: HTMLElement, size: number) => (): Seat => {
-  const box = el.getBoundingClientRect();
-  return { box, x: box.left, y: box.top, row: parseFloat(getComputedStyle(el).lineHeight), font: size * measure() };
-};
 const measure = () => (compact ? Math.min(0.0205 * w, 0.0102 * h) : Math.min(0.01 * w, 0.016 * h));
-source('HTML of the title', 'h2', '<h2>Designed around<br>\n  agents</h2>', upon(title, 2.3), (now) => title.replaceChildren(...now.childNodes));
-source('HTML of the text', 'p', '<p>Collaborate with other people,\n  and agents, in real time.</p>', upon(sentence, 1.75), (now) =>
+const letters = () => ({ font: 1.6 * measure(), row: 3.1 * measure() });
+const upon = (el: HTMLElement) => (): Seat => {
+  const box = el.getBoundingClientRect();
+  return { box, x: box.left, y: box.top, ...letters() };
+};
+source('HTML of the title', 'h2', '<h2>Designed around<br>\n  agents</h2>', upon(title), (now) => title.replaceChildren(...now.childNodes));
+source('HTML of the text', 'p', '<p>Collaborate with other people,\n  and agents, in real time.</p>', upon(sentence), (now) =>
   sentence.replaceChildren(...now.childNodes),
 );
 const figure = source(
@@ -482,9 +483,9 @@ const figure = source(
       { left, top } = groups[2].getBoundingClientRect(),
       half = Math.min(410 * center.unit, compact ? w / 2 - 4 : w - center.x),
       from = Math.max(center.y - half, compact ? 0 : h * 0.118),
-      box = new DOMRect(left + center.x - half, top + from, 2 * half, center.y + half - from),
-      font = Math.min((2 * half) / 34, (compact ? 1.6 : 1.25) * measure());
-    return { box, x: box.x + 0.6 * font, y: box.y + 0.5 * font, row: 2.1 * font, font };
+      start = Math.max(center.x - half, compact ? 0 : title.offsetLeft + 42 * measure()),
+      box = new DOMRect(left + start, top + from, center.x + half - start, center.y + half - from);
+    return { box, x: box.x + measure(), y: box.y + 0.6 * measure(), ...letters() };
   },
   (now) => {
     const { orbit = '', view = '', eccentricity: e = '' } = now.dataset;

@@ -195,9 +195,10 @@ const MOON_FRAGMENT = `${SPHERE}
 uniform sampler2D uMap;
 uniform samplerCube uAlbedo, uHeight;
 uniform float uSpun;
-const float HEIGHT = 3.0 * 0.0076;
-float noise(uvec2 at) {
-  uint n = at.x * 1664525u + at.y * 22695477u;
+const float HEIGHT = 3.0 * 0.0076, GRAIN = 0.8;
+float noise(vec3 at) {
+  uvec3 cell = uvec3(at * vRadius * GRAIN + 8192.0);
+  uint n = cell.x * 1664525u + cell.y * 22695477u + cell.z * 39916801u;
   n = ((n >> 16) ^ n) * 73244475u;
   n = ((n >> 16) ^ n) * 73244475u;
   return float(((n >> 16) ^ n) & 65535u) / 65535.0;
@@ -230,7 +231,7 @@ vec3 relit(float grain) {
 void main() {
   vec3 surface = texture(uMap, vDisk * 0.5 + 0.5, -0.7).rgb;
   float live = max(uPower, uSpun);
-  if (live > 0.0) surface = mix(surface, clamp(relit(noise(uvec2(gl_FragCoord.xy))), 0.0, 1.0), live);
+  if (live > 0.0) surface = mix(surface, clamp(relit(noise(uTurn * front())), 0.0, 1.0), live);
   color = seen(surface);
 }`;
 const EARTH_FRAGMENT = `${SPHERE}

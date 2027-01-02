@@ -330,6 +330,49 @@ test('every slide of the landing page works, its diagram stays as it was left, a
   assert.deepEqual(page.errors, []);
 });
 
+test('the code stays in place while the lens moves over it, in one text size and in boxes that do not overlap', { timeout: 60_000 }, async (t) => {
+  const running = await boot(t);
+  const page = await open(t);
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await page.goto(`${running.url}/`);
+  await page.evaluate('document.fonts.ready.then(() => true)');
+  await page.evaluate(`document.querySelectorAll('nav button')[3].click()`);
+  await page.waitFor(`document.querySelector('#lens').dataset.owner === 'you'`);
+  for (const [width, height] of [
+    [1440, 900],
+    [1502, 923],
+    [1024, 768],
+    [820, 1180],
+    [390, 844],
+  ]) {
+    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1.5, mobile: false });
+    const seen = await page.evaluate(`new Promise((done) => {
+      const all = (query) => [...document.querySelectorAll(query)],
+        rect = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; },
+        boxes = new Set(), rims = new Set();
+      let n = 0;
+      const step = () => {
+        dispatchEvent(new PointerEvent('pointermove', { clientX: innerWidth / 3 + 1.37 * n, clientY: innerHeight / 2 + 0.61 * n, pointerType: 'mouse' }));
+        if (n > 1) boxes.add(JSON.stringify(all('.code, .code textarea, .code pre').map(rect))), rims.add(JSON.stringify(rect(document.querySelector('.rim'))));
+        if (n++ < 20) return requestAnimationFrame(step);
+        const moved = all('.code, .code *').filter((el) => el.closest('.code') && getComputedStyle(el).transform !== 'none' && !el.matches('textarea')).length;
+        done({ boxes: boxes.size, rims: rims.size, moved, sizes: [...new Set(all('.code textarea').map((el) => getComputedStyle(el).fontSize + '/' + el.closest('.source').style.lineHeight))], outlines: all('.outline').map(rect) });
+      };
+      step();
+    })`);
+    const at = `${width} by ${height}`;
+    assert.ok(seen.rims > 10, `the lens moves at ${at}`);
+    assert.deepEqual([seen.boxes, seen.moved, seen.sizes.length], [1, 0, 1], at);
+    for (const [i, a] of seen.outlines.entries())
+      for (const b of seen.outlines.slice(i + 1)) assert.ok(a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1], `${a} overlaps ${b} at ${at}`);
+  }
+  const logos = await page.evaluate(
+    `[...document.querySelectorAll('.flag img')].map((el) => { const { backgroundColor, borderRadius } = getComputedStyle(el); return backgroundColor + ' ' + borderRadius; })`,
+  );
+  assert.deepEqual(logos, ['rgb(0, 0, 0) 50%', 'rgb(0, 0, 0) 50%']);
+  assert.deepEqual(page.errors, []);
+});
+
 test('the HTML under the lens is read while it is typed, and nothing but words, text styles, and labels is taken from it', { timeout: 60_000 }, async (t) => {
   const running = await boot(t);
   const page = await open(t);

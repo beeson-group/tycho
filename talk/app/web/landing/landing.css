@@ -56,9 +56,15 @@
 [hidden] {
   display: none;
 }
+html {
+  height: 100%;
+}
+body,
+.code {
+  background: linear-gradient(color-mix(in srgb, var(--paper) 97%, transparent) 0 0), url(grain.webp);
+}
 body {
   margin: 0;
-  background: var(--paper);
   color: var(--ink);
   font:
     500 15px system-ui,
@@ -67,15 +73,6 @@ body {
     Roboto,
     Ubuntu,
     sans-serif;
-}
-body:after {
-  content: '';
-  pointer-events: none;
-  position: fixed;
-  inset: 0;
-  background: url(grain.webp);
-  opacity: 0.03;
-  z-index: 9;
 }
 a,
 button {
@@ -737,11 +734,16 @@ h2 {
   background: var(--coauthor);
 }
 .flag.claude {
+  gap: 5px;
+  padding: 0 7px 0 2px;
   background: var(--claude);
 }
 .flag img {
-  width: 11px;
-  height: 11px;
+  width: 14px;
+  height: 14px;
+  padding: 2px;
+  border-radius: 50%;
+  background: #000;
 }
 .flags .flag {
   right: calc(-0.9 * var(--u));
@@ -754,7 +756,8 @@ h2 {
   visibility: inherit;
 }
 #agents h2 {
-  width: calc(43 * var(--u));
+  width: fit-content;
+  max-width: calc(40.6 * var(--u));
   white-space: normal;
 }
 #agents:not([inert]) {
@@ -764,11 +767,16 @@ h2 {
   position: absolute;
   left: 0;
   top: 0;
+  visibility: hidden;
+  cursor: text;
+}
+.glass {
+  position: absolute;
+  left: 0;
+  top: 0;
   width: calc(2 * var(--radius));
   height: calc(2 * var(--radius));
-  visibility: hidden;
   will-change: transform;
-  cursor: text;
 }
 .handle {
   position: absolute;
@@ -799,13 +807,10 @@ h2 {
 #lens[data-owner='claude'] .handle {
   transform: translateY(-50%) rotate(135deg) translateX(calc(1.08 * var(--radius)));
 }
-.glass {
+.rim {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  overflow: hidden;
-  overflow: clip;
-  background: var(--paper);
   box-shadow:
     0 0 0 1px var(--edge),
     0 0 0 calc(0.035 * var(--radius)) #fff,
@@ -830,7 +835,6 @@ h2 {
   top: 0;
   width: 100vw;
   height: 100vh;
-  will-change: transform;
 }
 .code .source {
   position: absolute;

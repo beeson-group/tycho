@@ -11,7 +11,7 @@ import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 import { promisify } from 'node:util';
 import { fileIn, isNewer, readVersion, RELEASES, updateFileOf, VERSION_FILE, VERSION_FILE_BYTES } from './releases.ts';
-import { folder as squirrelFolder, isInstalled } from './squirrel.ts';
+import { folder as squirrelFolder, isInstalled, LOGIN_ITEM } from './squirrel.ts';
 
 type Offer = { version: string; titles: string[] };
 export type Update = { status: 'none' } | ({ status: 'newer' | 'ready' | 'failed' } & Offer) | ({ status: 'downloading'; fraction: number } & Offer);
@@ -76,7 +76,13 @@ async function serve(file: string): Promise<{ server: Server; url: string }> {
   return { server, url };
 }
 
-export function createUpdate(changed: (update: Update) => void, { releases = RELEASES, limitMs = LIMIT_MS } = {}) {
+export function restartUpdated(): void {
+  if (process.platform !== 'win32') return autoUpdater.quitAndInstall();
+  app.relaunch({ execPath: LOGIN_ITEM.path, args: [] });
+  app.quit();
+}
+
+export function createUpdate(changed: (update: Update) => void, { releases = RELEASES, limitMs = LIMIT_MS, restart = restartUpdated } = {}) {
   const folder = updateFolder();
   const remove = () => rm(folder, { recursive: true, force: true });
   let update: Update = { status: 'none' };
@@ -165,7 +171,7 @@ export function createUpdate(changed: (update: Update) => void, { releases = REL
   autoUpdater.on('update-not-available', () => void fail(new Error('the updater of the system did not take the file')));
   autoUpdater.on('update-downloaded', () => {
     endInstall();
-    autoUpdater.quitAndInstall();
+    restart();
   });
   return { check, download, install };
 }

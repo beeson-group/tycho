@@ -53,8 +53,17 @@ async function offer(version: string, content: Content) {
   const server = await serveRelease(version, files);
   trustReleaseServer();
   const states: Update[] = [];
-  const update = createUpdate((state) => states.push(state), { releases: server.releases, limitMs: LIMIT_MS });
-  return { ...server, ...update, files, states, statuses: () => states.map(({ status }) => status).filter((status, k, all) => status !== all[k - 1]) };
+  const restarts: number[] = [];
+  const restart = () => void restarts.push(Date.now());
+  const update = createUpdate((state) => states.push(state), { releases: server.releases, limitMs: LIMIT_MS, restart });
+  return {
+    ...server,
+    ...update,
+    files,
+    states,
+    restarts,
+    statuses: () => states.map(({ status }) => status).filter((status, k, all) => status !== all[k - 1]),
+  };
 }
 const offering =
   (run: (offered: Awaited<ReturnType<typeof offer>>) => Promise<void>, version = NEWER, content: Content = CONTENT) =>
@@ -101,13 +110,11 @@ async function redirectToHttp(content: Content | string, run: (redirect: (answer
 }
 
 function standInForTheSystem(answer: (url: string) => void) {
-  const { setFeedURL, checkForUpdates, quitAndInstall } = autoUpdater;
-  const quits: number[] = [];
+  const { setFeedURL, checkForUpdates } = autoUpdater;
   let url = '';
   autoUpdater.setFeedURL = (options) => void (url = options.url);
   autoUpdater.checkForUpdates = () => answer(url);
-  autoUpdater.quitAndInstall = () => void quits.push(Date.now());
-  return { quits, end: () => Object.assign(autoUpdater, { setFeedURL, checkForUpdates, quitAndInstall }) };
+  return { end: () => Object.assign(autoUpdater, { setFeedURL, checkForUpdates }) };
 }
 
 export const checks: [string, () => Promise<void>][] = [
@@ -229,7 +236,7 @@ export const checks: [string, () => Promise<void>][] = [
   ],
   [
     'update: the file is handed to the updater of the system from this computer only at the install, and the app is then ended',
-    offering(async ({ check, download, install, states }) => {
+    offering(async ({ check, download, install, states, restarts }) => {
       const all: string[] = [];
       const system = standInForTheSystem((url) => void all.push(url));
       try {
@@ -255,7 +262,7 @@ export const checks: [string, () => Promise<void>][] = [
           assert.deepEqual(kept(), [NAME]);
           autoUpdater.emit('update-downloaded');
         }
-        assert.equal(system.quits.length, 1);
+        assert.equal(restarts.length, 1);
         assert.equal(all.length, 1);
         assert.equal(states.at(-1)!.status, 'ready');
       } finally {
@@ -265,7 +272,7 @@ export const checks: [string, () => Promise<void>][] = [
   ],
   [
     'update: a file that the updater of the system refuses is deleted and has failed, and can be downloaded again',
-    offering(async ({ check, download, install, states }) => {
+    offering(async ({ check, download, install, states, restarts }) => {
       const system = standInForTheSystem(() => autoUpdater.emit('error', new Error('refused')));
       try {
         await check();
@@ -276,7 +283,7 @@ export const checks: [string, () => Promise<void>][] = [
           await until(() => states.at(-1)!.status === 'failed', 'the failure');
           assert.deepEqual(kept(), []);
         }
-        assert.equal(system.quits.length, 0);
+        assert.equal(restarts.length, 0);
       } finally {
         system.end();
       }

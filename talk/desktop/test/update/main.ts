@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { writeFileSync } from 'node:fs';
+import { openSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isSquirrelEvent } from '../../squirrel.ts';
 import type { Update } from '../../update.ts';
@@ -7,8 +7,14 @@ import type { Update } from '../../update.ts';
 const releases = process.env.TYCHO_DESKTOP_TEST_RELEASES;
 app.setActivationPolicy?.('accessory');
 
+function keepUpdateProgramBusy() {
+  try {
+    openSync(join(process.execPath, '..', '..', 'Update.exe'), 'r+');
+  } catch {}
+}
+
 async function updateItself() {
-  const [{ startDesktop }, { system, trustReleaseServer }, { createUpdate }] = await Promise.all([
+  const [{ startDesktop }, { system, trustReleaseServer }, { createUpdate, restartUpdated }] = await Promise.all([
     import('../../app.ts'),
     import('../stand-in.ts'),
     import('../../update.ts'),
@@ -19,7 +25,11 @@ async function updateItself() {
     process.stdout.write(`${JSON.stringify(state)}\n`);
     if (state.status === 'failed') app.quit();
   };
-  const { check, download, install } = createUpdate(changed, { releases });
+  const restart = () => {
+    if (process.platform === 'win32') keepUpdateProgramBusy();
+    restartUpdated();
+  };
+  const { check, download, install } = createUpdate(changed, { releases, restart });
   if ((await check()).status === 'none') return app.quit();
   await download();
   await install();

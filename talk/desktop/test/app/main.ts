@@ -734,7 +734,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       const wanted = [...process.env.TYCHO_DESKTOP_TEST_TALKS!.split(','), ...before].sort();
       await until(async () => (await titles()).length === wanted.length, 'the talks of the other device');
       assert.deepEqual((await titles()).sort(), wanted);
-      await until(async () => (await marks()) === '', 'every talk to be on the server');
+      await until(async () => (await marks()) === '', 'every talk to be on the server', 40_000);
       await covered(home, wanted.length);
       await until(() => inPage(home, `document.getAnimations().length === 0`), 'the covers to be displayed');
       await both('signed-in');

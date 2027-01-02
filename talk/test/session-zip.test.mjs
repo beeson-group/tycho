@@ -432,9 +432,9 @@ test('a guest downloads the single web page through the relay with its last edit
   await caretAtEnd(guest, H2('Figures'));
   await type(guest, ' and a guest');
   await choose(guest, ['File', 'Export To', 'Single Web Page…']);
-  await guest.waitFor(`[...document.querySelectorAll('dialog.beeson-edit-dialog[open]')].some((d) => d.querySelector('h3')?.textContent === 'Single Web Page' && d.querySelector('.beeson-export-mode [aria-checked="true"]')?.dataset.mode === 'dark')`, 10_000);
-  await press(guest, `document.querySelector('dialog.beeson-edit-dialog[open] .beeson-export-mode [data-mode="light"]')`);
-  await guest.waitFor(`document.querySelector('dialog.beeson-edit-dialog[open] .beeson-export-mode [aria-checked="true"]')?.dataset.mode === 'light'`, 10_000);
+  await guest.waitFor(`[...document.querySelectorAll('dialog.beeson-edit-dialog[open]')].some((d) => d.querySelector('h3')?.textContent === 'Single Web Page' && d.querySelector('.beeson-export-mode')?.dataset.mode === 'dark')`, 10_000);
+  await press(guest, `document.querySelector('dialog.beeson-edit-dialog[open] .beeson-export-mode')`);
+  await guest.waitFor(`document.querySelector('dialog.beeson-edit-dialog[open] .beeson-export-mode')?.dataset.mode === 'light'`, 10_000);
   await press(guest, BUTTON('Download'));
   const single = await downloaded(dir, `${NAME}.html`);
   const told = `${NAME}.html contains the whole talk. Open it with a double click, without the talk folder and without a network.`;

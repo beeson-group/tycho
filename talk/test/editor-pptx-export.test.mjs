@@ -49,7 +49,7 @@ test("the PowerPoint dialog of a session exports the deck in the mode picked, an
     );
     assert.deepEqual(buttons, ["export", "copy", "close"]);
     await page.evaluate(
-      `[...document.querySelectorAll('${dialog} .beeson-export-mode button')].find((b) => b.textContent.includes('Light')).click(), true`,
+      `document.querySelector('${dialog} .beeson-export-mode').click(), true`,
     );
     const mode = await page.evaluate(
       `document.querySelector('${dialog} code').textContent.match(/--mode (\\w+)/)[1]`,

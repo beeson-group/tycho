@@ -276,7 +276,7 @@ export function install(app: App): void {
     text: '',
     body: htmlMode.el,
     buttons: [
-      { label: 'Export', title: 'Save a copy of the talk', value: 'export', primary: true },
+      { label: 'Export', value: 'export', primary: true },
       { label: 'Cancel', value: 'cancel' },
     ],
     className: 'export-html',
@@ -558,7 +558,7 @@ export function install(app: App): void {
       return;
     }
     htmlMode.set(currentMode());
-    htmlDialog.text.textContent = `Save a copy of ${fileName()} with your edits. The copy opens in the mode you choose.`;
+    htmlDialog.text.textContent = `Save a copy of ${fileName()}.`;
     htmlPick = null;
     htmlText = '';
     if ((await htmlDialog.open('export')) !== 'export') return;

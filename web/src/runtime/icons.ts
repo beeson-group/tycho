@@ -378,8 +378,6 @@ export const EDITOR_GLYPHS = {
   },
   outdent: { d: ['M21 5H11', 'M21 12H11', 'M21 19H11', 'm7 8-4 4 4 4'] },
   indent: { d: ['M21 5H11', 'M21 12H11', 'M21 19H11', 'm3 8 4 4-4 4'] },
-  'mode-dark': { d: [], filled: ['M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0'] },
-  'mode-light': { d: ['M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0'] },
   'order-front': {
     d: [
       'M10 8h4a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-4a2 2 0 0 1 -2-2v-4a2 2 0 0 1 2-2z',

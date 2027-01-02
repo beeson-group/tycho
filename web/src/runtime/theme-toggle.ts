@@ -1,4 +1,5 @@
 import { CONTRAST, glyphSvg } from './icons';
+import { FLIP, Moon } from './moon';
 
 export type ThemeName = 'dark' | 'light';
 
@@ -16,16 +17,6 @@ export interface Themed {
   twin?(): SVGElement | null;
 }
 
-const SWEEP_MS = 900;
-const [MOON] = CONTRAST.filled;
-const MOON_ANGLE = 2 * Math.PI - Math.acos(5.5 / 9);
-
-function moonPath(angle: number): string {
-  const width = 9 * Math.cos(angle);
-  const right = Math.sin(angle) > 0;
-  return `M12 3a9 9 0 0 ${right ? 1 : 0} 0 18 ${Math.abs(width).toFixed(3)} 9 0 0 ${right === width > 0 ? 0 : 1} 0-18z`;
-}
-
 const CSS = `
 .theme-toggle { padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted, var(--dim)); cursor: pointer; opacity: 0.45;
   transition: opacity 200ms ease-out; }
@@ -36,10 +27,10 @@ const CSS = `
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 ::view-transition-old(root), html.to-dark::view-transition-new(root) { z-index: 1; }
 ::view-transition-new(root), html.to-dark::view-transition-old(root) { z-index: 9999; }
-html.to-light::view-transition-new(root) { animation: flip-open 400ms ease-out 50ms both; }
-html.to-dark::view-transition-old(root) { animation: flip-close 400ms ease-out 50ms both; }
+html.to-light::view-transition-new(root) { animation: flip-open ${FLIP}; }
+html.to-dark::view-transition-old(root) { animation: flip-close ${FLIP}; }
 .theme-moon { position: fixed; pointer-events: none; view-transition-name: theme-moon; }
-::view-transition-group(theme-moon) { --flip-x: var(--moon-x); --flip-y: var(--moon-y); z-index: 10000; animation: flip-close 400ms ease-out 50ms both; }
+::view-transition-group(theme-moon) { --flip-x: var(--moon-x); --flip-y: var(--moon-y); z-index: 10000; animation: flip-close ${FLIP}; }
 ::view-transition-old(theme-moon) { display: none; }
 ::view-transition-new(theme-moon) { animation: none; }
 ::view-transition-group(theme-twin) { z-index: 10000; animation: none; }
@@ -70,9 +61,11 @@ export class ThemeToggle {
   private wanted: ThemeName | null = null;
   private flip: unknown = null;
   private undo: (() => void) | undefined;
-  private left = 0;
-  private sweep = 0;
   private oldMoon: SVGSVGElement | null = null;
+  private readonly moon = new Moon((now, old) => {
+    for (const moon of [this.button.firstElementChild!, this.page.twin?.()]) moon?.lastElementChild!.setAttribute('d', now);
+    this.oldMoon?.lastElementChild!.setAttribute('d', old);
+  });
   private readonly page: Themed;
 
   constructor(page: Themed) {
@@ -126,7 +119,7 @@ export class ThemeToggle {
       layers?.lift();
       moon?.lift();
       this.show(this.wanted ?? theme);
-      this.sweepMoon();
+      this.moon.turn();
     });
     this.flip = flip;
     flip.ready.catch(() => {});
@@ -177,29 +170,6 @@ export class ThemeToggle {
     if (width === 0 || !twin.parentElement!.contains(document.elementFromPoint(left + width / 2, top + height / 2))) return null;
     twin.style.setProperty('view-transition-name', 'theme-twin');
     return () => twin.style.removeProperty('view-transition-name');
-  }
-
-  private sweepMoon(): void {
-    const sweep = ++this.sweep;
-    const from = (this.left += Math.PI);
-    let start: number | undefined;
-    const step = (time: number) => {
-      if (sweep !== this.sweep) return;
-      start ??= time;
-      const t = Math.min((time - start) / SWEEP_MS, 1);
-      this.left = from * (1 - t * t * (3 - 2 * t));
-      this.paintMoon();
-      if (t < 1) requestAnimationFrame(step);
-    };
-    this.paintMoon();
-    requestAnimationFrame(step);
-  }
-
-  private paintMoon(): void {
-    const angle = MOON_ANGLE - this.left;
-    for (const moon of [this.button.firstElementChild!, this.page.twin?.()])
-      moon?.lastElementChild!.setAttribute('d', this.left === 0 ? MOON : moonPath(angle));
-    this.oldMoon?.lastElementChild!.setAttribute('d', moonPath(angle + Math.PI));
   }
 
   private latest(): ThemeName {

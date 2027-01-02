@@ -323,6 +323,33 @@ describe.skipIf(chromePath === null)('the slider', () => {
     expect(await even('[{ value: 0.1, at: 0.6 }, { value: 0.2, at: 0.4 }, { value: 0.3 }]')).toEqual([0.6, 0.73, 0.87]);
   }, 60000);
 
+  it('draws a focus ring around the thumb for a key and not for a drag, and keeps the color of the name of a stop', async () => {
+    await open(SIZES[0]!);
+    const seen = await chrome.evaluate<{ rings: string[]; names: string[] }>(`(async () => {
+      const e = document.createElement('tycho-slider');
+      Object.assign(e, { label: 'Stops', min: 0, max: 1, value: 0.5, stops: [{ value: 0.2, label: 'A' }] });
+      document.querySelector('main').append(e);
+      ${frames}
+      const [rail, thumb, name] = ['.rail', '.thumb', '.below > span'].map((q) => e.shadowRoot.querySelector(q));
+      rail.setPointerCapture = () => {};
+      const ring = () => getComputedStyle(thumb).outlineStyle;
+      const key = (key) => thumb.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      const names = [getComputedStyle(name).color];
+      thumb.focus();
+      const rings = [ring()];
+      const r = rail.getBoundingClientRect();
+      rail.dispatchEvent(new PointerEvent('pointerdown', { button: 0, pointerType: 'mouse', clientX: r.x + 0.8 * r.width, clientY: r.y + 9, bubbles: true }));
+      rings.push(ring());
+      key('PageDown');
+      rings.push(ring());
+      names.push(String(e.value), getComputedStyle(name).color);
+      e.remove();
+      return { rings, names };
+    })()`);
+    expect(seen.rings).toEqual(['solid', 'none', 'solid']);
+    expect(seen.names).toEqual([seen.names[0], '0.2', seen.names[0]]);
+  }, 60000);
+
   it.each(['plain', 'colormap', 'stacked'])(
     'displays a passed stop of a %s slider in one look that does not follow the value',
     async (form) => {
@@ -773,19 +800,12 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect(await chrome.evaluate(`document.getElementById('ga').hasAttribute('narrow')`)).toBe(false);
       }, 60000);
 
-      it('gives an end a docking dot and a name only when a stop is given there, and brightens the name of the docked end', async () => {
+      it('gives an end a docking dot and a name only when a stop is given there', async () => {
         await open(s, 'forms.html');
-        const names = `[...document.getElementById('sigma').shadowRoot.querySelectorAll('.below > span')].map((e) => [e.textContent, e.classList.contains('on')])`;
+        const names = `[...document.getElementById('sigma').shadowRoot.querySelectorAll('.below > span')].map((e) => e.textContent)`;
         expect(await chrome.evaluate(`document.getElementById('sigma').shadowRoot.querySelectorAll('.dk').length`)).toBe(2);
-        expect(await chrome.evaluate(names)).toEqual([
-          ['S2BP', false],
-          ['Earth–Moon', true],
-        ]);
+        expect(await chrome.evaluate(names)).toEqual(['S2BP', 'Earth–Moon']);
         expect(await moved(() => chrome.evaluate(key('sigma', 'Home')))).toEqual([]);
-        expect(await chrome.evaluate(names)).toEqual([
-          ['S2BP', true],
-          ['Earth–Moon', false],
-        ]);
         const sigma = await chrome.evaluate<{ name: number; rail: number }>(
           `(() => { const r = (sel) => document.getElementById('sigma').shadowRoot.querySelector(sel).getBoundingClientRect(); return { name: r('.name').top + r('.name').height / 2, rail: r('.rail').top + r('.rail').height / 2 }; })()`,
         );
@@ -829,14 +849,16 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect(await moved(() => chrome.evaluate(`${key('mu', 'End')} ${key('mu', 'Home')}`))).toEqual([]);
       }, 60000);
 
-      it('displays the filled track of a slider with a colormap in that colormap, and its thumb in the color of its value', async () => {
+      it('displays the filled track of a slider with a colormap in that colormap, and a white thumb at every value', async () => {
         await open(s, 'forms.html');
-        const look = `(() => { const e = document.getElementById('member'); return [getComputedStyle(e.shadowRoot.querySelector('.thumb')).borderTopColor, getComputedStyle(e.shadowRoot.querySelector('.fill')).backgroundImage]; })()`;
+        const look = `(() => { const e = document.getElementById('member'); return [getComputedStyle(e.shadowRoot.querySelector('.thumb')).backgroundColor, getComputedStyle(e.shadowRoot.querySelector('.fill')).backgroundImage]; })()`;
         const [low, image] = await chrome.evaluate<[string, string]>(look);
-        expect(low).toBe(await chrome.evaluate(`tycho.colormapCss('plasma', 0).replace(/,/g, ', ')`));
-        expect(image).toMatch(/^linear-gradient/);
+        expect(low).toBe('rgb(255, 255, 255)');
+        const ends = await chrome.evaluate<string[]>(`[0, 1].map((t) => tycho.colormapCss('plasma', t, '#050505').replace(/,/g, ', '))`);
+        expect(image.startsWith(`linear-gradient(to right, ${ends[0]}`)).toBe(true);
+        expect(image.endsWith(`${ends[1]})`)).toBe(true);
         expect(await moved(() => chrome.evaluate(key('member', 'End')))).toEqual([]);
-        expect((await chrome.evaluate<[string, string]>(look))[0]).toBe(await chrome.evaluate(`tycho.colormapCss('plasma', 1).replace(/,/g, ', ')`));
+        expect((await chrome.evaluate<[string, string]>(look))[0]).toBe(low);
         await chrome.evaluate(`document.getElementById('member').disabled = true`);
         expect((await chrome.evaluate<[string, string]>(look))[1]).toBe('none');
       }, 60000);
@@ -895,10 +917,10 @@ describe.skipIf(chromePath === null)('the slider', () => {
         expect(drawn.seen).toBe(drawn.bands);
       }, 60000);
 
-      it('gives the thumb, the track, and the typed value a touch target of at least 24 px, with the role slider', async () => {
+      it('gives the track and the typed value a touch target of at least 24 px, with the role slider', async () => {
         await open(s);
         const sizes = await chrome.evaluate<number[]>(
-          `[${part('a', '.thumb')}.offsetHeight, ${part('a', '.rail')}.offsetHeight, ${part('a', '.box')}.offsetHeight, ${part('scrub', '.rail')}.offsetHeight]`,
+          `[${part('a', '.rail')}.offsetHeight, ${part('a', '.box')}.offsetHeight, ${part('scrub', '.rail')}.offsetHeight]`,
         );
         if (s.mobile) for (const n of sizes) expect(n).toBeGreaterThanOrEqual(24);
         expect(await chrome.evaluate(`${part('a', '.thumb')}.getAttribute('role')`)).toBe('slider');

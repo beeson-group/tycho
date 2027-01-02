@@ -1,14 +1,16 @@
 import earthMap from '../../../../src/pytycho/_maps/earth.webp';
 import moonMap from '../../../../src/pytycho/_maps/moon.webp';
+import type { Turn } from './turn.ts';
 
 export type Body = 'moon' | 'earth';
-type Skin = { map: string; polar: boolean; east: number; gain: number; gamma: number; night: number; limb: [number, number, number] };
+type Skin = { map: string; polar: boolean; gain: number; gamma: number; night: number; limb: [number, number, number] };
 
 const SKINS: Record<Body, Skin> = {
-  earth: { map: earthMap, polar: true, east: -0.22, gain: 1.9, gamma: 0.82, night: 0.05, limb: [70, 120, 190] },
-  moon: { map: moonMap, polar: false, east: 0, gain: 1.85, gamma: 1.7, night: 0.1, limb: [0, 0, 0] },
+  earth: { map: earthMap, polar: true, gain: 1.9, gamma: 0.82, night: 0.05, limb: [70, 120, 190] },
+  moon: { map: moonMap, polar: false, gain: 1.85, gamma: 1.7, night: 0.1, limb: [0, 0, 0] },
 };
 const SUN = [-0.745, 0.35, 0.568];
+const EAST = [Math.cos(0.22), Math.sin(0.22)];
 
 export class Globe {
   readonly canvas = document.createElement('canvas');
@@ -77,6 +79,15 @@ export class Globe {
     this.dots = Float32Array.from(dots);
   }
 
+  facing(heading: number, tilt: number): Turn {
+    const [ex, ey] = this.east,
+      [cx, cy] = EAST,
+      [c, s, ct, st] = [Math.cos(heading), Math.sin(heading), Math.cos(tilt), Math.sin(tilt)],
+      along = (a: number, b: number): [number, number, number] => [a * c + b * s, (b * c - a * s) * ct, (a * s - b * c) * st],
+      up: [number, number, number] = [0, st, ct];
+    return this.skin.polar ? [...along(-cy, cx), ...up, ...along(cx, cy)] : [...along(ex, ey), ...along(-ey, ex), ...up];
+  }
+
   draw(size: number, heading: number, tilt: number): boolean {
     if (!this.ready || size < 4) return false;
     const key = `${size} ${heading.toFixed(4)} ${tilt.toFixed(4)}`;
@@ -85,23 +96,20 @@ export class Globe {
     this.seen = key;
     this.version++;
     const { dots, skin, tone } = this,
-      [ex, ey] = this.east,
+      turn = this.facing(heading, tilt),
       { data: from, width: w, height: h } = this.map!,
       { data: to } = this.frame!,
-      [c, s, ct, st] = [Math.cos(heading), Math.sin(heading), Math.cos(tilt), Math.sin(tilt)],
       [red, green, blue] = skin.limb;
     for (let k = 0; k < dots.length; k += 7) {
       const at = dots[k],
         x = dots[k + 1],
-        y = dots[k + 2] * ct - dots[k + 3] * st,
-        up = dots[k + 2] * st + dots[k + 3] * ct,
-        u = x * c - y * s,
-        v = x * s + y * c,
+        y = dots[k + 2],
+        z = dots[k + 3],
         light = dots[k + 4] * skin.gain,
         haze = dots[k + 5],
-        north = skin.polar ? up : v * ex - u * ey,
-        lon = skin.polar ? Math.atan2(v, u) : Math.atan2(u * ex + v * ey, up),
-        px = (((lon + skin.east) / (2 * Math.PI) + 1.5) % 1) * w - 0.5,
+        north = turn[3] * x + turn[4] * y + turn[5] * z,
+        lon = Math.atan2(turn[0] * x + turn[1] * y + turn[2] * z, turn[6] * x + turn[7] * y + turn[8] * z),
+        px = ((lon / (2 * Math.PI) + 1.5) % 1) * w - 0.5,
         py = Math.min(h - 1.001, Math.max(0, (0.5 - Math.asin(Math.max(-1, Math.min(1, north))) / Math.PI) * h - 0.5)),
         x0 = Math.floor(px),
         y0 = Math.floor(py),

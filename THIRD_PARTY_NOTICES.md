@@ -341,6 +341,22 @@ https://www.nasa.gov/nasa-brand-center/images-and-media/, and JPL notes in the
 caption when an image is owned by others, as stated at
 https://www.jpl.nasa.gov/jpl-image-use-policy.
 
+## Pictures of the landing page of tycho.talk
+
+The landing page of tycho.talk, in `talk/app/web/landing/`, shows the Moon and
+the Earth. We projected the maps in the table below onto a disk for
+`luna.webp`, and onto the six faces of a cube for the other pictures. We saved
+them as WebP. We computed the slopes of the ground from the maps of height. The
+works of NASA are used as stated above. NOAA lets its model be used and
+redistributed for free.
+
+| Picture | Source | Credit |
+| --- | --- | --- |
+| `luna.webp`, `relief.webp` | CGI Moon Kit, LROC WAC color and LOLA height, https://svs.gsfc.nasa.gov/4720 | NASA Scientific Visualization Studio, LRO/LROC, LRO/LOLA, Arizona State University |
+| `earth-day.webp` | Blue Marble Next Generation, July 2004, https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/july/world.200407.3x5400x2700.jpg and https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/july/world.topo.bathy.200407.3x5400x2700.jpg | NASA Earth Observatory |
+| `earth-relief.webp`, city lights | Black Marble 2016, https://assets.science.nasa.gov/content/dam/science/esd/eo/images/imagerecords/144000/144898/BlackMarble_2016_3km.jpg | NASA Earth Observatory, Suomi NPP VIIRS |
+| `earth-relief.webp`, mountains and water | ETOPO1 1 Arc-Minute Global Relief Model, Amante and Eakins (2009), https://coastwatch.pfeg.noaa.gov/erddap/griddap/etopo180.html | NOAA National Geophysical Data Center |
+
 ## Bright stars
 
 pytycho ships the 1630 stars of the Yale Bright Star Catalog, 5th Revised

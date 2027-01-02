@@ -2,7 +2,6 @@ import type { App } from '../app.ts';
 import type { Command } from '../commands.ts';
 import { checkbox, choice, commandLine, kept, rows, shownWhen, type Control, type Run } from './controls.ts';
 import { drawingName, slideBackdrop } from '../commands/backdrop.ts';
-import { transitionRow } from '../review/transition-row.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -31,10 +30,9 @@ const nameOf = (s: Element | null) => {
 const isHidden = (s: Element) => s.getAttribute('data-visibility') === 'hidden';
 
 export function commands(): Command[] {
-  return WIDTHS.map((w, i) => ({
+  return WIDTHS.map((w) => ({
     id: `slide.width.${w}`,
     label: w === 'narrow' ? 'Narrow' : w === 'wide' ? 'Wide' : 'Normal',
-    menu: { bar: 'Slide', group: 'width', order: 60 + i, submenu: 'Text Column' },
     undoable: true,
     undo: 'Text Column Width',
     enabled: (app) => contentSlides(app).length > 0,
@@ -146,7 +144,7 @@ function hiddenRow(app: App, run: Run): Control {
 
 export const slidePane = (app: App, run: Run): Control[] => [rows([
   layoutRow(app, run),
-  transitionRow(app),
+  choice(app, 'Transition', app.commands.list().filter((c) => c.menu?.submenu === 'Transition').map((c) => ({ command: c.id }))),
   kept(backdropRow(app, run), () => !mixed(app)),
   hiddenRow(app, run),
   shownWhen(choice(app, 'Text Column', WIDTHS.map((w) => ({ command: `slide.width.${w}` }))), () => contentSlides(app).length > 0),

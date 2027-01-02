@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { History } from '../src/editor/history.ts';
-import { center, click, drag, frames, press, render, saveAndReopen, state, type, undo } from './helpers/editor.mjs';
+import { center, click, drag, frames, LIVE_THUMBS, press, render, saveAndReopen, state, type, undo } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -24,9 +24,10 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg !== undefined ? `, ${JSON.stringify(arg)}` : ''})`);
 const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
 
-async function load(t, platform, { deck = LAYOUTS, n = 0, size = { width: 1600, height: 1000 }, scheme, keep = false } = {}) {
+async function load(t, platform, { deck = LAYOUTS, n = 0, size = { width: 1600, height: 1000 }, scheme, keep = false, script = '' } = {}) {
   const page = await browser.newPage(size);
   t.after(() => page.close().catch(() => {}));
+  if (script) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: script });
   if (scheme) await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
   if (!keep) {
     await page.goto(`${server.origin}/theme/beeson.css`);
@@ -132,7 +133,7 @@ for (const platform of ['other']) {
 
 for (const platform of ['other']) {
   test(`the thumbnail of a slide with a plot paints its marks as the slide does (${platform})`, async (t) => {
-    const page = await load(t, platform);
+    const page = await load(t, platform, { script: LIVE_THUMBS });
     const n = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => s.querySelector('.plot'))`);
     await page.evaluate(`Reveal.slide(${n})`);
     await page.evaluate(`document.querySelectorAll('.beeson-edit-nav .row')[${n}].scrollIntoView()`);

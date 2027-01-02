@@ -11,7 +11,7 @@ html.beeson-editing .reveal [contenteditable="true"] { cursor: text; outline: 1p
 html.beeson-editing .reveal [contenteditable="true"]:hover { outline-color: color-mix(in srgb, var(--ed-muted, var(--subtle, #bbb)) 30%, transparent); }
 html.beeson-editing .reveal [contenteditable="true"]:focus { outline-color: transparent; }
 html.beeson-editing .reveal [contenteditable="true"] mjx-container { cursor: pointer; border-radius: 2px; }
-html.beeson-editing .reveal [contenteditable="true"] mjx-container:hover, html.beeson-editing .reveal [contenteditable="true"] mjx-container:focus-visible { outline: 1px dashed var(--accent, #f80); outline-offset: 4px; }
+html.beeson-editing .reveal [contenteditable="true"] mjx-container:hover, html.beeson-editing .reveal [contenteditable="true"] mjx-container:focus-visible { outline: 1px dashed var(--accent); outline-offset: 4px; }
 `;
 
 export function changeEnd(before: string, after: string): number | null {

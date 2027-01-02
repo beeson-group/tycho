@@ -333,34 +333,6 @@ describe('the keys of PowerPoint in the show', () => {
     assert.deepEqual(await here(), [2, -1]);
     assert.deepEqual(page.errors, []);
   });
-
-  const rectOf = (page, selector) => page.evaluate(`(() => { const e = document.querySelector(${js(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { left: r.left, top: r.top }; })()`);
-  for (const platform of ['other']) {
-    test(`the presenter display keeps its customized layout with the show tab, and Esc ends the customizing before the show (${platform})`, async (t) => {
-      const page = await load(t, platform, 1);
-      await page.evaluate(`localStorage.setItem('beeson-presenter-layout:' + ${PAGE_KEY}, ${js(JSON.stringify({ notes: { x: 0.05, y: 0.6, w: 0.4, h: 0.3 } }))}), true`);
-      await press(page, 'Alt+Enter');
-      await page.waitFor(`!!document.querySelector(${js(DISPLAY)}) && !!${TAB}?.Reveal?.isReady()`, 20000);
-      await sleep(300);
-      const notes = await rectOf(page, `${DISPLAY} .notes`);
-      assert.ok(Math.abs(notes.left - 80) <= 2 && Math.abs(notes.top - 600) <= 2, `the notes are at ${js(notes)}, not at the stored layout`);
-      await click(page, `${DISPLAY} .bar.top button[aria-label="Display Options"]`);
-      await click(page, `${DISPLAY} .parts button`);
-      await page.waitFor(`!!document.querySelector('${DISPLAY} .layout:not([hidden])')`, 3000);
-      await press(page, 'ArrowRight');
-      await page.waitFor(`${TAB}.Reveal.getIndices().h === 2`, 5000);
-      await press(page, 'Escape');
-      await page.waitFor(`!document.querySelector('${DISPLAY} .layout:not([hidden])')`);
-      assert.ok(await page.evaluate(`!!document.querySelector(${js(DISPLAY)})`), 'Esc while the display is customized ends the display');
-      assert.equal(await page.evaluate(tabClosed), false, 'Esc while the display is customized ends the show');
-      await press(page, 'Escape');
-      await page.waitFor(`!document.querySelector(${js(DISPLAY)})`);
-      await sleep(300);
-      assert.equal(await page.evaluate(tabClosed), true, 'Esc leaves the show tab open');
-      await byteExact(page);
-      assert.deepEqual(page.errors, []);
-    });
-  }
 });
 
 describe('the parts of the presenter display', () => {
@@ -395,21 +367,63 @@ describe('the parts of the presenter display', () => {
     return page;
   }
 
-  const PARTS = `(() => {
-  const d = document.querySelector('dialog.beeson-edit-presenter[open]');
-  if (!d) return null;
-  const seen = (sel) => { const e = d.querySelector(sel); return !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden'; };
-  const pop = d.querySelector('.parts');
-  return {
-    shown: ['.shot.current', '.shot:not(.current)', '.notes', '.clock', '.elapsed'].filter(seen).length,
-    hidden: { current: !seen('.shot.current'), next: !seen('.shot:not(.current)'), notes: !seen('.notes'), clock: !seen('.clock'), timer: !seen('.elapsed') },
-    open: !!pop && !pop.hidden,
-    boxes: pop ? [...pop.querySelectorAll('input[type=checkbox]')].map((b) => b.closest('label').textContent.trim() + (b.checked ? ' on' : ' off')) : [],
-  };
-})()`;
-  const KEY = `localStorage.getItem('beeson-presenter-parts:' + ${PAGE_KEY})`;
-  const box = (label) => `.beeson-edit-presenter .parts label:nth-child(${['Current Slide', 'Next Slide', 'Speaker Notes', 'Clock', 'Timer'].indexOf(label) + 1})`;
-  const count = (page) => page.evaluate(`document.querySelector('.beeson-edit-presenter .count').textContent`);
+  const OPEN = 'dialog.beeson-edit-presenter[open]';
+  const PLACES = `(() => {
+    const d = document.querySelector('${OPEN}');
+    const place = (selector) => { const e = d.querySelector(selector); const r = e.getBoundingClientRect(); return r.width && getComputedStyle(e).visibility === 'visible' ? [r.left, r.top, r.width, r.height].map(Math.round) : null; };
+    return Object.fromEntries(['.end', '.title', '.pause', '.elapsed', '.clock', '.shot.current', '.shot.next', '.notes', '.count'].map((s) => [s, place(s)]));
+  })()`;
+
+  for (const size of [{ width: 1600, height: 1000 }, { width: 390, height: 844, mobile: true }]) {
+    test(`the presenter view displays each part in its place, also with a layout and hidden parts stored by an earlier version, and its timer and the size of its notes are set, at ${size.width} px`, async (t) => {
+      const page = await load(t, 'other', { n: 1, size });
+      await page.evaluate(`(() => { Date.prototype.toLocaleTimeString = () => '9:41 AM'; return true; })()`);
+      const open = async () => {
+        await exec(page, 'play.rehearse');
+        await page.waitFor(`!!document.querySelector('${OPEN}')`);
+        await frames(page);
+      };
+      const close = async () => {
+        await press(page, 'Escape');
+        await press(page, 'Escape');
+        await page.waitFor(`!document.querySelector('${OPEN}')`);
+      };
+      await open();
+      const places = await page.evaluate(PLACES);
+      assert.deepEqual(Object.entries(places).filter(([, place]) => !place), [], 'a part is not displayed');
+      await close();
+      await page.evaluate(`(() => {
+        localStorage.setItem('beeson-presenter-layout:' + ${PAGE_KEY}, '{"notes":{"x":0.05,"y":0.6,"w":0.4,"h":0.3}}');
+        localStorage.setItem('beeson-presenter-parts:' + ${PAGE_KEY}, '["current","next","notes","clock","timer"]');
+        return true;
+      })()`);
+      await open();
+      assert.deepEqual(await page.evaluate(PLACES), places);
+
+      const button = (text) => `[...document.querySelectorAll('${OPEN} button')].find((b) => b.textContent === '${text}')`;
+      const push = async (text) => {
+        await click(page, await page.evaluate(`(() => { const b = ${button(text)}; b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+        await frames(page);
+      };
+      const noteSize = () => page.evaluate(`getComputedStyle(document.querySelector('${OPEN} .notes .text')).fontSize`);
+      assert.equal(await noteSize(), '18px');
+      await push('A+');
+      assert.equal(await noteSize(), '21px');
+      await page.waitFor(`document.querySelector('${OPEN} .elapsed').textContent !== '0:00:00'`);
+      await push('Pause');
+      await push('Reset');
+      assert.equal(await page.evaluate(`document.querySelector('${OPEN} .elapsed').textContent`), '0:00:00');
+      await push('Resume');
+      await page.waitFor(`document.querySelector('${OPEN} .elapsed').textContent !== '0:00:00'`);
+      await close();
+      await open();
+      assert.equal(await noteSize(), '21px');
+      await close();
+      assert.equal(await render(page), page.source);
+      assert.deepEqual(page.errors, []);
+    });
+  }
+
   const BACKDROPS = 'test/pages/editor-r22-2.html';
   const BACKDROP_SEEN = `const seen = (shot) => {
     const el = document.querySelector('.beeson-edit-presenter ' + shot + ' .pic:not([hidden])')?.shadowRoot?.querySelector('.backdrop');
@@ -421,78 +435,6 @@ describe('the parts of the presenter display', () => {
   };`;
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`Customize Presenter View… of the Play menu opens the display with a popover of its parts, and each part unchecked is hidden and kept for the deck (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 1 });
-      await page.evaluate(`(() => { window.__opened = 0; window.open = () => { window.__opened++; return null; }; return true; })()`);
-      const play = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].findIndex((b) => b.textContent === 'Play')`);
-      assert.ok(play >= 0, 'the menu bar does not have the Play menu');
-      await click(page, `.beeson-edit-menubar [role=menuitem]:nth-child(${play + 1})`);
-      const item = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].findIndex((i) => i.querySelector('.label')?.textContent === 'Customize Presenter View…')`);
-      assert.ok(item >= 0, 'the Play menu does not have Customize Presenter View…');
-      await click(page, `.beeson-edit-menu .item:nth-of-type(${item + 1})`);
-      await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open]')`);
-      let parts = await page.evaluate(PARTS);
-      assert.equal(parts.open, true, 'the popover of the parts is not open');
-      assert.deepEqual(parts.boxes, ['Current Slide on', 'Next Slide on', 'Speaker Notes on', 'Clock on', 'Timer on']);
-      assert.equal(parts.shown, 5);
-      assert.equal(await page.evaluate('window.__opened'), 0, 'Customize Presenter View… opened the show');
-      await click(page, box('Next Slide'));
-      await click(page, box('Clock'));
-      parts = await page.evaluate(PARTS);
-      assert.deepEqual(parts.hidden, { current: false, next: true, notes: false, clock: true, timer: false });
-      assert.deepEqual(JSON.parse(await page.evaluate(KEY)), ['next', 'clock']);
-      assert.equal(await count(page), '2 / 3');
-      await press(page, 'ArrowRight');
-      assert.equal(await count(page), '3 / 3');
-      await press(page, 'Escape');
-      parts = await page.evaluate(PARTS);
-      assert.equal(parts?.open, false, 'Esc did not close the popover, or it ended the display');
-      await press(page, 'Escape');
-      await page.waitFor(`!document.querySelector('dialog.beeson-edit-presenter[open]')`);
-      await exec(page, 'play.customizePresenter');
-      await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open]')`);
-      parts = await page.evaluate(PARTS);
-      assert.deepEqual(parts.boxes, ['Current Slide on', 'Next Slide off', 'Speaker Notes on', 'Clock off', 'Timer on']);
-      assert.deepEqual(parts.hidden, { current: false, next: true, notes: false, clock: true, timer: false });
-      await click(page, box('Next Slide'));
-      await click(page, box('Clock'));
-      assert.equal((await page.evaluate(PARTS)).shown, 5);
-      assert.equal(await page.evaluate(KEY), null);
-      await press(page, 'Escape');
-      await press(page, 'Escape');
-      await page.waitFor(`!document.querySelector('dialog.beeson-edit-presenter[open]')`);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`the button Display Options of the presenter display opens and closes the popover of its parts, which a click outside closes (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 1 });
-      await exec(page, 'play.rehearse');
-      await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter.rehearse[open]')`);
-      assert.equal((await page.evaluate(PARTS)).open, false);
-      const button = `.beeson-edit-presenter .bar.top button[aria-label="Display Options"]`;
-      await click(page, button);
-      assert.equal((await page.evaluate(PARTS)).open, true, 'the button does not open the popover');
-      assert.equal(await page.evaluate(`document.querySelector('${button}').getAttribute('aria-expanded')`), 'true');
-      for (const label of ['Current Slide', 'Speaker Notes', 'Timer']) await click(page, box(label));
-      const parts = await page.evaluate(PARTS);
-      assert.deepEqual(parts.hidden, { current: true, next: false, notes: true, clock: false, timer: true });
-      assert.ok(await page.evaluate(`document.querySelector('.beeson-edit-presenter .shot:not(.current)').getBoundingClientRect().width > innerWidth * 0.8`), 'the next slide does not take the width of the stage');
-      assert.ok(await page.evaluate(`!!document.querySelector('.beeson-edit-presenter .shot:not(.current) .pic').shadowRoot?.querySelector('section')`));
-      await click(page, '.beeson-edit-presenter .bar.foot .count');
-      assert.equal((await page.evaluate(PARTS)).open, false, 'a click outside does not close the popover');
-      assert.equal(await count(page), '2 / 3', 'a click outside moved the display');
-      await click(page, button);
-      await click(page, button);
-      assert.equal((await page.evaluate(PARTS)).open, false, 'a second click on the button does not close the popover');
-      assert.deepEqual(JSON.parse(await page.evaluate(KEY)), ['current', 'notes', 'timer']);
-      await press(page, 'Escape');
-      await press(page, 'Escape');
-      await page.waitFor(`!document.querySelector('dialog.beeson-edit-presenter[open]')`);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-
     for (const [name, command] of [['Presenter View', 'play.presenter'], ['Rehearse Timings', 'play.rehearse']]) if (platform === 'other') test(`${name} displays a backdrop with a Start step from this step on, as a still picture, in Current Slide and in Next Slide (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: BACKDROPS, n: 3 });
       await exec(page, command);

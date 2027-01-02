@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "erasableSyntaxOnly": false,
+    "paths": { "three": ["../../../node_modules/@types/three"], "three/*": ["../../../node_modules/@types/three/*"] }
+  },
+  "include": ["landing.ts"]
+}

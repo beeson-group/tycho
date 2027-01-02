@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { open, TALK } from './helpers/client.mjs';
-import { byteExact, choose as chooseValue, click, clickText, drag, frames, press, render, saveAndReopen, selectFigure, type } from './helpers/editor.mjs';
+import { byteExact, choose as chooseValue, click, clickText, drag, frames, LIVE_THUMBS, press, render, saveAndReopen, selectFigure, type } from './helpers/editor.mjs';
 import { managed } from './helpers/managed.mjs';
 import { lineText } from '../src/editor/commands/line.ts';
 
@@ -542,13 +542,6 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
     page.source = text;
   }
 
-  const itemAt = (page, label) => page.evaluate(`(() => {
-  const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
-  if (!item) return null;
-  const r = item.getBoundingClientRect();
-  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-})()`);
-
   function reordered(source, order) {
     const units = [...source.matchAll(/\s*(?:<!--[\s\S]*?-->\s*)*<section[\s\S]*?<\/section>/g)];
     const start = units[0].index;
@@ -697,7 +690,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`Arrowhead at Start in the Line pane and in Format > Line writes marker-start alone (${platform})`, async (t) => {
+    test(`Arrowhead at Start in the Line pane writes marker-start alone (${platform})`, async (t) => {
       const page = await load(t, platform, { n: MATH });
       await exec(page, 'insert.line', { from: { x: 300, y: 500 }, to: { x: 800, y: 500 } });
       await frames(page);
@@ -723,16 +716,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
       await frames(page);
       page.source = await render(page);
       assert.ok(page.source.includes(end));
-      await click(page, await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === 'Format').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
-      await frames(page);
-      const sub = await itemAt(page, 'Line');
-      assert.ok(sub, 'Format does not have the submenu Line');
-      await click(page, sub);
-      await frames(page);
-      const item = await itemAt(page, 'Arrowhead at Start');
-      assert.ok(item, 'Format > Line does not list Arrowhead at Start');
-      await click(page, item);
-      await frames(page);
+      await chooseValue(page, 'Arrowheads', 'Arrowhead at Start');
       await byteExact(page, [[end, start]]);
       await roundTrip(page, await render(page));
       assert.deepEqual(page.errors, []);
@@ -744,7 +728,7 @@ test('the tiles of the Slide Sorter display their slides when it is first opened
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const { edit } = await managed(t, TALK);
-  const page = await open(browser, edit, { script: `document.addEventListener('beeson:ready', () => { window.__deckReady = true; });` });
+  const page = await open(browser, edit, { script: `${LIVE_THUMBS}document.addEventListener('beeson:ready', () => { window.__deckReady = true; });` });
   await page.waitFor('window.__deckReady', 30_000);
   assert.equal(await page.evaluate(`'__slidesDefer' in window`), true, 'the scripts of the session are not deferred, and the case is not checked');
   await page.evaluate(`window.BeesonEditor.exec('view.lightTable').then(() => true)`);

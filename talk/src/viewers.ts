@@ -1,8 +1,10 @@
 import type { Deck } from './reveal.d.ts';
-import { stepShown } from './video.ts';
+import { stepShown, transitionsEnd } from './video.ts';
 
-type Viewer = HTMLElement & {
+export type Viewer = HTMLElement & {
   readonly state?: object | null;
+  readonly playing: boolean;
+  readonly time: number;
   play(): void;
   seek(t: number): void;
 };
@@ -24,13 +26,11 @@ export function whenLoaded(v: Element): Promise<void> {
       if (loaded(v) || failed(v)) return done();
       let settled = false;
       let raf = 0;
-      let timer = 0;
       let observer: MutationObserver | null = null;
       const finish = () => {
         if (settled) return;
         settled = true;
         cancelAnimationFrame(raf);
-        clearTimeout(timer);
         observer?.disconnect();
         done();
       };
@@ -50,7 +50,6 @@ export function whenLoaded(v: Element): Promise<void> {
         observer.observe(root, { attributes: true, attributeFilter: ['class', 'hidden'], childList: true, subtree: true });
         check();
       };
-      timer = window.setTimeout(finish, 60000);
       if (window.customElements?.get('tycho-viewer')) watch();
       else if (window.customElements?.whenDefined) void window.customElements.whenDefined('tycho-viewer').then(watch);
       else watch();
@@ -61,12 +60,16 @@ export function whenLoaded(v: Element): Promise<void> {
 }
 
 const plays = (v: Element, slide: Element) => {
+  if (v.hasAttribute('data-autoplay')) return true;
   const step = v.closest('.fragment.play');
   return !!step && slide.contains(step);
 };
 
 function hold(v: Viewer): void {
   if (loaded(v)) v.seek(0);
+  else void whenLoaded(v).then(() => {
+    if (!running.has(v)) v.seek(0);
+  });
 }
 
 async function start(viewers: Viewer[]): Promise<void> {
@@ -75,14 +78,19 @@ async function start(viewers: Viewer[]): Promise<void> {
     running.add(v);
     turns.set(v, mine);
   }
+  const play = (ready: Viewer[]) => {
+    const current = ready.filter((v) => turns.get(v) === mine && running.has(v) && loaded(v));
+    for (const v of current) v.seek(0);
+    for (const v of current) v.play();
+  };
   const waiting = viewers.filter((v) => !loaded(v));
   if (waiting.length) {
     for (const v of viewers) hold(v);
     await Promise.race([Promise.all(waiting.map(whenLoaded)), sleep(5000)]);
   }
-  const current = viewers.filter((v) => turns.get(v) === mine && running.has(v) && loaded(v));
-  for (const v of current) v.seek(0);
-  for (const v of current) v.play();
+  const late = viewers.filter((v) => !loaded(v));
+  play(viewers);
+  for (const v of late) void whenLoaded(v).then(() => play([v]));
 }
 
 function stop(v: Viewer): void {
@@ -103,20 +111,31 @@ export function stepViewers(slide: Element, shown: (v: Element) => boolean = (v)
 }
 
 function leave(slide: Element): void {
-  for (const v of slide.querySelectorAll<Viewer>('tycho-viewer')) if (plays(v, slide)) stop(v);
+  const left = [...slide.querySelectorAll<Viewer>('tycho-viewer')].filter((v) => plays(v, slide));
+  if (!left.length) return;
+  const mine = ++turn;
+  for (const v of left) {
+    running.delete(v);
+    turns.set(v, mine);
+  }
+  setTimeout(() => {
+    for (const v of left) if (turns.get(v) === mine) hold(v);
+  }, transitionsEnd(getComputedStyle(slide)) + 50);
+}
+
+export function rewindViewers(slide: Element): void {
+  void start([...slide.querySelectorAll<Viewer>('tycho-viewer')].filter((v) => running.has(v) && v.time > 0));
 }
 
 export function initViewers(deck: Deck): void {
   for (const v of document.querySelectorAll<Viewer>('.reveal .slides tycho-viewer')) {
     const slide = v.closest('section');
-    if (!slide || !plays(v, slide)) continue;
-    void whenLoaded(v).then(() => {
-      if (!running.has(v)) hold(v);
-    });
+    if (slide && plays(v, slide)) hold(v);
   }
+  const previewed = () => deck.isSpeakerNotes() || deck.isOverview();
   const sync = () => {
     const slide = deck.getCurrentSlide();
-    if (slide) stepViewers(slide);
+    if (slide) stepViewers(slide, (v) => stepShown(v, slide) && !(v.hasAttribute('data-autoplay') && previewed()));
   };
   deck.on('slidechanged', (event) => {
     const previous = (event as Event & { previousSlide?: HTMLElement | null }).previousSlide;
@@ -125,5 +144,8 @@ export function initViewers(deck: Deck): void {
   });
   deck.on('fragmentshown', sync);
   deck.on('fragmenthidden', sync);
+  deck.on('overviewshown', sync);
+  deck.on('overviewhidden', sync);
+  deck.on('sync', () => queueMicrotask(sync));
   sync();
 }

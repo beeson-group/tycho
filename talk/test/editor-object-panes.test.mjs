@@ -165,6 +165,6 @@ test('the place of the first colored symbol of a formula is kept while the formu
   const page = await open(t, SIZES[0][1]);
   await select(page, 'div.math');
   const list = await page.evaluate(`(({ height }) => height)(document.querySelector('${PANEL} [aria-label="Colored symbols"]').getBoundingClientRect())`);
-  assert.equal(list, 26);
+  assert.equal(list, (await withoutHover(page)) ? 44 : 26);
   assert.deepEqual(page.errors, []);
 });

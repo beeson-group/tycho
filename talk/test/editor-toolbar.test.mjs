@@ -161,7 +161,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   }
 
   const OTHER_KEYS = {
-    'Edit Mask': 'Ctrl+Shift+M',
+    Crop: 'Ctrl+Shift+M',
     'Merge Cells': 'Alt+Shift+M',
     'Delete Row': 'Ctrl+Shift+Backspace',
     'Delete Column': 'Alt+Shift+Backspace',

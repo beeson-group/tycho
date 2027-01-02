@@ -617,12 +617,12 @@ export function install(app: App): void {
       view.guides = snapped.guides;
       view.spacing = snapped.sizes;
     }
+    const after = seen(), size = plain();
+    follow(p, h, after.width / at.width, after.height / at.height, o.center);
     const frame = framed();
     const box = anchored(p.base, h, frame.width, frame.height, o.center);
     const now = placeOf(el);
     writeLive(el, { ...now, translate: { x: (now.translate?.x ?? 0) + box.left - frame.left, y: (now.translate?.y ?? 0) + (isTextSized(pic) ? p.base.top : box.top) - frame.top } });
-    const after = seen(), size = plain();
-    follow(p, h, after.width / at.width, after.height / at.height, o.center);
     view.moving = p.els;
     view.resizing = true;
     const unturned = p.framed && captionsOf(p.framed).length ? unturnedRect(p.framed) : null;
@@ -668,12 +668,12 @@ export function install(app: App): void {
       box = resizeBox(p.base, h, local.x, local.y, o);
       setSize(p, box.width, height ? box.height : null);
     }
+    follow(p, h, box.width / p.base.width, box.height / p.base.height, o.center);
     const move = turn(box.left + box.width / 2 - cx, box.top + box.height / 2 - cy, a);
     const seen = center();
     const now = placeOf(el);
     const sx = cx + move.x - seen.x, sy = cy + move.y - seen.y;
     writeLive(el, { ...now, translate: { x: (now.translate?.x ?? 0) + sx, y: (now.translate?.y ?? 0) + sy } });
-    follow(p, h, box.width / p.base.width, box.height / p.base.height, o.center);
     view.moving = p.els;
     view.resizing = true;
     view.guides = [];
@@ -694,10 +694,12 @@ export function install(app: App): void {
         (s as HTMLElement).style.width = `${Math.round(cssWidth(s, m.base.width * k))}px`;
         if ((p.from.get(s)?.height ?? null) !== null || s.matches(BOXED)) (s as HTMLElement).style.height = `${Math.round(m.base.height * k)}px`;
       }
+    }
+    for (const m of p.followers) {
       const seen = toSlide(f, orientedBox(m.pic, f.scale, m.deg));
       const now = placeOf(m.el);
       const a = (m.deg * Math.PI) / 180;
-      const lx = center ? 0 : (sx * (seen.width - m.base.width)) / 2, ly = center ? 0 : (sy * (seen.height - m.base.height)) / 2;
+      const lx = center ? 0 : (sx * (seen.width - m.base.width)) / 2, ly = ((isTextSized(m.pic) ? 1 : center ? 0 : sy) * (seen.height - m.base.height)) / 2;
       const cx = m.base.left + m.base.width / 2 + lx * Math.cos(a) - ly * Math.sin(a);
       const cy = m.base.top + m.base.height / 2 + lx * Math.sin(a) + ly * Math.cos(a);
       writeLive(m.el, { ...now, translate: { x: (now.translate?.x ?? 0) + cx - (seen.left + seen.width / 2), y: (now.translate?.y ?? 0) + cy - (seen.top + seen.height / 2) } });

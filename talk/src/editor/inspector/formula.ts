@@ -6,11 +6,12 @@ import { editing } from '../ui/code.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import type { MenuItem } from '../ui/menu.ts';
-import { dropdown, group, keepFocus, row, rows, shownWhen, swatches, type Control, type Run } from './controls.ts';
+import { dropdown, group, keepFocus, row, rows, shownWhen, swatches, textButton, type Control, type Run } from './controls.ts';
 
 const CSS = `
 .beeson-edit-inspector .ed-tex { display: flex; flex-direction: column; gap: 8px; }
 .beeson-edit-inspector .ed-tex textarea { width: 100%; box-sizing: border-box; min-height: 84px; padding: 7px 8px; border: 0; border-radius: 6px; background: var(--ed-control); box-shadow: inset 0 0 0 1px var(--ed-control-line); color: var(--ed-text); font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
+.beeson-edit-inspector .ed-tex :is(textarea:disabled, .cm-content[contenteditable="false"], .cm-content[contenteditable="false"] *) { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-tex textarea:focus-visible, .beeson-edit-inspector .ed-tex .cm-editor.cm-focused { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
 .beeson-edit-inspector .ed-tex .cm-editor { border-radius: 6px; box-shadow: inset 0 0 0 1px var(--ed-control-line); font-size: 12px; }
 .beeson-edit-inspector .ed-tex .cm-scroller { min-height: 84px; max-height: 40vh; overflow: auto; }
@@ -113,10 +114,6 @@ function colorPart(app: App, run: Run, shared: Shared): Control {
     },
     pressed: () => (tone) => tone === chosenTone,
   });
-  const apply = make('button', 'ed-btn', 'Color Symbol');
-  apply.type = 'button';
-  apply.dataset.command = 'math.color';
-  keepFocus(apply);
   const list = make('ul', 'ed-colored');
   list.setAttribute('aria-label', 'Colored symbols');
 
@@ -135,13 +132,15 @@ function colorPart(app: App, run: Run, shared: Shared): Control {
     const part = f.value.slice(f.selectionStart, f.selectionEnd);
     return part.trim() && balanced(part) ? { start: f.selectionStart, end: f.selectionEnd } : null;
   };
-  apply.addEventListener('click', () => {
+  const apply = textButton('Color Symbol', () => {
     const f = shared.formula();
     const sel = selected();
     const o = current();
     if (!f || !sel || !o || !shared.field) return;
     void run('math.color', { el: f, tex: shared.field.value, start: sel.start, end: sel.end, tone: chosenTone, step: o.step, ...(o.step === null ? { with: o.with } : {}) });
-  });
+  }, () => !!shared.formula() && !!selected() && !!current());
+  apply.el.dataset.command = 'math.color';
+  keepFocus(apply.el);
 
   const symbols = () => {
     const f = shared.formula();
@@ -158,11 +157,10 @@ function colorPart(app: App, run: Run, shared: Shared): Control {
       return li;
     }));
   };
-  const part = group(make('div', 'ed-symbol'), [tones, row([step, { el: apply, sync: () => {} }]), { el: list, sync: symbols }]);
+  const part = group(make('div', 'ed-symbol'), [tones, row([step, apply]), { el: list, sync: symbols }]);
   const sync = () => {
     const f = shared.formula();
     options = f ? colorSteps(app, f) : [];
-    apply.disabled = !f || !selected() || !current();
     part.sync();
   };
   shared.changed.push(sync);

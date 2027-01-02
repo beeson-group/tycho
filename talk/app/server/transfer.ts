@@ -1,25 +1,20 @@
-import { createHash } from 'node:crypto';
-import { constants, lstatSync } from 'node:fs';
-import { mkdir, open, readFile, unlink } from 'node:fs/promises';
-import { basename, dirname, extname, join } from 'node:path';
-import { deckFigures, figureHash, figureScript, insideReader, parseFigure } from '../../scripts/figures.mjs';
+import { readFile } from 'node:fs/promises';
+import { deckFigures } from '../../scripts/figures.mjs';
 import { decodeAttr, tokenize } from '../../src/editor/tokens.ts';
-import { NO_FOLLOW } from '../../src/edit/disk.ts';
+import { copyFigure, copyUnique, figureSource, namesIn, nextOf, placed, readInside, revert, undoLog, writeInside, type Box, type Copied, type FigureSource, type Reader, type Role, type Undo } from '../../src/edit/transfer.ts';
 import { segmentsOf } from '../../src/edit/http.ts';
 import type { ProjectSession } from '../../src/edit/project.ts';
-import { folderOf, ROLE_FOLDERS } from '../../src/layout.mjs';
-import { assertSafeProjectPath, figureFile, ProjectPathError } from './files.ts';
+import { ROLE_FOLDERS } from '../../src/layout.mjs';
+import { assertSafeProjectPath, figureFile } from './files.ts';
 
 export type TransferResult = {
   slideHtml: string;
-  copiedMedia: { from: string; to: string }[];
-  copiedFigures: { from: string; to: string }[];
+  copiedMedia: Copied[];
+  copiedFigures: Copied[];
   addedCitations: string[];
   addedMacros: string[];
   ownFiles: { classes: string[]; styles: string[]; scripts: string[] } | null;
 };
-
-type Role = keyof typeof ROLE_FOLDERS;
 
 const ASSET_ATTRS: Record<string, Record<string, Role | null>> = {
   img: { src: 'image', 'data-pdf': 'pdf' },
@@ -29,150 +24,7 @@ const ASSET_ATTRS: Record<string, Record<string, Role | null>> = {
   track: { src: null },
 };
 
-const placed = (rel: string, role: Role | null): string => {
-  const folder = role ? ROLE_FOLDERS[role] : folderOf(basename(rel));
-  if (!folder || rel.startsWith(`${folder}/`)) return rel;
-  return `${folder}/${basename(rel)}`;
-};
-
-const TIKZ_FOLDERS = [ROLE_FOLDERS.tikz, 'figures'];
-
 const SLIDE_MAX = 4 * 1024 * 1024;
-
-const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
-
-async function readInside(root: string, rel: string): Promise<Buffer | null> {
-  try {
-    const { full } = assertSafeProjectPath(root, rel);
-    if (!lstatSync(full).isFile()) return null;
-    const handle = await open(full, constants.O_RDONLY | NO_FOLLOW);
-    try {
-      return await handle.readFile();
-    } finally {
-      await handle.close();
-    }
-  } catch (e) {
-    if (e instanceof ProjectPathError) return null;
-    throw e;
-  }
-}
-
-type Undo = { created: string[]; replaced: [string, Buffer][]; wrote: Map<string, string> };
-
-const undoLog = (): Undo => ({ created: [], replaced: [], wrote: new Map() });
-
-async function writeInside(root: string, rel: string, bytes: Buffer | string, exclusive: boolean, undo: Undo): Promise<void> {
-  const first = assertSafeProjectPath(root, rel, { allowCreate: true });
-  await mkdir(dirname(first.full), { recursive: true });
-  const { full } = assertSafeProjectPath(root, rel, { allowCreate: true });
-  const before = exclusive ? null : await readInside(root, rel);
-  if (before) undo.replaced.push([rel, before]);
-  const handle = await open(full, constants.O_WRONLY | constants.O_CREAT | (exclusive ? constants.O_EXCL : constants.O_TRUNC) | NO_FOLLOW, 0o644);
-  if (!before) undo.created.push(rel);
-  try {
-    await handle.writeFile(bytes);
-  } finally {
-    await handle.close();
-  }
-  undo.wrote.set(rel, sha256(bytes));
-}
-
-async function copyExact(bytes: Buffer, root: string, rel: string, undo: Undo): Promise<boolean> {
-  const existing = await readInside(root, rel);
-  if (existing) return sha256(existing) === sha256(bytes);
-  if (assertSafeProjectPath(root, rel, { allowCreate: true }).exists) return false;
-  await writeInside(root, rel, bytes, true, undo);
-  return true;
-}
-
-async function revert(root: string, undo: Undo): Promise<void> {
-  const ours = async (rel: string) => {
-    const now = await readInside(root, rel).catch(() => null);
-    return !!now && (!undo.wrote.has(rel) || sha256(now) === undo.wrote.get(rel));
-  };
-  for (const rel of undo.created.reverse()) {
-    try {
-      if (!(await ours(rel))) continue;
-      await unlink(assertSafeProjectPath(root, rel).full);
-    } catch {}
-  }
-  for (const [rel, bytes] of undo.replaced.reverse()) {
-    try {
-      if (!(await ours(rel))) continue;
-      const { full } = assertSafeProjectPath(root, rel);
-      const handle = await open(full, constants.O_WRONLY | constants.O_TRUNC | NO_FOLLOW);
-      try {
-        await handle.writeFile(bytes);
-      } finally {
-        await handle.close();
-      }
-    } catch {}
-  }
-}
-
-const candidateOf = (rel: string, i: number) => {
-  if (i === 0) return rel;
-  const ext = extname(rel);
-  return `${ext ? rel.slice(0, -ext.length) : rel}-${i + 1}${ext}`;
-};
-
-async function copyUnique(bytes: Buffer, targetRoot: string, relTarget: string, undo: Undo): Promise<string> {
-  const hash = sha256(bytes);
-  for (let i = 0; i < 1000; i++) {
-    const candidate = candidateOf(relTarget, i);
-    const existing = await readInside(targetRoot, candidate);
-    if (existing) {
-      if (sha256(existing) === hash) return candidate;
-      continue;
-    }
-    if (assertSafeProjectPath(targetRoot, candidate, { allowCreate: true }).exists) continue;
-    try {
-      await writeInside(targetRoot, candidate, bytes, true, undo);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'EEXIST') {
-        i--;
-        continue;
-      }
-      throw e;
-    }
-    return candidate;
-  }
-  throw new Error(`too many colliding files for ${relTarget}`);
-}
-
-const nextOf = (text: string, stop: RegExp) => {
-  let from = -1;
-  let to = -1;
-  return (at: number): number => {
-    if (at < from || at > to) {
-      stop.lastIndex = from = at;
-      to = stop.exec(text)?.index ?? text.length;
-    }
-    return to;
-  };
-};
-
-function tablesOf(tex: string): { start: number; end: number; open: string; path: string }[] {
-  const out: { start: number; end: number; open: string; path: string }[] = [];
-  const bracket = nextOf(tex, /\]/g);
-  const brace = nextOf(tex, /\}/g);
-  const spaced = nextOf(tex, /\S/g);
-  const after = new Map<number, number>();
-  for (let at = tex.indexOf('table'); at >= 0; at = tex.indexOf('table', at)) {
-    let i = at + 5;
-    if (tex[i] === '[') i = bracket(i + 1) + 1;
-    if (!after.has(i)) after.set(i, spaced(i));
-    i = after.get(i)!;
-    const close = tex[i] === '{' ? brace(i + 1) : tex.length;
-    if (close <= i + 1 || close >= tex.length) {
-      at++;
-      continue;
-    }
-    out.push({ start: at, end: close + 1, open: tex.slice(at, i + 1), path: tex.slice(i + 1, close) });
-    at = close + 1;
-  }
-  return out;
-}
 
 function extractBibEntries(bib: string): Map<string, string> {
   const entries = new Map<string, string>();
@@ -311,13 +163,11 @@ export async function transferSlideAssets(
   }
 }
 
-type Figure = Record<string, unknown> & { hash?: unknown; inputs?: unknown };
-
 async function transfer(sourceRoot: string, targetRoot: string, slideHtml: string, undo: Undo, targetSession?: ProjectSession): Promise<Omit<TransferResult, 'ownFiles'>> {
   const tokens = tokenize(slideHtml);
   const edits: { start: number; end: number; text: string }[] = [];
-  const copiedMedia: { from: string; to: string }[] = [];
-  const copiedFigures: { from: string; to: string }[] = [];
+  const copiedMedia: Copied[] = [];
+  const copiedFigures: Copied[] = [];
   const citeKeys = new Set<string>();
   const figureNames = new Set<string>();
   const media: { attr: { name: string; start: number; end: number }; decoded: string; role: Role | null }[] = [];
@@ -341,28 +191,14 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
     }
   }
 
-  const sources = new Map<string, { folder: string; tex: string | null; figure: Figure | null }>();
+  const read: Reader = (rel) => readInside(sourceRoot, rel);
+  const sources = new Map<string, FigureSource>();
   for (const figName of figureNames) {
-    let found: { folder: string; texBytes: Buffer | null; jsBytes: Buffer | null } | null = null;
-    for (const folder of TIKZ_FOLDERS) {
-      const texBytes = await readInside(sourceRoot, `${folder}/${figName}.tex`);
-      const jsBytes = await readInside(sourceRoot, `${folder}/${figName}.js`);
-      if (texBytes || jsBytes) {
-        found = { folder, texBytes, jsBytes };
-        break;
-      }
+    const found = await figureSource(read, figName);
+    if (found) sources.set(figName, found);
+    else if ([`${ROLE_FOLDERS.tikz}/${figName}.tex`, `${ROLE_FOLDERS.tikz}/${figName}.js`].some((rel) => assertSafeProjectPath(targetRoot, rel, { allowCreate: true }).exists)) {
+      throw new Error(`the source project has no figure ${figName}, while the target project has another one under that name`);
     }
-    if (!found) {
-      const taken = [`${ROLE_FOLDERS.tikz}/${figName}.tex`, `${ROLE_FOLDERS.tikz}/${figName}.js`];
-      if (taken.some((rel) => assertSafeProjectPath(targetRoot, rel, { allowCreate: true }).exists)) {
-        throw new Error(`the source project has no figure ${figName}, while the target project has another one under that name`);
-      }
-      continue;
-    }
-    const { folder, texBytes, jsBytes } = found;
-    const figure = jsBytes ? (parseFigure(jsBytes.toString('utf8'), figName) as Figure | null) : null;
-    if (jsBytes && !figure) throw new Error(`${folder}/${figName}.js of the source project is not a figure written by npm run tex, compile it again before the transfer`);
-    sources.set(figName, { folder, tex: texBytes?.toString('utf8') ?? null, figure });
   }
 
   for (const { attr, decoded, role } of media) {
@@ -376,90 +212,14 @@ async function transfer(sourceRoot: string, targetRoot: string, slideHtml: strin
     if (copied !== relNorm) edits.push({ start: attr.start, end: attr.end, text: `${attr.name}="${copied}${decoded.slice(cleanRel.length)}"` });
   }
 
-  const reader = insideReader(sourceRoot);
-  const boxes = new Map(deckFigures(slideHtml).map(({ name, box }: { name: string | null; box: { width: number | null; height: number | null } }) => [name, box]));
+  const boxes = new Map(deckFigures(slideHtml).map(({ name, box }: { name: string | null; box: Box }) => [name, box]));
   const renamedFigures = new Map<string, string>();
+  const named = targetSession ? namesIn(targetSession.authority.text) : new Set<string>();
   for (const [figName, source] of sources) {
-    let tex = source.tex;
-    let figure = source.figure;
-    const inputRenames = new Map<string, string>();
-    const tabled = new Set<string>();
-    if (tex !== null) {
-      const csvRenames = new Map<string, string>();
-      for (const table of tablesOf(tex)) {
-        const csvRel = table.path.trim();
-        const csvSegs = segmentsOf(csvRel);
-        if (!csvSegs || csvRenames.has(csvRel)) continue;
-        tabled.add(csvSegs.join('/'));
-        const csvBytes = await readInside(sourceRoot, csvSegs.join('/'));
-        if (!csvBytes) continue;
-        const copiedCsv = await copyUnique(csvBytes, targetRoot, placed(csvSegs.join('/'), 'table'), undo);
-        copiedMedia.push({ from: csvSegs.join('/'), to: copiedCsv });
-        if (copiedCsv !== csvRel) csvRenames.set(csvRel, copiedCsv);
-        if (copiedCsv !== csvSegs.join('/')) inputRenames.set(csvSegs.join('/'), copiedCsv);
-      }
-      if (csvRenames.size) {
-        const parts: string[] = [];
-        let kept = 0;
-        for (const { start, end, open, path } of tablesOf(tex)) {
-          parts.push(tex.slice(kept, start), csvRenames.has(path.trim()) ? `${open}${csvRenames.get(path.trim())}}` : tex.slice(start, end));
-          kept = end;
-        }
-        parts.push(tex.slice(kept));
-        tex = parts.join('');
-      }
-    }
-    for (const input of Array.isArray(figure?.inputs) ? (figure.inputs as string[]) : []) {
-      if (segmentsOf(input)?.join('/') !== input || tabled.has(input)) continue;
-      const bytes = await readInside(sourceRoot, input);
-      if (!bytes) continue;
-      if (!(await copyExact(bytes, targetRoot, input, undo))) throw new Error(`${source.folder}/${figName}.tex reads ${input}, which the target project has with other contents, rename one of them before the transfer`);
-      copiedMedia.push({ from: input, to: input });
-    }
-    if (figure && source.tex !== null && tex !== source.tex) {
-      const box = boxes.get(figName) ?? { width: null, height: null };
-      const inputs = Array.isArray(figure.inputs) ? (figure.inputs as string[]) : [];
-      const renamedInputs = inputs.map((input) => inputRenames.get(input) ?? input);
-      const current = figure.hash === figureHash({ dir: sourceRoot, source: source.tex, box, inputs, reader });
-      const texts = Object.fromEntries(inputs.filter((input) => inputRenames.has(input)).map((input) => [inputRenames.get(input)!, reader(join(sourceRoot, input), 'latin1')]));
-      figure = {
-        ...figure,
-        ...(Array.isArray(figure.inputs) ? { inputs: renamedInputs } : {}),
-        ...(current ? { hash: figureHash({ dir: sourceRoot, source: tex, box, inputs: renamedInputs, texts, reader }) } : {}),
-      };
-    }
-    let targetName: string | null = null;
-    for (let i = 0; i < 1000 && targetName === null; i++) {
-      const candidate = candidateOf(figName, i);
-      const wanted: [string, string | null][] = [
-        [`${ROLE_FOLDERS.tikz}/${candidate}.tex`, tex],
-        [`${ROLE_FOLDERS.tikz}/${candidate}.js`, figure ? figureScript(candidate, figure) : null],
-      ];
-      let free = true;
-      for (const [rel, text] of wanted) {
-        const existing = await readInside(targetRoot, rel);
-        if (existing ? text === null || sha256(existing) !== sha256(text) : assertSafeProjectPath(targetRoot, rel, { allowCreate: true }).exists) free = false;
-      }
-      if (!free) continue;
-      const mine = undoLog();
-      try {
-        for (const [rel, text] of wanted) {
-          if (text === null || (await readInside(targetRoot, rel))) continue;
-          await writeInside(targetRoot, rel, text, true, mine);
-        }
-      } catch (e) {
-        await revert(targetRoot, mine);
-        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-        i--;
-        continue;
-      }
-      undo.created.push(...mine.created);
-      for (const [rel, hash] of mine.wrote) undo.wrote.set(rel, hash);
-      for (const rel of mine.created) copiedFigures.push({ from: `${source.folder}/${figName}${extname(rel)}`, to: rel });
-      targetName = candidate;
-    }
-    if (targetName === null) throw new Error(`too many colliding figures for ${figName}`);
-    if (targetName !== figName) renamedFigures.set(figName, targetName);
+    const copied = await copyFigure(read, targetRoot, figName, source, boxes.get(figName) ?? { width: null, height: null }, named, undo);
+    copiedMedia.push(...copied.media);
+    copiedFigures.push(...copied.figures);
+    if (copied.name !== figName) renamedFigures.set(figName, copied.name);
   }
 
   if (renamedFigures.size) {

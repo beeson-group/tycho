@@ -9,7 +9,8 @@ import { injectStyle, make } from '../ui/dom.ts';
 import { edits, merge } from '../merge.ts';
 import { citations, type Store } from './cite.ts';
 import { figurePane } from './figure-pane.ts';
-import { failure, figures } from './figures.ts';
+import { figures } from './figures.ts';
+import { failure } from './request.ts';
 import type { TexHost, TexSheets, Which } from './install.ts';
 
 const CSS = `
@@ -850,9 +851,9 @@ function sheets(host: TexHost): TexSheets {
     dirty: () => loaded && (text.preamble !== saved.preamble || text.bibliography !== saved.bibliography),
     showing: () => (dialog.open ? { which: shown, dialog } : null),
     redraw,
-    ...citations(store),
+    ...citations(store, host.controls),
     ...figures(host),
-    figurePane: (el, figure) => figurePane(host, el, figure),
+    figurePane: (figure) => figurePane(host, figure),
   };
 }
 

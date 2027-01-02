@@ -12,24 +12,9 @@ export const entering = new WeakMap<Element, Entering>();
 
 const CSS = `
 .beeson-edit-inspector .panel.format { padding: 0 0 16px; font: 13px/1.35 var(--ed-font); }
-.beeson-edit-inspector .ed-sec { padding: 12px 16px; border-top: 1px solid var(--ed-line); }
-.beeson-edit-inspector .ed-panes > :first-child .ed-sec:first-child { border-top: 0; padding-top: 4px; }
-.beeson-edit-inspector .ed-sec > h5 { margin: 0 0 8px; font: 600 13px/1.3 var(--ed-font); color: var(--ed-text); }
+.beeson-edit-inspector .ed-rows { padding: 8px 16px 12px; }
+.beeson-edit-inspector .ed-panes > :first-child .ed-rows:first-child { padding-top: 4px; }
 .beeson-edit-inspector .ed-row { display: flex; align-items: flex-start; gap: 8px; }
-.beeson-edit-inspector .ed-sec > * + * { margin-top: 8px; }
-.beeson-edit-inspector .ed-sec > h5 + * { margin-top: 0; }
-.beeson-edit-inspector .ed-rows.ed-rows { padding-top: 8px; border-top: 0; }
-.beeson-edit-inspector .ed-rows > * + * { margin-top: 0; }
-.beeson-edit-inspector .ed-label { flex: 0 0 auto; min-width: 72px; padding-top: 5px; color: var(--ed-text); }
-.beeson-edit-inspector .ed-seg { display: flex; flex: 1; min-width: 0; padding: 2px; border-radius: 7px; background: var(--ed-pressed); }
-.beeson-edit-inspector .ed-seg button { position: relative; flex: 1; min-width: max-content; height: 24px; padding: 0 4px; border: 0; border-radius: 5px; background: transparent; color: var(--ed-text); display: flex; align-items: center; justify-content: center; gap: 4px; font: 12px/1 var(--ed-font); white-space: nowrap; cursor: default; }
-.beeson-edit-inspector .ed-seg button + button::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 1px; background: var(--ed-edge); }
-.beeson-edit-inspector .ed-seg button[aria-pressed="true"]::before, .beeson-edit-inspector .ed-seg button[aria-pressed="true"] + button::before { background: transparent; }
-.beeson-edit-inspector .ed-seg button[aria-pressed="true"] { background: var(--ed-segment); box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.2); }
-.beeson-edit-inspector .ed-seg button[aria-pressed="mixed"] { background: color-mix(in srgb, var(--ed-segment) 50%, transparent); }
-.beeson-edit-inspector .ed-seg button:not(:disabled):not([aria-pressed="true"]):hover { background: var(--ed-hover); }
-.beeson-edit-inspector .ed-seg button:not(:disabled):active { background: var(--ed-pressed); }
-.beeson-edit-inspector .ed-seg button:disabled { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-row:has(> .ed-icons) { align-items: center; justify-content: space-between; min-height: 36px; margin: 0 -8px; }
 .beeson-edit-inspector .ed-icons { display: flex; }
 .beeson-edit-inspector .ed-icon { flex: none; display: grid; place-items: center; width: 34px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ed-text); cursor: default; }
@@ -40,21 +25,19 @@ const CSS = `
 .beeson-edit-inspector .ed-btn { flex: 1; height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--ed-pressed); color: var(--ed-text); display: flex; align-items: center; justify-content: center; gap: 5px; font: 12px/1 var(--ed-font); white-space: nowrap; cursor: default; }
 .beeson-edit-inspector .ed-btn:not(:disabled):hover { background: color-mix(in srgb, var(--ed-pressed), var(--ed-text) 6%); }
 .beeson-edit-inspector .ed-btn:disabled { color: var(--ed-faint); }
-.beeson-edit-inspector .beeson-edit-select { height: 24px; padding: 0 6px 0 9px; border: 0; border-radius: 6px; background: var(--ed-control); box-shadow: inset 0 0 0 1px var(--ed-control-line); color: var(--ed-text); font: 12px/1 var(--ed-font); cursor: default; }
-.beeson-edit-inspector .beeson-edit-select:disabled { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-line { position: relative; display: flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 34px; margin: 0 -8px; padding: 0 8px; border-radius: 8px; }
-.beeson-edit-inspector .ed-sec > .ed-line + .ed-line { margin-top: 0; }
+.beeson-edit-inspector .ed-row:has(> .ed-btn) { align-items: center; min-height: 34px; }
 .beeson-edit-inspector .ed-row:has(> .ed-line) { align-items: center; gap: 16px; }
 .beeson-edit-inspector .ed-row > .ed-line { flex: 1; min-width: 0; margin: 0 -4px; padding: 0 4px; }
 .beeson-edit-inspector .ed-row > .ed-num { min-width: max-content; }
 .beeson-edit-inspector .ed-line > .label { flex: none; color: var(--ed-muted); }
-.beeson-edit-inspector .ed-line.off, .beeson-edit-inspector .ed-line.off > .label { color: var(--ed-faint); }
+.beeson-edit-inspector .ed-line > .value { flex: 1; min-width: 0; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.beeson-edit-inspector .ed-line:is(.off, :has([data-locked-off])), .beeson-edit-inspector .ed-line:is(.off, :has([data-locked-off])) > :is(.label, .unit) { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-num input { flex: none; width: 52px; height: 28px; margin: 0 -4px 0 auto; box-sizing: border-box; padding: 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--ed-text); text-align: right; font: 13px/1 var(--ed-font); font-variant-numeric: tabular-nums; }
 .beeson-edit-inspector .ed-num input:not(:disabled):hover { background: var(--ed-hover); }
 .beeson-edit-inspector .ed-num input:focus { background: var(--ed-pressed); }
 .beeson-edit-inspector .ed-num input:disabled { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-num .unit { margin-left: -4px; color: var(--ed-muted); font-size: 11px; }
-.beeson-edit-inspector .ed-num.off .unit { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-check > .label { flex: 1; }
 .beeson-edit-inspector .ed-check input { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 28px; height: 17px; margin: 0; border-radius: 9px; background: var(--ed-control-line); transition: background 0.12s; }
 .beeson-edit-inspector .ed-check input::before { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--ed-panel); transition: transform 0.12s; }
@@ -74,13 +57,12 @@ const CSS = `
 .beeson-edit-inspector .ed-warn { position: relative; z-index: 1; flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ed-guide); cursor: default; }
 .beeson-edit-inspector .ed-warn:hover { background: var(--ed-pressed); }
 .beeson-edit-inspector .ed-field { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; }
+.beeson-edit-inspector .ed-row > .ed-field { flex: 1; min-width: 0; }
 .beeson-edit-inspector .ed-field > h5 { display: flex; align-items: center; gap: 6px; height: 18px; margin: 0; color: var(--ed-muted); font: 13px/18px var(--ed-font); }
 .beeson-edit-inspector .ed-field :is(input, textarea) { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--ed-line); border-radius: 10px; background: transparent; color: var(--ed-text); font: 13px/18px var(--ed-font); resize: none; }
 .beeson-edit-inspector .ed-field input { height: 36px; }
-.beeson-edit-inspector .ed-field :is(input, textarea):disabled { color: var(--ed-faint); }
-@media (hover: none) { .beeson-edit-inspector :is(.ed-line, .ed-row:has(> .ed-icons)) { min-height: 44px; } .beeson-edit-inspector .ed-icon { height: 40px; } .beeson-edit-inspector .ed-field input { height: 44px; } .beeson-edit-inspector .ed-warn { width: 40px; height: 40px; } .beeson-edit-inspector .ed-btn { height: 40px; } }
-.beeson-edit-inspector .ed-note { color: var(--ed-muted); font: 11px/1.35 var(--ed-font); }
-.beeson-edit-inspector .ed-note.warn { color: var(--ed-guide); }
+.beeson-edit-inspector .ed-field:has([data-locked-off]) > h5, .beeson-edit-inspector .ed-field :is(input, textarea):disabled, .beeson-edit-inspector .ed-field :is(input, textarea):disabled::placeholder { color: var(--ed-faint); }
+@media (hover: none) { .beeson-edit-inspector :is(.ed-line, .ed-row:has(> :is(.ed-icons, .ed-btn))) { min-height: 44px; } .beeson-edit-inspector .ed-icon { height: 40px; } .beeson-edit-inspector .ed-field input { height: 44px; } .beeson-edit-inspector .ed-warn { width: 40px; height: 40px; } .beeson-edit-inspector .ed-btn { height: 40px; } }
 .beeson-edit-inspector .ed-panes [hidden] { display: none; }
 .beeson-edit-inspector .ed-swatches { display: flex; flex: 1; align-items: center; justify-content: space-between; height: 44px; }
 .beeson-edit-inspector .ed-swatches button { position: relative; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px var(--ed-edge); cursor: default; }
@@ -102,26 +84,16 @@ export const group = (el: HTMLElement, parts: Control[]): Control => {
   return { el, sync: () => parts.forEach((p) => p.sync()), flush: () => parts.forEach((p) => p.flush?.()) };
 };
 
-export function section(title: string | null, parts: Control[]): Control {
-  const el = make('div', 'ed-sec');
-  if (title) el.append(make('h5', '', title));
+export function rows(parts: Control[], name?: string): Control {
+  const el = make('div', 'ed-rows');
+  if (name) {
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-label', name);
+  }
   return group(el, parts);
 }
 
-export const rows = (parts: Control[]): Control => group(make('div', 'ed-sec ed-rows'), parts);
-
 export const row = (parts: Control[]): Control => group(make('div', 'ed-row'), parts);
-
-export function note(text: () => string, warn: () => boolean = () => false): Control {
-  const el = make('div', 'ed-note');
-  const sync = () => {
-    el.textContent = text();
-    el.hidden = !el.textContent;
-    el.classList.toggle('warn', warn());
-  };
-  sync();
-  return { el, sync };
-}
 
 export function kept(c: Control, on: () => boolean): Control {
   const sync = () => {
@@ -197,6 +169,17 @@ export const iconButton = (app: App, run: Run, item: Item): Control => itemButto
 
 export function button(app: App, run: Run, item: Item): Control {
   return itemButton(app, run, item, 'ed-btn');
+}
+
+export function textButton(text: string, click: () => unknown, enabled: () => boolean = () => true): Control & { el: HTMLButtonElement } {
+  const el = make('button', 'ed-btn', text);
+  el.type = 'button';
+  el.addEventListener('click', () => void click());
+  const sync = () => {
+    el.disabled = !enabled();
+  };
+  sync();
+  return { el, sync };
 }
 
 type SwatchOptions = {
@@ -327,6 +310,19 @@ export function textField(app: App, o: FieldOptions): Control & { input: HTMLInp
   return { el, sync, flush, input };
 }
 
+export function readout(app: App, o: { label: string; value(): string | Node; warning(): string }): Control {
+  const el = make('div', 'ed-line');
+  const text = make('span', 'value');
+  const warn = warning(app, o.warning);
+  el.append(make('span', 'label', o.label), warn.el, text);
+  const sync = () => {
+    text.replaceChildren(o.value());
+    warn.sync();
+  };
+  sync();
+  return { el, sync };
+}
+
 type ValueOptions = {
   label?: string;
   name?: string;
@@ -454,6 +450,7 @@ type NumberOptions = {
   min?: number;
   max?: number;
   step?: number;
+  digits?: number;
   why?(): string;
   refuse?: boolean;
   same?: boolean;
@@ -467,8 +464,9 @@ export function numberField(app: App, o: NumberOptions): Control & { input: HTML
   input.id = `beeson-edit-num-${o.label.toLowerCase().replace(/\s+/g, '-')}`;
   const el = numberLine(o.label, input, o.unit ?? '');
   const step = o.step ?? 1;
-  const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
-  const round = (v: number) => Number((Math.round(v / step) * step).toFixed(digits));
+  const digits = o.digits ?? Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+  const grain = o.digits === undefined ? step : 10 ** -digits;
+  const round = (v: number) => Number((Math.round(v / grain) * grain).toFixed(digits));
   let shown: number | null = null;
   const show = (v: number | null) => {
     shown = v === null ? null : round(v);

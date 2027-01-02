@@ -68,10 +68,10 @@ const PX_PER_LISTED_COLOR = 2;
 
 const SLIDER_CSS = `
 :host { display: grid; grid-template-columns: max-content minmax(${TRACK_MIN_PX}px, 1fr) auto; column-gap: ${GAP_PX}px; align-items: center; min-width: 0;
-  font-size: 12px; --thumb: 18px; --rail: 30px; --dot: 8px; --box: 24px; -webkit-tap-highlight-color: transparent; }
+  font-size: 12px; --thumb: 20px; --tall: 16px; --rail: 30px; --dot: 8px; --box: 24px; -webkit-tap-highlight-color: transparent; }
 :host([hidden]) { display: none; }
 :host([stacked]), :host([narrow]) { grid-template-columns: minmax(0, 1fr) auto; }
-@media (pointer: coarse) { :host { --thumb: 24px; --rail: 40px; --dot: 10px; --box: 30px; } }
+@media (pointer: coarse) { :host { --thumb: 32px; --tall: 22px; --rail: 40px; --dot: 10px; --box: 30px; } }
 * { box-sizing: border-box; }
 .name { grid-column: 1; grid-row: 1; justify-self: start; display: inline-flex; align-items: center; gap: 2px; min-height: var(--box); white-space: nowrap; }
 .label { color: var(--dim); white-space: nowrap; }
@@ -87,17 +87,19 @@ const SLIDER_CSS = `
 .rail { grid-column: 2; grid-row: 1; position: relative; height: var(--rail); min-width: 0; cursor: pointer; touch-action: pan-y; -webkit-user-select: none;
   user-select: none; --c: var(--tint, var(--tone, var(--accent))); --map: var(--ramp, var(--c)); }
 .rail > * { position: absolute; pointer-events: none; }
-.track, .fill { top: calc(50% - 2px); height: 4px; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); }
+.track, .fill { top: calc(50% - 2px); height: 4px; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); border-radius: 2px; }
 .track { background: var(--track); }
-.fill { background: var(--map); clip-path: inset(0 calc((1 - var(--p, 0)) * 100%) 0 calc(var(--p0, 0) * 100%)); }
+.fill { color: var(--bg); background: var(--map); clip-path: inset(0 calc((1 - var(--p, 0)) * 100%) 0 calc(var(--p0, 0) * 100%)); }
 .at { left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--x, 0)); top: 50%; }
-.thumb { width: var(--thumb); height: var(--thumb); border-radius: 50%; background: var(--bg); border: 2px solid var(--c);
-  pointer-events: auto; z-index: 3; transform: translate(-50%, -50%) translateX(calc(var(--td, 0) * var(--ts, 0) * -1px)); }
-.dk { width: 0; height: 0; z-index: 4; }
+.thumb { width: var(--thumb); height: var(--tall); border-radius: 99px; background: #fff; border: 1px solid transparent;
+  box-shadow: 0 0 0 1px #0004, 0 1px 4px #0002; pointer-events: auto; z-index: 4; transform: translate(-50%, -50%) translateX(calc(var(--td, 0) * var(--ts, 0) * -1px)); }
+.thumb:focus-visible { outline-offset: 3px; }
+.pressed > .thumb { outline: none; }
+.dk { width: 0; height: 0; z-index: 3; }
 .dk b { position: absolute; left: 0; top: 0; width: var(--dot); height: var(--dot); border-radius: 50%; border: 1.5px solid var(--dim); background: var(--bg);
   transform: translate(-50%, -50%) scale(calc(1 + 0.2 * var(--s, 0))); }
 .dk b::after { content: ''; position: absolute; inset: -1.5px; border-radius: 50%; background: var(--c); opacity: var(--s, 0); }
-.above { display: none; grid-column: 2; grid-row: 2; padding: 0 calc(var(--thumb) / 2); margin-bottom: calc((var(--thumb) - var(--rail)) / 2);
+.above { display: none; grid-column: 2; grid-row: 2; padding: 0 calc(var(--thumb) / 2); margin-bottom: calc((var(--tall) - var(--rail)) / 2);
   pointer-events: none; }
 :host([range]) .name { grid-column: 1 / -1; grid-row: 1; }
 :host([range]) .above { display: block; }
@@ -108,7 +110,6 @@ const SLIDER_CSS = `
 .below { grid-column: 2; grid-row: 2; position: relative; min-height: ${ROW_PX + 2}px; font-size: calc(11em / 12); line-height: ${ROW_PX}px; }
 .below:empty { display: none; }
 .below > span { position: absolute; top: 0; white-space: nowrap; color: var(--dim); font-variant-numeric: lining-nums tabular-nums; }
-.below > .on { color: var(--fg); }
 :host([stacked]) .name, :host([narrow]) .name { grid-column: 1 / -2; min-width: 0; white-space: normal; }
 :host([stacked]) .label, :host([narrow]) .label, :host([stacked]) .alt, :host([narrow]) .alt { white-space: normal; }
 :host([stacked]) .rail, :host([narrow]) .rail { grid-column: 1 / -1; grid-row: 2; }
@@ -229,14 +230,14 @@ function decimalsOf(step: number): number {
  * decides the form of all of them together. An element with the attribute `slot="info"`, e.g. a `<tycho-info>`, is displayed after the label.
  *
  * The thumb snaps onto the stops, whose docking dots are placed at even distances along the track, unless a stop gives its place `at`, and
- * whose names are printed in a second row under the track. The name of the stop on which the thumb is docked is bright. The ends have neither a docking dot nor a name, unless a
+ * whose names are printed in a second row under the track. The ends have neither a docking dot nor a name, unless a
  * stop is given at `min` or at `max`. Between two neighboring docking points, the values are spaced evenly, or evenly in their logarithm when
- * `scale` is `log`. When the thumb comes onto a docking dot, the thumb and the dot are merged into one. The box is as wide as the widest value
+ * `scale` is `log`. A thumb on a docking dot covers it. The box is as wide as the widest value
  * that the slider can show, so that nothing moves while the thumb runs.
  *
- * The filled part of the track and the thumb are displayed in `--tone`, a color that a page may set, or else in the accent of the page. A slider
- * given a {@link TychoSliderElement.colormap} displays the filled part of its track in that colormap along the range, and its thumb in the color of
- * its value. Only the thumb takes the color of the value. A docking dot looks the same on the filled and on the empty part of the track.
+ * The thumb is white. The filled part of the track is displayed in `--tone`, a color that a page may set, or else in the accent of the page. A slider
+ * given a {@link TychoSliderElement.colormap} displays the filled part of its track in that colormap along the range. A docking dot looks the same
+ * on the filled and on the empty part of the track.
  *
  * A slider with the attribute `range` has two thumbs, which cannot cross, and two boxes. The lower value, {@link TychoSliderElement.low}, is
  * written in a box at the left of the track, and the upper value, `value`, in a box at the right. A pointer moves the thumb nearest to it.
@@ -317,7 +318,6 @@ export class TychoSliderElement extends Base {
   private press: [number, number] | null = null;
   private docks: Dock[] = [];
   private names: (HTMLSpanElement | null)[] = [];
-  private docked = -1;
   private raf = 0;
   private held = 0;
   private w = 0;
@@ -608,7 +608,7 @@ export class TychoSliderElement extends Base {
   }
 
   /**
-   * The colormap in which the filled part of the track is displayed along the range, with the thumb in the color of its value, or `null` for
+   * The colormap in which the filled part of the track is displayed along the range, or `null` for
    * one color. The name is one of the colormaps of the runtime, e.g. `plasma`, or a list of at least two `#rrggbb` colors at equal steps. The
    * attribute `colormap` takes the name of a colormap of the runtime. A name or a list that is not a colormap gives one color. The track of a
    * list takes a color of the list every 2 px, and every color when the list is shorter. It is painted again only when its width changes. A page
@@ -734,7 +734,6 @@ export class TychoSliderElement extends Base {
       return s;
     });
     this.below.replaceChildren(...this.names.filter((n) => n !== null));
-    this.docked = -1;
     this.paintMap();
     this.layout(true);
   }
@@ -770,7 +769,7 @@ export class TychoSliderElement extends Base {
     }
     const listed = typeof map.name === 'string' ? 0 : map.name.length - 1;
     const steps = Math.max(GRADIENT_STOPS, Math.min(listed, Math.ceil((this.w - 2 * this.r) / PX_PER_LISTED_COLOR)));
-    const background = cssColorHex(getComputedStyle(this.thumb).backgroundColor) ?? undefined;
+    const background = cssColorHex(getComputedStyle(this.fill).color) ?? undefined;
     if (!changed && steps === this.ramp && background === this.background) return;
     this.ramp = steps;
     this.background = background;
@@ -851,12 +850,6 @@ export class TychoSliderElement extends Base {
       this.lowThumb.style.setProperty('--x', p0);
       told(this.lowThumb, this.lowBox, this.editing[0]!, this._low, this.ql);
     } else this.fill.style.removeProperty('--p0');
-    const at = Number.isInteger(q) ? q : -1;
-    if (this.docked !== at) {
-      if (this.docked >= 0) this.names[this.docked]?.classList.remove('on');
-      if (at >= 0) this.names[at]?.classList.add('on');
-      this.docked = at;
-    }
     if (this.w > 0) this.aim(animate);
   }
 
@@ -1062,6 +1055,7 @@ export class TychoSliderElement extends Base {
       e.preventDefault();
       e.stopPropagation();
       rail.setPointerCapture(e.pointerId);
+      rail.classList.add('pressed');
       this.dragged = false;
       this.press = e.pointerType === 'mouse' ? null : [e.clientX, e.clientY];
       if (this.press === null) seek(e.clientX, e.clientX);
@@ -1085,6 +1079,7 @@ export class TychoSliderElement extends Base {
       this.dragged = null;
       if (dragged) this.emit('change');
     };
+    for (const type of ['keydown', 'focusout']) rail.addEventListener(type, () => rail.classList.remove('pressed'), true);
     keepNextTap(rail, { sideways: true });
     rail.addEventListener('pointerup', up);
     rail.addEventListener('pointercancel', up);

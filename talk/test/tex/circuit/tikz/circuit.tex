@@ -1,0 +1,4 @@
+\begin{circuitikz}
+  \draw (0,0) to[V, l=5<\volt>] (0,3) to[R, l=10<\kilo\ohm>] (4,3) to[C, l=2<\micro\farad>, i=$i$] (4,0) -- (0,0);
+  \draw (4,3) to[short, *-o] (6,3) node[right] {$v_o$};
+\end{circuitikz}

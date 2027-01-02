@@ -1,3 +1,4 @@
+import { counting, mark } from './counting.ts';
 import { LOGO_ATTRS } from './editor/tokens.ts';
 import { bustLogos, bustMedia, mediaPathOf, renewal } from './media-bust.ts';
 
@@ -10,12 +11,16 @@ type LivePayload = {
   unchanged?: boolean;
 };
 
+type Place = { indexh: number; indexv: number; indexf?: number };
+
 type RevealApi = {
   isReady(): boolean;
   isPrintView(): boolean;
   getCurrentSlide(): HTMLElement | null;
-  getState(): unknown;
-  setState(s: unknown): void;
+  getIndices(): { h: number; v: number };
+  getState(): Place;
+  setState(s: Place): void;
+  dispatchEvent(event: { type: string; data: Record<string, unknown> }): void;
   sync(): void;
   layout(): void;
   on(event: string, fn: () => void): void;
@@ -28,6 +33,31 @@ type BeesonApi = {
 };
 
 const POLL_MS = 1200;
+const TOPS = '.reveal .slides > section';
+const LEFT_OUT = 'section[data-visibility="hidden"]:empty';
+
+const slidesIn = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>(TOPS)];
+const shown = (slide: Element): boolean => !slide.matches(LEFT_OUT) && !(slide.childElementCount && [...slide.children].every((el) => el.matches(LEFT_OUT)));
+const steps = (slide: Element): Element[] => [...slide.children].filter((el) => el.localName === 'section');
+const sameSteps = (a: Element[], b: Element[]): boolean => a.length !== b.length || a.every((step, k) => shown(step) === shown(b[k]));
+
+function copyOf(slide: HTMLElement): HTMLElement {
+  const copy = document.importNode(slide, true);
+  for (const step of steps(copy)) if (!shown(step)) step.remove();
+  return copy;
+}
+
+function placeIn(known: Element[], incoming: Element[], was: Place): { place: Place; left: boolean } {
+  const at = known.indexOf(known.filter(shown)[was.indexh]);
+  const indexh = incoming.slice(0, Math.max(at, 0)).filter(shown).length;
+  if (at < 0 || !shown(incoming[at])) return { place: { ...was, indexh, indexv: 0, indexf: undefined }, left: true };
+  const before = steps(known[at]);
+  const now = steps(incoming[at]);
+  const step = before.indexOf(before.filter(shown)[was.indexv]);
+  if (step < 0 || before.length !== now.length) return { place: { ...was, indexh }, left: false };
+  const indexv = now.slice(0, step).filter(shown).length;
+  return shown(now[step]) ? { place: { ...was, indexh, indexv }, left: false } : { place: { ...was, indexh, indexv, indexf: undefined }, left: true };
+}
 
 const LIVE_CSS = `
 .beeson-live-pill { position: fixed; left: 14px; bottom: 14px; z-index: 90; display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 999px; background: rgba(20, 22, 28, 0.72); color: #f5f5f7; border: 1px solid rgba(255, 255, 255, 0.16); font: 600 11px/1 system-ui, sans-serif; backdrop-filter: blur(8px); opacity: 0.35; transition: opacity 0.2s ease; }
@@ -55,10 +85,10 @@ function initLiveShow(): void {
   const servedMediaRev = Number(tag?.dataset.slidesMediaRev ?? NaN);
   let paused = false;
   let timer = 0;
-  let pendingCurrent: { index: number; html: string } | null = null;
+  let pendingCurrent: { slide: HTMLElement; next: HTMLElement } | null = null;
   let lastMedia: Map<string, string> | null = null;
-  let latestSections: string[] | null = null;
-  const sectionsOf = (html: string) => [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll<HTMLElement>('.reveal .slides > section')].map((s) => s.outerHTML);
+  let latest: HTMLElement[] | null = null;
+  const slidesOf = (html: string) => slidesIn(new DOMParser().parseFromString(html, 'text/html'));
 
   const pill = document.createElement('div');
   pill.className = 'beeson-live-pill';
@@ -73,7 +103,7 @@ function initLiveShow(): void {
   applyBtn.textContent = 'Update (U)';
   applyBtn.hidden = true;
   pill.append(dot, toggleBtn, applyBtn);
-  document.body.append(pill);
+  if (window.parent === window || !params.has('receiver')) document.body.append(pill);
 
   const renderPill = () => {
     pill.classList.toggle('paused', paused);
@@ -95,44 +125,38 @@ function initLiveShow(): void {
     win.Beeson?.refreshChrome?.();
   };
 
-  const swap = (oldSec: HTMLElement, rawHtml: string): HTMLElement | null => {
-    const doc = new DOMParser().parseFromString(`<!doctype html><html><body>${rawHtml}</body></html>`, 'text/html');
-    const fresh = doc.body.firstElementChild;
-    if (!fresh) return null;
-    const imported = document.importNode(fresh, true) as HTMLElement;
-    win.Beeson?.unmount?.(oldSec);
-    oldSec.replaceWith(imported);
-    return imported;
+  const swap = (old: HTMLElement, next: HTMLElement): HTMLElement => {
+    const copy = copyOf(next);
+    win.Beeson?.unmount?.(old);
+    old.replaceWith(copy);
+    return copy;
   };
 
   const renewed = new Map<string, string>();
-  const settle = async (sections: HTMLElement[], state: unknown) => {
+  const settle = async (sections: HTMLElement[], place: Place | null, left = false) => {
     for (const sec of sections) bustMedia(sec, renewed);
+    if (latest) mark(slidesIn(document), counting(latest), latest.filter(shown));
     const reveal = win.Reveal;
     if (reveal?.isReady()) {
+      const previousSlide = reveal.getCurrentSlide();
       reveal.sync();
-      if (state) reveal.setState(state);
+      const { h, v } = reveal.getIndices();
+      if (place) reveal.setState(place);
+      const now = reveal.getIndices();
+      if (left && now.h === h && now.v === v) reveal.dispatchEvent({ type: 'slidechanged', data: { indexh: h, indexv: v, previousSlide, currentSlide: reveal.getCurrentSlide() } });
     }
     for (const sec of sections) if (sec.isConnected) await mountSlide(sec);
     if (reveal?.isReady()) reveal.layout();
   };
 
-  const replaceSection = async (oldSec: HTMLElement, rawHtml: string, preserveActive: boolean) => {
-    const state = preserveActive && win.Reveal?.isReady() ? win.Reveal.getState() : null;
-    const imported = swap(oldSec, rawHtml);
-    if (imported) await settle([imported], state);
-  };
+  const placeNow = (): Place | null => (win.Reveal?.isReady() ? win.Reveal.getState() : null);
 
   const applyPendingNow = async () => {
     const req = pendingCurrent;
     if (!req) return;
     pendingCurrent = null;
     renderPill();
-    const container = slidesContainer();
-    if (!container) return;
-    const currentSections = [...container.querySelectorAll<HTMLElement>(':scope > section')];
-    const target = currentSections[req.index];
-    if (target) await replaceSection(target, req.html, true);
+    if (req.slide.isConnected) await settle([swap(req.slide, req.next)], placeNow());
   };
 
   let listed: Record<string, string> | null = null;
@@ -179,80 +203,82 @@ function initLiveShow(): void {
     }
     bustMedia(document.body, renewed, (el) => el === document.body);
     if (parsed.title && parsed.title !== document.title) document.title = parsed.title;
-    const incoming = [...parsed.querySelectorAll<HTMLElement>('.reveal .slides > section')];
-    const nextRaw = incoming.map((s) => s.outerHTML);
-    const known = latestSections ?? (base === undefined ? null : sectionsOf(base));
-    const existing = [...container.querySelectorAll<HTMLElement>(':scope > section')];
-    const currentSlide = win.Reveal?.isReady() ? win.Reveal.getCurrentSlide() : null;
-    const activeTop = currentSlide ? currentSlide.closest<HTMLElement>('.reveal .slides > section') : null;
-    const activeIndex = activeTop ? existing.indexOf(activeTop) : -1;
+    const incoming = slidesIn(parsed);
+    const known = latest ?? (base === undefined ? null : slidesOf(base));
+    const existing = slidesIn(document);
+    const activeTop = (win.Reveal?.isReady() ? win.Reveal.getCurrentSlide() : null)?.closest<HTMLElement>(TOPS) ?? null;
+    const now = incoming.filter(shown);
+    const placed: HTMLElement[] = [];
 
-    latestSections = nextRaw;
-    if (known && incoming.length === existing.length && known.length === existing.length) {
-      const placed: HTMLElement[] = [];
-      for (let i = 0; i < incoming.length; i++) {
-        if (nextRaw[i] === known[i]) continue;
-        if (i === activeIndex) {
-          pendingCurrent = { index: i, html: nextRaw[i] };
-          renderPill();
+    latest = incoming;
+    if (known && incoming.length === known.length && known.filter(shown).length === existing.length) {
+      const was = placeNow();
+      let moved = false;
+      let k = 0;
+      incoming.forEach((next, i) => {
+        const old = shown(known[i]) ? existing[k++] : null;
+        if (next.isEqualNode(known[i])) return;
+        if (!shown(next)) {
+          if (!old) return;
+          win.Beeson?.unmount?.(old);
+          old.remove();
+          moved = true;
+        } else if (!old) {
+          const copy = copyOf(next);
+          container.insertBefore(copy, existing[k] ?? null);
+          placed.push(copy);
+          moved = true;
+        } else if (old === activeTop && sameSteps(steps(known[i]), steps(next))) {
+          pendingCurrent = { slide: old, next };
         } else {
-          const sec = swap(existing[i], nextRaw[i]);
-          if (sec) placed.push(sec);
+          placed.push(swap(old, next));
+          moved ||= old === activeTop;
         }
-      }
-      if (placed.length) await settle(placed, null);
-    } else if (!known && incoming.length === existing.length && activeIndex >= 0) {
+      });
+      if (pendingCurrent && !pendingCurrent.slide.isConnected) pendingCurrent = null;
+      renderPill();
+      const to = moved && was ? placeIn(known, incoming, was) : null;
+      if (moved || placed.length) await settle(placed, to?.place ?? null, to?.left);
+      return;
+    }
+    const activeIndex = activeTop ? existing.indexOf(activeTop) : -1;
+    if (!known && now.length === existing.length && activeIndex >= 0) {
       const activeWas = cleanSection(existing[activeIndex]);
-      const activeNow = activeWas === null ? null : cleanSection(incoming[activeIndex]);
-      if (activeWas !== null && activeWas === activeNow) {
-        const placed: HTMLElement[] = [];
-        for (let i = 0; i < incoming.length; i++) {
+      if (activeWas !== null && activeWas === cleanSection(now[activeIndex])) {
+        for (let i = 0; i < now.length; i++) {
           if (i === activeIndex) continue;
           const was = cleanSection(existing[i]);
-          if (was !== null && was === cleanSection(incoming[i])) continue;
-          const sec = swap(existing[i], nextRaw[i]);
-          if (sec) placed.push(sec);
+          if (was === null || was !== cleanSection(now[i])) placed.push(swap(existing[i], now[i]));
         }
         if (placed.length) await settle(placed, null);
         return;
       }
-      const state = win.Reveal?.isReady() ? win.Reveal.getState() : null;
-      const frag = document.createDocumentFragment();
-      for (const sec of incoming) frag.append(document.importNode(sec, true));
-      win.Beeson?.unmount?.(container);
-      container.replaceChildren(frag);
-      pendingCurrent = null;
-      renderPill();
-      await settle([...container.querySelectorAll<HTMLElement>(':scope > section')], state);
-    } else {
-      const state = win.Reveal?.isReady() ? win.Reveal.getState() : null;
-      const frag = document.createDocumentFragment();
-      for (const sec of incoming) frag.append(document.importNode(sec, true));
-      win.Beeson?.unmount?.(container);
-      container.replaceChildren(frag);
-      pendingCurrent = null;
-      renderPill();
-      await settle([...container.querySelectorAll<HTMLElement>(':scope > section')], state);
     }
+    const place = placeNow();
+    win.Beeson?.unmount?.(container);
+    container.replaceChildren(...now.map(copyOf));
+    pendingCurrent = null;
+    renderPill();
+    await settle(slidesIn(document), place);
   };
 
   let polling: Promise<void> | null = null;
   let again = false;
   let pollCount = 0;
   const pollOnce = async () => {
-    const askBase = !latestSections && pollCount > 0;
+    const askBase = !latest && pollCount > 0;
     pollCount++;
     const res = await fetch(`.session/live?since=${encodeURIComponent(version)}${askBase ? '&base' : ''}`, { cache: 'no-store' });
     if (!res.ok) return;
     const data = (await res.json()) as LivePayload;
     if (data.media) refreshMedia(data.media, data.mediaRev);
     if (!data.v || data.v === version) {
-      if (typeof data.base === 'string' && !latestSections) latestSections = sectionsOf(data.base);
+      if (typeof data.base === 'string' && !latest) latest = slidesOf(data.base);
       return;
     }
     if (typeof data.text === 'string') {
       let base = data.base;
-      if (!latestSections && base === undefined) {
+      if (!latest && base === undefined) {
         try {
           const baseRes = await fetch(`.session/live?since=${encodeURIComponent(version)}&base`, { cache: 'no-store' });
           if (baseRes.ok) base = ((await baseRes.json()) as LivePayload).base;
@@ -291,6 +317,7 @@ function initLiveShow(): void {
     if (!paused) void poll();
   });
   applyBtn.addEventListener('click', () => void applyPendingNow());
+  pill.addEventListener('click', (ev) => { if (ev.detail) (ev.target as HTMLElement).blur(); });
 
   window.addEventListener('keydown', (ev) => {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
@@ -308,16 +335,10 @@ function initLiveShow(): void {
     reveal.on('slidechanged', () => {
       const req = pendingCurrent;
       if (!req) return;
-      const container = slidesContainer();
-      const current = reveal.getCurrentSlide()?.closest<HTMLElement>('.reveal .slides > section') ?? null;
-      const existing = container ? [...container.querySelectorAll<HTMLElement>(':scope > section')] : [];
-      const nowIndex = current ? existing.indexOf(current) : -1;
-      if (nowIndex !== req.index) {
-        pendingCurrent = null;
-        renderPill();
-        const target = existing[req.index];
-        if (target) void replaceSection(target, req.html, false);
-      }
+      if (reveal.getCurrentSlide()?.closest(TOPS) === req.slide) return;
+      pendingCurrent = null;
+      renderPill();
+      if (req.slide.isConnected) void settle([swap(req.slide, req.next)], null);
     });
   };
 

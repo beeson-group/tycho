@@ -22,7 +22,7 @@ test('the theme is built in a folder with a space in its name', (t) => {
   const root = copy(t);
   execFileSync(process.execPath, [join(root, 'build.mjs')], { stdio: 'pipe', cwd: root });
 
-  for (const file of ['theme/beeson.js', 'theme/live-show.js', 'theme/editor.js', 'theme/editor-places.js', 'theme/editor-tex.js', 'theme/editor-pdf.js', 'theme/editor-session.js', 'theme/edit.mjs', 'theme/session.js', 'theme/session-history.js', 'theme/session-files.js']) {
+  for (const file of ['theme/beeson.js', 'theme/live-show.js', 'theme/editor.js', 'theme/editor-places.js', 'theme/editor-tex.js', 'theme/editor-pdf.js', 'theme/editor-session.js', 'theme/edit.mjs', 'theme/session.js', 'theme/session-history.js', 'theme/session-files.js', 'theme/tex-worker.mjs']) {
     assert.ok(readFileSync(join(root, file), 'utf8') === readFileSync(resolve(file), 'utf8'), `${file} is not built from the current source, run npm run build`);
   }
 });
@@ -104,7 +104,7 @@ test('the notes plugin of reveal.js is not vendored when its check of the sender
   const plugin = readFileSync(resolve('node_modules/reveal.js/dist/plugin/notes.js'), 'utf8');
   mkdirSync(join(root, 'node_modules'));
   for (const name of ['esbuild', 'highlight.js']) symlinkSync(resolve('node_modules', name), join(root, 'node_modules', name), 'junction');
-  cpSync(resolve('scripts/vendor.mjs'), join(root, 'scripts/vendor.mjs'));
+  for (const script of ['vendor.mjs', 'vendor-engine.mjs']) cpSync(resolve('scripts', script), join(root, 'scripts', script));
   cpSync(resolve('node_modules/reveal.js'), join(root, 'node_modules/reveal.js'), { recursive: true });
   for (const changed of [plugin.replaceAll('event.origin', 'event.source.origin'), plugin + plugin]) {
     writeFileSync(join(root, 'node_modules/reveal.js/dist/plugin/notes.js'), changed);

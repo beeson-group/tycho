@@ -12,6 +12,7 @@ export class Lens {
   owner: 'claude' | 'you' | null = null;
   readonly el: HTMLElement;
   private readonly code: HTMLElement;
+  private readonly glass: HTMLElement;
   private readonly parts: Part[] = [];
   private readonly wake: () => void;
   radius = 170;
@@ -23,6 +24,7 @@ export class Lens {
     this.el = el;
     this.wake = wake;
     this.code = el.querySelector('.code')!;
+    this.glass = el.querySelector('.glass')!;
   }
 
   add(source: Source, seat: () => Seat) {
@@ -119,12 +121,11 @@ export class Lens {
       sizing = Math.abs(size - this.size) > 0.004;
     this.at = moving ? { x: this.at.x + dx * pull, y: this.at.y + dy * pull } : { ...this.goal };
     this.size = sizing ? this.size + (size - this.size) * (1 - Math.exp(-dt / 0.085)) : size;
-    const { x, y } = this.at,
-      r = this.radius;
     this.el.style.visibility = this.size ? 'inherit' : 'hidden';
     if (!this.size) return moving || sizing;
-    this.el.style.transform = `translate(${x - r}px, ${y - r}px) scale(${this.size})`;
-    this.code.style.transform = `translate(${r - x}px, ${r - y}px)`;
+    const { x, y } = this.at;
+    this.glass.style.transform = `translate(${x - this.radius}px, ${y - this.radius}px) scale(${this.size})`;
+    this.code.style.clipPath = `circle(${this.radius * this.size + 0.5}px at ${x}px ${y}px)`;
     return moving || sizing;
   }
 }

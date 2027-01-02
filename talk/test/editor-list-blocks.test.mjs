@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckUrl, launch } from '../scripts/chrome.mjs';
-import { launch as launchDriver, serve } from '../scripts/webdriver.mjs';
+import { launch as launchDriver, safariSkip, serve } from '../scripts/webdriver.mjs';
 import { editorPage, frames, press, render, undo } from './helpers/editor.mjs';
 import { firefoxSkip } from './helpers/firefox.mjs';
 
@@ -47,7 +47,7 @@ const CASES = [
 const SKIP = {
   chrome: false,
   firefox: firefoxSkip(),
-  safari: (process.platform !== 'darwin' || !existsSync('/usr/bin/safaridriver')) && 'Safari runs on macOS only',
+  safari: safariSkip(),
 };
 
 for (const name of Object.keys(SKIP)) {

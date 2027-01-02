@@ -1013,7 +1013,7 @@ export class Thumbs extends Pictures {
       const timer = window.setTimeout(step, rank === 2 ? 0 : 16);
       this.later = { rank, stop: () => clearTimeout(timer) };
     } else {
-      const idle = requestIdleCallback(step, rank ? { timeout: 200 } : {});
+      const idle = requestIdleCallback(step, { timeout: rank ? 200 : 2000 });
       this.later = { rank, stop: () => cancelIdleCallback(idle) };
     }
   }

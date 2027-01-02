@@ -3,12 +3,12 @@ import { placeFigure } from '../commands/insert.ts';
 import type { Point } from '../commands/place.ts';
 import { addCompanion } from '../file/files.ts';
 import { showFormat } from '../inspector/inspector.ts';
-import type { Control } from '../inspector/controls.ts';
+import * as controls from '../inspector/controls.ts';
 import { chooseFiles } from '../media/actions.ts';
 import { deckFolder } from '../media/save.ts';
-import { figureLink } from '../session/port.ts';
 import { make } from '../ui/dom.ts';
 import { themeUrl } from '../ui/script.ts';
+import { figureLink } from './request.ts';
 import { citedKeys, texScript, type Tex } from '../../texfile.ts';
 
 export type Which = 'preamble' | 'bibliography';
@@ -28,9 +28,9 @@ export type TexSheets = {
   pane(el: HTMLElement, cite: HTMLElement): void;
   newFigure(from: Starter, file: File | null, slot?: Element | null, at?: Point | null): Promise<void>;
   editSource(figure: HTMLElement): void;
-  figurePane(el: HTMLElement, figure: HTMLElement): () => void;
+  figurePane(figure: HTMLElement): controls.Control;
 };
-export type TexHost = { app: App; folder: typeof deckFolder; start: Tex | null; link: typeof figureLink; place(name: string, slot?: Element | null, at?: Point | null): Promise<Element | null>; why(): string | null };
+export type TexHost = { app: App; folder: typeof deckFolder; start: Tex | null; link: typeof figureLink; place(name: string, slot?: Element | null, at?: Point | null): Promise<Element | null>; why(): string | null; controls: typeof controls };
 
 declare global {
   interface Window {
@@ -46,8 +46,8 @@ let load: () => Promise<TexSheets> = () => Promise.reject(new Error('the sheets 
 let picked: HTMLElement | null = null;
 export const citationOf = (app: App): HTMLElement | null => (picked?.isConnected && app.selection.kind === 'text' && app.selection.items[0]?.contains(picked) ? picked : null);
 
-export function citationPane(app: App): Control[] {
-  const el = make('div', 'ed-sec');
+export function citationPane(app: App): controls.Control[] {
+  const el = make('div');
   const sync = () => {
     const cite = citationOf(app);
     if (cite) void load().then((s) => s.pane(el, cite), (e) => app.fail(e));
@@ -56,15 +56,16 @@ export function citationPane(app: App): Control[] {
   return [{ el, sync }];
 }
 
-export function tikzPane(app: App): Control[] {
-  const el = make('div', 'ed-tikz');
+export function tikzPane(app: App): controls.Control[] {
+  const el = make('div');
   const figure = app.selection.elements()[0] as HTMLElement;
-  let sync = (): void => {};
+  let pane: controls.Control | null = null;
   void load().then((s) => {
-    sync = s.figurePane(el, figure);
-    sync();
+    pane = s.figurePane(figure);
+    el.append(pane.el);
+    pane.sync();
   }, (e) => app.fail(e));
-  return [{ el, sync: () => sync() }];
+  return [{ el, sync: () => pane?.sync(), flush: () => pane?.flush?.() }];
 }
 
 const ownTex = (): boolean => !!document.querySelector('script[data-slides-tex]') || [...document.scripts].some((s) => s.src === new URL('tex.js', location.href).href);
@@ -100,7 +101,7 @@ export function install(app: App): void {
       const script = document.createElement('script');
       script.src = themeUrl('editor-tex.js');
       script.onload = () => {
-        if (window.BeesonTexSheets) return done((sheets = window.BeesonTexSheets({ app, folder: deckFolder, start, link: figureLink, place: (name, slot, at) => placeFigure(app, name, slot, at), why: () => why(app) })));
+        if (window.BeesonTexSheets) return done((sheets = window.BeesonTexSheets({ app, folder: deckFolder, start, link: figureLink, place: (name, slot, at) => placeFigure(app, name, slot, at), why: () => why(app), controls })));
         loading = null;
         fail(new Error('theme/editor-tex.js did not start'));
       };

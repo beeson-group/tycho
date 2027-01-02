@@ -4,6 +4,7 @@ import { withoutOptions } from './address.ts';
 import { initChrome, refreshChrome } from './chrome.ts';
 import { mountCitations, syncCitations } from './citations.ts';
 import { initClick } from './click.ts';
+import { initControls } from './controls.ts';
 import { initCursor, togglePointer } from './cursor.ts';
 import { initFullscreen, toggleFullscreen } from './fullscreen.ts';
 import { mountPlots, unmountPlot, type PlotView } from './plot.ts';
@@ -23,7 +24,7 @@ import { fileOf, fitView, register, trajectoriesFor, type Placed, type View } fr
 import { builtIn } from './backdrops.ts';
 import { addRestoreSteps, applyAll, applySteps, backdropCues, backdropsWaiting, initSteps, initTimedSteps, typeset, type Internal } from './steps.ts';
 import { numberTheorems } from './theorems.ts';
-import { counting, typedSlide } from './counting.ts';
+import { counting, mark, typedSlide } from './counting.ts';
 import { forDeck, get, hold, initSwitcher, initTheme, set, toggle } from './switcher.ts';
 import { coverAll, initVideos } from './video.ts';
 import { typesetLabel } from './drawn-text.ts';
@@ -55,15 +56,6 @@ function numberPages(slides: Set<Element>): void {
     const number = page.querySelector('.slide-number-pdf');
     if (number) number.innerHTML = html;
   });
-}
-
-function markUncounted(scope: ParentNode): void {
-  const slides = [...scope.querySelectorAll<HTMLElement>('.reveal .slides > section')];
-  const { appendix, uncounted } = counting(slides);
-  for (const slide of slides) {
-    if (appendix.has(slide)) slide.dataset.appendix = String(appendix.get(slide));
-    if (uncounted.has(slide) && !slide.dataset.visibility) slide.dataset.visibility = 'uncounted';
-  }
 }
 
 const allSlides = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('.reveal .slides section')].filter((s) => !s.querySelector('section'));
@@ -727,8 +719,11 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   const plugins = [...(options.plugins ?? [])];
   if (window.RevealNotes && !plugins.includes(window.RevealNotes)) plugins.push(window.RevealNotes);
   if (window.RevealHighlight && !EDITING && !plugins.includes(window.RevealHighlight)) plugins.push(window.RevealHighlight);
-  initSwitcher();
-  if (!EDITING) markUncounted(document);
+  if (!RECEIVER) initSwitcher();
+  if (!EDITING) {
+    const tops = [...document.querySelectorAll<HTMLElement>('.reveal .slides > section')];
+    mark(tops, counting(tops));
+  }
   mountLogos();
   mountQr(document);
   mountShapes(document);
@@ -981,6 +976,7 @@ function syncViewers(theme: string, scope: ParentNode = document): void {
 const serveNext = (): void => serveScenes(() => window.Reveal?.getCurrentSlide?.());
 
 initTheme();
+if (!EDITING && !/print-pdf/.test(location.search)) initControls();
 if (!document.querySelector('meta[name="color-scheme"]')) document.head.append(Object.assign(document.createElement('meta'), { name: 'color-scheme', content: 'light dark' }));
 
 if (!EDITING && exported() && new URLSearchParams(location.search).has('edit')) {

@@ -513,7 +513,7 @@ test('over HTTPS, the session and the OAuth state are read only from cookies tha
   const callback = (cookie) => jsonReq(base, `/api/auth/github/callback?code=x&state=${state}`, { cookie });
   for (const cookie of [`slides_oauth_state=${state}`, `__Host-slides_oauth_state=${state}; __Host-slides_oauth_state=${state}`]) {
     const refused = await callback(cookie);
-    assert.equal(refused.headers.get('location'), '/login?error=invalid%20OAuth%20state', cookie);
+    assert.equal(refused.headers.get('location'), '/login?error=The%20sign-in%20expired.%20Please%20try%20again.', cookie);
     assert.deepEqual(refused.setCookie, [], cookie);
   }
   assert.match((await callback(`__Host-slides_oauth_state=${state}`)).headers.get('location'), /^\/login\?error=a%20test%20reached%20https%3A%2F%2Fgithub\.com/);
@@ -1931,7 +1931,7 @@ test('a transfer refuses a figure it cannot parse before it copies anything, reh
   await put(base, `/api/projects/${src.id}/files/data/data.csv`, owner.cookie, 'x,y\n0,1\n');
   const box = { width: null, height: null };
   const hash = figureHash({ dir: srcDir, source: tex, box, inputs: ['data/data.csv'] });
-  await put(base, `/api/projects/${src.id}/files/tikz/phase.js`, owner.cookie, figureScript('phase', { hash, inputs: ['data/data.csv'], dark: '<svg/>', light: '<svg/>' }));
+  await put(base, `/api/projects/${src.id}/files/tikz/phase.js`, owner.cookie, figureScript('phase', { hash, content: figureHash({ dir: srcDir, source: tex, box, inputs: ['data/data.csv'], styled: false }), version: '0.0.1', inputs: ['data/data.csv'], dark: '<svg/>', light: '<svg/>' }));
   await put(base, `/api/projects/${dst.id}/files/data/data.csv`, owner.cookie, 'x,y\n9,9\n');
   const moved = await transfer('<section><div class="tikz" data-figure="phase"></div></section>');
   assert.equal(moved.status, 200);
@@ -1941,6 +1941,7 @@ test('a transfer refuses a figure it cannot parse before it copies anything, reh
   assert.deepEqual(copied.inputs, ['data/data-2.csv']);
   assert.notEqual(copied.hash, hash);
   assert.equal(copied.hash, figureHash({ dir: dstDir, source: copiedTex, box, inputs: ['data/data-2.csv'] }));
+  assert.deepEqual([copied.content, copied.version], [figureHash({ dir: dstDir, source: copiedTex, box, inputs: ['data/data-2.csv'], styled: false }), '0.0.1']);
 
   await put(base, `/api/projects/${src.id}/files/references.bib`, owner.cookie, '@article{koon2000,\n  title = {T}\n}\n');
   await put(base, `/api/projects/${src.id}/files/figures/new.png`, owner.cookie, 'new');

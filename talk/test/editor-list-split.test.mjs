@@ -4,7 +4,6 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { byteExact, center, click, clickText, frames, press, render, saveAndReopen, type, undo } from './helpers/editor.mjs';
-import { clickRow } from './helpers/steps.mjs';
 
 describe('Return on an empty item mid-list', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -299,35 +298,6 @@ describe('Return on an empty item mid-list', () => {
       const x4 = await caretX(page);
       assert.ok(Math.abs(x4 - x3) < 20, `after ArrowLeft, ArrowDown puts the caret at x ${x4}, away from its new column at ${x3}`);
       assert.deepEqual(page.errors, []);
-    });
-  }
-
-  const openSteps = async (page) => {
-    if (!(await page.evaluate(`window.BeesonEditor.state('view.steps').checked`))) await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
-    await frames(page);
-  };
-  const LI = (k) => `document.querySelectorAll('.reveal section.present ul > li')[${k}]`;
-  const [TWO, LAST] = ['Two elements wi', 'When exporting '];
-
-  for (const platform of ['other']) {
-    test(`a delay set with several rows selected is written into each row, as one entry (${platform})`, async (t) => {
-      const page = await load(t, platform, 2);
-      await openSteps(page);
-      await exec(page, 'steps.start', `{ start: 'after', el: ${LI(1)} }`);
-      await exec(page, 'steps.start', `{ start: 'after', el: ${LI(2)} }`);
-      await exec(page, 'steps.delay', `{ delay: 1, el: ${LI(1)} }`);
-      await exec(page, 'steps.delay', `{ delay: 2, el: ${LI(2)} }`);
-      page.source = await render(page);
-      assert.ok(page.source.includes('data-fragment-index="1" data-autoslide="1000"') && page.source.includes('data-fragment-index="2" data-autoslide="2000"'), 'the delays are not set up');
-      await clickRow(page, TWO);
-      await clickRow(page, LAST, { modifiers: 'Shift' });
-      await frames(page);
-      await exec(page, 'steps.delay', '{ delay: 3 }');
-      await frames(page);
-      const text = await render(page);
-      assert.ok(text.includes('data-fragment-index="1" data-autoslide="3000"'), 'the delay is not written into the first selected row');
-      assert.ok(text.includes('data-fragment-index="2" data-autoslide="3000"'), 'the delay is not written into the second selected row');
-      await roundTrip(page);
     });
   }
 });

@@ -1,5 +1,6 @@
 import type * as Three from 'three';
 import { typesetLabels } from './drawn-text.ts';
+import { pixelRatio } from './paper.ts';
 import { FUNCTION_NAMES, RAMPS, levelCurves, sample, surfaceFunction } from './surfaces.ts';
 import type { Graph, Height, State, SurfaceFunction } from './surfaces.ts';
 
@@ -827,8 +828,8 @@ export class Surface {
     };
   }
 
-  fit(dpr = devicePixelRatio || 1): void {
-    const r = this.el.getBoundingClientRect();
+  fit(ratio?: number): void {
+    const r = this.el.getBoundingClientRect(), dpr = ratio ?? pixelRatio(r);
     const w = this.el.offsetWidth, h = this.el.offsetHeight;
     if (!r.width || !r.height || !w || !h) return;
     this.W = Math.max(1, Math.round(r.width * dpr));

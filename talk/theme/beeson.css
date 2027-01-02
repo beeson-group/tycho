@@ -597,7 +597,7 @@ html:not(.reveal-print) .reveal.fade:not(.overview) .slides { overflow: clip; }
 .reveal.fade:is(.overview, .overview-deactivating) .slides > section { transition: none !important; }
 .reveal.none .slides > section { transition: none; }
 
-.reveal .progress { height: 3px; background: transparent; left: calc(50% - 960px * var(--slide-scale, 1)); width: calc(1920px * var(--slide-scale, 1)); pointer-events: none; }
+.reveal .progress { height: 3px; background: transparent; left: calc(50% - var(--slide-width, 1920px) / 2 * var(--slide-scale, 1)); width: calc(var(--slide-width, 1920px) * var(--slide-scale, 1)); pointer-events: none; }
 .reveal .progress span { background: var(--accent); transition: width 400ms ease-out; }
 .reveal .slide-number {
   right: calc(50% - 840px * var(--slide-scale, 1));
@@ -617,8 +617,8 @@ html:not(.reveal-print) .reveal.fade:not(.overview) .slides { overflow: clip; }
   position: absolute;
   z-index: 35;
   bottom: 0;
-  left: calc(50% - 960px * var(--slide-scale, 1));
-  width: calc(1920px * var(--slide-scale, 1));
+  left: calc(50% - var(--slide-width, 1920px) / 2 * var(--slide-scale, 1));
+  width: calc(var(--slide-width, 1920px) * var(--slide-scale, 1));
   height: calc(var(--rows) + 1.4em);
   font-size: max(13px, calc(22px * var(--slide-scale, 1)));
   line-height: 1;
@@ -731,8 +731,8 @@ html:not(.reveal-print) .reveal.fade:not(.overview) .slides { overflow: clip; }
 .theme-switch {
   position: absolute;
   z-index: 40;
-  right: calc(50% - 920px * var(--slide-scale, 1));
-  top: calc(50% - 500px * var(--slide-scale, 1));
+  right: calc(50% - (var(--slide-width, 1920px) / 2 - 40px) * var(--slide-scale, 1));
+  top: calc(50% - (var(--slide-height, 1080px) / 2 - 40px) * var(--slide-scale, 1));
   width: calc(28px * var(--slide-scale, 1));
   height: calc(28px * var(--slide-scale, 1));
 }
@@ -784,7 +784,7 @@ html.to-dark::view-transition-group(flip-deck) {
 
 html.reveal-print .theme-switch, html.reveal-print .pointer-dot { display: none; }
 html.reveal-print .reveal .pdf-page { overflow: hidden; contain: size; }
-html.reveal-print .reveal .slides section { height: 1080px !important; padding: 120px 120px 0 120px !important; }
+html.reveal-print .reveal .slides section { height: var(--slide-height, 1080px) !important; padding: 120px 120px 0 120px !important; }
 html.reveal-print .reveal .slides section { isolation: isolate; }
 html.reveal-print .reveal .slides section.title,
 html.reveal-print .reveal .slides section.closing,

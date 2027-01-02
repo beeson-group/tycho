@@ -22,7 +22,7 @@
     awake = data.awake;
     if (!awake) return;
     for (const [id, callback] of waiting) ask((time) => waiting.delete(id) && callback(time));
-    if (traced) return;
+    if (traced || !window.Reveal?.isReady()) return;
     traced = true;
     for (const backdrop of window.Beeson?.backdrops ?? [])
       if (Reveal.getCurrentSlide()?.contains(backdrop.el)) {
@@ -30,6 +30,7 @@
         backdrop.start();
       }
   });
+  addEventListener('ready', () => (traced ||= awake));
   for (const type of ['ready', 'slidechanged', 'fragmentshown', 'fragmenthidden'])
     addEventListener(type, () => {
       const { prev, next } = Reveal.availableFragments();

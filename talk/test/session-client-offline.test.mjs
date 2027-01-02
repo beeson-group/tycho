@@ -82,7 +82,7 @@ test('a guest is told that the host is not running, and the end of the session b
       const d = document.querySelector('dialog.beeson-edit-dialog[open]');
       return { text: d.querySelector('p').textContent, buttons: [...d.querySelectorAll('.row button')].map((b) => b.textContent), clock: !!document.querySelector('.beeson-session-clock:not([hidden])'), autosave: window.BeesonEditorShell.menuItems('File').some((i) => i.command === 'file.autosave') };
     })()`);
-    assert.deepEqual(dialog, { text: "Your edits up to now are in Ann's deck.", buttons: ['Download a copy', 'Close'], clock: false, autosave: true });
+    assert.deepEqual(dialog, { text: "Your edits up to now are in Ann's talk.", buttons: ['Download a copy', 'Close'], clock: false, autosave: true });
     await guest.evaluate(`[...document.querySelectorAll('dialog.beeson-edit-dialog[open] .row button')].find((b) => b.textContent === 'Close').click()`);
     assert.equal(await guest.evaluate(`!!document.querySelector('dialog.beeson-edit-dialog[open]')`), false);
     await front(host);

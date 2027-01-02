@@ -24,7 +24,7 @@ function languageRow(app: App, run: Run, code: () => Element | null): Control {
     value: () => nameOf(now()),
     items,
     enabled: () => !!code(),
-    warning: () => (hljsOf() ? '' : 'theme/vendor/reveal/highlight.js is not loaded in the deck, so its code cannot be colored.'),
+    warning: () => (hljsOf() ? '' : 'theme/vendor/reveal/highlight.js is not loaded in the talk, so its code cannot be colored.'),
   });
 }
 

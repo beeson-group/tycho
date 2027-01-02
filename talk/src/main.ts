@@ -872,7 +872,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
     if (internal) initClick(deck, () => internal.cueAutoSlide(), ENDS ? () => toEditor('edit') : undefined);
   }
   if (PLAYED || TAB) for (const keyCode of [27, 69]) deck.addKeyBinding(keyCode, (ev) => { if (forDeck(ev)) toEditor('edit', ENDS ? undefined : null); });
-  else if (!EDITING) deck.addKeyBinding({ keyCode: 69, key: 'E', description: 'Edit the deck' }, (ev) => { if (forDeck(ev)) (RECEIVER ? toEditor('edit') : edit()); });
+  else if (!EDITING) deck.addKeyBinding({ keyCode: 69, key: 'E', description: 'Edit the talk' }, (ev) => { if (forDeck(ev)) (RECEIVER ? toEditor('edit') : edit()); });
   if (PLAYED) document.addEventListener('keydown', (ev) => { if (ev.keyCode === 83 && forDeck(ev)) toEditor('speaker'); }, true);
   let typed = '';
   if ((PLAYED && !RECEIVER) || TAB) {

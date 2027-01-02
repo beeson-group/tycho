@@ -232,7 +232,7 @@ function openShare(client: Client): void {
 
   const showLink = (value: string) => {
     form = null;
-    const text = make('p', '', 'Anyone with this link can edit the deck while the session runs.');
+    const text = make('p', '', 'Anyone with this link can edit the talk while the session runs.');
     const row = make('div', 'field');
     const input = make('input');
     input.type = 'text';
@@ -302,7 +302,7 @@ function openShare(client: Client): void {
   const end = async () => {
     const sure = client.shell.dialog({
       title: 'End the session?',
-      text: 'Guests can no longer edit. The deck stays open for you.',
+      text: 'Guests can no longer edit. The talk stays open for you.',
       className: fitClass(),
       buttons: [
         { label: 'Cancel', value: 'cancel' },

@@ -244,7 +244,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       (err: unknown) => {
         if (!live) return;
         if (deckOrigin === window.location.origin && !(err instanceof HttpError)) setFrameSrc(`/p/${encodeURIComponent(projectId)}/index.html?edit&session${tv}`);
-        else setError(err instanceof Error ? err.message : 'The deck could not be opened');
+        else setError(err instanceof Error ? err.message : 'The talk could not be opened');
       },
     );
     return () => {
@@ -329,7 +329,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
         const current = await api.readFile(projectId, 'index.html');
         const deckText = current.text ?? '';
         const insertAt = slidesEnd(deckText);
-        if (insertAt < 0) throw new Error('The deck has no slides container to import the slide into');
+        if (insertAt < 0) throw new Error('The talk has no slides container to import the slide into');
         const updated = `${deckText.slice(0, insertAt)}\n${transferred.slideHtml}\n${deckText.slice(insertAt)}`;
         try {
           await api.writeFile(projectId, 'index.html', updated, current.version);
@@ -347,7 +347,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       }
       return insertsSlides.current ? null : 'Imported at the end of the talk';
     } catch (err) {
-      throw err instanceof HttpError && err.status === 412 ? new Error('The deck kept changing while the slide was imported. Try again.') : err;
+      throw err instanceof HttpError && err.status === 412 ? new Error('The talk kept changing while the slide was imported. Try again.') : err;
     } finally {
       setCopying(false);
     }
@@ -624,7 +624,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
           folders={folders}
           canEdit={canEdit}
           sheet={phone}
-          warning={sizeWarning ? 'The project is large. Remove media that the deck does not use.' : undefined}
+          warning={sizeWarning ? 'The project is large. Remove media that the talk does not use.' : undefined}
           place={phone || !tree.rect ? undefined : { ...frameRect(tree.rect), clipPath: uncovered(tree.rect, tree.covers) }}
           onOpen={openFromTree}
           onChanged={loadFiles}

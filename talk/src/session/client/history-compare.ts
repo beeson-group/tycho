@@ -304,8 +304,8 @@ export class Compare {
     this.client = client;
     this.panel = panel;
     this.fail = fail;
-    this.then = new DeckFrame('The deck at this version', (w) => this.keys(w));
-    this.now = new DeckFrame('The current deck', (w) => this.keys(w));
+    this.then = new DeckFrame('The talk at this version', (w) => this.keys(w));
+    this.now = new DeckFrame('The current talk', (w) => this.keys(w));
     this.sides = { other: new Side(this.then.el, () => this.mark('other')), mine: new Side(this.now.el, () => this.mark('mine')) };
     this.el.setAttribute('aria-label', 'Preview');
     this.el.hidden = true;
@@ -518,7 +518,7 @@ export class Compare {
     const title = o.title(change);
     put(this.title, title);
     this.title.dataset.longest = this.changes.map((c) => o.title(c)).reduce((a, b) => (b.length > a.length ? b : a), title);
-    put(this.sub, this.deferred ? 'The deck was edited. It is loaded again when this version is closed.' : this.then.text === null ? '' : o.sub(this.changes, change));
+    put(this.sub, this.deferred ? 'The talk was edited. It is loaded again when this version is closed.' : this.then.text === null ? '' : o.sub(this.changes, change));
     this.more.hidden = !this.changes.length || !(innerWidth < NARROW || this.changes.some((c) => c.after < 0));
     const off = this.client.readOnly ? 'View only' : this.then.text === null ? '' : null;
     this.one.disabled = off !== null || !(change && change.before >= 0);

@@ -145,7 +145,7 @@ test('a person whose role changes between editor and viewer during a session is 
   ann.role = 'viewer';
   await caretAtEnd(page, `document.querySelector('.reveal .slides > section h2')`);
   await type(page, ' refused');
-  await told('You can now only view this deck');
+  await told('You can now only view this talk');
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('dialog[open] button')].map((b) => b.textContent)`), ['Download a copy', 'Reload']);
   await loadAgain();
   assert.equal(await page.evaluate(editable), false);
@@ -153,7 +153,7 @@ test('a person whose role changes between editor and viewer during a session is 
 
   ann.role = 'editor';
   await page.evaluate(`${C}.rejoin().then(() => true)`);
-  await told('You can now edit this deck');
+  await told('You can now edit this talk');
   await loadAgain();
   await page.waitFor(editable);
   assert.equal(await page.evaluate(`${C}.readOnly`), false);

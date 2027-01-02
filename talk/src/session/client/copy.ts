@@ -297,14 +297,14 @@ async function askEarlier(client: Client, copy: Copy, made: number): Promise<boo
   const day = new Date(made).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
   const dialog = client.shell.dialog({
     title: 'Edits from an earlier session',
-    text: `Your browser kept your edits${client.shell.onSlides(client.shell.changedSlides(copy.base, copy.mine))} from ${day}, which were not sent. The deck was modified since then.`,
+    text: `Your browser kept your edits${client.shell.onSlides(client.shell.changedSlides(copy.base, copy.mine))} from ${day}, which were not sent. The talk was modified since then.`,
     className: 'beeson-session-earlier',
     dismissable: false,
     stay: ['download'],
     buttons: [
-      { label: 'Download my version', title: 'Download the deck as it was with your edits', value: 'download' },
+      { label: 'Download my version', title: 'Download the talk as it was with your edits', value: 'download' },
       { label: 'Discard them', title: 'Delete the edits kept in your browser', value: 'discard', danger: true },
-      { label: 'Add my edits', title: 'Add your edits to the deck as it is now', value: 'add', primary: true },
+      { label: 'Add my edits', title: 'Add your edits to the talk as it is now', value: 'add', primary: true },
     ],
     onButton: (value) => {
       if (value === 'download') client.shell.download(copy.mine);

@@ -227,7 +227,7 @@ async function runMakeStack(app: App): Promise<void> {
   if (!grown) return;
   const entry = app.history.last;
   if (entry) await app.history.retract(entry, true);
-  throw new Error(`Make Stack cannot keep the size of ${named(app, grown)}, since a style of this deck sizes it as a child of the slide`);
+  throw new Error(`Make Stack cannot keep the size of ${named(app, grown)}, since a style of this talk sizes it as a child of the slide`);
 }
 
 export function install(app: App): void {

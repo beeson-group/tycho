@@ -709,7 +709,7 @@ test('both exports refuse a deck that needs the network, and list the addresses 
     assert.equal(made.status, 422, made.body);
     const answer = JSON.parse(made.body);
     assert.deepEqual(answer.external.sort(), all, kind);
-    assert.match(answer.error, /^The deck needs the network at show time, for .*https:\/\/nested\.example\.com\/f\.css/);
+    assert.match(answer.error, /^The talk needs the network at show time, for .*https:\/\/nested\.example\.com\/f\.css/);
   }
 });
 

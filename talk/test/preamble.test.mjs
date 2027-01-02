@@ -127,9 +127,9 @@ test('the kinds of theorem are read from \\newtheorem, with the style, the share
     corollary: { title: 'Corollary', style: 'plain', counter: 'theorem' },
   });
   assert.deepEqual(reasons(p), [
-    '4: \\newtheorem{definition}{Definition}[section] | a number within section is not read, hence definition is numbered through the deck',
-    '8: \\theoremstyle{fancy} | the style fancy is not plain, definition, or remark, hence plain is used',
-    '9: \\newtheorem{claim}[nothing]{Claim} | the counter nothing is not the counter of a kind, hence claim is numbered by itself',
+    '4: \\newtheorem{definition}{Definition}[section] | a number within section is not read, so definition is numbered through the talk',
+    '8: \\theoremstyle{fancy} | the style fancy is not plain, definition, or remark, so plain is used',
+    '9: \\newtheorem{claim}[nothing]{Claim} | the counter nothing is not the counter of a kind, so claim is numbered by itself',
   ]);
 });
 

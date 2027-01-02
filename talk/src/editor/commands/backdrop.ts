@@ -417,7 +417,7 @@ export async function openGallery(app: App, anchor?: Element | null): Promise<vo
     const b = make('button');
     b.type = 'button';
     b.dataset.tile = entry.key;
-    b.title = entry.missing ? `${fileOf(entry)} is not found next to the deck` : entry.name;
+    b.title = entry.missing ? `${fileOf(entry)} is not found next to the talk` : entry.name;
     b.disabled = !!entry.missing;
     const tile = make('div', 'tile');
     for (const [k, v] of Object.entries(entry.attrs)) tile.setAttribute(k, v);

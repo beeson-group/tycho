@@ -272,7 +272,7 @@ test('a thread refused for a base that left the log is sent again on a new base'
       if (refuse && url.endsWith('/.session/comments') && init?.method === 'POST') {
         refuse--;
         window.__refused++;
-        return Promise.resolve(new Response(JSON.stringify({ error: 'base is not in the log, read the deck again' }), { status: 409, headers: { 'Content-Type': 'application/json' } }));
+        return Promise.resolve(new Response(JSON.stringify({ error: 'base is not in the log, read the talk again' }), { status: 409, headers: { 'Content-Type': 'application/json' } }));
       }
       return fetched.call(this, input, init);
     };

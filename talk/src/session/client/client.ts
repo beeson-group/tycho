@@ -757,7 +757,7 @@ export class Client {
     }
     this.texCount(answer.tex);
     this.takeFigures(answer.figures);
-    if (answer.writeError !== undefined) this.setWarning(answer.writeError ? `${answer.writeError.file ?? 'The deck'} cannot be written on the host machine: ${answer.writeError.message}` : null);
+    if (answer.writeError !== undefined) this.setWarning(answer.writeError ? `${answer.writeError.file ?? 'The talk'} cannot be written on the host machine: ${answer.writeError.message}` : null);
     this.people = answer.people;
     this.presence = answer.presence;
     this.emit('people');
@@ -858,7 +858,7 @@ export class Client {
     this.emit('ended', ended);
     for (const w of this.ackWaiters.splice(0)) w.fail(new Error('The session has ended'));
     this.askBeforeUnload(false);
-    if (this.managed) this.port.setStatus(ended.removed ? 'Your access to this deck was removed' : 'The session has ended');
+    if (this.managed) this.port.setStatus(ended.removed ? 'Your access to this talk was removed' : 'The session has ended');
     else {
       this.port.setStatus(null);
       this.port.end();

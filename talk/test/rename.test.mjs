@@ -90,7 +90,7 @@ test('a rename that the deck refuses leaves the deck and each file as they were'
   const s = talk(t, DECK.replace('</section>', `${'<img src="figures/a.png">'.repeat(2001)}</section>`));
   const [deck, files] = [s.authority.text, s.files()];
   const refused = await renameInProject(s.root, { from: 'figures/a.png', to: 'figures/b.png' }, s.told);
-  assert.deepEqual([refused.ok, refused.status, refused.error], [false, 409, 'the deck was not saved: invalid']);
+  assert.deepEqual([refused.ok, refused.status, refused.error], [false, 409, 'the talk was not saved: invalid']);
   const outside = await renameInProject(s.root, { from: 'tikz/ring.tex', to: 'tikz/a ring.tex' }, s.told);
   assert.deepEqual([outside.ok, outside.status], [false, 400]);
   assert.equal(s.authority.text, deck);

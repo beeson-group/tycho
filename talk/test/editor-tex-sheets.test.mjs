@@ -264,7 +264,7 @@ test('on file: without the folder permission, the folder of the deck is chosen w
   await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
   await exec(page, 'file.preamble');
   await page.waitFor(`!!document.querySelector('${SHEET} input[type=file]')`);
-  assert.match(await page.evaluate(`document.querySelector('${SHEET} .note').textContent`), /Choose the folder of the deck/);
+  assert.match(await page.evaluate(`document.querySelector('${SHEET} .note').textContent`), /Choose the folder of the talk/);
   const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector('${SHEET} input[type=file]')` });
   const files = ['preamble.tex', 'references.bib', 'tex.js', 'defs.tex', 'mymath.sty', 'index.html'].map((name) => resolve(DIR, name));
   await page.send('DOM.setFileInputFiles', { files, objectId: result.objectId });
@@ -321,7 +321,7 @@ test('a source changed next to the deck after the sheets read it is read again b
   const kept = await edited.evaluate(SAVE_INTO('tex-kept'));
   assert.equal(kept.files['preamble.tex'], PREAMBLE + EXTERNAL);
   assert.equal(kept.files['tex.js'], undefined);
-  assert.match((await status(edited)).message, /preamble\.tex was changed next to the deck/);
+  assert.match((await status(edited)).message, /preamble\.tex was changed next to the talk/);
   assert.deepEqual(errors(page), []);
 });
 

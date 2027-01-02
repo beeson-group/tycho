@@ -321,7 +321,7 @@ export function askSummary(client: Client, base: string, mine: string, theirs: s
   const slides = [...new Set(items.flatMap((i) => (i.slide ? [i.slide] : [])))].sort((a, b) => a - b);
   const dialog = client.shell.dialog({
     title: 'Your offline edits have conflicts',
-    text: `You both edited the same parts${client.shell.onSlides(slides).replace(' on ', ' of ')}. Choose what to keep. All other edits are safe.`,
+    text: `You both edited the same elements${client.shell.onSlides(slides).replace(' on ', ' of ')}. Choose what to keep. All other edits are safe.`,
     body: items.length ? list : undefined,
     className: 'beeson-session-conflicts',
     dismissable: false,
@@ -400,7 +400,7 @@ export async function ask(client: Client, base: string, mine: string, theirs: st
   const anyBoth = groups.some((g) => g.both);
   const dialog = client.shell.dialog({
     title: 'Your offline edits have conflicts',
-    text: `You both edited the same parts${client.shell.onSlides(slides).replace(' on ', ' of ')}. Choose what to keep. All other edits are safe.`,
+    text: `You both edited the same elements${client.shell.onSlides(slides).replace(' on ', ' of ')}. Choose what to keep. All other edits are safe.`,
     body: groups.length ? list : undefined,
     className: 'beeson-session-conflicts',
     dismissable: false,
@@ -449,7 +449,7 @@ export async function decide(client: Client, base: string, mine: string, theirs:
 
 export function install(client: Client): void {
   const st = stateOf(client);
-  client.on('dropped', (text) => void setAside(text, 'Someone else edited the same part, and your edits were not applied.').catch(() => {}));
+  client.on('dropped', (text) => void setAside(text, 'Your edits were not applied, since someone else edited the same element.').catch(() => {}));
   client.on('apart', (text) => snapshotOffline(client, text, ''));
   client.on('state', () => {
     if (client.connection === 'offline' || client.connection === 'no-host') {

@@ -529,7 +529,7 @@ function read(url: string, path: string): Promise<unknown> {
     if (location.protocol === 'file:') {
       return Promise.reject(
         new Error(
-          `a JSON file cannot be read in a deck opened from the disk. Wrap it in Beeson.trajectories( and ); and name the .js file in data-trajectories`,
+          `a JSON file cannot be read in a talk opened from the disk. Wrap it in Beeson.trajectories( and ); and name the .js file in data-trajectories`,
         ),
       );
     }

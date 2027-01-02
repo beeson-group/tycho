@@ -303,7 +303,7 @@ export async function upgradeProjectTheme(
       if (named) project.history.name(named, `Before theme upgrade to ${targetVersion}`);
       if (nextHtml !== before) {
         const { answer } = project.authority.enter(diff(before, nextHtml), personId);
-        if (!answer.ok) throw new Error(`the deck changed during the theme upgrade: ${answer.reason}`);
+        if (!answer.ok) throw new Error(`the talk changed during the theme upgrade: ${answer.reason}`);
       }
       const derived = deriveTex(project.root, project.authority.text, project.authority.check);
       if (derived.sources && !derived.unread.length && derived.text) {

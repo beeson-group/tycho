@@ -53,7 +53,7 @@ test('in a frame of another origin, Editable HTML is downloaded, and PowerPoint 
   t.after(() => browser.close());
   const { edit } = await managed(t, TALK);
   const { page, run, until } = await framed(t, browser, edit);
-  await t.test('Editable HTML', async () => assert.deepEqual(await exportHtml(page, run, until), { note: { text: 'A copy of the deck is in your downloads', warn: false }, downloads: ['index.html'] }));
+  await t.test('Editable HTML', async () => assert.deepEqual(await exportHtml(page, run, until), { note: { text: 'A copy of the talk is in your downloads', warn: false }, downloads: ['index.html'] }));
   await t.test('the entries of Export To', async () => {
     assert.equal(await run(`fetch('.session/pptx').then((r) => r.status)`), 404);
     const entries = await run(ENTRIES);

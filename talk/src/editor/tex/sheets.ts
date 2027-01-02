@@ -218,7 +218,7 @@ function sheets(host: TexHost): TexSheets {
   const input = make('input');
   input.type = 'file';
   input.multiple = true;
-  pick.append('Files of the Deck', input);
+  pick.append('Files of the Talk', input);
   pick.hidden = true;
   const body = make('div', 'body');
   const source = make('textarea');
@@ -310,9 +310,9 @@ function sheets(host: TexHost): TexSheets {
       };
     });
     const ask = (reason = ''): Promise<Reader> => {
-      if (quiet) return Promise.reject(new Error(`${reason}the files next to the deck are not read`));
+      if (quiet) return Promise.reject(new Error(`${reason}the files next to the talk are not read`));
       choosing = true;
-      note.textContent = `${reason}Choose the folder of the deck, i.e. choose ${SOURCE.preamble}, ${SOURCE.bibliography}, tex.js, and the files that are input in the preamble, since the files next to a deck opened from a file can be read only after you choose them.`;
+      note.textContent = `${reason}Choose the folder of the talk, i.e. choose ${SOURCE.preamble}, ${SOURCE.bibliography}, tex.js, and the files that are input in the preamble, since the files next to a talk opened from a file can be read only after you choose them.`;
       pick.hidden = false;
       input.focus();
       return chosen;
@@ -534,7 +534,7 @@ function sheets(host: TexHost): TexSheets {
       const unread = unreadNames(unreadFollowed);
       pick.hidden = !(choosing && unread.length);
       note.textContent = [
-        start ? '' : `${app.handle?.name ?? 'This deck'} does not load tex.js, so put <script src="tex.js"></script> before the script of theme/mathjax-config.js.`,
+        start ? '' : `${app.handle?.name ?? 'This talk'} does not load tex.js, so put <script src="tex.js"></script> before the script of theme/mathjax-config.js.`,
         unread.length ? `tex.js is not written while ${listed(unread)} ${unread.length > 1 ? 'are' : 'is'} not read${choosing ? ', so choose them too' : ''}.` : '',
       ].filter(Boolean).join(' ');
     }
@@ -668,7 +668,7 @@ function sheets(host: TexHost): TexSheets {
       if (kept.length && session()) for (const [which, found] of kept) conflict(which, found);
       else if (kept.length) {
         out = out.filter(([name]) => name !== 'tex.js' && !names.includes(name));
-        why = `${listed(names)} ${kept.length > 1 ? 'were' : 'was'} changed next to the deck since ${kept.length > 1 ? 'they were' : 'it was'} read, so ${kept.length > 1 ? 'they' : 'it'} and tex.js were not written: copy your edits, and open the deck again`;
+        why = `${listed(names)} ${kept.length > 1 ? 'were' : 'was'} changed next to the talk since ${kept.length > 1 ? 'they were' : 'it was'} read, so ${kept.length > 1 ? 'they' : 'it'} and tex.js were not written: copy your edits, and open the talk again`;
       }
       if (session()) ({ out } = pending(deck));
       for (const [name, value] of out) {

@@ -175,7 +175,7 @@ class Pane {
       return text ? `On ${kind}: ${text}` : `On ${kind}`;
     }
     const n = p ? p.number : null;
-    if (t && !t.anchor) return 'On the deck';
+    if (t && !t.anchor) return 'On the talk';
     return n === null ? 'On the slide' : `On Slide ${n}`;
   }
 
@@ -271,7 +271,7 @@ class Pane {
       const group = groups.get(slide) ?? newGroup(slide);
       groups.set(slide, group);
       const n = numbers.get(slide);
-      const title = !slide ? 'On the deck' : n === null ? 'Slide' : `Slide ${n}`;
+      const title = !slide ? 'On the talk' : n === null ? 'Slide' : `Slide ${n}`;
       if (group.title.textContent !== title) group.title.textContent = title;
       if (slide && group.picture) hosts.set(slide, group.picture);
       arrange(group.threads, threadsOf.get(slide)!);
@@ -1087,7 +1087,7 @@ export function install(client: Client): void {
         added = true;
         const n = comments.numberOf(t);
         const go: ToastButton = { label: 'Show', run: () => pane.open(t.id) };
-        const show = () => toast(named(nameOf(client, i.author), ` mentioned you ${n === null ? 'on the deck' : `on slide ${n}`}`), go, kind);
+        const show = () => toast(named(nameOf(client, i.author), ` mentioned you ${n === null ? 'on the talk' : `on slide ${n}`}`), go, kind);
         if (inHistory()) held.push(show);
         else show();
       }

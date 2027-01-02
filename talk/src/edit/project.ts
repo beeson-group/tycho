@@ -800,7 +800,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const folder = route === 'zip' && request.method === 'POST' ? query.get('folder') : null;
     if (folder === null && request.method === 'POST' && (route === 'zip' || route === 'single')) {
       const external = await externalOf(root, authority.text, overlays, authority.check);
-      if (external.length) return json(422, { error: `The deck needs the network at show time, for ${external.join(', ')}.`, external });
+      if (external.length) return json(422, { error: `The talk needs the network at show time, for ${external.join(', ')}.`, external });
     }
     if (route === 'zip') {
       if (request.method !== 'POST') return error(405, 'POST');
@@ -1233,7 +1233,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     }
     if (route === 'history/replace') {
       if (typeof body.text !== 'string' || typeof body.time !== 'number' || !Number.isFinite(body.time)) return error(400, 'text and time are required');
-      if (body.v !== shared.version) return json(409, { error: 'the deck changed since it was read', v: shared.version });
+      if (body.v !== shared.version) return json(409, { error: 'the talk changed since it was read', v: shared.version });
       const added = history.replace(files.full(body.text), person, { time: body.time, ...(body.slide === true ? { slide: true } : {}) });
       return json(200, { id: added?.id ?? null, v: shared.version });
     }

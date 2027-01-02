@@ -19,7 +19,7 @@ export type Staged = {
 const folders = new Map<string, Folder>();
 let listening: Promise<string> | null = null;
 
-const refused = (): Response => error(403, 'this address is not a staged deck');
+const refused = (): Response => error(403, 'this address is not a staged talk');
 
 const named = (segments: string[], name: string) => segments.length === 1 && sameName(segments[0]) === sameName(name);
 

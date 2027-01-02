@@ -106,8 +106,8 @@ type Slide = { html: string; scene: Scene; size: Size };
 export function posterSlide({ template, paper }: NewPoster, logo: string | null | undefined): Slide {
   const size = slideSizeOf(paper);
   const { scene, margin, body } = LAYOUTS[template](size);
-  const place = at(size.width - margin - LOGO.width, size.height - margin - LOGO.height + 12, LOGO.width, LOGO.height);
-  const logos = logo === null ? [] : logo === undefined ? ['light', 'dark'].map((mode) => `<img src="brand/lockup-${mode}.png" alt="" class="for-${mode}" ${place}>`) : [`<img src="${logo}" alt="" ${place.replace(/"$/, '; object-fit: contain; object-position: right bottom"')}>`];
+  const place = at(size.width - margin - LOGO.width, size.height - margin - LOGO.height + 12, LOGO.width, LOGO.height).replace(/"$/, '; object-fit: contain; object-position: right bottom"');
+  const logos = logo === null ? [] : logo === undefined ? ['light', 'dark'].map((mode) => `<img src="brand/lockup-${mode}.png" alt="" class="for-${mode}" ${place}>`) : [`<img src="${logo}" alt="" ${place}>`];
   const html = `<section>\n  ${[inBothModes('manifolds-*.svg', 0, 0, size.width, size.height, ' data-locked'), ...body, ...foot(size, margin), ...logos].join('\n  ')}\n</section>`;
   return { html, scene, size };
 }

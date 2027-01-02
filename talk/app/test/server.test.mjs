@@ -1999,6 +1999,26 @@ test('a transfer carries every recorded input of a figure, refuses a figure only
   assert.equal(readFileSync(join(outside, 'preamble.tex'), 'utf8'), '');
 });
 
+test('the template of a person is listed, shown, used, and deleted only by this person', async (t) => {
+  const { running } = await bootServer(t);
+  const [alice, bob] = [await signIn(running.url, 'alice'), await signIn(running.url, 'bob')];
+  const ask = (who, path, method = 'GET', body = undefined) => jsonReq(running.url, `/api/${path}`, { method, cookie: who.cookie, body });
+  const deckOf = (made) => readFileSync(join(running.pool.projectDir(made.data.project.id), 'index.html'), 'utf8');
+  const poster = { title: 'Own', kind: 'poster', template: 'manifolds', paper: '36in 48in' };
+  const source = await ask(alice, 'projects', 'POST', poster);
+  assert.equal((await ask(bob, `projects/${source.data.project.id}/template`, 'POST', {})).status, 404);
+  const { id } = (await ask(alice, `projects/${source.data.project.id}/template`, 'POST', {})).data;
+  assert.deepEqual((await ask(alice, 'templates')).data.templates, [{ id, name: 'Own', paper: '36in 48in' }]);
+  assert.deepEqual((await ask(bob, 'templates')).data.templates, []);
+  assert.equal((await ask(bob, `template/${id}/thumb`)).status, 404);
+  assert.equal((await ask(bob, `templates/${id}`, 'DELETE')).status, 404);
+  const made = { ...poster, template: id, paper: '48in 36in' };
+  assert.doesNotMatch(deckOf(await ask(bob, 'projects', 'POST', made)), /Effective potential/);
+  assert.equal(deckOf(await ask(alice, 'projects', 'POST', made)), deckOf(source).replace('36in 48in', '48in 36in'));
+  assert.equal((await ask(alice, `templates/${id}`, 'DELETE')).status, 200);
+  assert.deepEqual((await ask(alice, 'templates')).data.templates, []);
+});
+
 test('a duplicate needs the deck of its source, and a failed creation is rolled back without the credentials of its caller', async (t) => {
   const { running, dataDir } = await bootServer(t);
   const base = running.url;

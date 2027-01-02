@@ -18,7 +18,8 @@ type Props = {
 };
 
 type Start = 'blank' | 'demo' | 'poster';
-const POSTERS = [['better', 'Better Poster'], ['manifolds', 'Manifolds']] as const;
+type PosterTemplate = { id: string; name: string; paper?: string };
+const POSTERS: PosterTemplate[] = [{ id: 'better', name: 'Better Poster' }, { id: 'manifolds', name: 'Manifolds' }];
 type Shown = { kind: 'share' | 'cover' | 'rename'; project: Project };
 type Note = { id: number; text: string; error?: boolean; undo?: string };
 
@@ -272,7 +273,8 @@ const sideOf = (text: string, before: number): number => {
 };
 
 function PaperSize({ paper, onChange }: { paper: string; onChange: (paper: string) => void }) {
-  const [custom, setCustom] = useState(false);
+  const [chosen, setCustom] = useState(false);
+  const custom = chosen || !PAPERS.some((p) => p.paper === paper);
   const sides = inInches(parsePaper(paper)!);
   const set = (side: Partial<typeof sides>) => onChange(paperText({ ...sides, ...side, unit: 'in' }));
   return (
@@ -321,10 +323,24 @@ function SideField({ label, value, onChange }: { label: string; value: number; o
 function NewTalkDialog({ onCreated, onClose }: { onCreated: (id: string) => void; onClose: () => void }) {
   const [title, setTitle] = useState('');
   const [start, setStart] = useState<Start>('blank');
-  const [[poster, posterName], setPoster] = useState<(typeof POSTERS)[number]>(POSTERS[0]);
+  const [poster, setPoster] = useState(POSTERS[0]);
+  const [own, setOwn] = useState<PosterTemplate[]>([]);
   const [paper, setPaper] = useState(PAPERS[0].paper);
+  useEffect(() => {
+    void api.templates().then(({ templates }) => setOwn(templates), () => {});
+  }, []);
+  const choose = (p: PosterTemplate) => {
+    setPoster(p);
+    if (p.paper) setPaper(p.paper);
+  };
+  const remove = async () => {
+    await api.deleteTemplate(poster.id);
+    setOwn(own.filter((p) => p.id !== poster.id));
+    setPoster(POSTERS[0]);
+  };
+  const entry = (p: PosterTemplate) => ({ label: p.name, checked: p.id === poster.id, onSelect: () => choose(p) });
   const create = async () => {
-    const { project } = await api.createProject(start === 'poster' ? { title, kind: start, template: poster, paper } : { title, template: start });
+    const { project } = await api.createProject(start === 'poster' ? { title, kind: start, template: poster.id, paper } : { title, template: start });
     onCreated(project.id);
     return null;
   };
@@ -338,14 +354,22 @@ function NewTalkDialog({ onCreated, onClose }: { onCreated: (id: string) => void
         options={[
           ['blank', <><span className="slide" />Blank</>],
           ['demo', <><span className="slide"><Picture src="/api/template/thumb" at="" /></span>Template</>],
-          ['poster', <><span className="slide poster"><Picture src={`/api/template/${poster}/thumb`} at="" /></span>Poster</>],
+          ['poster', <><span className="slide poster"><Picture src={`/api/template/${poster.id}/thumb`} at="" /></span>Poster</>],
         ]}
         onChange={setStart}
       />
       {start === 'poster' && (
         <div className="paper">
-          <Dropdown label="Poster" className="boxed" items={POSTERS.map((p) => ({ label: p[1], checked: p[0] === poster, onSelect: () => setPoster(p) }))}>
-            <span className="value">{posterName}</span>
+          <Dropdown
+            label="Poster"
+            className="boxed"
+            items={[
+              ...POSTERS.map(entry),
+              ...(own.length ? [null, ...own.map(entry)] : []),
+              ...(own.some((p) => p.id === poster.id) ? [{ label: 'Delete Template', danger: true, onSelect: remove }] : []),
+            ]}
+          >
+            <span className="value">{poster.name}</span>
           </Dropdown>
           <PaperSize paper={paper} onChange={setPaper} />
         </div>

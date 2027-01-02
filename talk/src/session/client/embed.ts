@@ -27,6 +27,7 @@ const RENEW_WAIT = 15_000;
 type Item = { id: string; label: string; order: number; group?: string; submenu?: string };
 
 const ITEMS: Item[] = [
+  { id: 'template', label: 'Save as Template', order: 22, group: 'save' },
   { id: 'slides', label: 'Import Slide From…', order: 37 },
   { id: 'files', label: 'Files', order: 37.1 },
   { id: 'theme', label: 'Update Theme…', order: 37.4 },

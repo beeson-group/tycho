@@ -114,7 +114,7 @@ test('a save merges the edits into a file changed meanwhile, and loads the page 
     assert.ok(inView, `${width} px`);
     assert.match(read, merges, `${width} px`);
   }
-  await page.evaluate('window.__before = true; window.BeesonEditor.save()');
+  await page.evaluate('window.__before = true; void window.BeesonEditor.save()');
   await until(page, reloaded);
   assert.equal(disk(), replaced('<h2>Show your steps one at a time</h2>', '<h2>Steps, by hand</h2>').replace('<h2>Equations are first class citizens</h2>', '<h2>Equations, by an agent</h2>'));
   const shown = await page.evaluate(h2s);

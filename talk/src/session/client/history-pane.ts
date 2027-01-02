@@ -208,21 +208,25 @@ function install(client: Client, host: HistoryHost): HistoryPane {
     return { label: 'Commit and Sync', line: '', run: null, typed: false };
   }
 
-  async function act(op: 'commit' | 'pull', args: object = {}): Promise<void> {
+  async function act(op: 'commit' | 'pull', args: object = {}): Promise<boolean> {
     await client.flush();
     try {
-      await host.git()!(op, args);
+      const { conflict } = await host.git()!<{ conflict: string | null }>(op, args);
       if (view) Object.assign(view, { fetchError: null, offline: false });
+      return !!conflict;
     } finally {
       await load(false);
     }
   }
 
-  async function merge(mergeMessage: string, message: string): Promise<void> {
+  async function merge(mergeMessage: string, message: string): Promise<boolean> {
     await client.flush();
     const met = view?.conflicts;
     const uses = (met?.slides ?? []).map(({ slide }) => ({ slide, pick: picks.get(slide) }));
-    if (uses.some(({ pick }) => !pick)) return resolve();
+    if (uses.some(({ pick }) => !pick)) {
+      resolve();
+      return true;
+    }
     if (selected?.kind === 'conflicts') choose(null);
     try {
       for (const { slide, pick } of uses) await host.git()!('resolve', { sha: met!.sha, slide, use: USES[pick!] });
@@ -230,7 +234,7 @@ function install(client: Client, host: HistoryHost): HistoryPane {
       await load(false);
       throw e;
     }
-    await act('commit', { message, mergeMessage, sync: true });
+    return act('commit', { message, mergeMessage, sync: true });
   }
 
   async function tag(message: string): Promise<void> {

@@ -6,7 +6,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { tokenize } from '../src/editor/tokens.ts';
-import { byteExact, click, clickText, drag, frames, panes, press, render, saveAndReopen, selectPicture, showPane, state, type, undo } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, panes, press, render, saveAndReopen, selectPicture, showPane, state, type, undo, openBarMenu } from './helpers/editor.mjs';
 
 describe('the first click selects the figure', () => {
   const DECK = 'test/pages/editor-figure.html';
@@ -633,14 +633,11 @@ describe('the caption moved with its image', () => {
   const release = (page, at) => page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
 
   async function openBar(page, bar) {
-    await click(page, await page.evaluate(`(() => {
-    const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)}).getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
+    await openBarMenu(page, bar);
     await frames(page);
   }
   const menuItems = (page) =>
-    page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => ({ label: i.querySelector('.label')?.textContent ?? '', dimmed: i.getAttribute('aria-disabled') === 'true' }))`);
+    page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].map((i) => ({ label: i.querySelector('.label')?.textContent ?? '', dimmed: i.getAttribute('aria-disabled') === 'true' }))`);
 
   for (const platform of ['other']) {
     test(`a drag of the image of a figure moves its caption with it (${platform})`, async (t) => {

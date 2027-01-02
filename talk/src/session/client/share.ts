@@ -9,9 +9,8 @@ const QR_SIZE = 160;
 const QUIET = 4;
 
 const CSS = `
-.beeson-edit-titlebar .right button.beeson-session-share { position: relative; background: var(--ed-ink); color: var(--ed-on-ink); font-weight: 600; }
-.beeson-edit-titlebar .right button.beeson-session-share:hover { background: color-mix(in srgb, var(--ed-ink) 85%, var(--ed-panel)); }
-.beeson-edit-titlebar .right button.beeson-session-share::after { content: ''; position: absolute; inset: -5px -2px; }
+.beeson-edit-titlebar .right button.beeson-session-share { padding: 0 10px; }
+@media (max-width: 599.98px) { .beeson-edit-titlebar .right button.beeson-session-share { display: none; } }
 dialog.beeson-session-share-dialog label { display: block; margin: 0 0 4px; color: var(--ed-text); }
 dialog.beeson-session-share-dialog .field { display: flex; gap: 8px; margin: 0 0 4px; }
 dialog.beeson-session-share-dialog input { flex: 1; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 8px; font: inherit; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); }
@@ -356,13 +355,15 @@ export function install(client: Client): void {
   button.setAttribute('aria-haspopup', 'dialog');
   button.title = 'Share the link of the session';
   if (client.managed && window.parent === window) button.hidden = true;
-  button.addEventListener('click', () => {
+  const open = () => {
     if (client.managed) {
       if (window.parent !== window) window.parent.postMessage({ type: 'slides:share' }, '*');
       return;
     }
     openShare(client);
-  });
+  };
+  button.addEventListener('click', open);
+  if (!button.hidden) client.shell.define({ id: 'file.share', label: 'Share…', menu: { bar: 'File', group: 'project', order: 37 }, enabled: () => client.connection !== 'ended', run: open });
   client.shell.bar.append(button);
   client.on('state', () => {
     if (client.connection === 'ended') button.remove();

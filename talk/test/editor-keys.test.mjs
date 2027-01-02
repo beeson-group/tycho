@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
-import { byteExact, click, clickText, editorPage, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, editorPage, press, render, saveAndReopen, state, type, openBarMenu } from './helpers/editor.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
@@ -354,11 +354,11 @@ describe('Mod+D for Duplicate and Duplicate Slide', () => {
   }
 
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.firstChild?.textContent === l)`;
+  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.firstChild?.textContent === l)`;
   const closeMenus = async (page) => { await page.evaluate('window.BeesonEditorShell?.closeMenus?.(); true'); await settle(page); };
 
   async function openBar(page, bar) {
-    await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)})`));
+    await openBarMenu(page, bar);
     await settle(page);
   }
 
@@ -582,9 +582,9 @@ describe('command keys that act in a text', () => {
         assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((el) => el.className)'), ['math']);
         await check(page.source, 'Undo', 'the display of the slide');
       }
-      await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === 'Insert')`));
+      await openBarMenu(page, 'Insert');
       await wait(page);
-      await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.firstChild?.textContent === 'Formula')`));
+      await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.firstChild?.textContent === 'Formula')`));
       await wait(page);
       await type(page, 'x^2 + y^2');
       await wait(page);
@@ -597,9 +597,9 @@ describe('command keys that act in a text', () => {
     });
   }
 
-  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.firstChild?.textContent === l)`;
+  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.firstChild?.textContent === l)`;
   async function openBar(page, bar) {
-    await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)})`));
+    await openBarMenu(page, bar);
     await wait(page);
   }
   async function choose(page, bar, label) {
@@ -690,11 +690,11 @@ describe('keys after an undo frames a block', () => {
     await page.evaluate(`Promise.resolve(window.BeesonEditor.exec('selection.clear')).then(() => true)`);
   }
 
-  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.firstChild?.textContent === l)`;
+  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.firstChild?.textContent === l)`;
   const closeMenus = async (page) => { await page.evaluate('window.BeesonEditorShell?.closeMenus?.(); true'); await wait(page); };
 
   async function openBar(page, bar) {
-    await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)})`));
+    await openBarMenu(page, bar);
     await wait(page);
   }
 

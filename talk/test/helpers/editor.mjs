@@ -144,6 +144,15 @@ export async function click(page, at, { button = 'left', count = 1, modifiers = 
   }
 }
 
+export async function openBarMenu(page, title) {
+  await click(page, '.beeson-edit-menubar button');
+  await click(page, await page.evaluate(`(() => {
+    const r = [...document.querySelectorAll('.beeson-edit-menu.main > .item')].find((i) => i.querySelector('.label').textContent === ${JSON.stringify(title)}).getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`));
+  await page.waitFor(`!!document.querySelector('.beeson-edit-menu:not(.main) .item, .beeson-edit-menu .inner .item')`, 5000);
+}
+
 export async function modClick(page, at) {
   const ctrlIsRightClick = process.platform === 'darwin' && (await page.evaluate(`new URLSearchParams(location.search).get('edit-platform')`)) === 'other';
   if (!ctrlIsRightClick) await click(page, at, { modifiers: 'Mod' });

@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, clickText, drag, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
+import { click, clickText, drag, frames, press, render, saveAndReopen, type, openBarMenu } from './helpers/editor.mjs';
 import { layers, pickLayer } from './helpers/layers.mjs';
 
 describe('layers of new elements and repeated pastes', () => {
@@ -254,9 +254,8 @@ describe('fast layer commands and new elements in front', () => {
     assert.ok(figures.length >= 5, js(figures));
     await clickText(page, figures[0]);
     await frames(page);
-    const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-menubar button')].find((x) => x.textContent === 'Arrange'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     const menu = await ms(async () => {
-      await clickText(page, at);
+      await openBarMenu(page, 'Arrange');
       await frames(page);
     });
     await page.evaluate('window.BeesonEditorShell.closeMenus()');

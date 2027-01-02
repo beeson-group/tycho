@@ -1,4 +1,5 @@
 import type { App, Region } from '../app.ts';
+import { ZOOMS } from '../shell/canvas.ts';
 
 const CANVAS_ZOOM: Region[] = ['canvas', 'text', 'navigator', 'inspector', 'notes'];
 
@@ -28,6 +29,13 @@ export function install(app: App): void {
     menu: menu('zoom', 21),
     run: (a) => void (inNotes(a, 0) || a.stage.setZoom(1)),
   });
+  ZOOMS.forEach((z, i) => c.define({
+    id: `zoom.to.${Math.round(z * 100)}`,
+    label: `${Math.round(z * 100)}%`,
+    menu: menu('percent', 25 + i / 100),
+    checked: (a) => a.stage.zoom !== null && Math.abs(a.stage.zoom - z) < 0.005,
+    run: (a) => a.stage.setZoom(z),
+  }));
   c.define({
     id: 'zoom.in',
     label: 'Zoom In',

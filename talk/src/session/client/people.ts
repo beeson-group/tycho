@@ -20,14 +20,14 @@ const SAY_GAP = 1000;
 const SAID = 8;
 
 const CSS = `
-.beeson-session-people { display: inline-flex; align-items: center; gap: 10px; flex: none; }
-.beeson-edit-titlebar .right button.beeson-session-avatar { --person-frame: 2px; position: relative; justify-content: center; width: 22px; min-width: 22px; padding: 0; border-radius: 11px; font: 600 11px/1 var(--ed-font); letter-spacing: -0.2px; -webkit-touch-callout: none; touch-action: manipulation; }
+.beeson-session-people { display: inline-flex; align-items: center; gap: 10px; flex: none; margin: 0 6px; }
+.beeson-edit-titlebar .right button.beeson-session-avatar { --person-frame: 2px; position: relative; justify-content: center; width: 26px; min-width: 26px; height: 26px; padding: 0; border-radius: 13px; font: 600 11px/1 var(--ed-font); letter-spacing: -0.2px; -webkit-touch-callout: none; touch-action: manipulation; }
 .beeson-edit-titlebar .right button.beeson-session-avatar.long { font-size: 9px; letter-spacing: -0.3px; }
 .beeson-edit-titlebar .right button.beeson-session-avatar:hover { background: var(--person-picture, var(--tone)); filter: brightness(1.08); }
 .beeson-edit-titlebar .right button.beeson-session-avatar.more { width: auto; padding: 0 6px; background: var(--ed-pressed); color: var(--ed-text); }
 .beeson-edit-titlebar .right button.beeson-session-avatar.me { box-shadow: 0 0 0 1.5px var(--ed-bg), 0 0 0 3px var(--tone); }
 .beeson-edit-titlebar .right button.beeson-session-avatar.agent { background: var(--ed-panel, #2c2c2e); color: var(--ed-text, #f5f5f7); border: 1px solid var(--ed-line, rgba(255,255,255,0.2)); }
-.beeson-edit-titlebar .right button.beeson-session-avatar.agent .beeson-agent-glyph { width: 13px; height: 13px; }
+.beeson-edit-titlebar .right button.beeson-session-avatar.agent .beeson-agent-glyph { width: 15px; height: 15px; }
 @media (prefers-color-scheme: dark) { .beeson-edit-titlebar .right button.beeson-session-avatar.agent .beeson-agent-glyph:not([data-logo$="-color"]) { filter: invert(1); } }
 .beeson-edit-titlebar .right button.beeson-session-avatar.agent .agent-owner-dot { position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 1.5px var(--ed-bg); }
 .beeson-edit-titlebar .right button.beeson-session-avatar:focus-visible { outline-offset: 3px; }

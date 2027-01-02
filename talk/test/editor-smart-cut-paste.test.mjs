@@ -3,7 +3,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, clickText, frames, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
+import { click, clickText, frames, press, render, saveAndReopen, showPane, state, type, openBarMenu } from './helpers/editor.mjs';
 
 describe('a word formatted or cut with its space', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -68,10 +68,10 @@ describe('a word formatted or cut with its space', () => {
   }
 
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const MENU_ITEM = (label) => `[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.textContent === ${js(label)})`;
+  const MENU_ITEM = (label) => `[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.textContent === ${js(label)})`;
 
   async function menuCut(page) {
-    await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === 'Edit')`));
+    await openBarMenu(page, 'Edit');
     await frames(page);
     await click(page, await rect(page, MENU_ITEM('Cut')));
     await page.waitFor(`window.BeesonEditor.render() !== ${js(page.source)}`).catch(() => {});
@@ -378,16 +378,16 @@ describe('Paste of the menus sets the spaces', () => {
   const stubClipboard = (page, text) => page.evaluate(`Object.defineProperty(navigator.clipboard, 'readText', { configurable: true, value: async () => ${js(text)} })`);
 
   async function clickItem(page, item) {
-    const at = await page.evaluate(`(() => { const e = [...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((x) => x.getClientRects().length && (x.querySelector('.label')?.textContent ?? x.textContent).trim() === ${js(item)}); const r = e.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+    const at = await page.evaluate(`(() => { const e = [...document.querySelectorAll('[role=menu]:not(.main) [role^=menuitem]')].find((x) => x.getClientRects().length && (x.querySelector('.label')?.textContent ?? x.textContent).trim() === ${js(item)}); const r = e.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
     await click(page, at);
     await page.waitFor(`window.BeesonEditor.render() !== ${js(page.source)}`);
     await frames(page);
   }
 
-  const menuOpen = `[...document.querySelectorAll('[role=menu] [role^=menuitem]')].some((x) => x.getClientRects().length)`;
+  const menuOpen = `[...document.querySelectorAll('[role=menu]:not(.main) [role^=menuitem]')].some((x) => x.getClientRects().length)`;
 
   async function barMenu(page, item) {
-    await click(page, '.beeson-edit-menubar [role=menuitem]:nth-child(2)');
+    await openBarMenu(page, 'Edit');
     await page.waitFor(menuOpen);
     await clickItem(page, item);
   }
@@ -442,7 +442,7 @@ describe('Paste of the menus sets the spaces', () => {
   const W = innerWidth;
   const row = document.querySelector('.beeson-edit-titlebar');
   const cut = [];
-  for (const b of row.querySelectorAll('.beeson-edit-menubar [role=menuitem], .right button')) {
+  for (const b of row.querySelectorAll('.beeson-edit-menubar button, .beeson-edit-top button, .right button')) {
     const r = b.getBoundingClientRect();
     if (!r.width) continue;
     const hit = document.elementFromPoint(Math.min(r.right - 2, W - 1), r.top + r.height / 2);

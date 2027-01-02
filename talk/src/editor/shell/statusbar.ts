@@ -1,19 +1,26 @@
 import type { App } from '../app.ts';
-import { button, injectStyle, make, wire } from '../ui/dom.ts';
+import { button, injectStyle, make, PHONE, wire } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
-import { STATUS_H } from './places.ts';
 import { isHidden, showPlaces } from '../navigator/navigator.ts';
 
 const CSS = `
-.beeson-edit-bottom { grid-area: status; position: relative; z-index: 60; display: flex; align-items: center; gap: 6px; height: ${STATUS_H}px; padding: 0 8px; box-sizing: border-box; background: var(--ed-bg); border-top: 1px solid var(--ed-line); color: var(--ed-muted); font: 12px/1 var(--ed-font); user-select: none; -webkit-user-select: none; }
-.beeson-edit-bottom button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 20px; padding: 0 7px; border: 0; border-radius: 4px; background: transparent; color: var(--ed-text); font: inherit; cursor: default; white-space: nowrap; }
-.beeson-edit-bottom button:hover { background: var(--ed-hover); }
-.beeson-edit-bottom button.on, .beeson-edit-bottom button[aria-pressed="true"] { background: var(--ed-pressed); }
+.beeson-edit-bottom { grid-area: status; position: relative; z-index: 60; display: flex; align-items: center; gap: 6px; height: var(--ed-status-row); padding: 0 6px; box-sizing: border-box; background: var(--ed-bg); border-top: 1px solid var(--ed-line); color: var(--ed-muted); font: 12px/1 var(--ed-font); user-select: none; -webkit-user-select: none; }
+.beeson-edit-bottom button { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 24px; height: 24px; padding: 0 7px; box-sizing: border-box; border: 0; border-radius: 6px; background: transparent; color: var(--ed-text); font: inherit; cursor: default; white-space: nowrap; }
+.beeson-edit-bottom button:not(:disabled):hover { background: var(--ed-hover); }
+.beeson-edit-bottom button:is(.on, [aria-pressed="true"]) { background: var(--ed-pressed); }
+.beeson-edit-bottom button:disabled { color: var(--ed-faint); }
 .beeson-edit-bottom button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -1px; }
+.beeson-edit-bottom button.dock { width: 30px; padding: 0; color: var(--ed-muted); }
+.beeson-edit-bottom button.dock:hover { color: var(--ed-text); }
+.beeson-edit-bottom button.dock.waiting { visibility: hidden; }
 .beeson-edit-bottom .count { display: inline-grid; white-space: nowrap; color: var(--ed-text); font-variant-numeric: tabular-nums; }
 .beeson-edit-bottom .count::after { content: attr(data-texts); height: 0; overflow: hidden; white-space: pre; visibility: hidden; }
-.beeson-edit-bottom .rule { width: 1px; height: 14px; background: var(--ed-line); flex: none; }
 .beeson-edit-bottom .gap { flex: 1; }
+@media ${PHONE} {
+  .beeson-edit-bottom { gap: 0; padding: 0 4px; font-size: 13px; }
+  .beeson-edit-bottom button, .beeson-edit-bottom button.dock { min-width: 44px; height: 44px; border-radius: 10px; }
+  .beeson-edit-bottom > :is(.count, .go, .gap, .mode) { display: none; }
+}
 `;
 
 const shown = (n: number, total: number) => `Slide ${n} of ${total}`;
@@ -29,11 +36,13 @@ export function install(app: App): void {
   const nextButton = button('›', 'Next slide', 'Next slide');
 
   const modeButton = button('', 'Flip the slide between dark and light mode, D', 'Flip the mode of the slide');
-  const moon = icon('contrast', 14);
+  modeButton.className = 'mode';
+  for (const b of [prevButton, nextButton]) b.className = 'go';
+  const moon = icon('contrast', 16);
   moon.classList.add('theme-twin');
   modeButton.append(moon);
 
-  bottom.append(prevButton, countEl, nextButton, make('span', 'gap'), app.notes.button, make('span', 'rule'), modeButton);
+  bottom.append(prevButton, countEl, nextButton, make('span', 'gap'), app.notes.button, modeButton);
   const fail = (e: unknown) => app.fail(e);
   wire(prevButton, () => app.commands.run('navigate.previous'), fail);
   wire(nextButton, () => app.commands.run('navigate.next'), fail);

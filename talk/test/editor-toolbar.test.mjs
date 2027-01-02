@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
-import { byteExact, center, click, clickText, drag, frames, places, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, places, press, render, saveAndReopen, state, type, openBarMenu } from './helpers/editor.mjs';
 import { js } from './helpers/steps.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { GLYPHS } from '../src/files/glyphs.ts';
@@ -118,8 +118,8 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   }
 
   async function menuKeys(page, title) {
-    await click(page, `.beeson-edit-menubar [role=menuitem]:nth-child(${(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].findIndex((b) => b.textContent === ${js(title)})`)) + 1})`);
-    const items = await page.evaluate(`Object.fromEntries([...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => [i.querySelector('.label')?.textContent, i.querySelector('.keys, .key, kbd')?.textContent ?? '']))`);
+    await openBarMenu(page, title);
+    const items = await page.evaluate(`Object.fromEntries([...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].map((i) => [i.querySelector('.label')?.textContent, i.querySelector('.keys, .key, kbd')?.textContent ?? '']))`);
     await press(page, 'Escape');
     return items;
   }
@@ -252,7 +252,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   }
 
   async function clickItem(page, label) {
-    const at = await page.evaluate(`(() => { const i = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)}); if (!i) return null; const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const at = await page.evaluate(`(() => { const i = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)}); if (!i) return null; const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     assert.ok(at, `the open menu does not have ${label}`);
     await clickText(page, at);
   }
@@ -263,7 +263,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
       const fitted = await page.evaluate('Math.round(window.BeesonEditorShell.stage.fitScale() * 100)');
       assert.equal(await percentText(page), `${fitted}%`, 'the face does not show the fitted percentage');
       await click(page, '.beeson-edit-top [data-command="toolbar.zoom"]');
-      const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => [i.querySelector('.label').textContent, i.getAttribute('aria-checked')])`);
+      const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].map((i) => [i.querySelector('.label').textContent, i.getAttribute('aria-checked')])`);
       assert.deepEqual(items[0], ['Fit Slide', 'true']);
       await clickItem(page, '200%');
       await frames(page);
@@ -408,9 +408,9 @@ describe('the cuts and the View button', () => {
   const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg !== undefined ? `, ${js(arg)}` : ''})).then(() => true)`);
   const has = (page, id) => page.evaluate(`(() => { try { window.BeesonEditor.state(${js(id)}); return true; } catch { return false; } })()`);
   const menuItems = (page) =>
-    page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu [role^="menuitem"]')].map((m) => ({ label: m.querySelector('.label')?.textContent ?? m.textContent.trim(), checked: m.getAttribute('aria-checked') === 'true' }))`);
+    page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) [role^="menuitem"]')].map((m) => ({ label: m.querySelector('.label')?.textContent ?? m.textContent.trim(), checked: m.getAttribute('aria-checked') === 'true' }))`);
   const pick = (page, label) =>
-    page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu [role^="menuitem"]')].find((m) => (m.querySelector('.label')?.textContent ?? '') === ${js(label)}).click()`);
+    page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) [role^="menuitem"]')].find((m) => (m.querySelector('.label')?.textContent ?? '') === ${js(label)}).click()`);
   const box = (page, selector) => page.evaluate(`(() => { const e = document.querySelector(${js(selector)}); const r = e?.getBoundingClientRect(); return r && !e.hidden && r.width ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height } : null; })()`);
 
   async function load(t, platform, { n = 0, storage = {}, size = { width: 1600, height: 1000 } } = {}) {
@@ -430,8 +430,7 @@ describe('the cuts and the View button', () => {
   }
 
   async function barMenu(page, title) {
-    const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((x) => x.textContent === ${js(title)}); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    await click(page, at);
+    await openBarMenu(page, title);
     await frames(page);
     const labels = (await menuItems(page)).map((i) => i.label);
     await press(page, 'Escape');
@@ -464,7 +463,7 @@ describe('the cuts and the View button', () => {
       assert.equal((await state(page, 'view.navigator')).checked, true);
       await click(page, VIEW);
       await frames(page);
-      assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-menu').length`), 0, 'a menu was opened');
+      assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-menu:not(.main)').length`), 0, 'a menu was opened');
       assert.equal((await state(page, 'view.navigator')).checked, false);
       assert.equal(await box(page, '.beeson-edit-nav'), null);
       assert.equal(await pressed(), 'false');

@@ -309,12 +309,12 @@ test('a sheet closes with Esc and gives the focus back, and it is stacked on a p
   const page = await open();
   t.after(() => page.close());
   await page.evaluate(`document.querySelector('.beeson-edit-menubar button').focus()`);
-  const before = await page.evaluate('document.activeElement.textContent');
+  const before = await page.evaluate('document.activeElement.title');
   await sheet(page, 'file.preamble');
   assert.equal(await page.evaluate(`document.querySelector('${SHEET}').contains(document.activeElement)`), true);
   await press(page, 'Escape');
   await page.waitFor(`!document.querySelector('${SHEET}')`);
-  assert.equal(await page.evaluate('document.activeElement.textContent'), before);
+  assert.equal(await page.evaluate('document.activeElement.title'), before);
 
   const phone = await open('other', await browser.newPage({ width: 390, height: 844, mobile: true }));
   t.after(() => phone.close());

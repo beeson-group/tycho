@@ -5,7 +5,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, center, click, clickText, drag, frames, panes, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, panes, press, render, saveAndReopen, showPane, state, type, openBarMenu } from './helpers/editor.mjs';
 import { stepRows } from './helpers/steps.mjs';
 
 describe('the figure frame in fields, Align, and snap', () => {
@@ -325,7 +325,7 @@ describe('the figure frame in fields, Align, and snap', () => {
     }
   }
 
-  const menuItems = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].filter((i) => i.getClientRects().length).map((i) => ({ text: i.textContent.trim().replace(/\\s+/g, ' '), off: i.classList.contains('disabled') || i.getAttribute('aria-disabled') === 'true' }))`);
+  const menuItems = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].filter((i) => i.getClientRects().length).map((i) => ({ text: i.textContent.trim().replace(/\\s+/g, ' '), off: i.classList.contains('disabled') || i.getAttribute('aria-disabled') === 'true' }))`);
   const KIND_ITEMS = ['Replace Image…', 'Crop'];
 
   for (const platform of PLATFORMS) {
@@ -592,7 +592,7 @@ describe('a plot handled as an opaque figure', () => {
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const title = (page) => page.evaluate(`document.querySelector('.beeson-edit-menubar .state, .beeson-edit-header .state')?.textContent ?? null`);
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const menuLabels = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].filter((i) => i.getClientRects().length).map((i) => i.querySelector('.label')?.firstChild?.textContent ?? '')`);
+  const menuLabels = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].filter((i) => i.getClientRects().length).map((i) => i.querySelector('.label')?.firstChild?.textContent ?? '')`);
   const selected = (page, sel) => page.evaluate(`window.BeesonEditor.selection().map((e) => e.matches(${js(sel)}))`);
   let saves = 0;
 
@@ -613,7 +613,7 @@ describe('a plot handled as an opaque figure', () => {
   }
 
   async function openMenu(page, bar) {
-    await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)})`));
+    await openBarMenu(page, bar);
     await wait(page, 200);
     const labels = await menuLabels(page);
     await press(page, 'Escape');

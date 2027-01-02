@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
-import { click, clickText, contrast, editorPage, GROUND, INK, press, render, type } from './helpers/editor.mjs';
+import { click, clickText, contrast, editorPage, GROUND, INK, press, render, type, openBarMenu } from './helpers/editor.mjs';
 import { hide, unhide } from './helpers/apply.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 
@@ -100,37 +100,42 @@ for (const platform of ['mac', 'other']) {
     await define(page, `{ id: 'test.box', label: 'Text Box', keys: { mac: ['Mod+Shift+K'], other: ['Mod+Shift+K'] }, menu: { bar: 'Insert', group: 'text', order: 1 }, run: () => { window.ran = (window.ran ?? 0) + 1; } }`);
     await define(page, `{ id: 'test.off', label: 'Formula', enabled: () => false, menu: { bar: 'Insert', group: 'text', order: 2 }, run: () => {} }`);
     await define(page, `{ id: 'test.table', label: 'Table…', menu: { bar: 'Insert', group: 'more', order: 3 }, run: () => { window.table = true; } }`);
-    const items = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => [i.querySelector('.label').textContent, i.querySelector('.keys').textContent, i.getAttribute('aria-disabled') === 'true', i.classList.contains('hi')])`);
-    await click(page, await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent === 'Insert').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+    const items = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].map((i) => [i.querySelector('.label').textContent, i.querySelector('.keys').textContent, i.getAttribute('aria-disabled') === 'true', i.classList.contains('hi')])`);
+    await openBarMenu(page, 'Insert');
     const keys = platform === 'mac' ? '⇧⌘K' : 'Ctrl+Shift+K';
     assert.deepEqual((await items()).slice(0, 3), [['Text Box', keys, false, false], ['Formula', '', true, false], ['Table…', '', false, false]]);
-    assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.textContent.startsWith('Table…')).previousElementSibling.getAttribute('role')`), 'separator');
+    assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.textContent.startsWith('Table…')).previousElementSibling.getAttribute('role')`), 'separator');
     await press(page, 'ArrowDown');
     await press(page, 'ArrowDown');
     assert.deepEqual((await items()).slice(0, 3).map((i) => i[3]), [false, false, true]);
     await press(page, 'Enter');
     assert.equal(await page.evaluate('window.table'), true);
-    assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-menu').length`), 0);
-    await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent === 'Insert').focus()`);
+    assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-menu:not(.main)').length`), 0);
+    const open = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu.main [aria-expanded=true] .label')].map((l) => l.textContent)`);
+    await page.evaluate(`document.querySelector('.beeson-edit-menubar button').focus()`);
     await press(page, 'Enter');
+    assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-menubar button').getAttribute('aria-expanded')`), 'true');
+    for (let k = 0; k < 3; k++) await press(page, 'ArrowDown');
+    await press(page, 'ArrowRight');
+    assert.deepEqual(await open(), ['Insert']);
     assert.deepEqual((await items()).slice(0, 3).map((i) => i[3]), [true, false, false]);
-    assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-menubar [aria-expanded=true]').textContent`), 'Insert');
     await press(page, 'Escape');
-    assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-menu').length`), 0);
-    assert.equal(await page.evaluate('document.activeElement.textContent'), 'Insert');
-    await press(page, 'ArrowLeft');
-    assert.equal(await page.evaluate('document.activeElement.textContent'), 'Edit');
-    await press(page, 'ArrowDown');
+    assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-menu:not(.main)').length`), 0);
+    assert.deepEqual(await open(), []);
+    await press(page, 'ArrowUp');
+    await press(page, 'ArrowRight');
+    assert.deepEqual(await open(), ['Edit']);
     assert.deepEqual((await items()).slice(0, 2).map((i) => i[0]), ['Undo', 'Redo']);
     const edit = (await items()).map((i) => i[0]);
     const find = edit.indexOf('Find…');
     assert.deepEqual(edit.slice(find, find + 4), ['Find…', 'Find Next', 'Find Previous', 'Replace…'], JSON.stringify(edit));
-    await press(page, 'ArrowRight');
-    assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-menubar [aria-expanded=true]').textContent`), 'Insert');
-    await press(page, 'Escape');
-    const dimmed = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].map((b) => [b.getAttribute('aria-disabled'), String(window.BeesonEditorShell.menuItems(b.textContent).length === 0)])`);
+    const dimmed = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu.main > .item')].map((b) => [b.getAttribute('aria-disabled') === 'true', window.BeesonEditorShell.menuItems(b.querySelector('.label').textContent).length === 0])`);
+    assert.equal(dimmed.length, 9);
     assert.ok(dimmed.every(([a, b]) => a === b), JSON.stringify(dimmed));
-    assert.ok(dimmed.some(([a]) => a === 'false'));
+    await press(page, 'Escape');
+    await press(page, 'Escape');
+    assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-menu').length`), 0);
+    assert.equal(await page.evaluate('document.activeElement.title'), 'Menu');
     assert.deepEqual(page.errors, []);
   });
 }
@@ -165,7 +170,7 @@ test('a right-click opens the context menu of a figure, of the slide, and of a s
   assert.deepEqual(await page.evaluate('window.got'), { kind: 'slide', index: 2 });
   await click(page, { x: cell.x + 8, y: cell.y + 8 }, { button: 'right' });
   await press(page, 'Escape');
-  assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-menu').length`), 0);
+  assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-menu:not(.main)').length`), 0);
   assert.deepEqual(page.errors, []);
 });
 
@@ -677,21 +682,21 @@ test('on a phone, the zoom, the Steps, and the Navigator are changed by taps wit
   await page.evaluate(`window.addEventListener('click', (ev) => window.__tapped.contains(ev.target) || window.__stray.push(ev.target.textContent.trim() || ev.target.className), true)`);
   const view = async (...path) => {
     await tap('.beeson-edit-menubar [role=menuitem]', 'View');
-    for (const name of path) await tap('.beeson-edit-menu .item', name);
+    for (const name of path) await tap('.beeson-edit-menu:not(.main) .item', name);
   };
   const tool = (name) => tap('.beeson-edit-top .tb', name);
   const zoom = () => page.evaluate('window.BeesonEditorShell.stage.zoom');
   const shown = (id) => page.evaluate(`window.BeesonEditor.state(${JSON.stringify(id)}).checked`);
 
   await tool('Zoom');
-  await tap('.beeson-edit-menu .item', '100%');
+  await tap('.beeson-edit-menu:not(.main) .item', '100%');
   assert.equal(await zoom(), 1);
   await view('Zoom', 'Zoom In');
   assert.equal(await zoom(), 1.25);
   await view('Zoom', 'Zoom Out');
   assert.equal(await zoom(), 1);
   await tool('Zoom');
-  await tap('.beeson-edit-menu .item', 'Fit Slide');
+  await tap('.beeson-edit-menu:not(.main) .item', 'Fit Slide');
   assert.equal(await zoom(), null);
 
   for (const [id, toggle] of [

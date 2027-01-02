@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, click, clickText, drag, press, render, saveAndReopen, selectFigure, selectPicture, showPane, state, type, undo } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, press, render, saveAndReopen, selectFigure, selectPicture, showPane, state, type, undo, openBarMenu } from './helpers/editor.mjs';
 
 describe('pictures displayed at the size written', () => {
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -687,13 +687,10 @@ describe('the width written by a grip is displayed', () => {
     }
   }
 
-  const shownItems = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item[data-command]')].map((i) => ({ id: i.dataset.command, label: i.querySelector('.label').textContent, keys: i.querySelector('.keys').textContent }))`);
+  const shownItems = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item[data-command]')].map((i) => ({ id: i.dataset.command, label: i.querySelector('.label').textContent, keys: i.querySelector('.keys').textContent }))`);
 
   async function openBar(page, bar) {
-    await clickText(page, await page.evaluate(`(() => {
-    const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${JSON.stringify(bar)}).getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
+    await openBarMenu(page, bar);
     await frames(page);
   }
 
@@ -835,7 +832,7 @@ describe('locked figure menus, code line steps, and readouts', () => {
   }
 
   const menuItems = (page) =>
-    page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => ({ label: i.querySelector('.label')?.textContent ?? '', dimmed: i.getAttribute('aria-disabled') === 'true' }))`);
+    page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].map((i) => ({ label: i.querySelector('.label')?.textContent ?? '', dimmed: i.getAttribute('aria-disabled') === 'true' }))`);
 
   for (const platform of PLATFORMS) {
     test(`the menus of a locked figure check Lock and dim Delete (${platform})`, async (t) => {
@@ -856,7 +853,7 @@ describe('locked figure menus, code line steps, and readouts', () => {
       assert.deepEqual([lock.enabled, lock.checked], [true, true], 'Lock of the Arrange menu is not enabled with a check on the locked figure');
       await click(page, IMG, { button: 'right' });
       await frames(page);
-      await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === 'Lock')?.click()`);
+      await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.querySelector('.label')?.textContent === 'Lock')?.click()`);
       await frames(page);
       assert.ok(await page.evaluate(`!document.querySelector('.reveal section.present [data-locked]')`), 'a second click on Lock does not unlock the image');
       assert.deepEqual(page.errors, []);

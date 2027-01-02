@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { titled } from '../src/editor/history.ts';
-import { byteExact, click, clickText, drag, press, saveAndReopen, selectFigure } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, press, saveAndReopen, selectFigure, openBarMenu } from './helpers/editor.mjs';
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const PLATFORMS = ['mac', 'other'];
@@ -139,7 +139,7 @@ const wordAt = (page, word) => page.evaluate(`(() => {
 
 const selected = (page) => page.evaluate(`(() => { const s = getSelection(); return { text: s.toString(), collapsed: s.isCollapsed }; })()`);
 
-const menuRows = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => ({ label: i.querySelector('.label')?.textContent ?? '', keys: i.querySelector('.keys')?.textContent ?? '', enabled: i.getAttribute('aria-disabled') !== 'true' }))`);
+const menuRows = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].map((i) => ({ label: i.querySelector('.label')?.textContent ?? '', keys: i.querySelector('.keys')?.textContent ?? '', enabled: i.getAttribute('aria-disabled') !== 'true' }))`);
 
 const CLIP = { mac: ['⌘X', '⌘C', '⌘V'], other: ['Ctrl+X', 'Ctrl+C', 'Ctrl+V'] };
 
@@ -198,8 +198,7 @@ for (const platform of PLATFORMS) {
 async function barMenu(page, title) {
   await page.evaluate('window.BeesonEditorShell.closeMenus()');
   await sleep(30);
-  const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-menubar button')].find((x) => x.textContent === ${JSON.stringify(title)}); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  await clickText(page, at);
+  await openBarMenu(page, title);
   await sleep(80);
   return menuRows(page);
 }
@@ -228,9 +227,9 @@ for (const platform of PLATFORMS) {
     await sleep(50);
 
     const text = await page.evaluate(`[...document.querySelectorAll('.reveal section.present p')].find((e) => e.textContent.includes('matplotlib')).textContent`);
-    await click(page, await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-menubar button')].find((x) => x.textContent === 'Edit'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+    await openBarMenu(page, 'Edit');
     await sleep(80);
-    await click(page, await page.evaluate(`(() => { const i = [...document.querySelectorAll('.beeson-edit-menu .item')].find((x) => x.querySelector('.label')?.textContent === 'Select All'); const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+    await click(page, await page.evaluate(`(() => { const i = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((x) => x.querySelector('.label')?.textContent === 'Select All'); const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
     await sleep(80);
     assert.equal((await selected(page)).text, text, 'Select All of the menu does not select the text of the block');
     assert.equal(await page.evaluate(`!!document.activeElement?.closest('.reveal section.present p')`), true, 'the text is left by the first Select All');
@@ -320,11 +319,11 @@ async function menuKeys(page) {
   for (const bar of MENUS) {
     const rows = await barMenu(page, bar);
     for (const r of rows) if (r.keys) out.push({ path: `${bar} > ${r.label}`, keys: r.keys });
-    const subs = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu')].at(-1) ? [...[...document.querySelectorAll('.beeson-edit-menu')][0].querySelectorAll('.item')].filter((i) => i.querySelector('.arrow')?.childNodes.length && i.getAttribute('aria-disabled') !== 'true').map((i) => { const r = i.getBoundingClientRect(); return { label: i.querySelector('.label').textContent, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }) : []`);
+    const subs = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main)')].at(-1) ? [...[...document.querySelectorAll('.beeson-edit-menu:not(.main)')][0].querySelectorAll('.item')].filter((i) => i.querySelector('.arrow')?.childNodes.length && i.getAttribute('aria-disabled') !== 'true').map((i) => { const r = i.getBoundingClientRect(); return { label: i.querySelector('.label').textContent, x: r.left + r.width / 2, y: r.top + r.height / 2 }; }) : []`);
     for (const sub of subs) {
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: sub.x, y: sub.y });
       await sleep(350);
-      const inner = await page.evaluate(`(() => { const m = [...document.querySelectorAll('.beeson-edit-menu')]; return m.length < 2 ? [] : [...m.at(-1).querySelectorAll('.item')].map((i) => ({ label: i.querySelector('.label')?.textContent ?? '', keys: i.querySelector('.keys')?.textContent ?? '' })); })()`);
+      const inner = await page.evaluate(`(() => { const m = [...document.querySelectorAll('.beeson-edit-menu:not(.main)')]; return m.length < 2 ? [] : [...m.at(-1).querySelectorAll('.item')].map((i) => ({ label: i.querySelector('.label')?.textContent ?? '', keys: i.querySelector('.keys')?.textContent ?? '' })); })()`);
       for (const r of inner) if (r.keys) out.push({ path: `${bar} > ${sub.label} > ${r.label}`, keys: r.keys });
     }
   }
@@ -427,12 +426,12 @@ for (const platform of PLATFORMS) {
 
     await barMenu(page, 'View');
     const hover = async (label, level) => {
-      const at = await page.evaluate(`(() => { const i = [...[...document.querySelectorAll('.beeson-edit-menu')][${level}].querySelectorAll('.item')].find((x) => x.querySelector('.label').textContent === ${JSON.stringify(label)}); const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      const at = await page.evaluate(`(() => { const i = [...[...document.querySelectorAll('.beeson-edit-menu:not(.main)')][${level}].querySelectorAll('.item')].find((x) => x.querySelector('.label').textContent === ${JSON.stringify(label)}); const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
       await sleep(350);
     };
     await hover('Zoom', 0);
-    assert.deepEqual(await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')][1]?.querySelectorAll('.item .label') ?? []].map((l) => l.textContent)`), ['Fit Slide', 'Actual Size', 'Zoom In', 'Zoom Out']);
+    assert.deepEqual(await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu:not(.main)')][1]?.querySelectorAll('.item .label') ?? []].map((l) => l.textContent)`), ['Fit Slide', 'Actual Size', 'Zoom In', 'Zoom Out']);
     await page.evaluate('window.BeesonEditorShell.closeMenus()');
     assert.deepEqual(page.errors, []);
   });
@@ -469,8 +468,8 @@ for (const platform of PLATFORMS) {
 }
 
 const menuFocus = (page) => page.evaluate(`(() => {
-  const m = document.activeElement?.closest?.('.beeson-edit-menu');
-  return { focused: !!m, hi: m?.querySelector('.item.hi .label')?.textContent ?? null, open: document.querySelectorAll('.beeson-edit-menu').length };
+  const m = document.activeElement?.closest?.('.beeson-edit-menu:not(.main)');
+  return { focused: !!m, hi: m?.querySelector('.item.hi .label')?.textContent ?? null, open: document.querySelectorAll('.beeson-edit-menu:not(.main)').length };
 })()`);
 
 for (const platform of PLATFORMS) {

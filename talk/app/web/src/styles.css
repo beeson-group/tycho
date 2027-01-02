@@ -1685,8 +1685,10 @@ button:focus-visible > .home-logo .home {
   flex: none;
   align-items: center;
   gap: 8px;
-  height: 28px;
-  padding: 0 8px 0 6px;
+  box-sizing: border-box;
+  height: 52px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
 
@@ -1700,11 +1702,12 @@ button:focus-visible > .home-logo .home {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
-  height: 22px;
-  padding: 0 6px 0 4px;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: 8px;
   background: transparent;
   cursor: default;
 }
@@ -1727,9 +1730,21 @@ button:focus-visible > .home-logo .home {
 }
 
 .titlebar .btn {
-  height: 22px;
+  height: 34px;
   margin-left: auto;
-  padding: 0 8px;
+  padding: 0 10px;
+}
+
+@media (max-width: 599.98px) {
+  .titlebar {
+    height: 48px;
+    padding: 0 6px;
+  }
+
+  .titlebar .back {
+    width: 40px;
+    height: 40px;
+  }
 }
 
 .beeson-file-tree {

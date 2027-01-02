@@ -18,7 +18,6 @@ export function install(app: App): void {
     keys: { mac: ['Backspace', 'Delete'], other: ['Delete', 'Backspace'] },
     in: ['canvas', 'navigator'],
     menu: { bar: 'Edit', group: 'clipboard', order: 23 },
-    toolbar: { group: 'history', order: 12, icon: 'trash', label: 'Delete' },
     context: ['element'],
     enabled: (a) => (onSlides(a) ? a.commands.enabled('slide.delete') : inText(a) ? hasRange() : selectedElements(a).some((el) => !locked(el))),
     runsAs: (a) => (onSlides(a) ? 'slide.delete' : 'element.delete'),

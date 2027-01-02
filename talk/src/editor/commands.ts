@@ -10,7 +10,7 @@ export type Command = {
   in?: Region[];
   inText?: boolean | Platform[];
   menu?: { bar: string; group: string; order: number; submenu?: string };
-  toolbar?: { group: string; order: number; icon: string; label?: string; split?: string };
+  toolbar?: { group: string; order: number; icon: string; label?: string };
   context?: Context[];
   listedAs?(app: App): string;
   runsAs?(app: App): string;

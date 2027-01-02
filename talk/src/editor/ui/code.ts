@@ -21,7 +21,7 @@ const COLORS: Colors = {
   hover: 'var(--ed-hover)',
   highlight: 'var(--ed-highlight)',
   font: 'ui-monospace, Menlo, Consolas, monospace',
-  keyword: 'var(--ed-focus)',
+  keyword: 'var(--ed-code)',
   string: 'var(--ed-guide)',
   number: 'var(--ed-guide)',
   name: 'var(--ed-text)',

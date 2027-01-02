@@ -7,7 +7,7 @@ import { findTools } from '../scripts/figures.mjs';
 import { fromHeader, writeFigure } from '../src/editor/tex/from-data.ts';
 import { front } from './helpers/apply.mjs';
 import { open, sessionUrl, TALK } from './helpers/client.mjs';
-import { center, click, editorPage, press } from './helpers/editor.mjs';
+import { center, click, editorPage, press, openBarMenu } from './helpers/editor.mjs';
 import { startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const tools = findTools();
@@ -38,8 +38,7 @@ async function row(page, text) {
 test('Insert > TikZ Figure is a submenu after Video… and in the list of the Media button, and tells how to start the edit command without a session', { timeout: 120000 }, async (t) => {
   const page = await editorPage(browser, { deck: 'test/pages/tikz.html', clear: true, page: { width: 1440, height: 900 } });
   t.after(() => page.close());
-  const menu = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-menubar button')].find((x) => x.textContent === 'Insert'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  await click(page, menu);
+  await openBarMenu(page, 'Insert');
   await wait(page);
   const items = await labels(page);
   const video = items.findIndex((l) => l.startsWith('Video…'));

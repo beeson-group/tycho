@@ -1013,13 +1013,9 @@ const nameOf = (client: Client, person: string): string =>
 const TOASTED = `beeson-session-comment-toasted:${pageKey()}`;
 
 const BUTTON_CSS = `
-.beeson-edit-titlebar .right button.beeson-session-comments { position: relative; }
-.beeson-edit-titlebar .right button.beeson-session-comments::after { content: ''; position: absolute; inset: -5px -2px; }
-.beeson-edit-titlebar .right button.beeson-session-comments svg { flex: none; color: var(--ed-muted); }
-.beeson-edit-titlebar .right button.beeson-session-comments[aria-pressed="true"] svg { color: var(--ed-text); }
-.beeson-session-comments .count { min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: var(--ed-select); color: var(--ed-on-select); font: 600 10px/14px var(--ed-font); text-align: center; }
+.beeson-session-comments .count { position: absolute; left: 50%; top: 2px; margin-left: 2px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: var(--ed-select); color: var(--ed-on-select); font: 600 10px/14px var(--ed-font); text-align: center; }
 .beeson-session-comments .count:empty:not(.dot) { display: none; }
-.beeson-session-comments .count.dot { min-width: 8px; height: 8px; padding: 0; background: var(--ed-focus); }
+.beeson-session-comments .count.dot { top: 5px; margin-left: 5px; min-width: 8px; height: 8px; padding: 0; background: var(--ed-focus); }
 .beeson-session-comments[inert] { opacity: 0.45; }
 `;
 
@@ -1034,7 +1030,7 @@ export function install(client: Client): void {
   const button = make('button', 'beeson-session-comments');
   button.type = 'button';
   const count = make('span', 'count');
-  button.append(client.shell.icon('comment', 14), count);
+  button.append(client.shell.icon('comment'), count);
   client.shell.bar.append(button);
   button.addEventListener('click', () => !inHistory() && shell.tab.set(!shell.tab.shown()));
   mountToasts();

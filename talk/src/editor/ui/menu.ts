@@ -1,13 +1,13 @@
 import type { App, Platform } from '../app.ts';
 import { keysOf, type Command, type Context } from '../commands.ts';
 import { display } from '../keymap.ts';
-import { injectStyle, make } from './dom.ts';
-import { icon } from './icons.ts';
+import { injectStyle, make, phone, touchOnly } from './dom.ts';
+import { icon, itemIcon } from './icons.ts';
 
 export type MenuItem =
   | { command: string; arg?: unknown; label?: string; enabled?: boolean; checked?: boolean | null; path?: string[]; icon?: string; picture?: () => Node }
-  | { label: string; items: MenuItem[] | (() => MenuItem[]); value?: string; disabled?: boolean }
-  | { label: string; run: () => unknown; checked?: boolean | null; disabled?: boolean; keys?: string; danger?: boolean }
+  | { label: string; items: MenuItem[] | (() => MenuItem[]); value?: string; disabled?: boolean; icon?: string }
+  | { label: string; run: () => unknown; icon?: string; checked?: boolean | null; disabled?: boolean; keys?: string; danger?: boolean }
   | { note: string }
   | { search: { bars: string[] } }
   | { rule: true };
@@ -33,7 +33,7 @@ export interface OpenMenu {
   close(): void;
 }
 
-type Row = { el: HTMLElement; item: Exclude<MenuItem, { rule: true } | { note: string } | { search: unknown }>; enabled: boolean; submenu: (() => MenuItem[]) | null; text: string; act?: () => void };
+type Row = { el: HTMLElement; item: Exclude<MenuItem, { rule: true } | { note: string } | { search: unknown }>; enabled: boolean; submenu: (() => MenuItem[]) | null; text: string; act?: () => void; inner?: HTMLElement };
 
 const DOUBLE_CLICK_MS = 500;
 
@@ -45,6 +45,8 @@ const CSS = `
 .beeson-edit-menu .item .label > .beeson-icon { margin: -2px 8px -2px 0; vertical-align: -4px; }
 .beeson-edit-menu .item .keys { padding-left: 24px; color: var(--ed-muted); font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
 .beeson-edit-menu .item .arrow { display: flex; justify-content: flex-end; color: var(--ed-muted); }
+.beeson-edit-menu .item[aria-expanded="true"]:has(+ .inner) .arrow svg { transform: rotate(90deg); }
+.beeson-edit-menu .inner { margin-left: 14px; border-left: 1px solid var(--ed-menu-line); padding-left: 4px; }
 .beeson-edit-menu .item.hi { background: var(--ed-highlight); color: var(--ed-text); }
 .beeson-edit-menu .item.hi .keys, .beeson-edit-menu .item.hi .arrow { color: inherit; }
 .beeson-edit-menu .item.danger { color: var(--ed-error); }
@@ -62,18 +64,24 @@ const CSS = `
 .beeson-edit-menu .item .label .path { margin-left: 8px; color: var(--ed-muted); font-size: 12px; }
 .beeson-edit-menu .item.hi .label .path { color: inherit; opacity: 0.8; }
 .beeson-edit-menu.help { min-width: 300px; max-width: 560px; }
-.beeson-edit-menu .search { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; margin: -5px -5px 0; padding: 8px 11px 4px 13px; background: var(--ed-menu); }
+.beeson-edit-menu .search { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; margin: -5px -5px 4px; padding: 6px 6px 2px; background: var(--ed-menu); }
 .beeson-edit-menu .search .field { position: relative; flex: 1; display: flex; align-items: center; }
-.beeson-edit-menu .search svg { position: absolute; left: 5px; color: var(--ed-muted); pointer-events: none; }
-.beeson-edit-menu .search input { flex: 1; min-width: 0; height: 22px; box-sizing: border-box; padding: 0 6px 0 22px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); font: inherit; outline: none; }
-.beeson-edit-menu .search input:focus { border-color: transparent; box-shadow: 0 0 0 3px var(--ed-focus); }
+.beeson-edit-menu .search svg { position: absolute; left: 8px; color: var(--ed-muted); pointer-events: none; }
+.beeson-edit-menu .search input { flex: 1; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 8px 0 28px; border: 1px solid transparent; border-radius: 7px; background: var(--ed-hover); color: var(--ed-text); font: inherit; outline: none; }
+.beeson-edit-menu .search input:focus { border-color: var(--ed-control-line); }
+.beeson-edit-menu .search input::placeholder { color: var(--ed-muted); }
 .beeson-edit-menu .search input::-webkit-search-cancel-button { display: none; }
 .beeson-edit-menu .heading { padding: 4px 8px 2px; color: var(--ed-muted); font-size: 11px; font-weight: 600; }
 .beeson-edit-menu.pictures { display: grid; gap: 2px; min-width: 0; padding: 6px; }
 .beeson-edit-menu.pictures .item { display: grid; grid-template-columns: auto; place-items: center; min-width: 40px; height: 36px; box-sizing: border-box; padding: 0 4px; border-radius: 8px; }
 .beeson-edit-menu.pictures .item[aria-checked="true"] { background: var(--ed-pressed); }
-@media (hover: none) { .beeson-edit-menu.pictures .item { min-width: 44px; height: 44px; } }
-.beeson-edit-split { display: inline-flex; align-items: stretch; }
+@media (hover: none) {
+  .beeson-edit-menu { font-size: 15px; }
+  .beeson-edit-menu .item { min-height: 42px; }
+  .beeson-edit-menu .item .keys { visibility: hidden; width: 0; padding: 0; }
+  .beeson-edit-menu .search input { height: 42px; padding-left: 30px; font-size: 16px; }
+  .beeson-edit-menu.pictures .item { min-width: 44px; height: 44px; }
+}
 `;
 
 const layer = (): HTMLElement => {
@@ -108,18 +116,19 @@ export function menuItems(app: App, bar: string, submenu?: string): MenuItem[] {
   const live = LIVE.get(`${bar} > ${submenu}`);
   if (live) return live(app);
   const placed = app.commands.list().filter((c) => c.menu?.bar === bar && (submenu === undefined || c.menu.submenu === submenu)).sort((a, b) => a.menu!.order - b.menu!.order);
+  const face = (id: string) => (bar === 'Insert' ? { icon: itemIcon(id) } : {});
   const groups = new Map<string, MenuItem[]>();
   const seen = new Set<string>();
   for (const c of placed) {
     const name = c.menu!.submenu;
     let group = c.menu!.group;
-    let item: MenuItem = { command: c.id };
+    let item: MenuItem = { command: c.id, ...face(c.id) };
     if (name !== undefined && name !== submenu) {
       if (seen.has(name)) continue;
       seen.add(name);
       if (bar === 'Format') group = 'objects';
       const members = placed.filter((m) => m.menu!.submenu === name);
-      if (members.length > 1 || LIVE.has(`${bar} > ${name}`)) item = { label: name, items: () => menuItems(app, bar, name), disabled: !canRun(app, members) };
+      if (members.length > 1 || LIVE.has(`${bar} > ${name}`)) item = { label: name, items: () => menuItems(app, bar, name), disabled: !canRun(app, members), ...face(`${bar} > ${name}`) };
     }
     groups.set(group, [...(groups.get(group) ?? []), item]);
   }
@@ -245,31 +254,31 @@ class Menu {
     layer().append(this.el);
     this.place();
     if (options.owner) options.owner.setAttribute('aria-expanded', 'true');
-    if (this.search) this.search.input.focus({ preventScroll: true });
+    if (this.search && !touchOnly()) this.search.input.focus({ preventScroll: true });
     else if (options.keyboard) {
       this.highlight(this.next(-1, 1));
       this.el.focus({ preventScroll: true });
     } else if (options.focus) this.el.focus({ preventScroll: true });
   }
 
-  private build(given: MenuItem[]): void {
+  private build(given: MenuItem[], into = this.el, at = this.rows.length): void {
     const items = given.flatMap((it): MenuItem[] => ('danger' in it && it.danger ? [{ rule: true }, it] : [it]));
     const clean = items.filter((it, i) => !('rule' in it) || (i > 0 && i < items.length - 1 && !('rule' in items[i - 1])));
     if (!clean.length) {
-      this.el.append(make('div', 'empty', 'No items'));
+      into.append(make('div', 'empty', 'No items'));
       return;
     }
     for (const item of clean) {
       if ('rule' in item) {
         const rule = make('div', 'rule');
         rule.setAttribute('role', 'separator');
-        this.el.append(rule);
-      } else if ('note' in item) this.el.append(make('div', 'note', item.note));
+        into.append(rule);
+      } else if ('note' in item) into.append(make('div', 'note', item.note));
       else if ('search' in item) this.buildSearch(item.search.bars);
       else {
         const row = this.attach(this.row(item));
-        this.rows.push(row);
-        this.el.append(row.el);
+        this.rows.splice(at++, 0, row);
+        into.append(row.el);
       }
     }
   }
@@ -282,10 +291,10 @@ class Menu {
     row.el.addEventListener('pointerleave', () => {
       if (!this.child && this.hi === at()) this.highlight(-1);
     });
-    row.el.addEventListener('click', () => this.activate(at()));
+    row.el.addEventListener('click', (ev) => this.activate(at(), ev.detail > 0));
     if (row.act) return row;
     row.el.addEventListener('pointerup', (ev) => {
-      if (ev.pointerType === 'mouse' && ev.button === 0 && performance.now() - this.opened > 250) this.activate(at());
+      if (ev.pointerType === 'mouse' && ev.button === 0 && performance.now() - this.opened > 250 && !(row.submenu && phone())) this.activate(at(), true);
     });
     return row;
   }
@@ -297,13 +306,14 @@ class Menu {
     input.type = 'search';
     input.autocomplete = 'off';
     input.spellcheck = false;
+    input.placeholder = 'Search';
     input.setAttribute('role', 'combobox');
     input.setAttribute('aria-label', 'Search the menus');
     input.setAttribute('aria-autocomplete', 'list');
     input.setAttribute('aria-controls', this.el.id);
     input.setAttribute('aria-expanded', 'false');
     field.append(icon('search', 14), input);
-    box.append(make('span', 'name', 'Search'), field);
+    box.append(field);
     const results = make('div', 'results');
     results.setAttribute('role', 'group');
     results.setAttribute('aria-label', 'Menu Items');
@@ -478,12 +488,13 @@ class Menu {
     this.search?.input.setAttribute('aria-activedescendant', row.el.id);
     row.el.scrollIntoView({ block: 'nearest' });
     if (this.child && this.child.anchorRow !== row.el) this.closeChild();
-    if (fromPointer && row.submenu && row.enabled && !this.child) this.childTimer = window.setTimeout(() => this.openChild(false), 120);
+    if (fromPointer && row.submenu && row.enabled && !this.child && !phone()) this.childTimer = window.setTimeout(() => this.openChild(false), 120);
   }
 
   private openChild(keyboard: boolean): void {
     const row = this.rows[this.hi];
     if (!row?.submenu || !row.enabled) return;
+    if (phone()) return this.unfold(row);
     if (this.child) this.closeChild();
     const child = new Menu(this.app, row.submenu(), { anchor: row.el.getBoundingClientRect(), placement: 'beside', label: row.text }, this);
     child.anchorRow = row.el;
@@ -491,6 +502,27 @@ class Menu {
     this.child = child;
     stack.push(child);
     if (keyboard) child.highlight(child.next(-1, 1));
+  }
+
+  private unfold(row: Row): void {
+    const open = !row.inner;
+    for (const other of this.rows.filter((r) => r.inner && (r === row || !r.inner.contains(row.el)))) {
+      const inner = other.inner!;
+      this.rows = this.rows.filter((r) => !inner.contains(r.el));
+      inner.remove();
+      delete other.inner;
+      other.el.setAttribute('aria-expanded', 'false');
+    }
+    if (open) {
+      const inner = make('div', 'inner');
+      inner.setAttribute('role', 'group');
+      row.el.after(inner);
+      row.el.setAttribute('aria-expanded', 'true');
+      row.inner = inner;
+      this.build(row.submenu!(), inner, this.rows.indexOf(row) + 1);
+    }
+    this.hi = this.rows.indexOf(row);
+    this.el.style.maxHeight = `${innerHeight - this.el.getBoundingClientRect().top - 8}px`;
   }
 
   closeChild(): void {
@@ -525,12 +557,12 @@ class Menu {
     return m;
   }
 
-  private activate(i: number): void {
+  private activate(i: number, pointer = false): void {
     const row = this.rows[i];
     if (!row || !row.enabled || !stack.includes(this)) return;
     if (row.submenu) {
       this.highlight(i);
-      this.openChild(true);
+      if (!pointer || phone() || this.child?.anchorRow !== row.el) this.openChild(!pointer);
       return;
     }
     if (row.act) return row.act();
@@ -663,28 +695,6 @@ export function openContextMenu(app: App, kind: Context, target: Element | null,
   const keyboard = menuKey;
   menuKey = false;
   return openMenu(app, items, { anchor: at, placement: 'point', label: `${kind} menu`, className: `context ${kind}`, keyboard, focus: true });
-}
-
-export function splitButton(app: App, main: HTMLButtonElement, items: () => MenuItem[], label: string): HTMLElement {
-  const box = make('span', 'beeson-edit-split');
-  const more = make('button', 'more');
-  more.type = 'button';
-  more.setAttribute('aria-label', label);
-  more.setAttribute('aria-haspopup', 'menu');
-  more.setAttribute('aria-expanded', 'false');
-  more.title = label;
-  more.append(icon('chevron-down', 12));
-  const open = (keyboard: boolean) => openMenu(app, items(), { anchor: box.getBoundingClientRect(), owner: more, keyboard, label });
-  more.addEventListener('pointerdown', (ev) => {
-    ev.preventDefault();
-    if (stack[0]?.options.owner === more) closeMenus();
-    else open(false);
-  });
-  more.addEventListener('click', (ev) => {
-    if (ev.detail === 0) open(true);
-  });
-  box.append(main, more);
-  return box;
 }
 
 export function install(app: App): void {

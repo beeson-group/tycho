@@ -509,7 +509,7 @@ abstract class Pictures {
       },
       { root: scroller, rootMargin },
     );
-    this.seenBy = [watch(this.inView, '200px 0px'), watch(this.shown, '0px')];
+    this.seenBy = [watch(this.inView, '200px'), watch(this.shown, '0px')];
   }
 
   protected abstract fill(): void;
@@ -596,7 +596,7 @@ export class Copies extends Pictures {
     const box = this.scroller.getBoundingClientRect();
     const seen = [...this.hosts.values()].filter((host) => {
       const r = host.getBoundingClientRect();
-      return r.height > 0 && r.bottom > box.top && r.top < box.bottom;
+      return r.height > 0 && r.bottom > box.top && r.top < box.bottom && r.right > box.left && r.left < box.right;
     });
     for (const host of seen) {
       this.inView.add(host);

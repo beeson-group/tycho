@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, drag, frames, openTurned, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, openTurned, press, render, saveAndReopen, showPane, state, type, openBarMenu } from './helpers/editor.mjs';
 
 describe('a figure with a caption in the fields', () => {
   const DECK = 'test-deck.html';
@@ -289,9 +289,8 @@ describe('a figure with a caption in the fields', () => {
   }
 
   async function menuKeys(page, bar) {
-    const i = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].findIndex((b) => b.textContent === ${js(bar)})`);
-    await click(page, `.beeson-edit-menubar [role=menuitem]:nth-child(${i + 1})`);
-    const items = await page.evaluate(`Object.fromEntries([...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => [i.querySelector('.label')?.textContent, i.querySelector('.keys')?.textContent ?? '']))`);
+    await openBarMenu(page, bar);
+    const items = await page.evaluate(`Object.fromEntries([...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].map((i) => [i.querySelector('.label')?.textContent, i.querySelector('.keys')?.textContent ?? '']))`);
     await page.evaluate('window.BeesonEditorShell.closeMenus(); true');
     await frames(page);
     return items;

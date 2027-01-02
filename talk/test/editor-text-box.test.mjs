@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
-import { byteExact, click, clickText, editorPage, frames, press, render, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, click, clickText, editorPage, frames, press, render, type, typeKeys, openBarMenu } from './helpers/editor.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 
 const DECK = 'test/pages/editor-layouts.html';
@@ -139,9 +139,9 @@ describe('the first letter undone and a first Paste', () => {
   }
 
   async function menu(page, bar, item) {
-    await click(page, await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((e) => e.textContent.trim() === ${js(bar)}); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+    await openBarMenu(page, bar);
     await settle(page);
-    const at = await page.evaluate(`(() => { const e = [...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((x) => x.getClientRects().length && x.textContent.trim().startsWith(${js(item)})); const r = e.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+    const at = await page.evaluate(`(() => { const e = [...document.querySelectorAll('[role=menu]:not(.main) [role^=menuitem]')].find((x) => x.getClientRects().length && x.textContent.trim().startsWith(${js(item)})); const r = e.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
     await clickText(page, at);
     await settle(page);
     await frames(page);

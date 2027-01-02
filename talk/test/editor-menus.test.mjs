@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, press, render, saveAndReopen, state, type, openBarMenu } from './helpers/editor.mjs';
 
 describe('clipboard commands and keys in the menus', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -43,13 +43,12 @@ describe('clipboard commands and keys in the menus', () => {
     await page.evaluate(`window.BeesonEditor.exec('test.app')`);
   }
 
-  const menuRows = (page) => page.evaluate(`(() => { const m = [...document.querySelectorAll('.beeson-edit-menu')].at(-1); return m ? [...m.querySelectorAll('.item')].map((i) => ({ id: i.dataset.command ?? '', label: i.querySelector('.label')?.textContent ?? '', keys: i.querySelector('.keys')?.textContent ?? '', enabled: i.getAttribute('aria-disabled') !== 'true' })) : []; })()`);
+  const menuRows = (page) => page.evaluate(`(() => { const m = [...document.querySelectorAll('.beeson-edit-menu:not(.main)')].at(-1); return m ? [...m.querySelectorAll('.item')].map((i) => ({ id: i.dataset.command ?? '', label: i.querySelector('.label')?.textContent ?? '', keys: i.querySelector('.keys')?.textContent ?? '', enabled: i.getAttribute('aria-disabled') !== 'true' })) : []; })()`);
 
   async function barMenu(page, title) {
     await page.evaluate('window.BeesonEditorShell.closeMenus()');
     await sleep(30);
-    const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-menubar button')].find((x) => x.textContent === ${JSON.stringify(title)}); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    await clickText(page, at);
+    await openBarMenu(page, title);
     await sleep(80);
     return menuRows(page);
   }
@@ -95,7 +94,7 @@ describe('clipboard commands and keys in the menus', () => {
       await caretInTitle(page, 10);
       await press(page, 'Shift+F10');
       await sleep(150);
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-menu .item.hi')?.dataset.command`), 'edit.paste');
+      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-menu:not(.main) .item.hi')?.dataset.command`), 'edit.paste');
       await press(page, 'Enter');
       await sleep(300);
       const fromContext = await render(page);
@@ -105,7 +104,7 @@ describe('clipboard commands and keys in the menus', () => {
       assert.equal(await render(page), page.source);
       await caretInTitle(page, 10);
       await barMenu(page, 'Edit');
-      await click(page, await center(page, '.beeson-edit-menu .item[data-command="edit.paste"]'));
+      await click(page, await center(page, '.beeson-edit-menu:not(.main) .item[data-command="edit.paste"]'));
       await sleep(300);
       assert.equal(await render(page), fromContext, 'the menu of a text and the Edit menu paste differently');
       await page.evaluate('window.BeesonEditor.undo()');
@@ -191,7 +190,7 @@ describe('clipboard commands and keys in the menus', () => {
       await sleep(100);
       const rows = await menuRows(page);
       assert.deepEqual(rows.map((r) => r.label), ['Image…', 'Video…', 'TikZ Figure', 'Backdrop…', 'Choose File…']);
-      assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-menu .rule').length`), 1, 'Choose File… is not set apart by a rule');
+      assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-menu:not(.main) .rule').length`), 1, 'Choose File… is not set apart by a rule');
       assert.ok((await barMenu(page, 'Insert')).some((r) => r.id === 'insert.qr' && r.label === 'QR Code'), 'QR Code is not in the menu Insert');
       await press(page, 'Escape');
       await click(page, await center(page, '.beeson-edit-top [data-command="insert.qr"]'));
@@ -225,7 +224,7 @@ describe('clipboard commands and keys in the menus', () => {
       await click(page, await center(page, '.beeson-edit-split:has([data-command="insert.shape.rounded"]) .more'));
       await sleep(100);
       assert.deepEqual((await menuRows(page)).map((r) => r.label), ['Rounded Rectangle', 'Rectangle', 'Ellipse', 'Triangle', 'Block Arrow', 'Double Block Arrow', 'Brace', 'Plus', 'Equals', 'Line', 'Arrow', 'Curved Arrow', 'Elbow Arrow']);
-      await click(page, await center(page, '.beeson-edit-menu .item[data-command="insert.arrow"]'));
+      await click(page, await center(page, '.beeson-edit-menu:not(.main) .item[data-command="insert.arrow"]'));
       await sleep(50);
       assert.equal((await state(page, 'insert.arrow')).checked, true);
       assert.equal(await pressed(), 'true', 'Shape is not pressed while an arrow is drawn');
@@ -370,17 +369,14 @@ describe('the Edit menu in the order of Keynote', () => {
   })()`);
 
   const itemAt = (page, label) => page.evaluate(`(() => {
-  const item = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
+  const item = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)});
   if (!item) return null;
   const r = item.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 })()`);
 
   async function openBar(page, bar) {
-    await clickText(page, await page.evaluate(`(() => {
-    const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)}).getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
+    await openBarMenu(page, bar);
     await frames(page);
   }
 
@@ -534,7 +530,7 @@ describe('the Edit menu in the order of Keynote', () => {
       const img = '.reveal section.present figure.figure-box img:not([hidden])';
       await click(page, img, { button: 'right' });
       await frames(page);
-      const labels = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`);
+      const labels = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item .label')].map((l) => l.textContent)`);
       assert.ok(labels.includes('Copy'), JSON.stringify(labels));
       assert.ok(!labels.includes('Edit Text'), `the context menu of the picture lists Edit Text: ${JSON.stringify(labels)}`);
       await press(page, 'Escape');
@@ -625,7 +621,7 @@ describe('Paste and Match Style and Open Recent', () => {
   return window.BeesonEditorShell.menuItems(${js(bar)}${submenu ? `, ${js(submenu)}` : ''}).map((i) => i.rule ? '|' : i.command ? E.state(i.command).label : '{' + i.label + '}');
 })()`);
 
-  const rows = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu')].map((m) => [...m.querySelectorAll('.item')].map((i) => ({
+  const rows = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main)')].map((m) => [...m.querySelectorAll('.item')].map((i) => ({
   label: i.querySelector('.label')?.textContent ?? '',
   keys: i.querySelector('.keys')?.textContent ?? '',
   dimmed: i.getAttribute('aria-disabled') === 'true',
@@ -633,18 +629,15 @@ describe('Paste and Match Style and Open Recent', () => {
 })))`);
 
   const itemAt = (page, label) => page.evaluate(`(() => {
-  const item = [...document.querySelectorAll('.beeson-edit-menu .item')].filter((i) => i.querySelector('.label')?.textContent === ${js(label)}).at(-1);
+  const item = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].filter((i) => i.querySelector('.label')?.textContent === ${js(label)}).at(-1);
   if (!item) return null;
   const r = item.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 })()`);
 
   async function openBar(page, bar) {
-    await clickText(page, await page.evaluate(`(() => {
-    const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)}).getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
-    await page.waitFor(`!!document.querySelector('.beeson-edit-menu .item')`, 3000);
+    await openBarMenu(page, bar);
+    await page.waitFor(`!!document.querySelector('.beeson-edit-menu:not(.main) .item')`, 3000);
   }
 
   async function choose(page, bar, ...path) {
@@ -654,7 +647,7 @@ describe('Paste and Match Style and Open Recent', () => {
       assert.ok(at, `${label} is not in the open menu of ${bar}`);
       if (i < path.length - 1) {
         await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
-        await page.waitFor(`document.querySelectorAll('.beeson-edit-menu').length > ${i + 1}`);
+        await page.waitFor(`document.querySelectorAll('.beeson-edit-menu:not(.main)').length > ${i + 1}`);
       } else await clickText(page, at);
     }
     await frames(page);
@@ -727,7 +720,7 @@ describe('Paste and Match Style and Open Recent', () => {
       const r = document.querySelector(${js(P)}).getBoundingClientRect();
       return { x: r.right - 4, y: r.top + r.height / 2 };
     })()`), { button: 'right' });
-      await page.waitFor(`!!document.querySelector('.beeson-edit-menu .item')`);
+      await page.waitFor(`!!document.querySelector('.beeson-edit-menu:not(.main) .item')`);
       assert.deepEqual((await rows(page))[0].slice(0, 4), [
         { label: 'Cut', keys: mac ? '⌘X' : 'Ctrl+X', dimmed: true, submenu: false },
         { label: 'Copy', keys: mac ? '⌘C' : 'Ctrl+C', dimmed: true, submenu: false },
@@ -735,10 +728,10 @@ describe('Paste and Match Style and Open Recent', () => {
         { label: 'Paste and Match Style', keys: mac ? '⌥⇧⌘V' : '', dimmed: false, submenu: false },
       ]);
       await press(page, 'Escape');
-      await page.waitFor(`!document.querySelector('.beeson-edit-menu')`);
+      await page.waitFor(`!document.querySelector('.beeson-edit-menu:not(.main)')`);
       await caretInParagraph(page);
       await press(page, 'Shift+F10');
-      await page.waitFor(`!!document.querySelector('.beeson-edit-menu .item')`);
+      await page.waitFor(`!!document.querySelector('.beeson-edit-menu:not(.main) .item')`);
       await click(page, await itemAt(page, 'Paste and Match Style'));
       await frames(page);
       assert.equal(await paragraph(page), 'A paragraph with bold, italic, code, and  inline.Copied bold item');
@@ -1130,7 +1123,7 @@ describe('Save as Picture… and Spelling', () => {
   const js = (v) => JSON.stringify(v);
   const frames = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
   const ready = 'window.BeesonEditor && window.BeesonEditor.ready.then(() => true)';
-  const menus = (page) => page.evaluate(`document.querySelectorAll('.beeson-edit-menu').length`);
+  const menus = (page) => page.evaluate(`document.querySelectorAll('.beeson-edit-menu:not(.main)').length`);
   const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
   const RECORD = `window.__context = []; addEventListener('contextmenu', (e) => setTimeout(() => window.__context.push(e.defaultPrevented)), true);`;
@@ -1153,7 +1146,7 @@ describe('Save as Picture… and Spelling', () => {
     return page;
   }
 
-  const rows = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu')].map((m) => [...m.querySelectorAll('.item')].map((i) => ({
+  const rows = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main)')].map((m) => [...m.querySelectorAll('.item')].map((i) => ({
   label: i.querySelector('.label')?.firstChild?.textContent ?? '',
   path: i.querySelector('.label .path')?.textContent ?? '',
   keys: i.querySelector('.keys')?.textContent ?? '',
@@ -1164,18 +1157,15 @@ describe('Save as Picture… and Spelling', () => {
   const labels = (list) => list.map((r) => r.label);
 
   const itemAt = (page, label) => page.evaluate(`(() => {
-  const item = [...document.querySelectorAll('.beeson-edit-menu .item')].filter((i) => i.querySelector('.label')?.firstChild?.textContent === ${js(label)}).at(-1);
+  const item = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].filter((i) => i.querySelector('.label')?.firstChild?.textContent === ${js(label)}).at(-1);
   if (!item) return null;
   const r = item.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 })()`);
 
   async function openBar(page, bar) {
-    await clickText(page, await page.evaluate(`(() => {
-    const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)}).getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
-    await page.waitFor(`!!document.querySelector('.beeson-edit-menu .item')`, 3000);
+    await openBarMenu(page, bar);
+    await page.waitFor(`!!document.querySelector('.beeson-edit-menu:not(.main) .item')`, 3000);
   }
 
   async function pick(page, ...path) {
@@ -1185,7 +1175,7 @@ describe('Save as Picture… and Spelling', () => {
       assert.ok(at, `${label} is not in the open menu`);
       if (i < path.length - 1) {
         await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
-        await page.waitFor(`document.querySelectorAll('.beeson-edit-menu').length > ${open + i}`);
+        await page.waitFor(`document.querySelectorAll('.beeson-edit-menu:not(.main)').length > ${open + i}`);
       } else await clickText(page, at);
     }
     await frames(page);
@@ -1316,7 +1306,7 @@ describe('Save as Picture… and Spelling', () => {
       await rightClick(page, at);
       const text = (await rows(page))[0];
       assert.ok(labels(text).includes('Cut'));
-      assert.match(await page.evaluate(`document.querySelector('.beeson-edit-menu .note').textContent`), /^Right-click again for spelling guesses/);
+      assert.match(await page.evaluate(`document.querySelector('.beeson-edit-menu:not(.main) .note').textContent`), /^Right-click again for spelling guesses/);
       await rightClick(page, at);
       assert.equal(await menus(page), 0, 'the second right-click opened a menu of the editor');
       await page.waitFor('window.__context.length === 2');
@@ -1338,7 +1328,7 @@ describe('Save as Picture… and Spelling', () => {
     if (platform === 'other') test(`the search field of the Help menu lists the commands with their path and keys, Return runs one, and Esc closes the menu (${platform})`, async (t) => {
       const page = await load(t, platform);
       await openBar(page, 'Help');
-      assert.equal(await page.evaluate(`document.activeElement.matches('.beeson-edit-menu .search input')`), true);
+      assert.equal(await page.evaluate(`document.activeElement.matches('.beeson-edit-menu:not(.main) .search input')`), true);
       assert.deepEqual(labels((await rows(page))[0]), ['Keyboard Shortcuts']);
 
       await press(page, 'g');
@@ -1361,7 +1351,7 @@ describe('Save as Picture… and Spelling', () => {
       assert.equal(match.keys, mac ? '⌥⇧⌘V' : '');
 
       await search(page, 'zzzq');
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-menu .results .note')?.textContent`), 'The search does not match any menu item');
+      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-menu:not(.main) .results .note')?.textContent`), 'The search does not match any menu item');
 
       await search(page, 'spelling');
       found = (await rows(page))[0];
@@ -1372,7 +1362,7 @@ describe('Save as Picture… and Spelling', () => {
       assert.ok(!(await rows(page))[0][0].hi);
       await press(page, 'ArrowUp');
       assert.ok((await rows(page))[0][0].hi);
-      assert.equal(await page.evaluate(`document.activeElement.getAttribute('aria-activedescendant') === document.querySelector('.beeson-edit-menu .item.hi').id`), true);
+      assert.equal(await page.evaluate(`document.activeElement.getAttribute('aria-activedescendant') === document.querySelector('.beeson-edit-menu:not(.main) .item.hi').id`), true);
       await press(page, 'Enter');
       await frames(page);
       assert.equal(await menus(page), 0);

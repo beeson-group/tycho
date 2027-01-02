@@ -1009,7 +1009,7 @@ test('on a phone, the menus and the controls of the session are reached while of
   await converge(server, [page]);
   await page.evaluate(OFFLINE);
   await page.waitFor(`/^Offline/.test(${STATE}) && ${C}.retryAt !== null`);
-  const controls = '.beeson-edit-menubar [role=menuitem], .beeson-edit-titlebar .right button';
+  const controls = '.beeson-edit-menubar button, .beeson-edit-titlebar .right button';
   assert.deepEqual(await page.evaluate(REACHED(controls)), []);
   await page.evaluate(`__net.clear()`);
   await click(page, '.beeson-session-action');

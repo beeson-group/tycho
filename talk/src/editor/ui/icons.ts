@@ -7,7 +7,7 @@ const ICONS: Record<string, Glyph> = {
   undo: GLYPHS.undo, redo: GLYPHS.redo, trash: GLYPHS.bin, image: GLYPHS.image, play: GLYPHS.play, pause: GLYPHS.pause, contrast: GLYPHS.contrast,
   'chevron-down': GLYPHS.chevronDown, 'chevron-left': GLYPHS.chevronLeft, 'chevron-right': GLYPHS.chevronRight, close: GLYPHS.x, plus: GLYPHS.plus,
   lock: GLYPHS.lock, reset: GLYPHS.rotateCcw, search: GLYPHS.magnifier, settings: GLYPHS.settings, pencil: GLYPHS.pencil,
-  home: HOUSE, table: TABLE, formula: TEX,
+  home: HOUSE, table: TABLE, formula: TEX, layers: GLYPHS.layers, library: GLYPHS.library,
   'eye-off': GLYPHS.eyeOff, stop: GLYPHS.stop,
   dots: { d: [], filled: ['M4 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', 'M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0', 'M17 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0'] },
   grip: { d: [], filled: ['M8 6a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0M8 12a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0M8 18a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0', 'M13.4 6a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0M13.4 12a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0M13.4 18a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0'] },
@@ -33,7 +33,11 @@ function shapeD(kind: string, w: number, h: number): string {
   return shapePath(kind, w, h, ICON_LINE_WIDTH) || `M${i} ${i}H${r}V${b}H${i}z`;
 }
 
-const ITEM_ICONS = new Map<string, string>();
+const ITEM_ICONS = new Map<string, string>(Object.entries({
+  'insert.text': 'text', 'Insert > Theorem': 'text-left', 'insert.formula': 'formula', 'insert.table': 'table', 'math.inline': 'formula', 'insert.citation': 'library', 'insert.stack': 'layers',
+  'Insert > Media': 'image', 'insert.image': 'image', 'insert.video': 'video', 'insert.backdrop': 'orbit', 'insert.file': 'media', 'Insert > TikZ Figure': 'plot', 'insert.qr': 'qr',
+  'insert.code': 'code', 'insert.footnote': 'last', 'Insert > Shape': 'shape', 'insert.comment': 'comment',
+}));
 export const setItemIcon = (command: string, name: string): void => void ITEM_ICONS.set(command, name);
 export const itemIcon = (command: string): string | undefined => ITEM_ICONS.get(command);
 

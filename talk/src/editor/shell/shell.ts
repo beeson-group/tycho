@@ -1,7 +1,8 @@
 import type { App } from '../app.ts';
 import type { Command, Context } from '../commands.ts';
 import { ask, type DialogOptions } from '../ui/dialog.ts';
-import { injectStyle, make, phone, PHONE, store } from '../ui/dom.ts';
+import { injectStyle, make, phone, PHONE, store, stored } from '../ui/dom.ts';
+import { icon } from '../ui/icons.ts';
 import { fillFormat as fillPanes } from '../inspector/inspector.ts';
 import { closeMenus, openContextMenu, openMenu, menuItems, type MenuItem } from '../ui/menu.ts';
 import { keyClashes, sheetClashes } from './keys-sheet.ts';
@@ -11,7 +12,7 @@ import { nameOf } from '../canvas/names.ts';
 import { backdropAt } from '../commands/backdrop.ts';
 import { PANE_KEYS } from '../commands/view.ts';
 import { tileSlide } from '../navigator/sorter.ts';
-import { COMMENTS_KEY, commentsShown, formatShown, inSession, INSPECTOR_KEY, NAV_DEFAULT, NAV_MAX, NAV_MIN, NAV_WIDTH_KEY, navWidth as keptNavWidth, PANES, SOLO, STATUS_H } from './places.ts';
+import { clamp, COMMENTS_KEY, commentsShown, FILES_KEY, filesShown, formatShown, inSession, INSPECTOR_KEY, keptWidth, LEFT, PANES, type PaneSize, RIGHT, SOLO } from './places.ts';
 
 const CHROME = 'html.beeson-editor .beeson-edit-header, html.beeson-editor .beeson-edit-inspector, html.beeson-editor .beeson-edit-bottom, html.beeson-editor .beeson-edit-pane, html.beeson-editor dialog.beeson-edit-dialog, html.beeson-editor .beeson-edit-menus';
 
@@ -21,25 +22,33 @@ const CSS = `
 html.beeson-editor { ${DECK_COLORS.map((c) => `--deck-${c}: var(--${c});`).join(' ')} }
 html.beeson-editor :is(.beeson-session-history .pic, .beeson-comments-pane .picture) { ${DECK_COLORS.map((c) => `--${c}: var(--deck-${c});`).join(' ')} }
 ${CHROME} { --bg: var(--ed-panel); --text: var(--ed-text); --subtle: var(--ed-muted); --muted: var(--ed-muted); --line: var(--ed-line); --violet: var(--ed-select); --accent: var(--ed-guide); }
-html.beeson-editor body.reveal-viewport { display: grid !important; grid-template-columns: var(--ed-nav-col) minmax(0, 1fr) var(--ed-insp-col); grid-template-rows: minmax(var(--ed-top-row), auto) minmax(0, 1fr) var(--ed-notes-row) ${STATUS_H}px; grid-template-areas: "top top top" "nav canvas insp" "nav notes insp" "status status status"; width: 100vw; height: 100vh; height: 100dvh; margin: 0; overflow: hidden; color: var(--ed-text); font: 12px/1.35 var(--ed-font); }
+html.beeson-editor body.reveal-viewport { display: grid !important; grid-template-columns: var(--ed-files-col) minmax(0, 1fr) var(--ed-insp-col); grid-template-rows: var(--ed-top-row) minmax(0, 1fr) var(--ed-notes-row) var(--ed-nav-row) var(--ed-status-row); grid-template-areas: "top top top" "files canvas insp" "files notes insp" "files nav insp" "status status status"; width: 100vw; height: 100vh; height: 100dvh; margin: 0; overflow: hidden; color: var(--ed-text); font: 12px/1.35 var(--ed-font); }
 html.beeson-editor body > * { grid-area: canvas; }
 html.beeson-editor ::placeholder { color: var(--ed-muted); opacity: 1; }
 html.beeson-editor body > .beeson-edit-bottom { grid-area: status; }
-html.beeson-editor body > .beeson-edit-header { grid-area: top; position: relative; z-index: 60; display: flex; flex-direction: column; background: var(--ed-bg); border-bottom: 1px solid var(--ed-line); }
-html.beeson-editor body > .beeson-edit-nav { grid-area: nav; position: relative; inset: auto; width: auto; min-width: 0; min-height: 0; z-index: 50; background: var(--ed-panel); border-right: 1px solid var(--ed-line); color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
-html.beeson-editor body > .beeson-edit-nav-edge { grid-area: nav; justify-self: end; position: relative; z-index: 55; width: 7px; margin-right: -4px; display: none; cursor: ew-resize; touch-action: none; }
-html.beeson-editor.beeson-nav body > .beeson-edit-nav-edge { display: block; }
+html.beeson-editor body > .beeson-edit-header { grid-area: top; position: relative; z-index: 60; background: var(--ed-bg); border-bottom: 1px solid var(--ed-line); }
+html.beeson-editor body > .beeson-edit-nav { grid-area: nav; position: relative; inset: auto; width: auto; min-width: 0; min-height: 0; z-index: 50; background: var(--ed-panel); border-top: 1px solid var(--ed-line); color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
+html.beeson-editor body > .beeson-edit-files { grid-area: files; position: relative; z-index: 50; min-width: 0; display: none; background: var(--ed-panel); border-right: 1px solid var(--ed-line); }
+html.beeson-editor.beeson-files body > .beeson-edit-files { display: block; }
+html.beeson-editor body > .beeson-edit-edge { position: relative; z-index: 55; width: 9px; display: none; cursor: ew-resize; touch-action: none; outline: none; }
+html.beeson-editor body > .beeson-edit-edge.left { grid-area: files; justify-self: end; margin-right: -8px; }
+html.beeson-editor body > .beeson-edit-edge.right { grid-area: insp; justify-self: start; margin-left: -8px; }
+html.beeson-editor.beeson-files body > .beeson-edit-edge.left, html.beeson-editor${PANES} body > .beeson-edit-edge.right { display: block; }
+html.beeson-editor body > .beeson-edit-edge::after { content: ''; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ed-muted); opacity: 0; transition: opacity 0.12s; }
+html.beeson-editor body > .beeson-edit-edge.left::after { left: 0; }
+html.beeson-editor body > .beeson-edit-edge.right::after { right: 0; }
+html.beeson-editor body > .beeson-edit-edge:is(:hover, :focus-visible, .dragging)::after { opacity: 1; }
+html.beeson-editor.beeson-resizing body > .beeson-edit-edge.dragging { display: block; }
 html.beeson-resizing .beeson-cursor-shield { display: block; cursor: ew-resize; }
-html.beeson-editor body > .beeson-edit-nav-edge:hover, html.beeson-editor body > .beeson-edit-nav-edge:focus-visible { outline: none; background: color-mix(in srgb, var(--ed-select) 45%, transparent); }
-html.beeson-editor .beeson-edit-peek { left: calc(var(--ed-nav-col) + 8px); }
 html.beeson-editor body > .beeson-edit-pane { grid-area: notes; position: relative; inset: auto; height: auto; min-height: 0; z-index: 0; background: var(--ed-panel); border-top: 1px solid var(--ed-line); color: var(--ed-faint); font: 11px/1.4 var(--ed-font); padding: 6px 12px; }
 html.beeson-editor body > .beeson-edit-inspector { grid-area: insp; position: relative; z-index: 54; min-width: 0; min-height: 0; display: none; flex-direction: column; background: var(--ed-panel); border-left: 1px solid var(--ed-line); color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
 html.beeson-editor${PANES} body > .beeson-edit-inspector { display: flex; }
 @media ${SOLO} {
-  html.beeson-editor.beeson-nav${PANES} body > :is(.beeson-edit-nav, .beeson-edit-nav-edge) { display: none; }
+  html.beeson-editor.beeson-files${PANES} body > :is(.beeson-edit-files, .beeson-edit-edge.left) { display: none; }
 }
 @media ${PHONE} {
-  html.beeson-editor body.reveal-viewport { grid-template-rows: minmax(var(--ed-top-row), auto) minmax(160px, 1fr) minmax(0, var(--ed-notes-row)) minmax(0, var(--ed-insp-row)) ${STATUS_H}px; grid-template-areas: "top top top" "nav canvas canvas" "nav notes notes" "insp insp insp" "status status status"; }
+  html.beeson-editor body.reveal-viewport { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--ed-top-row) minmax(160px, 1fr) minmax(0, var(--ed-notes-row)) var(--ed-nav-row) minmax(0, var(--ed-insp-row)) var(--ed-status-row); grid-template-areas: "top" "canvas" "notes" "nav" "insp" "status"; }
+  html.beeson-editor:is(.beeson-files, :root) body > :is(.beeson-edit-files, .beeson-edit-edge) { display: none; }
   html.beeson-editor body > .beeson-edit-inspector { border-left: 0; border-top: 1px solid var(--ed-line); }
 }
 .beeson-edit-inspector .tabs { flex: none; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 42px; padding: 0 12px 0 8px; }
@@ -48,7 +57,8 @@ html.beeson-editor${PANES} body > .beeson-edit-inspector { display: flex; }
 .beeson-edit-inspector .tabs button::after { content: ''; position: absolute; inset: -6px 0; }
 .beeson-edit-inspector .tabs button:is(:hover, [aria-selected="true"]) { color: var(--ed-text); }
 .beeson-edit-inspector .tabs button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
-.beeson-edit-inspector .title { flex: none; display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 40px; margin-top: 2px; padding: 0 8px 0 14px; }
+.beeson-edit-inspector .title .tools { display: contents; }
+.beeson-edit-inspector .title { flex: none; display: flex; align-items: center; gap: 4px; box-sizing: border-box; height: 40px; margin-top: 2px; padding: 0 8px 0 14px; }
 .beeson-edit-inspector .title button { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ed-muted); cursor: default; }
 .beeson-edit-inspector .title button::after { content: ''; position: absolute; inset: -6px -4px; }
 .beeson-edit-inspector .title button:not(:disabled):hover { background: var(--ed-hover); }
@@ -68,10 +78,17 @@ declare global {
 }
 
 export type SidePanel = { panel: HTMLElement; title: HTMLElement; shown(): boolean; set(on: boolean): void; onShown(fn: () => void): void };
-export const sidePanels: { comments: SidePanel | null; history: SidePanel | null } = { comments: null, history: null };
+export const sidePanels: { comments: SidePanel | null; history: SidePanel | null; files: Dock | null } = { comments: null, history: null, files: null };
+
+export type Dock = { el: HTMLElement; shown(): boolean; set(on: boolean): void; enable(on: boolean): void; onChange(fn: () => void): void };
 
 type Tab = 'format' | 'steps';
 type Side = 'comments' | 'history';
+type Pane = Tab | Side;
+const isSide = (p: Pane | null): p is Side => p === 'comments' || p === 'history';
+
+const PAST_MIN = 36;
+const KEY_STEP = 10;
 
 export function install(app: App): void {
   injectStyle('shell', CSS);
@@ -105,130 +122,189 @@ export function install(app: App): void {
     const title = make('div', 'title');
     const h = make('h2', '', id === 'history' ? 'History' : 'Comments');
     h.id = `beeson-edit-title-${id}`;
-    title.append(h);
+    const tools = make('div', 'tools');
+    const shut = make('button', 'close');
+    shut.type = 'button';
+    shut.title = 'Close';
+    shut.setAttribute('aria-label', 'Close');
+    shut.append(icon('close', 16));
+    shut.addEventListener('click', () => closePane(id));
+    title.append(h, tools, shut);
     const panel = make('div', `panel ${id}`);
     panel.id = `beeson-edit-panel-${id}`;
     panel.setAttribute('role', 'region');
     panel.setAttribute('aria-labelledby', h.id);
-    return { id, title, panel, onShown: [] as (() => void)[] };
+    return { id, title, tools, panel, onShown: [] as (() => void)[] };
   });
   inspector.append(tabs, ...sides.map((side) => side.title), ...panels, ...sides.map((side) => side.panel));
 
-  const edge = make('div', 'beeson-edit-nav-edge beeson-edit-region');
-  edge.tabIndex = 0;
-  edge.title = 'Drag to change the width of the navigator, double-click to reset it, or focus it and press the left and right arrows';
-  edge.setAttribute('role', 'separator');
-  edge.setAttribute('aria-orientation', 'vertical');
-  edge.setAttribute('aria-label', 'Width of the navigator');
-  edge.setAttribute('aria-valuemin', String(NAV_MIN));
-  edge.setAttribute('aria-valuemax', String(NAV_MAX));
-  let navWidth = keptNavWidth();
-  const setNavWidth = (w: number, keep = true) => {
-    navWidth = Math.round(Math.min(NAV_MAX, Math.max(NAV_MIN, w)));
-    html.style.setProperty('--ed-nav-w', `${navWidth}px`);
-    const drawn = Math.round(document.querySelector('.beeson-edit-nav')?.getBoundingClientRect().width ?? 0);
-    if (drawn > 0 && drawn < navWidth - 1) {
-      navWidth = Math.max(NAV_MIN, drawn);
-      html.style.setProperty('--ed-nav-w', `${navWidth}px`);
-    }
-    edge.setAttribute('aria-valuenow', String(navWidth));
-    if (keep) store(NAV_WIDTH_KEY, String(navWidth));
-    app.relayout();
-  };
-  edge.setAttribute('aria-valuenow', String(navWidth));
-  edge.addEventListener('keydown', (ev) => {
-    const step = ev.key === 'ArrowLeft' ? -10 : ev.key === 'ArrowRight' ? 10 : 0;
-    if (!step) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    setNavWidth(navWidth + step);
-  });
-  edge.addEventListener('pointerdown', (ev) => {
-    if (ev.button !== 0) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    const startX = ev.clientX;
-    const start = navWidth;
-    edge.setPointerCapture(ev.pointerId);
-    const onMove = (e: PointerEvent) => {
-      html.classList.add('beeson-resizing');
-      setNavWidth(start + e.clientX - startX, false);
-    };
-    const onUp = () => {
-      html.classList.remove('beeson-resizing');
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      window.removeEventListener('pointercancel', onUp);
-      store(NAV_WIDTH_KEY, String(navWidth));
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    window.addEventListener('pointercancel', onUp);
-  });
-  edge.addEventListener('dblclick', () => setNavWidth(NAV_DEFAULT));
-
-  let pane: 'format' | Side | null = null;
-  let stepsBefore = false;
-  let started = false;
-  let shownTab: Tab | Side | null = null;
-  let yielded: string | null = null;
-  let forNav = false;
-  const navToggle = app.nav.toggle.bind(app.nav);
-  app.nav.toggle = () => {
-    forNav = true;
-    try {
-      navToggle();
-    } finally {
-      forNav = false;
-    }
-  };
+  const fail = (e: unknown) => app.fail(e);
   const narrow = () => matchMedia(SOLO).matches;
-  const commandOf = (tab: Tab | Side | null) => (tab === 'steps' ? 'view.steps' : tab === 'comments' ? 'view.comments' : tab === 'history' ? 'file.history' : 'shell.format');
-  const setPane = (to: 'format' | Side, on: boolean) => {
-    if (on) pane = to;
-    else if (pane === to) pane = null;
-    if (on && app.steps.shown) app.steps.toggle();
+  let pane: 'format' | Side | null = null;
+  let tab: Pane | null = null;
+  let last: Pane = 'format';
+  let back: Pane[] = [];
+  let started = false;
+
+  const tree = make('div', 'beeson-edit-files beeson-edit-region');
+  const onTree: (() => void)[] = [];
+  let treeOn = filesShown();
+  const treeShown = () => treeOn && !(narrow() && !phone() && tab);
+
+  const dockButton = (side: 'left' | 'right', label: string, run: () => void) => {
+    const b = make('button', `dock ${side}`);
+    b.type = 'button';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', run);
+    let open: boolean | null = null;
+    const show = (on: boolean) => {
+      if (open === on) return;
+      open = on;
+      b.setAttribute('aria-expanded', String(on));
+      b.replaceChildren(icon(`${side}-pane${on ? '-close' : ''}`, 18));
+    };
+    show(false);
+    return { el: b, show };
+  };
+  const treeButton = dockButton('left', 'File Tree', () => setTree(!treeShown()));
+  const paneButton = dockButton('right', 'Inspector', () => (tab ? collapse() : openPane(last)));
+
+  function setTree(on: boolean): void {
+    if (on === treeOn && on === treeShown()) return;
+    if (on && tab && narrow() && !phone()) {
+      const kept = stored(INSPECTOR_KEY);
+      collapse();
+      if (kept !== null) store(INSPECTOR_KEY, kept);
+    }
+    treeOn = on;
+    if (!phone()) store(FILES_KEY, on ? '1' : '0');
+    html.classList.toggle('beeson-files', on);
+    syncTree();
+    app.relayout();
+  }
+  function syncTree(): void {
+    treeButton.show(treeShown());
+    for (const fn of onTree) fn();
+  }
+
+  const resizer = (side: 'left' | 'right', size: PaneSize, label: string, dock: HTMLElement, open: () => boolean, set: (on: boolean) => void) => {
+    const edge = make('div', `beeson-edit-edge ${side} beeson-edit-region`);
+    const way = side === 'left' ? 1 : -1;
+    edge.tabIndex = 0;
+    edge.setAttribute('role', 'separator');
+    edge.setAttribute('aria-orientation', 'vertical');
+    edge.setAttribute('aria-label', label);
+    edge.setAttribute('aria-valuemin', String(size.min));
+    edge.setAttribute('aria-valuemax', String(size.max));
+    let width = keptWidth(size);
+    edge.setAttribute('aria-valuenow', String(width));
+    const setWidth = (to: number, keep = true) => {
+      const put = (w: number) => {
+        width = w;
+        html.style.setProperty(size.name, `${w}px`);
+      };
+      put(Math.round(clamp(to, size.min, size.max)));
+      const drawn = Math.round(dock.getBoundingClientRect().width);
+      if (drawn > 0 && drawn < width) put(Math.max(size.min, drawn));
+      edge.setAttribute('aria-valuenow', String(width));
+      if (keep) store(size.key, String(width));
+      app.relayout();
+    };
+    edge.addEventListener('keydown', (ev) => {
+      const to = { ArrowLeft: width - way * KEY_STEP, ArrowRight: width + way * KEY_STEP, Home: size.min, End: size.max, Enter: -1 }[ev.key];
+      if (to === undefined) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (to < 0 || (width === size.min && to < width && ev.key !== 'Home')) set(false);
+      else setWidth(to);
+    });
+    edge.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const from = ev.clientX;
+      const start = dock.getBoundingClientRect().width;
+      const kept = width;
+      const off = new AbortController();
+      edge.classList.add('dragging');
+      edge.setPointerCapture(ev.pointerId);
+      const move = (e: PointerEvent) => {
+        html.classList.add('beeson-resizing');
+        const to = start + way * (e.clientX - from);
+        const on = to > size.min - PAST_MIN;
+        if (on !== open()) set(on);
+        if (on) setWidth(to, false);
+      };
+      const end = () => {
+        off.abort();
+        html.classList.remove('beeson-resizing');
+        edge.classList.remove('dragging');
+        setWidth(open() ? width : kept);
+      };
+      window.addEventListener('pointermove', move, { signal: off.signal });
+      for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, end, { signal: off.signal });
+    });
+    edge.addEventListener('dblclick', () => setWidth(size.start));
+    return edge;
+  };
+  const edges = [
+    resizer('left', LEFT, 'Width of the File Tree', tree, treeShown, setTree),
+    resizer('right', RIGHT, 'Width of the Inspector', inspector, () => !!tab, (on) => (on ? openPane(last) : collapse())),
+  ];
+
+  const commandOf = (p: Tab) => (p === 'steps' ? 'view.steps' : 'shell.format');
+  const usable = (p: Pane) => isSide(p) || !buttons[ids.indexOf(p)].disabled;
+  const show = (next: Pane | null) => {
+    pane = next === 'steps' ? null : next;
+    if (app.steps.shown !== (next === 'steps')) app.steps.toggle();
     syncInspector();
     app.stage.place();
   };
-  const setFormat = (on: boolean) => setPane('format', on);
+  const openPane = (next: Pane) => {
+    if (!isSide(next)) back = [];
+    else if (tab && tab !== next) back = [...back.filter((p) => p !== next && p !== tab), tab];
+    else if (!tab && last !== next) back = [];
+    show(next);
+  };
+  const closePane = (side: Side) => {
+    if (tab !== side) return;
+    back = back.filter(usable);
+    show(back.pop() ?? null);
+    if (!tab && last === side) last = 'format';
+  };
+  const collapse = () => {
+    if (tab) last = tab;
+    show(null);
+  };
   function syncInspector(): void {
-    const steps = app.steps.shown;
-    if (steps && !stepsBefore) pane = null;
-    stepsBefore = steps;
-    html.classList.toggle('beeson-format', pane === 'format');
-    html.classList.toggle('beeson-comments', pane === 'comments');
-    html.classList.toggle('beeson-history-panel', pane === 'history');
-    const tab = steps ? 'steps' : pane;
+    const was = tab;
+    if (app.steps.shown) pane = null;
+    tab = app.steps.shown ? 'steps' : pane;
+    if (!isSide(tab) && tab) back = [];
+    if (tab) last = tab;
+    html.classList.toggle('beeson-format', tab === 'format');
+    html.classList.toggle('beeson-comments', tab === 'comments');
+    html.classList.toggle('beeson-history-panel', tab === 'history');
     ids.forEach((id, i) => {
       buttons[i].setAttribute('aria-selected', String(tab === id));
       buttons[i].tabIndex = tab === id ? 0 : -1;
       panels[i].hidden = tab !== id;
     });
-    tabs.hidden = tab === 'comments' || tab === 'history';
+    tabs.hidden = isSide(tab);
     for (const side of sides) side.title.hidden = side.panel.hidden = tab !== side.id;
     if (tab === 'format') fillFormat();
-    const was = shownTab;
-    shownTab = tab;
-    if (was !== tab) {
-      try {
-        sessionStorage.setItem(COMMENTS_KEY, tab === 'comments' ? '1' : '0');
-      } catch {}
-      for (const side of sides) if (was === side.id || tab === side.id) for (const fn of side.onShown) fn();
-    }
-    let reopen: string | null = null;
-    if (tab) yielded = null;
-    else if (was && forNav && app.nav.shown && narrow()) yielded = commandOf(was);
-    else if (yielded && (!app.nav.shown || !narrow())) {
-      reopen = yielded;
-      yielded = null;
-    }
-    if (started && !app.readOnly && !phone() && (was !== tab || reopen)) store(INSPECTOR_KEY, tab || yielded || reopen ? '1' : '0');
-    if (reopen) void app.commands.run(reopen).catch(fail);
+    paneButton.show(!!tab);
+    if (was === tab) return;
+    try {
+      sessionStorage.setItem(COMMENTS_KEY, tab === 'comments' ? '1' : '0');
+    } catch {}
+    if (started && !app.readOnly && !phone()) store(INSPECTOR_KEY, tab ? '1' : '0');
+    for (const side of sides) if (was === side.id || tab === side.id) for (const fn of side.onShown) fn();
+    syncTree();
   }
-  const fail = (e: unknown) => app.fail(e);
   formatTab.addEventListener('click', () => {
-    if (pane !== 'format') setFormat(true);
+    if (tab !== 'format') openPane('format');
   });
   stepsTab.addEventListener('click', () => {
     if (!app.steps.shown) void app.commands.run('view.steps').catch(fail);
@@ -241,8 +317,23 @@ export function install(app: App): void {
     next.click();
     next.focus();
   });
-  for (const { id, panel, title, onShown } of sides)
-    sidePanels[id] = { panel, title, shown: () => shownTab === id, set: (on) => setPane(id, on), onShown: (fn) => void onShown.push(fn) };
+  for (const { id, panel, tools, onShown } of sides)
+    sidePanels[id] = { panel, title: tools, shown: () => tab === id, set: (on) => (on ? openPane(id) : closePane(id)), onShown: (fn) => void onShown.push(fn) };
+  sidePanels.files = {
+    el: tree,
+    shown: treeShown,
+    set: setTree,
+    enable: (on) => {
+      treeButton.el.classList.toggle('waiting', !on);
+      const was = treeOn;
+      treeOn = on && (treeOn || filesShown());
+      if (was === treeOn) return;
+      html.classList.toggle('beeson-files', treeOn);
+      syncTree();
+      app.relayout();
+    },
+    onChange: (fn) => void onTree.push(fn),
+  };
 
   function fillFormat(): void {
     fillPanes(app, formatPanel);
@@ -251,11 +342,10 @@ export function install(app: App): void {
   app.commands.define({
     id: 'shell.format',
     label: 'Format',
-    checked: () => pane === 'format',
+    checked: () => tab === 'format',
     ...PANE_KEYS(1),
-    run: () => setFormat(pane !== 'format'),
+    run: () => (tab === 'format' ? collapse() : openPane('format')),
     menu: { bar: 'View', group: 'panes', order: 11 },
-    toolbar: { group: 'inspector', order: 60, icon: 'format' },
   });
 
   if (inSession())
@@ -274,34 +364,40 @@ export function install(app: App): void {
   function arrange(): void {
     const reveal = document.querySelector('.reveal:not(.beeson-peek)');
     if (!reveal) return;
-    const top = document.querySelector('.beeson-edit-top');
-    if (top && top.parentElement !== header) header.append(top);
     stepsPanel.append(app.steps.pane);
     const canvas = document.querySelector('.beeson-edit-canvas');
-    reveal.before(...[header, app.nav.pane, edge, canvas].filter((el): el is Element => !!el));
-    const after = [document.querySelector('.beeson-edit-pane'), document.querySelector('.beeson-edit-resize'), inspector, document.querySelector('.beeson-edit-bottom')];
+    reveal.before(...[header, tree, edges[0], canvas].filter((el): el is Element => !!el));
+    const after = [document.querySelector('.beeson-edit-pane'), document.querySelector('.beeson-edit-resize'), app.nav.pane, edges[1], inspector, document.querySelector('.beeson-edit-bottom')];
     reveal.after(...after.filter((el): el is Element => !!el));
     const peek = document.querySelector('.beeson-edit-peek');
     if (peek) document.body.append(peek);
-    if (!app.steps.shown && (commentsShown() || formatShown())) setPane(commentsShown() ? 'comments' : 'format', true);
+    if (!app.steps.shown && (commentsShown() || formatShown())) openPane(commentsShown() ? 'comments' : 'format');
     syncInspector();
+    syncTree();
     started = true;
   }
 
-  document.body.append(header, inspector, edge);
+  const bottom = document.querySelector('.beeson-edit-bottom');
+  if (inSession()) {
+    treeButton.el.classList.add('waiting');
+    bottom?.prepend(treeButton.el);
+  }
+  bottom?.append(paneButton.el);
+  document.body.append(header, tree, inspector, ...edges);
   app.listen('resize', () => app.stage.live || syncInspector());
+  matchMedia(SOLO).addEventListener('change', syncTree);
   app.listen('report', () => {
-    if (pane === 'comments' && !app.session && !inSession() && !sidePanels.comments!.panel.hasChildNodes()) setPane(formatShown() ? 'format' : 'comments', formatShown());
+    if (tab === 'comments' && !app.session && !inSession() && !sidePanels.comments!.panel.hasChildNodes()) show(formatShown() ? 'format' : null);
     ids.forEach((id, i) => {
       const s = app.commands.get(commandOf(id)) ? app.commands.state(commandOf(id)) : null;
       buttons[i].disabled = !!s && !s.enabled;
       buttons[i].title = s?.why ?? '';
     });
-    if (pane === 'format' && formatTab.disabled) setFormat(false);
+    if (tab === 'format' && formatTab.disabled) show(null);
     if (app.steps.shown && stepsTab.disabled) app.steps.toggle();
   });
-  app.onRefresh(['selection', 'content', 'structure', 'slide', 'live'], () => pane === 'format' && fillFormat());
-  new MutationObserver(() => pane === 'format' && fillFormat()).observe(html, { attributes: true, attributeFilter: ['data-theme'] });
+  app.onRefresh(['selection', 'content', 'structure', 'slide', 'live'], () => tab === 'format' && fillFormat());
+  new MutationObserver(() => tab === 'format' && fillFormat()).observe(html, { attributes: true, attributeFilter: ['data-theme'] });
 
   function placeOf(target: Element | null): { kind: Context; target: Element | null } | null {
     if (!target || target.closest('[inert], .beeson-edit-menu, dialog, input, textarea, select, aside.notes')) return null;

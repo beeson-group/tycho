@@ -918,6 +918,6 @@ export function install(app: App): void {
   }, true);
   window.addEventListener('pointerdown', (ev) => {
     const t = ev.target;
-    if (unhide && !(t instanceof Element && t.closest('.beeson-edit-top, .beeson-edit-menu, .beeson-edit-inspector'))) unhide();
+    if (unhide && !(t instanceof Element && t.closest('.beeson-edit-titlebar, .beeson-edit-menu, .beeson-edit-inspector'))) unhide();
   }, true);
 }

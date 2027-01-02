@@ -51,8 +51,8 @@ const CSS = `
 .beeson-gap svg { display: block; overflow: visible; }
 .beeson-offset { position: fixed; height: 22px; padding: 0 7px; box-sizing: border-box; border-radius: 5px; background: var(--ed-guide); color: #000; font: 600 12px/22px system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .beeson-offset.frame { transform: translateX(-100%); }
-.beeson-marquee { position: fixed; box-sizing: border-box; border: 1px solid var(--ed-select); background: color-mix(in srgb, var(--ed-select) 12%, transparent); }
-html.beeson-editing .reveal .beeson-movable:focus-visible { outline: 2px solid var(--ed-select); outline-offset: 6px; }
+.beeson-marquee { position: fixed; box-sizing: border-box; border: 1px solid var(--deck-text); background: color-mix(in srgb, var(--deck-text) 12%, transparent); }
+html.beeson-editing .reveal .beeson-movable:focus-visible { outline: 2px solid var(--deck-text); outline-offset: 6px; }
 .beeson-cursor-shield { position: fixed; inset: 0; z-index: 99999; display: none; cursor: move; user-select: none; -webkit-user-select: none; }
 html.beeson-dragging:not(.beeson-drawing-line) .beeson-cursor-shield { display: block; }
 html.beeson-band, html.beeson-band .reveal * { cursor: move; }

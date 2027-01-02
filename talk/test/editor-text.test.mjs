@@ -9,7 +9,7 @@ import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { normalizeHref } from '../src/editor/text/link.ts';
-import { byteExact, click, clickText, frames, press, render, saveAndReopen, state, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, press, render, saveAndReopen, state, type, typeKeys, openBarMenu } from './helpers/editor.mjs';
 import { SMALL, sizeArgs } from './helpers/small.mjs';
 import { smartLink } from '../src/editor/text/substitute.ts';
 
@@ -647,22 +647,19 @@ describe('list levels and notes dash lists', () => {
   }
 
   async function openBar(page, bar) {
-    await click(page, await page.evaluate(`(() => {
-    const r = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)}).getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
+    await openBarMenu(page, bar);
     await frames(page);
   }
 
   const lastMenu = (page) => page.evaluate(`(() => {
-  const menus = [...document.querySelectorAll('.beeson-edit-menu')];
+  const menus = [...document.querySelectorAll('.beeson-edit-menu:not(.main)')];
   const m = menus.at(-1);
   return [...m.querySelectorAll(':scope .item, :scope .rule, :scope [role=separator]')].map((i) => i.classList.contains('item') ? [i.querySelector('.label').textContent, i.querySelector('.keys')?.textContent ?? '', i.getAttribute('aria-disabled') === 'true'] : '|');
 })()`);
 
   async function choose(page, label) {
     const at = await page.evaluate(`(() => {
-    const item = [...document.querySelectorAll('.beeson-edit-menu .item')].reverse().find((i) => i.querySelector('.label')?.textContent === ${js(label)});
+    const item = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].reverse().find((i) => i.querySelector('.label')?.textContent === ${js(label)});
     if (!item) return null;
     const r = item.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };

@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch } from '../scripts/chrome.mjs';
-import { center, click, editorPage, press } from './helpers/editor.mjs';
+import { center, click, editorPage, press, openBarMenu } from './helpers/editor.mjs';
 
 let browser;
 let dir;
@@ -129,8 +129,7 @@ test('every row of the menus of the editor is at least 24 px tall (#82)', { time
   t.after(() => page.close());
   const heights = {};
   for (const name of ['File', 'Edit', 'Insert', 'Slide', 'Arrange', 'View']) {
-    await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent === ${js(name)}).click()`);
-    await page.waitFor(`document.querySelectorAll('.beeson-edit-menu .item').length > 0`);
+    await openBarMenu(page, name);
     heights[name] = await page.evaluate(`Math.min(...[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => i.getBoundingClientRect().height))`);
     await press(page, 'Escape');
     await page.waitFor(`!document.querySelector('.beeson-edit-menu')`);

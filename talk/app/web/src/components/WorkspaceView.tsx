@@ -7,7 +7,7 @@ import { ConnectDialog } from './ConnectDialog.tsx';
 import { Files } from './Files.tsx';
 import { FileView } from './FileView.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
-import { Action, Dialog, failure, Home, Segmented, Toast } from './ui.tsx';
+import { Action, Dialog, failure, HomeLogo, Segmented, Toast } from './ui.tsx';
 
 const listed = (n: string[]) => (n.length < 3 ? n.join(' and ') : `${n.slice(0, -1).join(', ')}, and ${n.at(-1)}`);
 
@@ -567,7 +567,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const titlebar = (
     <header className={over ? 'titlebar over' : 'titlebar'}>
       <button type="button" className="back" onClick={onBack} title="Back to the talks" aria-label="Back to the talks">
-        <Home />
+        <HomeLogo />
       </button>
       {titled && project && <strong>{project.title}</strong>}
       {titled && upgradeAvailable && canEdit && (

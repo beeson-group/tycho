@@ -10,9 +10,9 @@ import { install as installPlaceholder } from './placeholder.ts';
 import { kindOf } from './store.ts';
 
 const CSS = `
-.beeson-drop { position: fixed; z-index: 30; pointer-events: none; box-sizing: border-box; border: 2px solid var(--ed-select); background: color-mix(in srgb, var(--ed-select) 12%, transparent); border-radius: 4px; }
+.beeson-drop { position: fixed; z-index: 30; pointer-events: none; box-sizing: border-box; border: 2px solid var(--deck-text); background: color-mix(in srgb, var(--deck-text) 12%, transparent); border-radius: 4px; }
 .beeson-drop[hidden] { display: none; }
-.beeson-drop span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 4px 10px; border-radius: 6px; background: var(--ed-select); color: var(--ed-on-select); font: 600 13px/18px system-ui, sans-serif; white-space: nowrap; }
+.beeson-drop span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 4px 10px; border-radius: 6px; background: var(--deck-text); color: var(--deck-bg); font: 600 13px/18px system-ui, sans-serif; white-space: nowrap; }
 .beeson-drop.cell span { top: 100%; transform: translate(-50%, 6px); }
 `;
 

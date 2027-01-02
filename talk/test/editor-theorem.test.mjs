@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { kindsOf } from '../src/kinds.ts';
-import { byteExact, click, clickText, drag, press, render, saveAndReopen, showPane, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, press, render, saveAndReopen, showPane, type, openBarMenu } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/tex/index.html';
 const SOURCE = readFileSync(DECK, 'utf8');
@@ -55,18 +55,17 @@ const slideBox = (page, selector) => page.evaluate(`(() => {
 })()`);
 
 const rowAt = (page, text) => page.evaluate(`(() => {
-  const i = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.textContent.trim().startsWith(${js(text)}));
+  const i = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.textContent.trim().startsWith(${js(text)}));
   if (!i) return null;
   const r = i.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 })()`);
-const rows = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu')].at(-1) ? [...[...document.querySelectorAll('.beeson-edit-menu')].at(-1).querySelectorAll('.item .label')].map((l) => l.textContent.trim()) : []`);
+const rows = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main)')].at(-1) ? [...[...document.querySelectorAll('.beeson-edit-menu:not(.main)')].at(-1).querySelectorAll('.item .label')].map((l) => l.textContent.trim()) : []`);
 
 async function barMenu(page, title) {
   await page.evaluate('window.BeesonEditorShell.closeMenus()');
   await sleep(30);
-  const at = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-menubar button')].find((x) => x.textContent === ${js(title)}); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  await clickText(page, at);
+  await openBarMenu(page, title);
   await sleep(80);
 }
 

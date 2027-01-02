@@ -96,7 +96,7 @@ const SESSION = {
 
 const LISTED = `(() => {
   const list = (items) => items.map((i) => (i.rule ? '-' : i.items ? [i.label, ...list(typeof i.items === 'function' ? i.items() : i.items)] : i.label ?? window.BeesonEditor.state(i.command).label));
-  return Object.fromEntries([...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].map((b) => [b.textContent, list(window.BeesonEditorShell.menuItems(b.textContent))]));
+  return Object.fromEntries(window.BeesonEditor.menuBar.read().map((m) => [m.label, list(window.BeesonEditorShell.menuItems(m.label))]));
 })()`;
 
 function same(bars, want) {

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { caretAtEnd, frame, front } from './helpers/apply.mjs';
 import { C, clean, converge, open, sessionUrl, show, talk, TALK } from './helpers/client.mjs';
-import { click, LIVE_THUMBS, PICTURED, press, type } from './helpers/editor.mjs';
+import { click, LIVE_THUMBS, PICTURED, press, type, openBarMenu } from './helpers/editor.mjs';
 import { until } from './helpers/session.mjs';
 
 const COMMENT_KEY = process.platform === 'darwin' ? 'Mod+Alt+M' : 'Shift+F2';
@@ -73,7 +73,7 @@ const COMMENT_ITEM = `[...document.querySelectorAll('.beeson-edit-menu [role^="m
 const PARAGRAPH = '.reveal .slides > section:nth-child(1) p';
 const WAYS = {
   'the Insert menu': async (page) => {
-    await pressAt(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === 'Insert')`);
+    await openBarMenu(page, 'Insert');
     await page.waitFor(`!!${COMMENT_ITEM}`);
     await pressAt(page, COMMENT_ITEM);
   },

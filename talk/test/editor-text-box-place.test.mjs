@@ -3,7 +3,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, drag, frames, press, render, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, press, render, type, openBarMenu } from './helpers/editor.mjs';
 
 const settle = (page) => page.evaluate('new Promise((d) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => d(true)))))');
 
@@ -300,9 +300,9 @@ describe('the lines of a title block kept', () => {
     a.lines.forEach((l, i) => assert.ok(near(l.left, b.lines[i].left) && near(l.top, b.lines[i].top), `${what} moves a line of the block from ${js(l)} to ${js(b.lines[i])}`));
   }
   async function menu(page, bar, item) {
-    await click(page, await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((e) => e.textContent.trim() === ${js(bar)}); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+    await openBarMenu(page, bar);
     await settle(page);
-    const at = await page.evaluate(`(() => { const e = [...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((x) => x.getClientRects().length && x.textContent.trim().startsWith(${js(item)})); const r = e.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+    const at = await page.evaluate(`(() => { const e = [...document.querySelectorAll('[role=menu]:not(.main) [role^=menuitem]')].find((x) => x.getClientRects().length && x.textContent.trim().startsWith(${js(item)})); const r = e.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
     await click(page, at);
     await settle(page);
     await frames(page);
@@ -484,9 +484,9 @@ describe('further boxes and tables on a title slide', () => {
   }
 
   async function menu(page, bar, item) {
-    await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((e) => e.textContent.trim() === ${js(bar)})`));
+    await openBarMenu(page, bar);
     await settle(page);
-    const at = await page.evaluate(`(() => { const e = [...document.querySelectorAll('[role=menu] [role^=menuitem]')].find((x) => x.getClientRects().length && x.textContent.trim().startsWith(${js(item)})); const r = e.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+    const at = await page.evaluate(`(() => { const e = [...document.querySelectorAll('[role=menu]:not(.main) [role^=menuitem]')].find((x) => x.getClientRects().length && x.textContent.trim().startsWith(${js(item)})); const r = e.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
     await clickText(page, at);
     await settle(page);
     await frames(page);
@@ -566,7 +566,7 @@ describe('further boxes and tables on a title slide', () => {
         else {
           await click(page, await rect(page, `document.querySelector('.reveal section.present table').rows[3].cells[0]`), { button: 'right' });
           await settle(page);
-          const item = await rect(page, `[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.textContent === 'Paste')`);
+          const item = await rect(page, `[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.textContent === 'Paste')`);
           assert.ok(item, 'the cell menu does not have Paste');
           await clickText(page, item);
         }

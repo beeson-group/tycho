@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, click, clickText, drag, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, press, render, saveAndReopen, state, type, openBarMenu } from './helpers/editor.mjs';
 
 describe('popovers and cell frames', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -809,7 +809,7 @@ describe('formulas kept in cut and pasted cells', () => {
   return { shown: !document.querySelector('.beeson-edit-sorter').hidden, n: all.length, focus: all.indexOf(document.activeElement), selected: all.flatMap((t, i) => (t.getAttribute('aria-selected') === 'true' ? [i] : [])) };
 })()`);
   const tileAt = (page, i) => page.evaluate(`(() => { const r = document.querySelectorAll('.beeson-edit-sorter .tile .pic')[${i}].getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const itemAt = (page, label) => page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  const itemAt = (page, label) => page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   const every = (n) => [...Array(n).keys()];
 
   for (const platform of PLATFORMS) {
@@ -928,9 +928,9 @@ describe('pasted ranges, Move Row, and undo of adds', () => {
     return edited;
   }
 
-  const MENU_ITEM = (label) => `[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.textContent === ${js(label)})`;
+  const MENU_ITEM = (label) => `[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.textContent === ${js(label)})`;
   const openEdit = async (page) => {
-    await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === 'Edit')`));
+    await openBarMenu(page, 'Edit');
     await wait(page);
   };
   const closeMenus = async (page) => {

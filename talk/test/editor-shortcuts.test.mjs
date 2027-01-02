@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, captured, click, clickText, frames, press, render, saveAndReopen, type } from './helpers/editor.mjs';
+import { byteExact, captured, click, clickText, frames, press, render, saveAndReopen, type, openBarMenu } from './helpers/editor.mjs';
 import { stepRows } from './helpers/steps.mjs';
 
 describe('keys listed in context menus and the sheet', () => {
@@ -103,7 +103,7 @@ describe('keys listed in context menus and the sheet', () => {
     });
   }
 
-  const ROWS = `[...([...document.querySelectorAll('.beeson-edit-menu')].at(-1)?.querySelectorAll('.item') ?? [])].map((el) => ({
+  const ROWS = `[...([...document.querySelectorAll('.beeson-edit-menu:not(.main)')].at(-1)?.querySelectorAll('.item') ?? [])].map((el) => ({
   command: el.dataset.command ?? null,
   label: el.querySelector('.label')?.firstChild?.textContent ?? '',
   keys: el.querySelector('.keys')?.textContent ?? '',
@@ -348,7 +348,7 @@ describe('keys listed in context menus and the sheet', () => {
   }
 
   const layoutRow = (page) => page.evaluate(`(() => {
-  const menu = [...document.querySelectorAll('.beeson-edit-menu')].at(-1);
+  const menu = [...document.querySelectorAll('.beeson-edit-menu:not(.main)')].at(-1);
   const el = menu && [...menu.querySelectorAll('.item')].find((i) => i.querySelector('.label')?.firstChild?.textContent === 'Layout');
   if (!el) return null;
   const r = el.getBoundingClientRect();
@@ -362,7 +362,7 @@ describe('keys listed in context menus and the sheet', () => {
 })()`);
 
   async function openLayouts(page, from) {
-    if (from === 'menu bar') await click(page, await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((x) => x.textContent === 'Slide'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+    if (from === 'menu bar') await openBarMenu(page, 'Slide');
     else await click(page, '.beeson-edit-nav .row[aria-current="true"]', { button: 'right' });
     await frames(page);
     const row = await layoutRow(page);
@@ -494,11 +494,11 @@ describe('the key of each menu item runs it', () => {
   }
 
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.firstChild?.textContent === l)`;
+  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.firstChild?.textContent === l)`;
   const closeMenus = async (page) => { await page.evaluate('window.BeesonEditorShell?.closeMenus?.(); true'); await settle(page); };
 
   async function openBar(page, bar) {
-    await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === ${js(bar)})`));
+    await openBarMenu(page, bar);
     await settle(page);
   }
 
@@ -777,7 +777,7 @@ describe('the key of each menu item runs it', () => {
     await openBar(page, 'File');
     await clickText(page, await rect(page, `(${findItem})('Export To')`));
     await settle(page);
-    const items = await page.evaluate(`(() => { const m = [...document.querySelectorAll('.beeson-edit-menu')].filter((m) => m.getClientRects().length).at(-1); return [...m.querySelectorAll('.item')].map((i) => i.querySelector('.label')?.textContent); })()`);
+    const items = await page.evaluate(`(() => { const m = [...document.querySelectorAll('.beeson-edit-menu:not(.main)')].filter((m) => m.getClientRects().length).at(-1); return [...m.querySelectorAll('.item')].map((i) => i.querySelector('.label')?.textContent); })()`);
     assert.deepEqual(items, ['PDF…', 'Editable HTML…', 'PowerPoint…'], 'File > Export To does not list PowerPoint… after PDF… and Editable HTML…');
     await clickText(page, await rect(page, `(${findItem})('PowerPoint…')`));
     await settle(page);
@@ -895,9 +895,8 @@ describe('no Duplicate key printed in a cell', () => {
   }
 
   async function keyIn(page, bar, label) {
-    const i = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].findIndex((b) => b.textContent === ${js(bar)})`);
-    await click(page, `.beeson-edit-menubar [role=menuitem]:nth-child(${i + 1})`);
-    const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => ({ label: i.querySelector('.label')?.textContent, keys: i.querySelector('.keys')?.textContent ?? '' }))`);
+    await openBarMenu(page, bar);
+    const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].map((i) => ({ label: i.querySelector('.label')?.textContent, keys: i.querySelector('.keys')?.textContent ?? '' }))`);
     await page.evaluate('window.BeesonEditorShell.closeMenus(); true');
     return items.find((i) => i.label === label)?.keys;
   }

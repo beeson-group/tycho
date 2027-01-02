@@ -268,7 +268,7 @@ for (const platform of PLATFORMS) {
     await exec(page, 'help.keys');
     const { heads, menus } = await page.evaluate(`({
       heads: [...document.querySelectorAll('.beeson-edit-keys h3')].map((h) => h.textContent),
-      menus: [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].map((m) => m.textContent.trim()),
+      menus: window.BeesonEditor.menuBar.read().map((m) => m.label),
     })`);
     assert.ok(heads.includes('Play'), JSON.stringify(heads));
     const known = heads.filter((h) => menus.includes(h));

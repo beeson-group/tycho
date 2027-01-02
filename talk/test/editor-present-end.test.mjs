@@ -168,7 +168,7 @@ describe('the end of Present past its last slide', () => {
       await page.waitFor(`[...document.querySelectorAll('.beeson-edit-nav .row .pic')].every((pic) => pic.shadowRoot?.querySelector('.beeson-thumb') && !pic.hasAttribute('data-due'))`);
       await frames(page);
       await page.send('Tracing.start', { transferMode: 'ReturnAsStream', traceConfig: { includedCategories: ['devtools.timeline'] } });
-      await page.evaluate(`document.querySelector('.beeson-edit-menubar [role="menuitem"]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`);
+      await page.evaluate(`document.querySelector('.beeson-edit-menubar button').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`);
       await page.waitFor(`!!document.querySelector('[role="menu"]')`);
       await frames(page);
       const ended = page.next('Tracing.tracingComplete');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { E, caretAtEnd, showSlide } from './apply.mjs';
-import { press } from './editor.mjs';
+import { openBarMenu } from './editor.mjs';
 import { PAGE_KEY } from './page-key.mjs';
 
 const deckText = readFileSync('test-deck.html', 'utf8');
@@ -87,12 +87,10 @@ export async function keepOldDraft(page, text = deckText.replace('Thank you', 'T
 export const draftText = `JSON.parse(localStorage.getItem('beeson-draft:' + ${PAGE_KEY}) ?? 'null')?.text ?? null`;
 
 export async function fileMenu(page) {
+  await openBarMenu(page, 'File');
   const items = await page.evaluate(`(() => {
-    const title = [...document.querySelectorAll('.beeson-edit-menubar [role="menuitem"]')].find((b) => b.textContent === 'File');
-    if (!title) return null;
-    title.click();
     const out = {};
-    for (const i of document.querySelectorAll('.beeson-edit-menu .item')) {
+    for (const i of document.querySelectorAll('.beeson-edit-menu:not(.main) .item, .beeson-edit-menu .inner .item')) {
       const label = i.querySelector('.label');
       const row = i.getBoundingClientRect();
       const text = label.getBoundingClientRect();
@@ -103,8 +101,7 @@ export async function fileMenu(page) {
     }
     return out;
   })()`);
-  assert.ok(items, 'the menu bar has a File menu');
-  await press(page, 'Escape');
+  await page.evaluate('window.BeesonEditorShell.closeMenus()');
   await page.waitFor(`!document.querySelector('.beeson-edit-menu')`);
   return items;
 }

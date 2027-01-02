@@ -13,7 +13,6 @@ after(async () => {
 
 const layout = (page) => page.evaluate(`(() => {
   const row = document.querySelector('.beeson-edit-titlebar');
-  const titles = [...row.querySelectorAll('.beeson-edit-menubar [role=menuitem]')];
   const doc = row.querySelector('.doc');
   const shown = [...doc.children].filter((el) => el.getClientRects().length && el.getBoundingClientRect().width > 0);
   const docBox = doc.getBoundingClientRect();
@@ -22,7 +21,7 @@ const layout = (page) => page.evaluate(`(() => {
   const buttons = [...row.querySelectorAll('.right button')].filter((b) => !b.hidden).map((b) => b.getBoundingClientRect().left);
   const file = row.querySelector('.file');
   return {
-    menus: titles.at(-1).getBoundingClientRect().right,
+    menus: row.querySelector('.beeson-edit-menubar').getBoundingClientRect().right,
     text: left === null || right <= left ? null : { left, right },
     buttons: Math.min(...buttons),
     cut: !file.getClientRects().length || file.scrollWidth > file.clientWidth || docBox.width < doc.scrollWidth,
@@ -37,7 +36,7 @@ for (const platform of ['mac', 'other']) {
       try {
         const box = await layout(page);
         assert.ok(box.text, 'the title of the file is shown');
-        assert.ok(box.text.left >= box.menus, `the title starts at ${box.text.left} px, over the last menu, which ends at ${box.menus} px`);
+        assert.ok(box.text.left >= box.menus, `the title starts at ${box.text.left} px, over the menu button, which ends at ${box.menus} px`);
         assert.ok(box.text.right <= box.buttons, `the title ends at ${box.text.right} px, over the buttons, which start at ${box.buttons} px`);
         assert.equal(box.row, true, 'the menu bar overflows the window');
         assert.deepEqual(page.errors, []);
@@ -53,7 +52,7 @@ for (const platform of ['mac', 'other']) {
       const box = await layout(page);
       assert.equal(box.cut, true, 'the title of the file is shown whole');
       if (box.text) {
-        assert.ok(box.text.left >= box.menus, `the title starts at ${box.text.left} px, over the last menu, which ends at ${box.menus} px`);
+        assert.ok(box.text.left >= box.menus, `the title starts at ${box.text.left} px, over the menu button, which ends at ${box.menus} px`);
         assert.ok(box.text.right <= box.buttons, `the title ends at ${box.text.right} px, over the buttons, which start at ${box.buttons} px`);
       }
       assert.deepEqual(page.errors, []);

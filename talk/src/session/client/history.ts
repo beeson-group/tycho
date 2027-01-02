@@ -16,11 +16,7 @@ export type HistoryEntry = { install(client: Client, host: HistoryHost): History
 const PRELOAD_AFTER_JOIN = 3000;
 
 const CSS = `
-.beeson-edit-titlebar .right button.beeson-session-clock { position: relative; }
-.beeson-edit-titlebar .right button.beeson-session-clock::after { content: ''; position: absolute; inset: -5px -2px; }
-.beeson-edit-titlebar .right button.beeson-session-clock svg { flex: none; color: var(--ed-muted); }
-.beeson-edit-titlebar .right button.beeson-session-clock[aria-pressed="true"] svg { color: var(--ed-text); }
-.beeson-edit-titlebar.narrow .right button.beeson-session-clock { margin-left: auto; }
+@media (max-width: 599.98px) { .beeson-edit-titlebar .right button.beeson-session-clock { display: none; } }
 `;
 
 let current: Client | null = null;
@@ -76,7 +72,7 @@ export function install(client: Client): void {
   button.type = 'button';
   button.title = 'History';
   button.setAttribute('aria-label', 'History');
-  button.append(client.shell.icon('clock', 14));
+  button.append(client.shell.icon('clock'));
   client.shell.bar.append(button);
   const toggle = () => (shell.tab.shown() ? pane?.close() : open());
   button.addEventListener('click', toggle);

@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { attributeProblem, editProblems, textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, contrast, drag, frames, LIVE_THUMBS, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
+import { byteExact, click, contrast, drag, frames, LIVE_THUMBS, press, render, saveAndReopen, showPane, state, type, openBarMenu } from './helpers/editor.mjs';
 import { decodePng } from './helpers/png.mjs';
 
 describe('rows of a new table', () => {
@@ -688,7 +688,7 @@ describe('Start at, and rows moved by their bars', () => {
   const middle = async (page, selector) => page.evaluate(`(() => { const r = document.querySelector(${js(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; })()`);
   const lineShown = (page) => page.evaluate(`(() => { const l = document.querySelector('.beeson-table-bars .drop'); return !!l && !l.hidden && l.getBoundingClientRect().width > 0; })()`);
   const menuLabels = (page) =>
-    page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu [role^="menuitem"]')].map((m) => ({ label: m.querySelector('.label')?.textContent ?? m.textContent.trim(), disabled: m.getAttribute('aria-disabled') === 'true' }))`);
+    page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) [role^="menuitem"]')].map((m) => ({ label: m.querySelector('.label')?.textContent ?? m.textContent.trim(), disabled: m.getAttribute('aria-disabled') === 'true' }))`);
   const cellPoint = (page, text) => pointOf(page, '.reveal section.present td, .reveal section.present th', text);
 
   async function selectLine(page, text, bar, i, shift = false) {
@@ -1143,11 +1143,11 @@ describe('the drop line, and body cells pasted', () => {
 
   const BODY = '<tbody>\n      <tr><td>Moon</td><td style="text-align: right">\\(0.01215\\)</td></tr>\n      <tr><td>Europa</td><td style="text-align: right">2.53e-5</td></tr>\n    </tbody>';
   const tables = (page) => page.evaluate(`Reveal.getCurrentSlide().querySelectorAll('table').length`);
-  const MENU_ITEM = (label) => `[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.textContent === ${js(label)})`;
+  const MENU_ITEM = (label) => `[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.textContent === ${js(label)})`;
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   const itemDimmed = (page, label) => page.evaluate(`${MENU_ITEM(label)}?.getAttribute('aria-disabled') === 'true'`);
   const openEdit = async (page) => {
-    await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((b) => b.textContent.trim() === 'Edit')`));
+    await openBarMenu(page, 'Edit');
     await wait(page);
   };
   const closeMenus = async (page) => {

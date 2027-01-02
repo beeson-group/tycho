@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { callIn, caretAtEnd, front, waitIn } from './helpers/apply.mjs';
 import { C, clean, converge, HISTORY_KEY, ONLINE, open, sessionUrl, show, talk, TALK, TEXT } from './helpers/client.mjs';
-import { drag, press, type, typeKeys } from './helpers/editor.mjs';
-import { action, closePoint, craft, crafted, FRAMED, FRAMES, HELD, LIST, MIN, named, nameNow, OLD, OPEN, openPane, openPoint, recordToasts, SHOWN, tapOn, versionsOf, VIEW } from './helpers/history.mjs';
+import { drag, PICTURED, press, type, typeKeys } from './helpers/editor.mjs';
+import { CLOSE, closePoint, craft, crafted, FRAMED, FRAMES, HELD, LIST, MIN, named, nameNow, OLD, OPEN, openPane, openPoint, recordToasts, restoreAll, SHOWN, tapOn, versionsOf, VIEW } from './helpers/history.mjs';
 import { managed } from './helpers/managed.mjs';
 import { BUBBLE, HOLDER, select, session } from './helpers/presence.mjs';
 import { post } from './helpers/session.mjs';
@@ -30,7 +30,7 @@ async function write(server, page, text, mark) {
   await waitIn(page, `function (mark) { return ${TEXT}.includes(mark); }`, [mark], 20_000);
 }
 
-test('Restore All turns the deck of both pages and index.html back, keeps a text typed meanwhile, tells the other page, and says a failure', { timeout: 300_000 }, async (t) => {
+test('Restore All Slides turns the deck of both pages and index.html back, keeps a text typed meanwhile, tells the other page, and says a failure', { timeout: 300_000 }, async (t) => {
   const { server, pages: [ann, ben] } = await start(t, ['Ann', 'Ben']);
   await ben.send('Emulation.setLocaleOverride', { locale: 'en-GB' });
   await nameNow(ann, 'Start');
@@ -51,7 +51,7 @@ test('Restore All turns the deck of both pages and index.html back, keeps a text
     };
     return true;
   })()`);
-  await tapOn(ann, action('Restore All'));
+  await restoreAll(ann);
   await ann.waitFor(`document.querySelector('dialog[open] p')?.textContent === 'the disk is full'`);
   await press(ann, 'Enter');
   await ann.waitFor(`!document.querySelector('dialog[open]')`);
@@ -70,7 +70,7 @@ test('Restore All turns the deck of both pages and index.html back, keeps a text
   await caretAtEnd(ben, el(0, 'p'));
   await typeKeys(ben, ' meanwhile');
   await front(ann);
-  await tapOn(ann, action('Restore All'));
+  await restoreAll(ann);
   await ann.waitFor(`!${OPEN}`, 20_000);
   assert.equal(await ann.evaluate(`${TEXT}.includes('Alpha gone')`), false);
   await ben.evaluate('window.__release(), window.__held = null, true');
@@ -99,7 +99,7 @@ test('a restore ends at its time limit when its operation does not reach the dec
     port.apply = (text) => window.__gate.then(() => apply(text));
     return true;
   })()`);
-  await tapOn(ann, action('Restore All'));
+  await restoreAll(ann);
   await ann.waitFor(`!${OPEN}`);
   assert.equal(await ann.evaluate(`${TEXT}.includes('First slide later')`), true);
   await ann.evaluate('window.__open(), true');
@@ -122,7 +122,7 @@ test('a version of another year names its year above the old slide and in the me
   await openPane(ann);
   await openPoint(ann, named('Submitted'));
   assert.match(await ann.evaluate(`document.querySelector('${VIEW} .label strong').textContent`), new RegExp(`${year}.*2:41`));
-  await tapOn(ann, action('Restore All'));
+  await restoreAll(ann);
   await ann.waitFor(`!${OPEN}`, 20_000);
   await ben.waitFor('window.__toasts.length > 0');
   assert.deepEqual(await ben.evaluate('window.__toasts'), [`Ann restored the version of ${when}|status`]);
@@ -228,7 +228,7 @@ test('a change that needs a load of the page is delayed while a version is open,
   await ann.evaluate('(window.__timers.run(), true)');
   await ann.waitFor(`JSON.stringify(${HEADINGS}) === '["One","One now"]'`);
   assert.deepEqual(await ann.evaluate(`[window.__before, ${OPEN}]`), [true, true]);
-  await tapOn(ann, action('Close'));
+  await tapOn(ann, CLOSE);
   await ann.waitFor(`window.__before === undefined && !!window.BeesonEditor && ${ONLINE}`, 20_000);
   await ann.waitFor(`${TEXT}.includes('Beeson.start({ });')`);
   clean(ann, [REFUSED]);
@@ -302,7 +302,7 @@ test('a version whose start script differs or is missing is shown with the start
     assert.equal(await ann.evaluate(TEXT), deck, name);
   }
   await ann.evaluate('window.__before = true');
-  await tapOn(ann, action('Restore All'));
+  await restoreAll(ann);
   await ann.waitFor(`window.__before === undefined && ${ONLINE} && ${TEXT}.includes('width: 1600')`, 20_000);
   assert.equal(await converge(server, [ann]), old);
   clean(ann, [REFUSED]);
@@ -349,7 +349,7 @@ test('hidden slides, moved slides, and a changed start tag are shown at the slid
   await ann.waitFor(`/Two[^]*One[^]*Three/.test(${TEXT})`);
   await openPoint(ann, named('First'));
   await ann.waitFor(`${HEADINGS}[0] === ${HEADINGS}[1] && /^1 slide /.test(${SUB})`);
-  await tapOn(ann, action('Restore All'));
+  await restoreAll(ann);
   await ann.waitFor(`!${OPEN}`);
   assert.equal(await converge(server, [ann]), deck);
   clean(ann);
@@ -359,9 +359,15 @@ test('a closed version leaves no document and no text behind, and a live edit is
   const { server, pages: [ann, ben] } = await start(t, ['Ann', 'Ben']);
   await nameNow(ann, 'First');
   await write(server, ann, TALK.replace('<p>Second slide</p>', '<p>Second slide changed</p>'), 'Second slide changed');
+  await ann.evaluate(`(() => { const make = DOMImplementation.prototype.createHTMLDocument; window.__made = 0; DOMImplementation.prototype.createHTMLDocument = function (...given) { window.__made++; return make.apply(this, given); }; })()`);
   const documents = async () => {
-    for (let i = 0; i < 3; i++) await ann.send('HeapProfiler.collectGarbage');
-    return (await ann.send('Memory.getDOMCounters')).documents;
+    for (;;) {
+      await ann.waitFor(PICTURED, 30_000);
+      const made = await ann.evaluate('window.__made');
+      for (let i = 0; i < 3; i++) await ann.send('HeapProfiler.collectGarbage');
+      const { documents: count } = await ann.send('Memory.getDOMCounters');
+      if (await ann.evaluate(`window.__made === ${made} && ${PICTURED}`)) return count;
+    }
   };
   await openPane(ann);
   await ann.waitFor(`${LIST}.includes('First')`);
@@ -393,8 +399,8 @@ test('on a phone, in portrait and in landscape, each button is in view and takes
     await openPoint(cy, named('A much longer name of a version for the review of the talk'));
     await cy.waitFor(`${FRAMED(0)} === 1`);
     assert.deepEqual(await cy.evaluate(low), [], `${width} by ${height}`);
-    const view = `[...document.querySelectorAll('${VIEW} :is(.box, .actions button)')].map((e) => { const r = e.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return [e.textContent || 'slide', r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && e.contains(hit)]; })`;
-    const buttons = [['Close', true], ['Restore Slide', true], ['Restore All', true]];
+    const view = `[...document.querySelectorAll('${VIEW} :is(.box, .actions button, .close button)')].map((e) => { const r = e.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return [e.textContent || e.getAttribute('aria-label') || 'slide', r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && e.contains(hit)]; })`;
+    const buttons = [['Restore Slide', true], ['Restore All Slides', true], ['Close', true]];
     const [first, second, ...rest] = await cy.evaluate(view);
     assert.deepEqual([first, second[1] || height < 800, rest], [['slide', true], true, buttons], `${width} by ${height}`);
     await cy.evaluate(`document.querySelector('${VIEW} .stage').scrollTo(0, 9999), true`);

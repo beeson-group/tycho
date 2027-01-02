@@ -79,8 +79,8 @@ export const CONFLICTS = `(() => {
 })()`;
 export const press = (page, label) => page.evaluate(`[...document.querySelectorAll('dialog.beeson-session-conflicts[open] .row button')].find((b) => b.textContent === ${JSON.stringify(label)}).click()`);
 
-export async function dropFiles(page, paths) {
-  const at = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height * 0.75 }; })()`);
+export async function dropFiles(page, paths, { across = 0.5, down = 0.75 } = {}) {
+  const at = await page.evaluate(`(() => { const r = Reveal.getCurrentSlide().getBoundingClientRect(); return { x: r.left + r.width * ${across}, y: r.top + r.height * ${down} }; })()`);
   const data = { items: [], files: paths, dragOperationsMask: 1 };
   for (const type of ['dragEnter', 'dragOver', 'drop']) await page.send('Input.dispatchDragEvent', { type, x: at.x, y: at.y, data });
 }

@@ -87,7 +87,6 @@ export function install(app: App): void {
     checked: () => theme()?.get() === 'dark',
     run: () => theme()?.toggle(),
   });
-  const go = (order: number) => ({ bar: 'View', group: 'pane', order });
-  c.define({ id: 'view.nextPane', label: 'Next Pane', keys: { mac: ['F6'], other: ['F6'] }, in: OUTSIDE_DIALOGS, menu: go(50), run: (a) => cyclePane(a, 1) });
-  c.define({ id: 'view.previousPane', label: 'Previous Pane', keys: { mac: ['Shift+F6'], other: ['Shift+F6'] }, in: OUTSIDE_DIALOGS, menu: go(51), run: (a) => cyclePane(a, -1) });
+  c.define({ id: 'view.nextPane', label: 'Next Pane', keys: { mac: ['F6'], other: ['F6'] }, in: OUTSIDE_DIALOGS, run: (a) => cyclePane(a, 1) });
+  c.define({ id: 'view.previousPane', label: 'Previous Pane', keys: { mac: ['Shift+F6'], other: ['Shift+F6'] }, in: OUTSIDE_DIALOGS, run: (a) => cyclePane(a, -1) });
 }

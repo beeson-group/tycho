@@ -42,17 +42,17 @@ const CSS = `
 .beeson-handle:hover, .beeson-handle:focus-visible, .beeson-lock:hover, .beeson-lock:focus-visible { border-color: var(--ed-text, var(--text, #eee)); outline: none; }
 .beeson-lock { display: grid; place-items: center; cursor: default; touch-action: manipulation; }
 .beeson-lock.closed { background: var(--ed-text, var(--text, #eee)); color: var(--ed-panel, var(--bg, #000)); }
-.beeson-guide { position: fixed; background: var(--ed-guide, #e8590c); }
+.beeson-guide { position: fixed; background: var(--ed-guide); }
 .beeson-guide.v { width: 1px; }
 .beeson-guide.h { height: 1px; }
-.beeson-gap { position: fixed; color: var(--ed-guide, #e8590c); }
+.beeson-gap { position: fixed; color: var(--ed-guide); }
 .beeson-gap.h { margin-top: -3.5px; }
 .beeson-gap.v { margin-left: -3.5px; }
 .beeson-gap svg { display: block; overflow: visible; }
-.beeson-offset { position: fixed; height: 22px; padding: 0 7px; box-sizing: border-box; border-radius: 5px; background: var(--ed-guide, #e8590c); color: #fff; font: 600 12px/22px system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.beeson-offset { position: fixed; height: 22px; padding: 0 7px; box-sizing: border-box; border-radius: 5px; background: var(--ed-guide); color: #000; font: 600 12px/22px system-ui, sans-serif; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .beeson-offset.frame { transform: translateX(-100%); }
-.beeson-marquee { position: fixed; box-sizing: border-box; border: 1px solid var(--ed-select, #7048e8); background: color-mix(in srgb, var(--ed-select, #7048e8) 12%, transparent); }
-html.beeson-editing .reveal .beeson-movable:focus-visible { outline: 2px solid var(--ed-select, #7048e8); outline-offset: 6px; }
+.beeson-marquee { position: fixed; box-sizing: border-box; border: 1px solid var(--ed-select); background: color-mix(in srgb, var(--ed-select) 12%, transparent); }
+html.beeson-editing .reveal .beeson-movable:focus-visible { outline: 2px solid var(--ed-select); outline-offset: 6px; }
 .beeson-cursor-shield { position: fixed; inset: 0; z-index: 99999; display: none; cursor: move; user-select: none; -webkit-user-select: none; }
 html.beeson-dragging:not(.beeson-drawing-line) .beeson-cursor-shield { display: block; }
 html.beeson-band, html.beeson-band .reveal * { cursor: move; }

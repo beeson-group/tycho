@@ -43,7 +43,7 @@ test('a TikZ figure is displayed from its output in the mode of the deck, center
   const [light] = await page.evaluate(figures);
   assert.ok(light.ids.length > 0, 'the figure is not drawn');
   for (const id of light.ids) assert.match(id, /^tikz-two-light-/);
-  assert.deepEqual(light.colors, ['#141413', '#1f5fd0', '#55554f', '#c8571e']);
+  assert.deepEqual(light.colors, ['#141413', '#1f5fd0', '#555555', '#dc4c12']);
   assert.equal(light.error, null);
   near(light.box.width, 600, 'the width of the box');
   near(light.box.height, 400, 'the height of the box');
@@ -56,7 +56,7 @@ test('a TikZ figure is displayed from its output in the mode of the deck, center
   await page.waitFor(`document.querySelector('.tikz > svg [id]').id.startsWith('tikz-two-dark-')`);
   const [dark] = await page.evaluate(figures);
   for (const id of dark.ids) assert.match(id, /^tikz-two-dark-/);
-  assert.deepEqual(dark.colors, ['#4f9df5', '#a6a6a0', '#f08050', '#f2f2ef']);
+  assert.deepEqual(dark.colors, ['#4f9df5', '#c8c8c8', '#f2f2ef', '#ff7a3d']);
   near(dark.svg.width, 300, 'the width of the figure after the flip');
   assert.deepEqual(errors(page), []);
 });

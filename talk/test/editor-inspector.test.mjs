@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, captured, click, clickText, editorPage, frames, openFormula, panes, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys, undo } from './helpers/editor.mjs';
+import { byteExact, captured, choose, click, clickText, editorPage, frames, LAYOUT, openFormula, panes, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys, undo } from './helpers/editor.mjs';
 import { substitution } from '../src/editor/text/substitute.ts';
 import { besidePlace } from '../src/editor/ui/dialog.ts';
 
@@ -226,12 +226,12 @@ for (const platform of PLATFORMS) {
   if (platform === 'other') test(`Narrow in the Slide pane writes the class of the section on ${platform}`, async () => {
     const page = await inspectorPage(platform, 2);
     assert.deepEqual(await panes(page), ['slide']);
-    await tap(page, 'Narrow');
+    await choose(page, 'Text Column', 'Narrow');
     const narrow = ['<section data-timing="40">', '<section data-timing="40" class="narrow">'];
     await roundTrip(page, [narrow]);
-    await tap(page, 'Wide');
+    await choose(page, 'Text Column', 'Wide');
     await byteExact(page, [['<section data-timing="40">', '<section data-timing="40" class="wide">']]);
-    await tap(page, 'Normal');
+    await choose(page, 'Text Column', 'Normal');
     await byteExact(page);
     await undo(page);
     await undo(page);
@@ -299,8 +299,8 @@ describe('panes kept across a change they depend on', () => {
   const shown = (el) => !el.hidden && el.getClientRects().length > 0 && getComputedStyle(el).display !== 'none';
   return {
     panes: [...(root?.children ?? [])].map((el) => el.dataset.pane),
-    sections: [...(root?.querySelectorAll('.ed-sec') ?? [])].filter(shown).map((s) => s.querySelector(':scope > h5')?.textContent ?? '(untitled)'),
-    card: root?.querySelector('.ed-chooser .what > span:last-child')?.textContent ?? null,
+    rows: [...(root?.querySelectorAll('.ed-line > .label') ?? [])].filter((el) => el.checkVisibility({ visibilityProperty: true })).map((el) => el.textContent),
+    layout: ${LAYOUT},
     notes: [...(root?.querySelectorAll('.ed-note') ?? [])].filter(shown).map((n) => n.textContent),
     controls: [...(root?.querySelectorAll('button, input, textarea, select') ?? [])].filter(shown).map((c) => [
       c.dataset.command ?? c.name ?? c.textContent.trim(), c.disabled,
@@ -310,6 +310,8 @@ describe('panes kept across a change they depend on', () => {
   };
 })()`;
   const pane = async (page) => { await frames(page); return page.evaluate(PANE); };
+  const ONE = ['Layout', 'Transition', 'Backdrop', 'Hidden'];
+  const SEVERAL = ['Layout', 'Transition', 'Hidden'];
 
   async function fresh(page) {
     await page.evaluate(`document.querySelector('${PANEL} .ed-panes')?.remove()`);
@@ -328,7 +330,7 @@ describe('panes kept across a change they depend on', () => {
   const current = (page) => page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].indexOf(Reveal.getCurrentSlide()) + 1`);
 
   async function chooseLayout(page, layout) {
-    await click(page, `${PANEL} .ed-chooser`);
+    await click(page, `${PANEL} [aria-label="Layout"]`);
     await page.waitFor(`!!document.querySelector('.beeson-edit-layouts')`);
     await click(page, `.beeson-edit-layouts .tile[data-layout="${layout}"]`);
     await sleep(200);
@@ -345,50 +347,50 @@ describe('panes kept across a change they depend on', () => {
         assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-nav .row[aria-selected="true"]').length`), 13, `Mod+A on slide ${n} selects every slide`);
         assert.equal(await current(page), n);
         const built = await same(page, `Mod+A on slide ${n}`);
-        assert.deepEqual(built.sections, ['Appearance'], `Mod+A on slide ${n}`);
-        assert.equal(built.card, 'Multiple Layouts');
+        assert.deepEqual(built.rows, SEVERAL, `Mod+A on slide ${n}`);
+        assert.equal(built.layout, 'Mixed');
       }
     });
 
     test(`the Slide pane after Mod+click takes a slide off the selection is the pane built for the slide left (${platform})`, async () => {
       const page = await open(platform);
-      for (const [a, b, c, left, sections] of [
-        [3, 1, 3, 1, ['Backdrop', 'Appearance']],
-        [3, 2, 3, 2, ['Backdrop', 'Appearance']],
-        [2, 3, 2, 3, ['Text Column', 'Backdrop', 'Appearance', 'Running Head']],
+      for (const [a, b, c, left, rows] of [
+        [3, 1, 3, 1, ONE],
+        [3, 2, 3, 2, ONE],
+        [2, 3, 2, 3, [...ONE, 'Text Column']],
       ]) {
         await row(page, a);
         await row(page, b, 'Mod');
         await row(page, c, 'Mod');
         assert.equal(await current(page), left);
         const built = await same(page, `slides ${a} and ${b}, then ${c} taken off`);
-        assert.deepEqual(built.sections, sections, `slide ${left} alone`);
+        assert.deepEqual(built.rows, rows, `slide ${left} alone`);
       }
     });
 
     if (platform === 'other') test(`the Slide pane after a change of the layout of several slides that keeps the current slide, its undo, and its redo is the pane built fresh (${platform})`, async () => {
       const page = await open(platform);
-      for (const [a, b, layout, sections] of [
-        [6, 7, 'section', ['Backdrop', 'Appearance']],
-        [12, 13, 'closing', ['Backdrop', 'Appearance']],
+      for (const [a, b, layout] of [
+        [6, 7, 'section'],
+        [12, 13, 'closing'],
       ]) {
         await row(page, a);
         await row(page, b, 'Mod');
         await page.evaluate(`window.__kept = Reveal.getCurrentSlide()`);
         const before = await same(page, `slides ${a} and ${b}`);
-        assert.equal(before.card, 'Multiple Layouts');
+        assert.equal(before.layout, 'Mixed');
         await chooseLayout(page, layout);
         assert.equal(await page.evaluate(`Reveal.getCurrentSlide() === window.__kept`), true, `slide ${b} stays current`);
         const built = await same(page, `slides ${a} and ${b} after ${layout}`);
-        assert.deepEqual(built.sections, sections);
+        assert.deepEqual(built.rows, ONE);
         await exec(page, 'edit.undo');
         await sleep(200);
         assert.equal(await page.evaluate(`Reveal.getCurrentSlide() === window.__kept`), true, `slide ${b} stays current at the undo`);
-        assert.deepEqual((await same(page, `slides ${a} and ${b} after the undo of ${layout}`)).sections, ['Appearance']);
+        assert.deepEqual((await same(page, `slides ${a} and ${b} after the undo of ${layout}`)).rows, SEVERAL);
         assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
         await exec(page, 'edit.redo');
         await sleep(200);
-        assert.deepEqual((await same(page, `slides ${a} and ${b} after the redo of ${layout}`)).sections, sections);
+        assert.deepEqual((await same(page, `slides ${a} and ${b} after the redo of ${layout}`)).rows, ONE);
         await exec(page, 'edit.undo');
         await sleep(200);
       }
@@ -683,12 +685,12 @@ describe('the Text and Code panes in new boxes', () => {
       await saved(page);
     });
 
-    test(`the formats that a code box cannot take are dimmed in the Text pane on ${platform}`, async () => {
+    test(`the formats that a code box cannot hold are disabled and not displayed on ${platform}`, async () => {
       const page = await editor(platform, 5);
       await caretAtEnd(page, '.reveal section.present pre code');
       await frames(page);
-      const live = await liveControls(page);
-      assert.ok(!live.includes('Bold') && !live.includes('Accent'), 'a format that a code box cannot hold is live');
+      assert.deepEqual(await panes(page), ['code', 'arrange']);
+      for (const id of ['text.bold', 'text.tone.accent']) assert.equal((await state(page, id)).enabled, false, id);
     });
   }
 
@@ -731,7 +733,7 @@ describe('the Text and Code panes in new boxes', () => {
   })()`);
 
   for (const platform of ['other']) {
-    test(`a code box is displayed with numbered lines while Number the lines is on, and the switch numbers them on ${platform}`, async () => {
+    test(`a code box is displayed with numbered lines while Line Numbers is on, and the switch numbers them on ${platform}`, async () => {
       const page = await editor(platform, 5);
       await caretAtEnd(page, '.reveal section.present pre code');
       await frames(page);
@@ -825,23 +827,6 @@ describe('the Text and Code panes in new boxes', () => {
     });
   }
 
-  const until = async (page, expr, ms = 3000) => {
-    for (const end = Date.now() + ms; Date.now() < end; await page.evaluate('new Promise((d) => setTimeout(d, 50))')) if (await page.evaluate(expr)) return true;
-    return false;
-  };
-  const typesetIn = (selector) => `document.querySelectorAll(${JSON.stringify(selector)}).length > 0`;
-
-  for (const platform of ['other']) {
-    test(`the Slide pane shows the running head of a slide with its math typeset on ${platform}`, async () => {
-      const page = await editor(platform, 2);
-      const sel = '.beeson-edit-inspector .ed-sec .ed-note.running-head';
-      assert.ok(await until(page, typesetIn(`${sel} mjx-container`)), 'the running head of the Slide pane is not typeset');
-      const note = await page.evaluate(`(() => { const n = document.querySelector(${JSON.stringify(sel)}); return { tex: n.dataset.tex, shown: n.textContent }; })()`);
-      assert.equal(note.tex, '“Content \\(\\mathcal{L}_{1}\\)”, from the last section slide');
-      assert.ok(!note.shown.includes('\\('));
-      assert.deepEqual(page.errors, []);
-    });
-  }
 });
 
 describe('popovers, zoom levels, and the poster frame slider', () => {

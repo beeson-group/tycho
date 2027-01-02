@@ -22,10 +22,8 @@ const CSS = `
 .beeson-edit-inspector .ed-icon .i { font-style: italic; }
 .beeson-edit-inspector .ed-icon .u { text-decoration: underline; text-underline-offset: 2px; }
 .beeson-edit-inspector .ed-icon .mono { font: 13px/1 ui-monospace, Menlo, Consolas, monospace; white-space: nowrap; }
-.beeson-edit-inspector .ed-step .ed-swatches { justify-content: flex-end; gap: calc((100% - 168px) / 6); }
-.beeson-edit-inspector .ed-step .ed-colored { min-height: 26px; margin: 0 -6px; }
+.beeson-edit-inspector .ed-step .ed-swatches { justify-content: flex-end; }
 .beeson-edit-inspector .ed-step .sym { font: 13px/18px var(--ed-font); }
-@media (hover: none) { .beeson-edit-inspector .ed-step .ed-colored { min-height: 44px; } }
 `;
 
 function perText<T>(app: App, value: (host: Element, text: Node) => T): T[] | null {
@@ -172,7 +170,7 @@ function stepRows(app: App, run: Run): Control {
   });
   const colors = swatches(app, run, {
     label: 'Color at a Step',
-    tones: TONES.map(([tone]) => tone),
+    tones: TONES,
     command: () => 'text.color',
     choose: color,
     pressed: () => {

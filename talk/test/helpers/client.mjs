@@ -46,6 +46,15 @@ export const C = 'window.BeesonSession.client()';
 export const ONLINE = `(window.BeesonSession?.client?.()?.connection === 'online')`;
 export const TEXT = 'window.BeesonEditor.session.text()';
 export const STATE = `document.querySelector('.beeson-edit-titlebar .doc .state')?.textContent`;
+export const IPAD = `Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' });
+Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => 5 });
+{
+  const media = window.matchMedia.bind(window);
+  window.matchMedia = (query) => media(/^\\(any-pointer: (coarse|fine)\\)$/.test(query) ? 'all' : query);
+}`;
+
+export const PHONE = `Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Linux armv8l' });`;
+
 export const SIGTERM_TELLS_THE_PAGES = process.platform !== 'win32';
 
 export async function talk(t, { args = [], env = {}, deck = TALK } = {}) {

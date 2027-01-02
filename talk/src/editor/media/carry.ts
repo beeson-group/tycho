@@ -1,8 +1,7 @@
 import type { App } from '../app.ts';
 import { deckAddress, inApp, type Arrival } from '../commands/origin.ts';
 import { NOT_TRAJECTORIES, trajectoryText } from '../../session/trajectory.ts';
-import { figureLink } from '../session/port.ts';
-import { failure, post } from '../tex/figures.ts';
+import { failure, figureLink, post } from '../tex/request.ts';
 import { applyTextEdits, classesOf, tokenize } from '../tokens.ts';
 import { Dialog, host } from '../ui/dialog.ts';
 import { injectStyle, make, touchOnly } from '../ui/dom.ts';
@@ -167,7 +166,7 @@ async function folderOf(address: string, where: string): Promise<Folder | null> 
       if (v === 'choose') picked = pick();
     },
   });
-  dialog.text.textContent = `The images, videos, and backdrops that you pasted are files in ${where}. You have to choose this folder before they can be read.`;
+  dialog.text.textContent = `The images, videos, figures, and backdrops that you pasted are files in ${where}. You have to choose this folder before they can be read.`;
   busy?.close(null);
   const v = await dialog.open('choose');
   showBusy();

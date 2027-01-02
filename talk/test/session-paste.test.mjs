@@ -138,7 +138,7 @@ test('a copy in a session', { timeout: 180_000 }, async (t) => {
     t.after(() => b.close());
     await pasteSlides(b, FIRST_B, text);
     const asked = await answer(b, 'Paste Without Files');
-    assert.ok(asked.includes('The images, videos, and backdrops that you pasted are files in the talk folder of the session that you copied from.'), asked);
+    assert.ok(asked.includes('The images, videos, figures, and backdrops that you pasted are files in the talk folder of the session that you copied from.'), asked);
     assert.ok(!asked.includes(server.edit.key), asked);
     await pasted(b);
     const { message } = await status(b);

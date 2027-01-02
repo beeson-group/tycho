@@ -85,6 +85,7 @@ describe('a panel whose reference trajectory the renderer rejects', () => {
       gl: new Proxy({}, { get: (_, key) => () => (key === 'getContext' ? { flush: () => undefined } : undefined) }),
       panels: new Map(),
       retired: [],
+      undrawn: [],
       lastState: null,
       transitions: false,
       size: { w: 0, h: 0, ratio: 0 },

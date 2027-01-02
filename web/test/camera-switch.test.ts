@@ -26,7 +26,14 @@ function panel(camera: Camera | undefined, edit: (scene: Scene) => void = () => 
     );
   const geometry = new GeometryCache(scene, data);
   const ctx = { scene, geometry, shared: new Shared(), theme: sceneTheme(scene), disc: new THREE.Texture() };
-  const stage = Object.assign(Object.create(PanelAreaRenderer.prototype), { ctx, panels: new Map(), retired: [], lastState: null, transitions: false });
+  const stage = Object.assign(Object.create(PanelAreaRenderer.prototype), {
+    ctx,
+    panels: new Map(),
+    retired: [],
+    undrawn: [],
+    lastState: null,
+    transitions: false,
+  });
   const p = stage.panel('p1');
   p.rect = { x: 0, y: 0, w: 400, h: 400 };
   let state: State = scene.initial;

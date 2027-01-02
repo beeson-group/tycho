@@ -139,6 +139,7 @@ function stageOf(scene: Scene, data: MemoryStore, layout: Layout, shown: State['
     panels,
     blit,
     lastState: null,
+    undrawn: [],
     retired: [],
     size: { w: 0, h: 0, ratio: 0 },
     background: new THREE.Color(),

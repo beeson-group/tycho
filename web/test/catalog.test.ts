@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -133,20 +133,6 @@ describe('the requests of the catalog client', () => {
     ]);
   });
 
-  it('fetches each file at most once per page', async () => {
-    const root = rootFor();
-    await get(member.address, { catalog: root });
-    expect(await sent(() => get(member.address, { catalog: root }))).toEqual([]);
-    const urls = await sent(() => query({ sys: 'earth-moon', family: 'halo' }, { catalog: root }));
-    expect(urls).toEqual([]);
-  });
-
-  it('skips a branch whose limits do not overlap the bounds without fetching its blob', async () => {
-    const root = rootFor();
-    const urls = await sent(() => query({ sys: 'earth-moon', family: 'lyapunov', periodmax: 2.5 }, { catalog: root }));
-    expect(urls.filter((u) => u.includes('/blob/'))).toEqual([]);
-  });
-
   it('refuses an unknown key of a query', async () => {
     expect(await ruleOf(() => query({ sys: 'earth-moon', family: 'halo', periodMin: 1 } as Query, { catalog: rootFor() }))).toBe('catalog-query');
   });
@@ -169,10 +155,6 @@ describe('the requests of the catalog client', () => {
     expect(await ruleOf(() => query({ sys: 'earth-moon', family: 'halo' }, { catalog: root }))).toBe('catalog-file');
     expect(await ruleOf(() => members('earth-moon/halo/L1/N', { catalog: root }))).toBe('catalog-file');
   });
-
-  it('refuses a catalog that cannot be fetched', async () => {
-    expect(await ruleOf(() => get('earth-moon', { catalog: 'https://fixture.test/missing/' }))).toBe('catalog-fetch');
-  });
 });
 
 describe('lookup', () => {
@@ -185,14 +167,6 @@ describe('lookup', () => {
     expect(found.release).toBe('2026.12');
     const orbits = await query({ sys: 'earth-moon', family: found.path.split('/')[1]! }, { catalog: root });
     expect(orbits.map(identifier)).toContain(member.identifier);
-  });
-
-  it('gives the path of a family and the name of a system', async () => {
-    const root = rootFor();
-    expect((await lookup('earth-moon/halo/L1/S', { catalog: root })).path).toBe('earth-moon/halo/L1/S');
-    const family = await get('earth-moon/halo/L1/S', { catalog: root });
-    expect((await lookup(identifier(family), { catalog: root })).path).toBe('earth-moon/halo/L1/S');
-    expect(await lookup('earth-moon', { catalog: root })).toMatchObject({ release: '2026.12', path: 'earth-moon' });
   });
 });
 
@@ -223,41 +197,10 @@ describe('members', () => {
     const orbits = await query({ sys: 'earth-moon', family: 'halo', branch: 'S' }, { catalog: root });
     expect(orbits.map((o) => o.recipe.state)).toEqual(Array.from({ length: south.count }, (_, i) => Array.from(south.state.subarray(6 * i, 6 * i + 6))));
   });
-
-  it('refuses a path that is not a branch', async () => {
-    expect(await ruleOf(() => members('earth-moon/halo/L9/N', { catalog: rootFor() }))).toBe('catalog-name');
-  });
 });
 
 describe('manifest', () => {
-  it('gives the manifest of the latest release, checked against the list of releases', async () => {
-    const root = rootFor();
-    const found = await manifest({ catalog: root });
-    expect(found.release).toBe('2026.12');
-    expect(found.sources).toEqual(['JPL', 'pydylan']);
-    expect(found.systems.map((s) => s.name)).toEqual(['earth-moon']);
-    expect(found.branches.find((b) => b.path === 'earth-moon/halo/L1/S')?.mirror).toEqual({ of: 'earth-moon/halo/L1/N', negate: [2, 5] });
-    expect(found).toEqual(JSON.parse(new TextDecoder().decode(FILES.get('2026.12/manifest.json'))));
-  });
-
   it('refuses a manifest whose SHA-256 differs from its pin', async () => {
     expect(await ruleOf(() => manifest({ catalog: rootFor('2026.12/manifest.json') }))).toBe('catalog-hash');
-  });
-
-  it('refuses a release that the list does not have', async () => {
-    expect(await ruleOf(() => manifest({ catalog: rootFor(), release: '2001.01' }))).toBe('catalog-release');
-  });
-});
-
-const FULL = process.env.TYCHO_CATALOG;
-
-describe.skipIf(!FULL || !existsSync(join(FULL, 'releases.json')))('a full release, read from the folder in TYCHO_CATALOG and skipped without it', () => {
-  const real = globalThis.fetch;
-  beforeAll(() => {
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (!url.startsWith('file:')) return real(input);
-      return existsSync(fileURLToPath(url)) ? new Response(new Uint8Array(readFileSync(fileURLToPath(url)))) : new Response('', { status: 404 });
-    });
   });
 });

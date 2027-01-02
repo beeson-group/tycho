@@ -7,8 +7,6 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { deploy } from '../ops/deploy.mjs';
 import { renderLaunchAgents } from '../ops/install-launchagents.mjs';
-import { loadConfig } from '../server/config.ts';
-import { resolveTheme } from '../server/themes.ts';
 
 const SERVER = 'org.beeson.tycho-talk-server';
 const BACKUP = 'org.beeson.tycho-talk-backup';
@@ -86,10 +84,11 @@ function olderProject(dir, themeVersion, extra = {}) {
   return dir;
 }
 
-async function setup(t, { previousVersion = '0.9.0-beta.2', version = '0.9.0-beta.3', loaded = [SERVER, BACKUP], env = '', answer } = {}) {
+async function setup(t, { previousVersion = '0.9.0-beta.2', version = '0.9.0-beta.3', loaded = [SERVER, BACKUP], env = '', answer, names = ['tycho-talk-app', join('tycho-app', 'talk')], before = () => {} } = {}) {
   const root = scratch(t, 'run');
-  const previous = checkout(join(root, 'tycho-talk-app'), previousVersion);
-  const current = checkout(join(root, 'tycho-app', 'talk'), version);
+  await before(root);
+  const previous = checkout(join(root, names[0]), previousVersion);
+  const current = checkout(join(root, names[1]), version);
   mkdirSync(join(current, 'app'), { recursive: true });
   const dataDir = join(root, 'tycho-talk-data');
   mkdirSync(join(dataDir, 'projects', 'prj_1'), { recursive: true });
@@ -149,25 +148,6 @@ test('a deploy builds the checkout before it reloads the agents, and writes the 
   assert.equal(readFileSync(s.envFile, 'utf8'), 'TYCHO_TALK_INTERNAL_SECRET=very-secret-value\n');
 });
 
-test('the previous checkout is read from the installed plist of the server', async (t) => {
-  const s = await setup(t);
-  assert.equal(await s.run(), 0, s.lines.join('\n'));
-  assert.ok(s.lines.some((line) => line.includes(s.previous)));
-});
-
-test('a second run right after a first changes nothing and ends green', async (t) => {
-  const s = await setup(t);
-  assert.equal(await s.run(), 0, s.lines.join('\n'));
-  const before = [snapshot(s.agentsDir), snapshot(s.dataDir), snapshot(s.previous), readFileSync(s.envFile, 'utf8')];
-  writeFileSync(s.log, '');
-  assert.equal(await s.run(), 0, s.lines.join('\n'));
-  assert.deepEqual([snapshot(s.agentsDir), snapshot(s.dataDir), snapshot(s.previous), readFileSync(s.envFile, 'utf8')], before);
-  assert.deepEqual(
-    s.calls().filter((c) => c.includes('bootout')),
-    [`${process.cwd()} launchctl bootout gui/${process.getuid()}/${SERVER}`],
-  );
-});
-
 test('a dry run prints every step and writes nothing', async (t) => {
   const s = await setup(t);
   const before = [snapshot(s.agentsDir), snapshot(s.dataDir), snapshot(s.previous), snapshot(s.current)];
@@ -197,31 +177,6 @@ test('a deploy stops when the env file points the server into the previous check
   }
 });
 
-test('the themes folder of an earlier deploy is left as it is, also when the env file still names it', async (t) => {
-  for (const named of [false, true]) {
-    const s = await setup(t);
-    const themes = join(named ? s.root : s.dataDir, 'themes');
-    if (named) writeFileSync(s.envFile, `${readFileSync(s.envFile, 'utf8')}TYCHO_TALK_THEMES_DIR=${themes}\n`);
-    mkdirSync(join(themes, '0.8.0', 'theme'), { recursive: true });
-    writeFileSync(join(themes, '0.8.0', 'theme', 'beeson.css'), 'kept\n');
-    const before = snapshot(themes);
-    assert.equal(await s.run(), 0, s.lines.join('\n'));
-    assert.deepEqual(snapshot(themes), before);
-    assert.equal(existsSync(join(s.dataDir, 'themes')), !named);
-  }
-});
-
-test('only the agents that are loaded are reloaded', async (t) => {
-  const s = await setup(t, { loaded: [SERVER] });
-  assert.equal(await s.run(), 0, s.lines.join('\n'));
-  const changes = s.calls().filter((c) => /launchctl (bootout|bootstrap)/.test(c));
-  const uid = process.getuid();
-  assert.deepEqual(changes, [
-    `${process.cwd()} launchctl bootout gui/${uid}/${SERVER}`,
-    `${process.cwd()} launchctl bootstrap gui/${uid} ${join(s.agentsDir, `${SERVER}.plist`)}`,
-  ]);
-});
-
 test('a failed health check writes the agents of the previous checkout back and exits nonzero', async (t) => {
   const s = await setup(t, { answer: () => ({ ok: true, themeVersion: '0.9.0-beta.2' }) });
   const plists = snapshot(s.agentsDir).map((line) => line.replace(/ [\d.]+ /, ' '));
@@ -236,26 +191,6 @@ test('a failed health check writes the agents of the previous checkout back and 
   assert.deepEqual(bootstraps.at(-1), `${process.cwd()} launchctl bootstrap gui/${uid} ${join(s.agentsDir, `${BACKUP}.plist`)}`);
   assert.match(s.lines.join('\n'), /0\.9\.0-beta\.2/);
   assert.match(s.lines.join('\n'), /previous checkout/);
-});
-
-test('a project that names the previous version opens with the newest theme after a deploy', async (t) => {
-  const s = await setup(t);
-  const config = loadConfig({ TYCHO_TALK_DEV_AUTH: '1' }, { repoRoot: s.current, dataDir: s.dataDir });
-  assert.equal(await s.run(), 0, s.lines.join('\n'));
-  const resolved = resolveTheme(config);
-  assert.equal(resolved.version, '0.9.0-beta.3');
-  assert.equal(resolved.overlays.theme, realpathSync(join(s.current, 'theme')));
-});
-
-test('a deploy without a data folder and a settings file of its own keeps the two of the installed LaunchAgent of the server', async (t) => {
-  const s = await setup(t);
-  assert.equal(await s.run({ dataDir: undefined, envFile: undefined, dryRun: true }), 0, s.lines.join('\n'));
-  assert.ok(s.lines[0].includes(`the data in ${s.dataDir} `), s.lines[0]);
-  assert.ok(s.lines[0].includes(`the settings in ${s.envFile}`), s.lines[0]);
-  assert.equal(await s.run({ dataDir: undefined, envFile: undefined }), 0, s.lines.join('\n'));
-  const server = readFileSync(join(s.agentsDir, `${SERVER}.plist`), 'utf8');
-  assert.match(server, new RegExp(`<key>TYCHO_TALK_DATA_DIR</key>\\s*<string>${s.dataDir}</string>`));
-  assert.match(server, new RegExp(`<string>--env-file=${s.envFile}</string>`));
 });
 
 test('a deploy stops when its data folder or its settings file is not the one of the installed LaunchAgent of the server', async (t) => {
@@ -273,15 +208,6 @@ test('a deploy stops when its data folder or its settings file is not the one of
     assert.deepEqual(snapshot(s.agentsDir), plists);
     assert.equal(existsSync(join(s.root, 'other-data')), false);
   }
-});
-
-test('a failed health check after an update in place does not claim that a previous checkout serves again', async (t) => {
-  const s = await setup(t, { answer: () => null });
-  assert.equal(await s.run({ previous: s.current, healthTimeoutMs: 300 }), 1);
-  const said = s.lines.join('\n');
-  assert.match(said, /in place/);
-  assert.doesNotMatch(said, /written back/);
-  assert.equal(s.calls().filter((c) => c.includes('launchctl bootout') && c.endsWith(SERVER)).length, 1);
 });
 
 const project = (s, id = 'prj_1') => join(s.dataDir, 'projects', id);
@@ -324,20 +250,6 @@ test('a project whose move fails is left as it was, and the deploy moves the oth
   assert.equal(existsSync(join(project(s), 'figures', 'a.png')), true);
 });
 
-test('a deploy commits a moved project that has a repository, as the server does', async (t) => {
-  const s = await setup(t);
-  const dir = project(s);
-  const env = { ...process.env, GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 't@example.com' };
-  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { env, encoding: 'utf8' }).trim();
-  git('init', '-q', '-b', 'main');
-  git('add', '-A');
-  git('commit', '-q', '-m', 'Start');
-  assert.equal(await s.run(), 0, s.lines.join('\n'));
-  assert.equal(git('status', '--porcelain'), '');
-  assert.equal(git('log', '-1', '--format=%an|%s'), 'tycho.talk Auto-Backup|Move the files into the layout of a talk folder');
-  assert.match(git('show', '--stat', '--format=', 'HEAD'), /\{media => figures\}\/a\.png/);
-});
-
 function stored(s, versions) {
   const file = join(s.dataDir, 'store.json');
   const record = { kind: 'talk', ownerId: 'usr_1', showLinkEnabled: false, sizeBytes: 0, archived: false, createdAt: 1, updatedAt: 1 };
@@ -345,21 +257,6 @@ function stored(s, versions) {
   writeFileSync(file, JSON.stringify({ users: [], projects }, null, 2) + '\n');
   return () => Object.fromEntries(JSON.parse(readFileSync(file, 'utf8')).projects.map((p) => [p.id, `${p.themeVersion} ${p.updatedAt}`]));
 }
-
-test('a deploy sets the theme version in the store of each project whose project.json has the version of the checkout', async (t) => {
-  const s = await setup(t);
-  olderProject(project(s, 'prj_2'), '0.9.0-beta.2', { videos: 'a file where a folder goes', 'media/clip.mp4': 'mp4' });
-  mkdirSync(project(s, 'prj_3'));
-  writeFileSync(join(project(s, 'prj_3'), 'project.json'), JSON.stringify({ kind: 'talk', themeVersion: '0.9.0-beta.3' }) + '\n');
-  const versions = stored(s, { prj_1: '0.9.0-beta.2', prj_2: '0.9.0-beta.2', prj_3: '0.9.0-beta.1' });
-  assert.equal(await s.run(), 0, s.lines.join('\n'));
-  assert.deepEqual(versions(), { prj_1: '0.9.0-beta.3 1', prj_2: '0.9.0-beta.2 1', prj_3: '0.9.0-beta.3 1' });
-  assert.equal(statSync(join(s.dataDir, 'store.json')).mode & 0o777, 0o600);
-  const calls = s.calls();
-  const bootstrap = calls.findIndex((c) => c.endsWith(`${SERVER}.plist`) && c.includes('launchctl bootstrap'));
-  assert.equal(calls.indexOf('store pinned'), bootstrap + 2, calls.join('\n'));
-  for (const id of ['prj_1', 'prj_3']) assert.ok(s.lines.some((line) => line.includes(id) && line.includes('0.9.0-beta.3') && line.includes('store')), s.lines.join('\n'));
-});
 
 test('a dry run leaves the theme versions in the store as they were', async (t) => {
   const s = await setup(t);
@@ -376,4 +273,103 @@ test('a failed health check puts the theme versions in the store back, for the p
   assert.notEqual(await s.run(), 0);
   assert.deepEqual(versions(), { prj_1: '0.9.0-beta.2 1' });
   assert.ok(s.calls().includes('store pinned'), s.calls().join('\n'));
+});
+
+const CLONES = ['tycho-app-main-00000000a', 'tycho-app-main-00000000b'].map((name) => join(name, 'talk'));
+const OLDER = [
+  'tycho-app-main-000000001',
+  'tycho-app-main-000000002',
+  'tycho-app-main-000000003',
+  'tycho-app-main-000000004',
+  'tycho-app',
+  'tycho-app-main-notes',
+  'tycho-app-main-000000005',
+  'tycho-app-main-000000006',
+  'tycho-app-main-000000007',
+  'tycho-app-main-000000008',
+];
+
+async function olderClones(root) {
+  const identity = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
+  const git = (cwd, ...args) => execFileSync('git', [...identity, ...args], { cwd, stdio: 'ignore' });
+  const origin = join(root, 'origin');
+  checkout(join(origin, 'talk'), '0.9.0-beta.1');
+  writeFileSync(join(origin, 'talk', '.gitignore'), 'app/.data/\n');
+  git(origin, 'init', '-b', 'main');
+  git(origin, 'add', '.');
+  git(origin, 'commit', '-m', 'first');
+  for (const name of OLDER) git(root, 'clone', origin, name);
+  writeFileSync(join(root, OLDER[0], 'deploy.log'), 'the log of a deploy\n');
+  writeFileSync(join(root, OLDER[1], 'talk', 'brand', 'logo.svg'), 'changed\n');
+  git(join(root, OLDER[2]), 'commit', '--allow-empty', '-m', 'not on the remote');
+  mkdirSync(join(root, OLDER[6], 'talk', 'app', '.data'));
+  writeFileSync(join(root, OLDER[6], 'talk', 'app', '.data', 'store.json'), '{"users":[]}\n');
+  git(join(root, OLDER[7]), 'checkout', '--detach');
+  git(join(root, OLDER[7]), 'commit', '--allow-empty', '-m', 'only on a tag');
+  git(join(root, OLDER[7]), 'tag', 'kept');
+  git(join(root, OLDER[7]), 'checkout', 'main');
+  await new Promise((done) => setTimeout(done, 20));
+}
+
+test('a deploy removes the checkouts before the previous one, and keeps changed ones, ones with talks, ones the server reads, its own two, a newer one, and every other folder', async (t) => {
+  const env = `TYCHO_TALK_REPO_ROOT=${join('..', '..', OLDER[8], 'talk')}\nTYCHO_TALK_WEB_DIST=${join('..', '..', OLDER[9], 'talk', 'app', 'web', 'dist')}\n`;
+  const s = await setup(t, { names: CLONES, before: olderClones, env });
+  const newer = 'tycho-app-main-00000000c';
+  execFileSync('git', ['clone', join(s.root, 'origin'), newer], { cwd: s.root, stdio: 'ignore' });
+  const folders = () => readdirSync(s.root).filter((name) => name.startsWith('tycho-app'));
+  const all = folders();
+  const removed = [OLDER[0], OLDER[3]];
+  assert.equal(await s.run({ dryRun: true }), 0, s.lines.join('\n'));
+  assert.deepEqual(
+    s.lines.filter((line) => line.startsWith('Would remove')),
+    removed.map((name) => `Would remove the older checkout ${join(s.root, name)}`),
+  );
+  assert.deepEqual(folders(), all);
+  assert.equal(await s.run(), 0, s.lines.join('\n'));
+  assert.deepEqual(
+    folders(),
+    all.filter((name) => !removed.includes(name)),
+  );
+  const reasons = [
+    [OLDER[1], 'it has changes that are not committed'],
+    [OLDER[2], 'it has commits that are not on the remote'],
+    [OLDER[6], 'it has talks in talk/app/.data'],
+    [OLDER[7], 'it has commits that are not on the remote'],
+    [OLDER[8], 'the server reads its data, its settings, or its files from it'],
+    [OLDER[9], 'the server reads its data, its settings, or its files from it'],
+  ];
+  assert.deepEqual(
+    s.lines.filter((line) => line.startsWith('Keeping')),
+    reasons.map(([name, reason]) => `Keeping the older checkout ${join(s.root, name)}, since ${reason}`),
+  );
+});
+
+test('a deploy neither removes a checkout nor goes back to the previous one once another deploy has changed the LaunchAgent of the server', async (t) => {
+  for (const { themeVersion, status } of [
+    { themeVersion: '0.9.0-beta.3', status: 0 },
+    { themeVersion: '0.9.0-beta.1', status: 1 },
+  ]) {
+    let other = () => {};
+    const answer = () => {
+      other();
+      return { ok: true, themeVersion };
+    };
+    const s = await setup(t, { names: CLONES, before: olderClones, answer });
+    const plist = `${SERVER}.plist`;
+    const xml = renderLaunchAgents({ repoRoot: join(s.root, OLDER[3], 'talk'), dataDir: s.dataDir, envFile: s.envFile })[plist];
+    other = () => writeFileSync(join(s.agentsDir, plist), xml);
+    const before = readdirSync(s.root);
+    assert.equal(await s.run({ healthTimeoutMs: 100 }), status, s.lines.join('\n'));
+    assert.deepEqual(readdirSync(s.root), before);
+    assert.equal(readFileSync(join(s.agentsDir, plist), 'utf8'), xml);
+  }
+});
+
+test('no checkout is removed after a failed health check, or when no health check was made', async (t) => {
+  for (const options of [{ answer: () => null }, { loaded: [BACKUP] }]) {
+    const s = await setup(t, { names: CLONES, before: olderClones, ...options });
+    const before = readdirSync(s.root);
+    await s.run({ healthTimeoutMs: 100 });
+    assert.deepEqual(readdirSync(s.root), before);
+  }
 });

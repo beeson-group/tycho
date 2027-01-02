@@ -17,7 +17,7 @@ import type { ServerConfig } from './config.ts';
 import type { DeviceGit } from './device-git.ts';
 import type { ProjectPool } from './pool.ts';
 import { editablePath, forgetCreatedTree, untouchedCreatedFiles } from './files.ts';
-import type { ScheduledBackup, UserRecord } from './store.ts';
+import type { ScheduledBackup } from './store.ts';
 
 const execFileAsync = promisify(execFile);
 

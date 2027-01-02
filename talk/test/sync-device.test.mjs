@@ -3,7 +3,7 @@ import test from 'node:test';
 import { apply, checksum, diff, shiftOffset, valid } from '../src/session/patch.ts';
 import { Device } from '../src/sync/device.ts';
 import { Order } from '../src/sync/order.ts';
-import { compose, composed, PatchedText, wordDiff } from '../src/sync/patches.ts';
+import { compose, composed, wordDiff } from '../src/sync/patches.ts';
 import { random } from './helpers/devices.mjs';
 
 const DECK = `<body>\n${Array.from({ length: 4 }, (_, i) => `<section>\n  <h2>Slide ${i}</h2>\n  <p>Words of slide ${i}.</p>\n</section>\n`).join('')}</body>\n`;
@@ -183,11 +183,11 @@ const replaced = (text, word, by) => [{ start: text.indexOf(word), end: text.ind
 const WORD = '<p>Words of a slide.</p>';
 
 for (const isSent of [false, true])
-  for (const [what, word, by, at, letters, isLast] of [
-    ['replaced', 'slide', 'page', 'slide', 's', true],
-    ['removed', ' slide', '', 'slide', 's', true],
-    ['replaced', 'slide', 'page', 'a ', 'land', true],
-    ['replaced in part', 'sli', 'gli', 'sli', 'ci', true],
+  for (const [what, word, by, at, letters] of [
+    ['replaced', 'slide', 'page', 'slide', 's'],
+    ['removed', ' slide', '', 'slide', 's'],
+    ['replaced', 'slide', 'page', 'a ', 'land'],
+    ['replaced in part', 'sli', 'gli', 'sli', 'ci'],
   ])
     test(`letters that go on a word are not joined to another word when it is ${what}: ${letters}, ${isSent ? 'sent' : 'unsent'}`, () => {
       for (const isFirst of [true, false]) {

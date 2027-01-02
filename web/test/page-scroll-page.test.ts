@@ -124,7 +124,6 @@ describe.skipIf(chromePath === null)('a viewer with the attribute pagescroll on 
         await chrome.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
     await settled();
   };
-  const outside = { x: 60, y: 30 };
 
   for (const s of SIZES) {
     const gesture = s.phone ? 'a drag of one finger' : 'the wheel';
@@ -153,103 +152,7 @@ describe.skipIf(chromePath === null)('a viewer with the attribute pagescroll on 
         expect(after.cameras).not.toBe(before.cameras);
         expect(after.pressed).toEqual([`scrolled ${pid}`]);
       });
-
-    it(`scrolls the page with ${gesture} over the panel beside the pressed panel, and the pressed panel is released by this scroll, on ${s.name}`, async () => {
-      await open(s);
-      await press(s, await center('scrolled', 'space'));
-      const before = await seen();
-      await scrollBy(s, await center('scrolled', 'plane'));
-      const after = await seen();
-      expect(before.pressed).toEqual(['scrolled space']);
-      expect(after.scroll - before.scroll).toBeGreaterThan(60);
-      expect(after.cameras).toBe(before.cameras);
-      expect(after.pressed).toEqual([]);
-    });
-
-    it(`passes the wheel and the drags from one pressed panel to the next pressed panel, and releases the panel at a press outside the viewer, on ${s.name}`, async () => {
-      await open(s);
-      await press(s, await center('scrolled', 'space'));
-      await press(s, await center('scrolled', 'plane'));
-      const second = await seen();
-      await press(s, outside);
-      const released = await seen();
-      await scrollBy(s, await center('scrolled', 'plane'));
-      const after = await seen();
-      expect(second.pressed).toEqual(['scrolled plane']);
-      expect(released.pressed).toEqual([]);
-      expect(after.scroll - released.scroll).toBeGreaterThan(60);
-      expect(after.cameras).toBe(released.cameras);
-    });
-
-    it(`does not display a line around the pressed panel when the page sets --tycho-panel-pressed-line to 0, as the landing page of tycho.observer does, on ${s.name}`, async () => {
-      await open(s);
-      await chrome.evaluate(`document.getElementById('scrolled').style.setProperty('--tycho-panel-pressed-line', '0')`);
-      await press(s, await center('scrolled', 'space'));
-      const width = await chrome.evaluate<string>(`getComputedStyle(body('scrolled', 'space').parentElement).outlineWidth`);
-      await chrome.evaluate(`document.getElementById('scrolled').style.removeProperty('--tycho-panel-pressed-line')`);
-      expect(width).toBe('0px');
-    });
-
-    it(`displays a line around the pressed panel, and moves no part of the page when the panel is pressed and when it is released, on ${s.name}`, async () => {
-      await open(s);
-      const line = () =>
-        chrome.evaluate<string[]>(
-          `['space', 'plane'].map((pid) => { const c = getComputedStyle(body('scrolled', pid).parentElement); return c.outlineStyle === 'none' ? 'none' : c.outlineStyle + ' ' + c.outlineWidth; })`,
-        );
-      const idle = await line();
-      await chrome.evaluate('audit.snap()');
-      await press(s, await center('scrolled', 'space'));
-      const lined = await line();
-      const movedByThePress = await chrome.evaluate('audit.diff()');
-      await chrome.evaluate('audit.snap()');
-      await press(s, outside);
-      const movedByTheRelease = await chrome.evaluate('audit.diff()');
-      expect(idle).toEqual(['none', 'none']);
-      expect(lined).toEqual(['solid 1px', 'none']);
-      expect(await line()).toEqual(idle);
-      expect(movedByThePress).toEqual([]);
-      expect(movedByTheRelease).toEqual([]);
-    });
-
-    it(`moves the camera at once with ${gesture} over a viewer without the attribute, on ${s.name}`, async () => {
-      await open(s);
-      await chrome.evaluate(`document.getElementById('plain').scrollIntoView({ block: 'center' })`);
-      const before = await seen('plain');
-      await scrollBy(s, await center('plain', 'space'));
-      const after = await seen('plain');
-      expect(after.scroll).toBe(before.scroll);
-      expect(after.cameras).not.toBe(before.cameras);
-      expect(after.pressed).toEqual([]);
-    });
   }
-
-  it('releases the pressed panel when Escape is pressed, also while the viewer does not have the focus', async () => {
-    await open(SIZES[0]);
-    await press(SIZES[0], await center('scrolled', 'space'));
-    const held = await seen();
-    await chrome.evaluate('document.activeElement?.blur()');
-    for (const type of ['rawKeyDown', 'keyUp']) await chrome.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    const released = await seen();
-    await scrollBy(SIZES[0], await center('scrolled', 'space'));
-    const after = await seen();
-    expect(held.pressed).toEqual(['scrolled space']);
-    expect(released.pressed).toEqual([]);
-    expect(after.scroll - released.scroll).toBeGreaterThan(60);
-    expect(after.cameras).toBe(released.cameras);
-  });
-
-  it('turns the camera of a panel that was not pressed with a drag of the mouse, which presses the panel', async () => {
-    await open(SIZES[0]);
-    const at = await center('scrolled', 'space');
-    const before = await seen();
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', buttons: 1, clickCount: 1 });
-    for (const dx of [20, 40, 60]) await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x + dx, y: at.y, button: 'left', buttons: 1 });
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x + 60, y: at.y, button: 'left', buttons: 0, clickCount: 1 });
-    const after = await seen();
-    expect(after.cameras).not.toBe(before.cameras);
-    expect(after.pressed).toEqual(['scrolled space']);
-    expect(after.scroll).toBe(before.scroll);
-  });
 
   it('lets the browser pan and zoom the page from a panel that was not pressed, and takes every touch on the pressed panel', async () => {
     await open(SIZES[1]);

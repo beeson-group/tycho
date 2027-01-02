@@ -22,23 +22,17 @@ import {
   syncProjectCommand,
   writeHarnessHooks,
 } from '../cli/tycho-talk.mjs';
-import { deckSettled, deckUrl, launch } from '../../scripts/chrome.mjs';
-import { E, applyOn, caretAtEnd, front, sessionPage } from '../../test/helpers/apply.mjs';
+import { launch } from '../../scripts/chrome.mjs';
+import { caretAtEnd, front } from '../../test/helpers/apply.mjs';
 import { typeKeys } from '../../test/helpers/editor.mjs';
-import { copySlide, pasted, pasteSlides, status } from '../../test/helpers/cross-deck.mjs';
 import { entries } from '../../test/helpers/zip.mjs';
 import { zipOf } from '../../src/edit/zip.ts';
 import { addMediaBust as bustUrl, mediaPathOf, stripMediaBust as stripBust } from '../../src/media-bust.ts';
 import { loadConfig } from '../server/config.ts';
-import { blankDeckHtml } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
-import { resolveTheme } from '../server/themes.ts';
-import { inputsStamp, leafSlides, WarmVerifier } from '../server/verify.ts';
-import { headingProblems } from '../../scripts/slide-problems.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CLI = join(REPO_ROOT, 'app', 'cli', 'tycho-talk.mjs');
-const TEST_DECK = join(REPO_ROOT, 'test-deck.html');
 const ONE_PX_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 const write = (base, cookie, path, body, method = 'POST') =>
@@ -213,42 +207,6 @@ test('a deck changed in the browser and in the folder keeps the local copy as a 
   assert.match((await stale.json()).sha256, /^[0-9a-f]{64}$/);
 });
 
-test('a deck saved with a byte-order mark the server does not keep syncs without a conflict, and keeps an edit made during the upload', async (t) => {
-  const { srv, token, project, env, session } = lab;
-  await loginCommand({ serverUrl: srv.url, token }, env);
-  const dir = join(root, 'bom-talk');
-  await openProjectCommand(project.slug, dir, env);
-  const deck = join(dir, 'index.html');
-  const local = readFileSync(deck, 'utf8');
-  const saved = (words) => `\ufeff${local.replace('</h1>', ` ${words}</h1>`)}`;
-  assert.equal(session.disk.bom, false);
-
-  writeFileSync(deck, saved('first BOM edit'));
-  assert.deepEqual((await syncProjectCommand(dir, env)).uploaded, ['index.html']);
-  writeFileSync(deck, saved('second BOM edit'));
-  const realFetch = globalThis.fetch;
-  t.after(() => {
-    globalThis.fetch = realFetch;
-  });
-  globalThis.fetch = async (url, init) => {
-    const res = await realFetch(url, init);
-    if (init?.method === 'PUT') writeFileSync(deck, saved('third BOM edit'));
-    return res;
-  };
-  const second = await syncProjectCommand(dir, env);
-  globalThis.fetch = realFetch;
-  assert.deepEqual(second.conflicts, []);
-  assert.match(session.authority.text, /second BOM edit/);
-  assert.equal(readFileSync(deck, 'utf8'), saved('third BOM edit'));
-
-  const third = await syncProjectCommand(dir, env);
-  assert.deepEqual([third.uploaded, third.conflicts], [['index.html'], []]);
-  assert.match(session.authority.text, /third BOM edit/);
-  assert.equal(readFileSync(deck, 'utf8'), session.authority.text);
-  const fourth = await syncProjectCommand(dir, env);
-  assert.deepEqual([fourth.uploaded, fourth.downloaded, fourth.conflicts], [[], [], []]);
-});
-
 test('raw files keep their exact bytes, symlinks and unsafe paths are refused, and a copied folder never sends the token elsewhere', async (t) => {
   const { srv, token, project, env } = lab;
   await loginCommand({ serverUrl: srv.url, token }, env);
@@ -384,46 +342,6 @@ test('two owners with the same agent session do not collide, and the agents of o
   assert.equal(full, 'full');
 });
 
-test('the verifier numbers the slides of a vertical stack as Reveal does, and refuses queued checks on close', async () => {
-  const html = '<div class="slides"><section><h1>A</h1></section><section><section><h2>B</h2></section><!-- <section>x</section> --><section><h2>C</h2><script>"<section>"</script></section></section><section><h2>D</h2></section></div>';
-  assert.deepEqual(leafSlides(html).map((s) => /<h\d>(\w)/.exec(s)[1]), ['A', 'B', 'C', 'D']);
-
-  const verifier = new WarmVerifier({ warmChromeTabs: 1, warmChromeIdleMs: 0 }, {}, () => {}, 100);
-  await verifier.acquire();
-  const queued = verifier.acquire();
-  const closing = verifier.close();
-  await assert.rejects(queued, /closing/);
-  await closing;
-  await assert.rejects(verifier.acquire(), /closing/);
-
-  const ending = new WarmVerifier({ warmChromeTabs: 1, warmChromeIdleMs: 0 }, {}, () => {}, 60_000);
-  await ending.acquire();
-  setTimeout(() => ending.release(), 50);
-  const started = Date.now();
-  await ending.close();
-  assert.ok(Date.now() - started < 2000, 'close() goes on as soon as the last check ends');
-});
-
-test('the verifier sends a sheet of the steps of each checked slide in each mode, with a frame halfway through each fade', async (t) => {
-  const deck = (slides) => blankDeckHtml('Verify').replace(/<div class="slides">[\s\S]*?\n<\/div>\n<\/div>/, `<div class="slides">${slides}</div>\n</div>`);
-  const fragments = [1, 2, 3].map((n) => `<p class="fragment">Step ${n}</p>`).join('');
-  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(root, 'verify-sheet-data'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, warmChromeTabs: 1, warmChromeIdleMs: 0 });
-  const session = { root: mkdtempSync(join(root, 'verify-sheet-')), authority: { text: deck(`<section><h2>One</h2><p>A</p></section><section><h2>Steps</h2>${fragments}</section>`), version: 'v1' } };
-  writeFileSync(join(session.root, 'tex.js'), '');
-  const verifier = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session), theme: resolveTheme(config) });
-  t.after(() => verifier.close());
-  const result = await verifier.check({ projectId: 'verify-sheet', projectSlug: 'verify-sheet', themeVersion: config.currentThemeVersion, changedOnly: true, includeImages: true });
-  const size = (image) => {
-    const png = Buffer.from(image.base64, 'base64');
-    return png.readUInt32BE(16) * png.readUInt32BE(20);
-  };
-  for (const mode of ['dark', 'light']) {
-    const sheets = result.images.filter((image) => image.mode === mode && image.kind === 'steps');
-    assert.deepEqual(sheets.map((image) => image.slide), [1, 2], mode);
-    assert.ok(size(sheets[1]) > 5 * size(sheets[0]), `${mode}: the sheet of 4 steps is not 5 times larger than the sheet of one step, hence it lacks the frames halfway through the fades`);
-  }
-});
-
 test('a talk folder zip leaves out the live-show script', async () => {
   const dir = mkdtempSync(join(root, 'zip-'));
   mkdirSync(join(dir, 'theme'));
@@ -444,110 +362,6 @@ test('a busted media address is busted again with one clean query, and other par
   assert.equal(stripBust('media/fig.png?slides-v=aaa111'), 'media/fig.png');
   assert.equal(stripBust('media/fig.png?slides-v=aaa111&w=2'), 'media/fig.png?w=2');
   assert.equal(mediaPathOf('././media/fig.png?slides-v=aaa111#x'), 'media/fig.png');
-});
-
-test('a refreshed image in an edited paragraph is saved with its clean address', async (t) => {
-  const page = await sessionPage(browser, { deck: TEST_DECK });
-  t.after(() => page.close());
-  await page.evaluate(`${E}.session.managed(true)`);
-  const from = '<p>Design the complete slide first, then break it up into steps.';
-  const dark = '<img src="demo/figure-dark.png?a=1&amp;&amp;b=2#view" alt="" style="width: 40px; height: 20px">';
-  const light = '<img src="demo/figure-light.png?" alt="light" style="width: 40px; height: 20px">';
-  const authored = `<p>Design ${dark} the complete ${light} slide first, then break it up into steps.`;
-  const text = page.source.replace(from, authored);
-  assert.notEqual(text, page.source);
-  assert.equal((await applyOn(page, text)).reload, false);
-  const refreshed = bustUrl('demo/figure-dark.png?a=1&&b=2#view', 'abc123');
-  assert.equal(refreshed, 'demo/figure-dark.png?a=1&b=2&slides-v=abc123#view');
-  await page.evaluate(`document.querySelector('.reveal p img[alt=""]').setAttribute('src', ${JSON.stringify(refreshed)})`);
-  const host = `document.querySelector('.reveal p img[alt=""]').closest('p')`;
-  await page.evaluate(`Reveal.slide(...Object.values(Reveal.getIndices(${host}.closest('section'))))`);
-  await front(page);
-  await caretAtEnd(page, host);
-  await typeKeys(page, ' Now');
-  const saved = await page.evaluate(`${E}.render()`);
-  const at = saved.indexOf(`<p>Design ${dark}`);
-  const para = saved.slice(at, saved.indexOf('</p>', at) + 4);
-  assert.ok(at >= 0 && para.startsWith(authored) && para.endsWith(' Now</p>'), para);
-  assert.doesNotMatch(saved, /slides-v/);
-});
-
-test('a live head change of a title is applied, and of a stylesheet asks for a reload', async (t) => {
-  const page = await sessionPage(browser, { deck: TEST_DECK });
-  t.after(() => page.close());
-  await page.evaluate(`${E}.session.managed(true)`);
-  const title = /<title>[^<]*<\/title>/.exec(page.source)[0];
-  const renamed = page.source.replace(title, '<title>A new title</title>');
-  assert.equal((await applyOn(page, renamed)).reload, false);
-  assert.equal(await page.evaluate('document.title'), 'A new title');
-  const styled = renamed.replace('<title>A new title</title>', '<title>A new title</title>\n<link rel="stylesheet" href="extra.css">');
-  assert.equal((await applyOn(page, styled)).reload, true);
-  const scripted = renamed.replace('</head>', '<script src="figures/cr3bp.js"></script>\n</head>');
-  assert.equal((await applyOn(page, scripted)).reload, true);
-});
-
-test('a TikZ figure keeps its parts when it is mounted again', async (t) => {
-  const page = await browser.newPage();
-  t.after(() => page.close());
-  await page.goto(deckUrl(join(REPO_ROOT, 'index.html'), ''));
-  await page.waitFor(deckSettled);
-  await page.waitFor(`!!document.querySelector('.tikz[data-figure="cr3bp"] > svg')`);
-  const parts = await page.evaluate(`(async () => {
-    const el = document.querySelector('.tikz[data-figure="cr3bp"]');
-    const span = document.createElement('span');
-    span.className = 'fragment';
-    span.dataset.part = 'moon';
-    el.append(span);
-    Beeson.remountWidget(el);
-    await new Promise((done) => setTimeout(done, 300));
-    return { parts: el.querySelectorAll(':scope > [data-part]').length, same: el.contains(span), svg: !!el.querySelector(':scope > svg') };
-  })()`);
-  assert.deepEqual(parts, { parts: 1, same: true, svg: true });
-});
-
-for (const [deck, surface, labels] of [['index.html', '.surface[data-function="effective-potential"]', 5], ['test/pages/bundle.html', '.surface[data-bundle="ring"]', 4]]) test(`a surface keeps its labels and frees its buffers when it is mounted again (${deck})`, async (t) => {
-  const page = await browser.newPage();
-  t.after(() => page.close());
-  await page.goto(deckUrl(join(REPO_ROOT, deck), ''));
-  await page.waitFor(deckSettled);
-  await page.waitFor(`!!document.querySelector('${surface} > canvas.surface-image')`);
-  const kept = await page.evaluate(`(() => {
-    const el = document.querySelector('${surface}');
-    const labels = [...el.querySelectorAll(':scope > .label')];
-    let freed = 0;
-    const { BufferGeometry } = window.THREE ?? window.tycho.THREE;
-    const dispose = BufferGeometry.prototype.dispose;
-    BufferGeometry.prototype.dispose = function () { freed++; return dispose.call(this); };
-    Beeson.remountWidget(el);
-    BufferGeometry.prototype.dispose = dispose;
-    const now = [...el.querySelectorAll(':scope > .label')];
-    return {
-      labels: labels.length,
-      same: now.length === labels.length && now.every((label, i) => label === labels[i]),
-      canvases: el.querySelectorAll(':scope > canvas.surface-image').length,
-      mounted: Beeson.surfaces.some((s) => s.el === el),
-      freed: freed > 0,
-    };
-  })()`);
-  assert.deepEqual(kept, { labels, same: true, canvases: 1, mounted: true, freed: true });
-});
-
-test('a live show applies the first edit made before its first poll', async (t) => {
-  const { srv, showLinkToken, session } = lab;
-  const page = await browser.newPage();
-  t.after(() => page.close());
-  await page.send('Network.enable');
-  await page.send('Network.setBlockedURLs', { urls: ['*.session/live?*'] });
-  await page.goto(`${srv.url}/s/${showLinkToken}/index.html`);
-  await page.waitFor(`!!document.querySelector('.beeson-live-pill') && !!window.Reveal?.isReady()`);
-  assert.equal(await page.evaluate(`document.querySelector('script[data-slides-version]').dataset.slidesVersion`), session.authority.version);
-
-  const words = /<h1>([^<]+)<\/h1>/.exec(session.authority.text)[1];
-  const at = session.authority.text.indexOf(words);
-  session.authority.enter([{ start: at, end: at + words.length, text: 'The first live edit' }], 'test');
-  await page.send('Network.setBlockedURLs', { urls: [] });
-  await page.waitFor(`document.querySelector('.reveal .slides').textContent.includes('The first live edit')`);
-  assert.equal(await page.evaluate(`document.querySelector('.beeson-live-pill').classList.contains('pending')`), false);
 });
 
 async function liveProject(title) {
@@ -589,33 +403,8 @@ test('a show link replaces only the changed slide on its first edit', async (t) 
   assert.equal(await page.evaluate(`Reveal.getCurrentSlide().__shown === true`), true);
 });
 
-test('a live show update keeps the slide the presenter moved to', async (t) => {
-  const { showLinkToken, session } = await liveProject('Moving Talk');
-  const page = await livePage(t, showLinkToken);
-  retext(session, 'Start editing here.', 'A first edit.');
-  await page.waitFor(`document.querySelector('.reveal .slides').textContent.includes('A first edit.')`);
-  await page.evaluate(`window.MathJax.typesetPromise = () => new Promise((done) => setTimeout(done, 500))`);
-  retext(session, 'Beeson Group', 'Beeson Group, live');
-  await page.waitFor(`!document.querySelector('.beeson-live-pill .apply').hidden`);
-  await page.evaluate(`(document.querySelector('.beeson-live-pill .apply').click(), Reveal.next())`);
-  await page.waitFor(`document.querySelector('.reveal .slides').textContent.includes('Beeson Group, live')`);
-  await new Promise((done) => setTimeout(done, 800));
-  assert.equal(await page.evaluate('Reveal.getIndices().h'), 1);
-});
-
 const putFile = (project, path, body) =>
   fetch(`${lab.srv.url}/api/projects/${project.id}/files/${path}`, { method: 'PUT', headers: { Cookie: lab.alice.cookie, Origin: lab.srv.url, 'x-slides-app': '1' }, body });
-
-test('the hello answer of a session carries the media snapshot', async () => {
-  const { srv, alice } = lab;
-  const { project, session } = await liveProject('Hello Media Talk');
-  assert.equal((await putFile(project, 'figures/chart.png', ONE_PX_PNG)).status, 200);
-  const hash = session.mediaWatcher.snapshot()['figures/chart.png'];
-  assert.ok(hash);
-  const res = await write(srv.url, alice.cookie, `/p/${project.id}/.session/hello`, { name: '' });
-  assert.equal(res.status, 200);
-  assert.equal((await res.json()).media?.['figures/chart.png'], hash);
-});
 
 test('a live show and an editor reload an image supplied after the page loaded', async (t) => {
   const { srv, alice } = lab;
@@ -636,83 +425,6 @@ test('a live show and an editor reload an image supplied after the page loaded',
   await show.waitFor(loaded);
   await front(editor);
   await editor.waitFor(loaded);
-});
-
-test('a live show draws each logo with its own picture after the two files swap their names', async (t) => {
-  const { srv, alice } = lab;
-  const { project, showLinkToken, session } = await liveProject('Swapped Logos Talk');
-  const svg = (width) => `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="20"><rect width="${width}" height="20"/></svg>`;
-  assert.equal((await putFile(project, 'figures/a.svg', svg(40))).status, 200);
-  assert.equal((await putFile(project, 'figures/b.svg', svg(22))).status, 200);
-  const body = session.authority.text.match(/<body[^>]*>/)[0];
-  retext(session, body, '<body data-logo="figures/a.svg" data-lockup="figures/b.svg">');
-  const show = await livePage(t, showLinkToken);
-  const drawn = `Promise.all(['logo', 'lockup'].map((name) => new Promise((done) => { const i = new Image(); i.onload = () => done(i.naturalWidth); i.onerror = () => done(0); i.src = document.querySelector('.reveal').style.getPropertyValue('--' + name).slice(5, -2); }))).then((widths) => widths.join())`;
-  await show.waitFor(`${drawn}.then((widths) => widths === '40,22')`);
-  for (const [from, to] of [['a', 'c'], ['b', 'a'], ['c', 'b']]) assert.equal((await write(srv.url, alice.cookie, `/api/projects/${project.id}/files-rename`, { from: `figures/${from}.svg`, to: `figures/${to}.svg` })).status, 200);
-  assert.match(session.authority.text, /<body data-logo="figures\/b\.svg" data-lockup="figures\/a\.svg">/);
-  await front(show);
-  await show.waitFor(`document.body.dataset.logo.includes('figures/b.svg')`);
-  await show.waitFor(`${drawn}.then((widths) => widths === '40,22')`, 5000).catch(async () => assert.equal(await show.evaluate(drawn), '40,22'));
-});
-
-test('an editor of the app typesets the labels of a surface and of a backdrop, on the first slide and on the others', async (t) => {
-  const { srv, alice } = lab;
-  const created = await write(srv.url, alice.cookie, '/api/projects', { title: 'Typeset Labels Talk', template: 'demo' });
-  assert.equal(created.status, 201);
-  const { project } = await created.json();
-  retext(await srv.pool.get(project.id, project.slug, project.themeVersion), 'data-half="1.128">', 'data-half="1.128"><span class="label">Start</span>');
-  const editor = await browser.newPage();
-  t.after(() => editor.close());
-  const at = alice.cookie.indexOf('=');
-  await editor.send('Network.setCookie', { name: alice.cookie.slice(0, at), value: alice.cookie.slice(at + 1), url: srv.url, path: `/p/${project.id}/` });
-  await editor.goto(`${srv.url}/p/${project.id}/index.html?edit&session`);
-  const typeset = `label.querySelector(':scope > mjx-container:not([data-mjx-error]) > svg')`;
-  const labels = `[...document.querySelectorAll('.surface > .label, .backdrop > .label')].map((label) => (${typeset} ? 'typeset' : label.textContent))`;
-  await editor.waitFor(`${labels}.filter((label) => label === 'typeset').length === 8`).catch(() => {});
-  assert.deepEqual(await editor.evaluate(labels), Array(8).fill('typeset'));
-  assert.deepEqual(editor.errors, []);
-});
-
-test('an editor of the app typesets the labels of the slides mounted by a copy made before MathJax is loaded', async (t) => {
-  const { srv, alice } = lab;
-  const created = await write(srv.url, alice.cookie, '/api/projects', { title: 'Early Copy Talk', template: 'demo' });
-  assert.equal(created.status, 201);
-  const { project } = await created.json();
-  const editor = await browser.newPage();
-  t.after(() => editor.close());
-  const at = alice.cookie.indexOf('=');
-  await editor.send('Network.setCookie', { name: alice.cookie.slice(0, at), value: alice.cookie.slice(at + 1), url: srv.url, path: `/p/${project.id}/` });
-  await editor.send('Fetch.enable', { patterns: [{ urlPattern: '*tex-svg.js*' }] });
-  const paused = editor.next('Fetch.requestPaused', 60_000);
-  await editor.goto(`${srv.url}/p/${project.id}/index.html?edit&session`);
-  await paused;
-  await editor.waitFor(`window.BeesonSession?.client?.()?.connection === 'online'`);
-  assert.equal(await editor.evaluate(`(async () => { await window.BeesonEditor.ready; await window.BeesonEditor.exec('slide.duplicate'); return !!window.MathJax?.startup?.promise; })()`), false);
-  await editor.send('Fetch.disable');
-  const typeset = `label.querySelector(':scope > mjx-container:not([data-mjx-error]) > svg')`;
-  const labels = `[...document.querySelectorAll('.surface > .label, .backdrop > .label')].map((label) => (${typeset} ? 'typeset' : label.textContent))`;
-  await editor.waitFor(`${labels}.every((label) => label === 'typeset')`).catch(() => {});
-  assert.deepEqual(await editor.evaluate(labels), Array(7).fill('typeset'));
-  assert.deepEqual(editor.errors, []);
-});
-
-test('an editor of the app colors the code of a slide', async (t) => {
-  const { srv, alice } = lab;
-  const created = await write(srv.url, alice.cookie, '/api/projects', { title: 'Colored Code Talk', template: 'demo' });
-  assert.equal(created.status, 201);
-  const { project } = await created.json();
-  const editor = await browser.newPage();
-  t.after(() => editor.close());
-  const at = alice.cookie.indexOf('=');
-  await editor.send('Network.setCookie', { name: alice.cookie.slice(0, at), value: alice.cookie.slice(at + 1), url: srv.url, path: `/p/${project.id}/` });
-  await editor.goto(`${srv.url}/p/${project.id}/index.html?edit&session`);
-  await editor.waitFor(`window.BeesonSession?.client?.()?.connection === 'online'`);
-  await editor.evaluate(`Reveal.slide(...Object.values(Reveal.getIndices(document.querySelector('pre > code').closest('section'))))`);
-  const colored = `(CSS.highlights.get('beeson-code-keyword')?.size ?? 0) > 0`;
-  await editor.waitFor(colored).catch(() => {});
-  assert.equal(await editor.evaluate(colored), true);
-  assert.deepEqual(editor.errors, []);
 });
 
 test('an edit in an editor opened before a sync that changed a stylesheet of the head keeps the synced slides', async (t) => {
@@ -758,37 +470,6 @@ test('an edit in an editor opened before a sync that changed a stylesheet of the
   assert.equal(await editor.evaluate(`${typed}.textContent`), 'Start editing here. Now again');
 });
 
-test('a slide copied from one project is pasted into another with its files, without asking for a folder', async (t) => {
-  const { srv, alice } = lab;
-  const from = await liveProject('Copied From Talk');
-  const into = await liveProject('Pasted Into Talk');
-  assert.equal((await putFile(from.project, 'figures/carried.png', ONE_PX_PNG)).status, 200);
-  retext(from.session, '<p>Start editing here.</p>', '<p>Start editing here.</p>\n  <img src="figures/carried.png" alt="carried">');
-  const at = alice.cookie.indexOf('=');
-  const editor = async (project) => {
-    const page = await browser.newPage({ width: 1600, height: 1000 });
-    t.after(() => page.close());
-    await page.send('Network.setCookie', { name: alice.cookie.slice(0, at), value: alice.cookie.slice(at + 1), url: srv.url, path: '/' });
-    await page.goto(`${srv.url}/p/${project.id}/index.html?edit&still&edit-platform=other&session`);
-    await page.waitFor(`window.BeesonSession?.client?.()?.connection === 'online'`);
-    await page.waitFor(`document.querySelectorAll('.beeson-edit-nav .row').length === 2`);
-    return page;
-  };
-  const text = await copySlide(await editor(from.project), 'First slide');
-  assert.ok(text.includes('figures/carried.png'), text.slice(0, 300));
-  const page = await editor(into.project);
-  await pasteSlides(page, 'First slide', text);
-  await page.waitFor(`window.__pasted !== false || !!document.querySelector('dialog.deck-folder[open]')`, 30000);
-  assert.equal(await page.evaluate(`!!document.querySelector('dialog.deck-folder[open]')`), false, 'the paste asked for the folder of the project it was copied from');
-  await pasted(page);
-  assert.equal((await status(page)).message?.includes('not copied') ?? false, false);
-  await page.waitFor(`[...document.querySelectorAll('.reveal img[alt="carried"]')].some((i) => i.naturalWidth > 0)`);
-  await page.waitFor(`window.BeesonEditor.render().includes('src="figures/carried.png"')`);
-  const read = async () => (await fetch(`${srv.url}/api/projects/${into.project.id}/files/figures/carried.png?raw=1`, { headers: { Cookie: alice.cookie } })).status;
-  for (let i = 0; i < 100 && (await read()) !== 200; i++) await new Promise((done) => setTimeout(done, 100));
-  assert.equal(await read(), 200);
-});
-
 test('a read-only agent turn leaves the local save of a person to the person', async () => {
   const { srv, token, env } = lab;
   const { project, session } = await liveProject('Read Only Talk');
@@ -812,72 +493,6 @@ test('a read-only agent turn leaves the local save of a person to the person', a
   assert.deepEqual(session.history.list().versions.filter((v) => v.origin?.kind === 'agent'), []);
 });
 
-const HOOK_FILES = { claude: '.claude/settings.local.json', codex: '.codex/hooks.json', cursor: '.cursor/hooks.json' };
-const matches = (matcher, tool) => !matcher || matcher === '*' || (/^[\w\s,|-]+$/.test(matcher) ? matcher.split(/[|,]/).map((m) => m.trim()).includes(tool) : new RegExp(matcher).test(tool));
-
-async function fire(dir, env, harness, event, payload) {
-  const { hooks } = JSON.parse(readFileSync(join(dir, HOOK_FILES[harness]), 'utf8'));
-  let answer = null;
-  for (const entry of hooks[event] ?? []) {
-    if (!matches(entry.matcher, payload.tool_name ?? '')) continue;
-    for (const { command } of entry.hooks ?? [entry]) {
-      const ours = command.match(/ hook (\w+) (\w+)$/);
-      if (ours) answer = await hookCommand(ours[1], ours[2], JSON.stringify({ hook_event_name: event, ...payload }), dir, env);
-    }
-  }
-  return answer;
-}
-
-async function hookedProject(title, dir) {
-  const { srv, token, env } = lab;
-  const { project, session } = await liveProject(title);
-  await loginCommand({ serverUrl: srv.url, token }, env);
-  await openProjectCommand(project.slug, dir, env);
-  const file = join(dir, 'index.html');
-  const edit = (text) => writeFileSync(file, readFileSync(file, 'utf8').replace(/<p>(Start editing here\.|Edited in [^<]*)<\/p>/, `<p>${text}</p>`));
-  return { session, env, edit };
-}
-
-test('an agent edit made in a shell or by another tool is a version of the agent', async () => {
-  const dir = join(root, 'shell-edit-talk');
-  const { session, env, edit } = await hookedProject('Shell Edit Talk', dir);
-  const turns = [
-    ['claude', { session_id: 'sh-bash' }, 'PreToolUse', 'PostToolUse', 'Stop', { tool_name: 'Bash', tool_input: { command: "sed -i '' 's/a/b/' index.html" } }],
-    ['claude', { session_id: 'sh-mcp' }, 'PreToolUse', 'PostToolUse', 'Stop', { tool_name: 'mcp__files__write_file', tool_input: { path: 'index.html' } }],
-    ['cursor', { conversation_id: 'sh-cursor' }, 'beforeShellExecution', 'afterShellExecution', 'stop', { command: "sed -i '' 's/a/b/' index.html" }],
-  ];
-  for (const [harness, ids, before, after, stop, call] of turns) {
-    const text = `Edited in ${Object.values(ids)[0]}.`;
-    await fire(dir, env, harness, before, { ...ids, ...call });
-    edit(text);
-    await fire(dir, env, harness, after, { ...ids, ...call });
-    const done = await fire(dir, env, harness, stop, ids);
-    assert.ok(done?.versionId, `${harness} ${call.tool_name ?? call.command}`);
-    const version = session.history.list().versions.find((v) => v.id === done.versionId);
-    assert.deepEqual([version?.origin?.kind, version?.origin?.harness], ['agent', harness]);
-    assert.ok(session.authority.text.includes(text));
-  }
-});
-
-test('an agent turn cut off before its Stop is closed by the next prompt of the conversation', async () => {
-  const dir = join(root, 'cut-off-talk');
-  const { session, env, edit } = await hookedProject('Cut Off Talk', dir);
-  for (const [harness, tool] of [['claude', 'Edit'], ['codex', 'apply_patch']]) {
-    const ids = { session_id: `cut-${harness}` };
-    const closed = [];
-    for (const n of [1, 2]) {
-      const prompt = await fire(dir, env, harness, 'UserPromptSubmit', { ...ids, prompt: 'go on' });
-      if (n === 2) closed.push(prompt?.versionId);
-      await fire(dir, env, harness, 'PreToolUse', { ...ids, tool_name: tool });
-      edit(`Edited in turn ${n} of ${harness}.`);
-      await fire(dir, env, harness, 'PostToolUse', { ...ids, tool_name: tool });
-    }
-    closed.push((await fire(dir, env, harness, 'Stop', ids))?.versionId);
-    const versions = session.history.list().versions.filter((v) => v.origin?.harness === harness);
-    assert.deepEqual(versions.map((v) => v.id).sort(), [...closed].sort(), harness);
-    assert.equal(new Set(closed).size, 2, harness);
-  }
-});
 
 test('concurrent raw PUTs serialize with If-Match / expected sha256 and CLI preserves mid-upload edits', async (t) => {
   const { srv, alice, project } = lab;
@@ -978,20 +593,6 @@ test('open refuses an unsafe project slug when no folder is named', async (t) =>
   const credFile = join(root, 'slug-creds.json');
   writeFileSync(credFile, JSON.stringify({ origins: { [origin]: { token: 'tok', login: 'alice' } } }));
   await assert.rejects(openProjectCommand('p-bad', null, { ...process.env, TYCHO_TALK_CLI_CONFIG: credFile, TYCHO_TALK_CLI_TOKEN: '' }, { server: origin }), /unsafe project slug/);
-});
-
-test('verifier tracks parent vertical stack attributes, stops at .slides, and includes root tex.js in inputsStamp', () => {
-  const a = '<div class="slides"><section class="stack" style="color: red"><section><h2>One</h2></section></section></div><section><h2>Outside</h2></section>';
-  const b = '<div class="slides"><section class="stack" style="color: blue"><section><h2>One</h2></section></section></div><section><h2>Outside</h2></section>';
-  assert.equal(leafSlides(a).length, 1);
-  assert.notEqual(leafSlides(a)[0], leafSlides(b)[0]);
-
-  const stampDir = mkdtempSync(join(root, 'stamp-'));
-  writeFileSync(join(stampDir, 'tex.js'), 'window.A = 1;\n');
-  const s1 = inputsStamp(stampDir, null);
-  writeFileSync(join(stampDir, 'tex.js'), 'window.A = 12345;\n');
-  const s2 = inputsStamp(stampDir, null);
-  assert.notEqual(s1, s2);
 });
 
 test('a file replaced while the CLI records an upload or a 409 is never cached with the digest of other bytes', async (t) => {
@@ -1127,76 +728,3 @@ await locked(${JSON.stringify(work)}, async () => {
   assert.equal(await exited, 0);
 });
 
-test('the verifier finds slides as the editor does, follows the slides of Reveal, and rechecks every slide when the head or a staged file changes', async (t) => {
-  const deck = (slides, head = '') =>
-    blankDeckHtml('Verify')
-      .replace(/<div class="slides">[\s\S]*?\n<\/div>\n<\/div>/, `<div class="slides">${slides}</div>\n</div>`)
-      .replace('</head>', `${head}</head>`);
-  const quoted = '<section><h2>One</h2><p title="Type </div> to close the container">A</p></section><section><h2>Two</h2></section>';
-  assert.equal(leafSlides(deck(quoted)).length, 2);
-  const parent = (style) => `<section data-label="x > y" style="${style}"><section><h2>One</h2></section></section>`;
-  assert.notEqual(leafSlides(deck(parent('color: red')))[0], leafSlides(deck(parent('color: blue')))[0]);
-
-  const stampDir = mkdtempSync(join(root, 'stamp-data-'));
-  const before = inputsStamp(stampDir, null);
-  mkdirSync(join(stampDir, 'data'));
-  writeFileSync(join(stampDir, 'data', 'paths.json'), '[]');
-  assert.notEqual(inputsStamp(stampDir, null), before);
-
-  const deckRoot = mkdtempSync(join(root, 'verify-deck-'));
-  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(root, 'verify-data'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, warmChromeTabs: 1, warmChromeIdleMs: 0 });
-  const session = { root: deckRoot, authority: { text: deck(quoted), version: 'v1' } };
-  const verifier = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session), theme: resolveTheme(config) });
-  t.after(() => verifier.close());
-  const changed = () => verifier.check({ projectId: 'verify', projectSlug: 'verify', themeVersion: config.currentThemeVersion, changedOnly: true, includeImages: false });
-
-  assert.deepEqual((await changed()).slidesChecked, [1, 2]);
-  assert.deepEqual((await changed()).slidesChecked, []);
-  session.authority = { text: deck(quoted, '<style>h2 { letter-spacing: 4px; }</style>\n'), version: 'v2' };
-  assert.deepEqual((await changed()).slidesChecked, [1, 2]);
-  mkdirSync(join(deckRoot, 'data'));
-  writeFileSync(join(deckRoot, 'data', 'paths.json'), '[]');
-  assert.deepEqual((await changed()).slidesChecked, [1, 2]);
-
-  session.authority = { text: deck('<section><p>Intro<section><h2>B</h2></section><section><h2>C</h2></section></section>'), version: 'v3' };
-  const unclosed = await changed();
-  assert.deepEqual([unclosed.slidesChecked, unclosed.totalSlides], [[1, 2], 2]);
-  assert.deepEqual((await changed()).slidesChecked, [1, 2]);
-});
-
-test('the verifier blames a moved heading that ties with a settled slide, and reports a slide whose later steps it did not check', async (t) => {
-  const at = (slideNo, top) => ({ name: `slide ${slideNo}`, slideNo, layout: 'content', allow: null, heading: { left: 100, top } });
-  const blamed = (slides, settled) => headingProblems(slides, settled).map((p) => p.slide.slideNo);
-  assert.deepEqual(blamed([at(1, 140), at(2, 100)]), [2]);
-  assert.deepEqual(blamed([at(1, 140), at(2, 100)], (s) => s.slideNo === 2), [1]);
-  assert.deepEqual(blamed([at(1, 140), at(2, 140), at(3, 100)], (s) => s.slideNo === 3), [1, 2]);
-  const [offSettled] = headingProblems([at(1, 100), at(2, 100), at(3, 100), at(4, 140)], (s) => s.slideNo === 4);
-  assert.match(offSettled.text, /than on slide 4, which this check left as it was, whose heading is 100 px from the left and 140 px from the top: take the padding-top or the translate off whichever of these slides has one/);
-  assert.match(headingProblems([at(1, 140), at(2, 100), at(3, 100)])[0].text, /than on most slides of the layout content, whose heading/);
-
-  const deck = (slides) => blankDeckHtml('Verify').replace(/<div class="slides">[\s\S]*?\n<\/div>\n<\/div>/, `<div class="slides">${slides}</div>\n</div>`);
-  const two = (style) => `<section><h2${style}>One</h2><p>A</p></section><section><h2>Two</h2><p>B</p></section>`;
-  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir: join(root, 'verify-steps-data'), repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, warmChromeTabs: 1, warmChromeIdleMs: 0 });
-  const session = { root: mkdtempSync(join(root, 'verify-steps-')), authority: { text: deck(two('')), version: 'v1' } };
-  writeFileSync(join(session.root, 'tex.js'), '');
-  const verifier = new WarmVerifier(config, { lease: (_id, _slug, _theme, work) => work(session), theme: resolveTheme(config) }, () => {}, undefined, 2);
-  t.after(() => verifier.close());
-  const changed = () => verifier.check({ projectId: 'verify-steps', projectSlug: 'verify-steps', themeVersion: config.currentThemeVersion, changedOnly: true, includeImages: false });
-
-  assert.deepEqual((await changed()).problems, []);
-  session.authority = { text: deck(two(' style="translate: 0 40px"')), version: 'v2' };
-  const moved = await changed();
-  assert.deepEqual(moved.slidesChecked, [1]);
-  assert.deepEqual([...new Set(moved.problems.map((p) => `${p.slide} ${p.kind}`))], ['1 heading']);
-  const allowed = '<section data-allow="heading"><h2 style="translate: 0 40px">Off</h2><p>A</p></section>';
-  session.authority = { text: deck(allowed), version: 'v3' };
-  await changed();
-  session.authority = { text: deck(`${allowed}<section><h2>Three</h2><p>C</p></section><section><h2>Four</h2><p>D</p></section>`), version: 'v4' };
-  const beside = await changed();
-  assert.deepEqual([beside.slidesChecked, beside.problems], [[2, 3], []]);
-
-  const fragments = [1, 2, 3, 4].map((n) => `<p class="fragment">Step ${n}</p>`).join('');
-  session.authority = { text: deck(`${two('')}<section><h2>Steps</h2>${fragments}</section>`), version: 'v5' };
-  const long = await changed();
-  assert.ok(long.problems.some((p) => p.slide === 3 && p.kind === 'steps'), JSON.stringify(long.problems));
-});

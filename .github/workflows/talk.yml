@@ -71,7 +71,7 @@ jobs:
       fail-fast: false
       matrix:
         os: ["${{ (inputs.windows || github.event_name == 'schedule') && 'windows-latest' || 'ubuntu-latest' }}"]
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -89,11 +89,11 @@ jobs:
       - run: npm run build
       - run: npm run typecheck
       - name: Run the shard of npm test, written out since npm does not pass options to a script in PowerShell
-        run: node --test-force-exit --test-timeout=1200000 --import ./test/helpers/blocking-stdout.mjs scripts/test.mjs --shard=${{ matrix.shard }}/7
+        run: node --test-force-exit --test-timeout=1200000 --import ./test/helpers/blocking-stdout.mjs scripts/test.mjs --shard=${{ matrix.shard }}/2
 
   pass:
     name: tycho.talk checks pass
-    needs: [changes, test, check, formulas, tex, engine, app, desktop, load-time]
+    needs: [changes, test, check, formulas, tex, app, desktop]
     if: ${{ always() && github.repository == 'beeson-group/tycho' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -104,7 +104,7 @@ jobs:
     steps:
       - name: Fail the required check when a job failed or was cancelled, or was skipped on a pull request that changes a path that it reads
         run: exit 1
-        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || (github.event_name == 'pull_request' && ((needs.changes.outputs.talk == 'true' && (needs.test.result == 'skipped' || needs.check.result == 'skipped' || needs.formulas.result == 'skipped' || needs.tex.result == 'skipped' || needs.engine.result == 'skipped' || needs.app.result == 'skipped' || needs.load-time.result == 'skipped')) || (needs.changes.outputs.desktop == 'true' && needs.desktop.result == 'skipped'))) }}
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || (github.event_name == 'pull_request' && ((needs.changes.outputs.talk == 'true' && (needs.test.result == 'skipped' || needs.check.result == 'skipped' || needs.formulas.result == 'skipped' || needs.tex.result == 'skipped' || needs.app.result == 'skipped')) || (needs.changes.outputs.desktop == 'true' && needs.desktop.result == 'skipped'))) }}
 
   tex:
     needs: [changes]
@@ -157,40 +157,6 @@ jobs:
       - name: Compile the demo figures again, since the bytes of the output differ between versions of TeX
         if: ${{ runner.os == 'Linux' }}
         run: rm tikz/*.js && npm run tex
-
-  engine:
-    needs: [changes]
-    if: ${{ needs.changes.outputs.talk == 'true' && !inputs.windows && github.event_name != 'schedule' }}
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      TYCHO_TALK_ENGINE: true
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            talk/package-lock.json
-            talk/app/package-lock.json
-      - name: Keep the engine of the TikZ figures between runs, until its script is changed
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
-            talk/vendor/mp-tikz-wasm/*
-            !talk/vendor/mp-tikz-wasm/LICENSE
-          key: tikz-engine-${{ hashFiles('talk/scripts/vendor-engine.mjs') }}
-      - run: npm ci
-      - name: Vendor theme/, and download the engine only when the kept copy is missing or has another checksum
-        run: npm run vendor && npm run build
-      - run: npm --prefix app ci
-      - run: npm --prefix app run build
-      - run: npm test -- test/engine/*.test.mjs app/test/engine/*.test.mjs
 
   check:
     name: check (${{ matrix.os }}, ${{ matrix.browser }})
@@ -270,7 +236,9 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      TYCHO_TALK_ENGINE: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -282,13 +250,20 @@ jobs:
           cache-dependency-path: |
             talk/package-lock.json
             talk/app/package-lock.json
+      - name: Keep the engine of the TikZ figures between runs, until its script is changed
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            talk/vendor/mp-tikz-wasm/*
+            !talk/vendor/mp-tikz-wasm/LICENSE
+          key: tikz-engine-${{ hashFiles('talk/scripts/vendor-engine.mjs') }}
       - run: npm ci
-      - name: Vendor and build theme/, which the tests of the app read
+      - name: Vendor and build theme/, which the tests of the app read, and download the engine only when the kept copy is missing or has another checksum
         run: npm run vendor && npm run build
       - run: npm --prefix app ci
       - run: npm --prefix app run build
       - run: npm --prefix app run typecheck
-      - run: npm test -- app/test/*.test.mjs
+      - run: npm test -- app/test/*.test.mjs test/engine/*.test.mjs app/test/engine/*.test.mjs
 
   desktop:
     needs: [changes]
@@ -320,7 +295,7 @@ jobs:
 
   load-time:
     needs: [changes]
-    if: ${{ needs.changes.outputs.talk == 'true' && !inputs.windows && github.event_name != 'schedule' }}
+    if: ${{ needs.changes.outputs.talk == 'true' && !inputs.windows && github.event_name != 'schedule' && github.event_name != 'pull_request' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest

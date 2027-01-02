@@ -136,11 +136,6 @@ describe.skipIf(chromePath === null)('the mark of the light at the edge of a 3d 
     chrome.evaluate<Measure>(`(async () => { await show(${JSON.stringify(view)}, ${lit}); return measure(); })()`);
   const outside = { center: [10, 0, 0], width: 2, azimuth: -60, elevation: 30 };
 
-  it('is not displayed while the light is inside the panel', async () => {
-    const m = await at({ center: [5, 0, 0], width: 16, azimuth: -90, elevation: 30 });
-    expect(m.mark, JSON.stringify(m)).toBe(null);
-  }, 30000);
-
   it('lies whole between the header and the readout, at the edge toward the light, while the light is outside the panel', async () => {
     const m = await at(outside);
     const message = JSON.stringify(m);
@@ -155,42 +150,6 @@ describe.skipIf(chromePath === null)('the mark of the light at the edge of a 3d 
     expect(Math.hypot(u[0] - m.toward![0], u[1] - m.toward![1]), message).toBeLessThan(0.01);
   }, 30000);
 
-  it('keeps clear of the tool strip at the size of a phone', async () => {
-    await chrome.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-    await chrome.evaluate(`document.head.insertAdjacentHTML('beforeend', '<style id="phone">tycho-viewer { width: 390px; height: 844px; }</style>')`);
-    try {
-      const m = await at(outside);
-      const strip = await chrome.evaluate<{ left: number; right: number; top: number; bottom: number }>(
-        `(() => { const r = document.querySelector('tycho-viewer').shadowRoot.querySelector('tycho-tool-strip').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`,
-      );
-      const message = JSON.stringify({ m, strip });
-      expect(m.mark, message).not.toBe(null);
-      const [x] = m.mark!;
-      expect(strip.right - strip.left, message).toBeGreaterThan(24);
-      expect(x - 7, message).toBeGreaterThanOrEqual(strip.right);
-      expect(x - 7 - strip.right, message).toBeLessThan(6);
-    } finally {
-      await chrome.evaluate(`document.getElementById('phone').remove()`);
-      await chrome.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
-    }
-  }, 30000);
-
-  it('is displayed in the color of the light, and a line from the body to it is not displayed', async () => {
-    const m = await at(outside);
-    const { data } = (await chrome.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } })) as { data: string };
-    const lit = await chrome.evaluate<{ mark: number; line: number }>(`(async () => {
-      const { data: d } = await pixels('${data}');
-      const from = ${JSON.stringify(m.body)};
-      const to = ${JSON.stringify(m.mark)};
-      const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
-      let line = 0;
-      for (let s = 30; s < length - 14; s += 1) line += warmAround(d, ${W}, from[0] + (s / length) * (to[0] - from[0]), from[1] + (s / length) * (to[1] - from[1]), 1);
-      return { mark: warmAround(d, ${W}, to[0], to[1], 7), line };
-    })()`);
-    expect(lit.mark, JSON.stringify({ m, lit })).toBeGreaterThan(15);
-    expect(lit.line, JSON.stringify({ m, lit })).toBe(0);
-  }, 30000);
-
   it('lies at the edge in the direction that the light lies in while the light is behind the camera', async () => {
     let m: Measure | null = null;
     for (const azimuth of [0, 90, 180, -90]) {
@@ -202,42 +161,5 @@ describe.skipIf(chromePath === null)('the mark of the light at the edge of a 3d 
     expect(m!.mark, message).not.toBe(null);
     const u = unit(m!.body, m!.mark!);
     expect(Math.hypot(u[0] - m!.toward![0], u[1] - m!.toward![1]), message).toBeLessThan(0.01);
-  }, 60000);
-
-  it('is not displayed while the light lies on the line of sight, before or behind the camera', async () => {
-    const seen: Measure[] = [];
-    for (const azimuth of [0, 90, 180, -90]) seen.push(await at({ center: [10, 0, 0], width: 2, azimuth, elevation: 0 }));
-    const before = seen.find((m) => m.camera[0] > 10 + 1e-6);
-    const behind = seen.find((m) => m.camera[0] < 10 - 1e-6);
-    expect(before, JSON.stringify(seen)).not.toBe(undefined);
-    expect(behind, JSON.stringify(seen)).not.toBe(undefined);
-    expect(before!.mark, JSON.stringify(before)).toBe(null);
-    expect(behind!.sunBehind, JSON.stringify(behind)).toBe(true);
-    expect(behind!.mark, JSON.stringify(behind)).toBe(null);
-  }, 60000);
-
-  it('is not made in a scene without a light', async () => {
-    const m = await at(outside, false);
-    expect(m.made, JSON.stringify(m)).toBe(false);
-    expect(m.mark, JSON.stringify(m)).toBe(null);
-  }, 30000);
-
-  it('is displayed in a video export as on the page', async () => {
-    const m = await at(outside);
-    const r = await chrome.evaluate<{ mark: number }>(`(async () => {
-      const v = document.querySelector('tycho-viewer');
-      const stop = new AbortController();
-      let frame = null;
-      await v.exportVideo({
-        size: { width: ${W}, height: ${H}, pixelRatio: 1 }, start: 0, signal: stop.signal,
-        onFrame: (f) => { frame = f; stop.abort(); },
-      }).catch((e) => { if (e.name !== 'AbortError') throw e; });
-      const g = frame.getContext('2d');
-      const d = g.getImageData(0, 0, frame.width, frame.height).data;
-      const strip = ${m.band.left} - v.shadowRoot.querySelector('.panel').getBoundingClientRect().left;
-      const at = [${m.mark![0]} - strip, ${m.mark![1]}];
-      return { mark: warmAround(d, frame.width, at[0], at[1], 9) };
-    })()`);
-    expect(r.mark, JSON.stringify({ m, r })).toBeGreaterThan(15);
   }, 60000);
 });

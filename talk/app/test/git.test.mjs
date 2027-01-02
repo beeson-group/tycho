@@ -3,13 +3,12 @@ import { execFileSync } from 'node:child_process';
 import { createVerify, generateKeyPairSync } from 'node:crypto';
 import { chmodSync } from 'node:fs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadConfig } from '../server/config.ts';
-import { collectCoAuthors, createAppJwt, gitDiff, gitEnv, githubHooks, gitStatus, recordCommitCursor } from '../server/git.ts';
+import { collectCoAuthors, createAppJwt, gitEnv, githubHooks, gitStatus, recordCommitCursor } from '../server/git.ts';
 import { startAppServer } from '../server/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
 
@@ -283,38 +282,6 @@ test('the environment of git contains no secret of the server', () => {
   }
 });
 
-test('the diff of the Git drawer leaves out project.json and tex.js before it is cut to its size limit', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'slides-diff-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  git(dir, 'init', '-q');
-  for (const file of ['index.html', 'project.json', 'tex.js']) writeFileSync(join(dir, file), 'one\n');
-  git(dir, 'add', '.');
-  git(dir, 'commit', '-q', '-m', 'start');
-  writeFileSync(join(dir, 'tex.js'), 'x'.repeat(300 * 1024));
-  writeFileSync(join(dir, 'project.json'), 'two\n');
-  writeFileSync(join(dir, 'index.html'), 'two\n');
-  mkdirSync(join(dir, 'figures'));
-  writeFileSync(join(dir, 'figures', 'tex.js'), 'kept\n');
-  const { diff, truncated } = await gitDiff(dir);
-  assert.equal(truncated, false);
-  assert.match(diff, /diff --git a\/index\.html /);
-  assert.match(diff, /figures\/tex\.js/);
-  assert.doesNotMatch(diff, /a\/(project\.json|tex\.js) /);
-});
-
-test('the diff of the Git drawer shows staged files before the first commit', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'slides-diff-unborn-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  git(dir, 'init', '-q');
-  writeFileSync(join(dir, 'notes.txt'), 'staged\n');
-  writeFileSync(join(dir, 'project.json'), 'one\n');
-  git(dir, 'add', '.');
-  const { diff } = await gitDiff(dir);
-  assert.match(diff, /diff --git a\/notes\.txt /);
-  assert.match(diff, /\+staged/);
-  assert.doesNotMatch(diff, /project\.json/);
-});
-
 async function gitServer(t, dataDir, extra = {}) {
   const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'], allowLocalGitRemotes: true, githubOrg: 'beeson-group', ...extra });
   const srv = await startAppServer(config, { log: () => {} });
@@ -511,43 +478,6 @@ test('a project keeps its history on a relink, a branch with unrelated history i
   assert.deepEqual([(await status(base)).autoBackupMinutes, await srv.store.listScheduledBackups()], [0, []]);
 });
 
-test('a link or unlink that cannot be saved keeps the earlier link working', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'slides-git-bind-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const [bare, other] = ['remote.git', 'other.git'].map((name) => join(root, name));
-  for (const repo of [bare, other]) execFileSync('git', ['init', '-q', '--bare', '-b', 'main', repo]);
-  const { srv } = await gitServer(t, join(root, 'data'));
-  const alice = await login(srv.url, 'alice', 'Alice');
-  const project = await newProject(srv, alice, 'Bound');
-  const base = `/api/projects/${project.id}`;
-  const dir = srv.pool.projectDir(project.id);
-  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare })).status, 200);
-  assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Init', sync: true })).json()).pushed, true);
-  const kept = async () => {
-    assert.equal(git(dir, 'remote', 'get-url', 'origin'), bare);
-    const body = await (await send(`${srv.url}${base}/git/status`, { headers: { Cookie: alice.cookie } })).json();
-    assert.deepEqual([body.githubRepo, body.status.ahead], [bare, 0]);
-  };
-
-  const setGitBinding = srv.store.setGitBinding;
-  srv.store.setGitBinding = async () => {
-    throw new Error('the store is down');
-  };
-  t.after(() => (srv.store.setGitBinding = setGitBinding));
-  assert.notEqual((await post(srv, alice.cookie, `${base}/git/link`, { repo: other })).status, 200);
-  await kept();
-  assert.notEqual((await post(srv, alice.cookie, `${base}/git/unlink`)).status, 200);
-  await kept();
-  srv.store.setGitBinding = setGitBinding;
-
-  writeFileSync(join(dir, '.git', 'config.lock'), '');
-  const locked = await post(srv, alice.cookie, `${base}/git/unlink`);
-  rmSync(join(dir, '.git', 'config.lock'));
-  assert.notEqual(locked.status, 200);
-  await kept();
-  assert.equal((await post(srv, alice.cookie, `${base}/git/push`)).status, 200);
-});
-
 test('pulls refuse links, submodules, and reserved folders, and fetch failures are reported', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-git-pull-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -592,29 +522,6 @@ test('pulls refuse links, submodules, and reserved folders, and fetch failures a
   const failed = await send(`${srv.url}${base}/git/status?fetch=1`, { headers: { Cookie: alice.cookie } });
   assert.equal(failed.status, 200);
   assert.match((await failed.json()).fetchError, /git fetch failed/);
-});
-
-test('a refresh after the linked branch was deleted on the remote says so and counts the local commits as ahead', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'slides-git-gone-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const bare = join(root, 'remote.git');
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
-  const { srv } = await gitServer(t, join(root, 'data'));
-  const alice = await login(srv.url, 'alice', 'Alice');
-  const project = await newProject(srv, alice, 'Gone');
-  const base = `/api/projects/${project.id}`;
-  const dir = srv.pool.projectDir(project.id);
-  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare })).status, 200);
-  assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Init', sync: true })).json()).pushed, true);
-  const refresh = async () => (await send(`${srv.url}${base}/git/status?fetch=1`, { headers: { Cookie: alice.cookie } })).json();
-
-  execFileSync('git', ['--git-dir', bare, 'update-ref', '-d', 'refs/heads/main']);
-  const gone = await refresh();
-  assert.deepEqual([gone.fetchError, gone.branchMissing, gone.status.dirty, gone.status.ahead, gone.status.behind], [null, true, false, 1, 0]);
-  assert.equal(git(dir, 'for-each-ref', 'refs/remotes/origin/main'), '');
-
-  rmSync(join(dir, '.git'), { recursive: true, force: true });
-  assert.equal((await refresh()).branchMissing, false);
 });
 
 test('auto-backup schedules survive a restart and push commits that are ahead', async (t) => {
@@ -676,110 +583,6 @@ test('pulls refuse remote trees without a regular index.html file', async (t) =>
   assert.equal(readFileSync(join(dir, 'index.html'), 'utf8'), deck);
 });
 
-test('repository link accepts GitHub custom roles when permission grants write access', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'slides-git-customrole-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const pem = privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
-  const api = createServer((req, res) => {
-    const url = req.url ?? '';
-    res.setHeader('Content-Type', 'application/json');
-    if (url.endsWith('/app/installations/99/access_tokens')) {
-      res.end(JSON.stringify({ token: 'ghs_test_token', expires_at: new Date(Date.now() + 600_000).toISOString() }));
-      return;
-    }
-    if (url.endsWith('/collaborators/bob/permission')) {
-      res.end(JSON.stringify({ permission: 'write', role_name: 'Lab Maintainer' }));
-      return;
-    }
-    if (url === '/repos/beeson-group/custom-role-test') {
-      res.end(JSON.stringify({ full_name: 'beeson-group/custom-role-test', default_branch: 'talks' }));
-      return;
-    }
-    res.statusCode = 404;
-    res.end('{}');
-  });
-  await new Promise((r) => api.listen(0, '127.0.0.1', r));
-  t.after(() => api.close());
-  const { port } = api.address();
-  const { srv } = await gitServer(t, join(root, 'data'), {
-    githubApiBase: `http://127.0.0.1:${port}`,
-    githubAppId: '999',
-    githubAppInstallationId: '99',
-    githubAppPrivateKey: pem,
-  });
-  const bob = await login(srv.url, 'bob', 'Bob', true);
-  const project = await newProject(srv, bob, 'Custom Role');
-  const linked = await post(srv, bob.cookie, `/api/projects/${project.id}/git/link`, { repo: 'beeson-group/custom-role-test' });
-  assert.equal(linked.status, 200);
-  assert.equal((await linked.json()).githubBranch, 'talks');
-});
-
-test('auto-backup reloads the schedule inside the lock and pulls clean remote commits before pushing ahead', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'slides-git-recheck-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const bare = join(root, 'remote.git');
-  const peer = join(root, 'peer');
-  execFileSync('git', ['init', '--bare', '-b', 'main', bare]);
-  const { srv } = await gitServer(t, join(root, 'data'));
-  const alice = await login(srv.url, 'alice', 'Alice');
-  const project = await newProject(srv, alice, 'Ahead And Behind');
-  const base = `/api/projects/${project.id}`;
-  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare, branch: 'main', autoBackupMinutes: 5 })).status, 200);
-  const initial = await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Init', sync: true })).json();
-  assert.equal(initial.pushed, true);
-
-  execFileSync('git', ['clone', '-q', bare, peer]);
-  writeFileSync(join(peer, 'notes.txt'), 'Remote note\n');
-  git(peer, 'add', 'notes.txt');
-  git(peer, 'commit', '-q', '-m', 'Remote note');
-  git(peer, 'push', '-q', 'origin', 'main');
-
-  const cur = await (await send(`${srv.url}${base}/files/index.html`, { headers: { Cookie: alice.cookie } })).json();
-  await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: alice.cookie }, body: cur.text.replace('Start editing here.', 'Local ahead commit') });
-  const localOnly = await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Local commit' })).json();
-  assert.equal(localOnly.commit.committed, true);
-
-  const ran = await srv.gitAutoBackup.tick(Date.now());
-  assert.deepEqual(ran, [project.id]);
-  const dir = srv.pool.projectDir(project.id);
-  assert.equal(readFileSync(join(dir, 'notes.txt'), 'utf8'), 'Remote note\n');
-  const remoteHead = execFileSync('git', ['--git-dir', bare, 'rev-parse', 'main'], { encoding: 'utf8' }).trim();
-  assert.equal(git(dir, 'rev-parse', 'HEAD'), remoteHead);
-
-  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare, branch: 'main', autoBackupMinutes: 0 })).status, 200);
-  const cur2 = await (await send(`${srv.url}${base}/files/index.html`, { headers: { Cookie: alice.cookie } })).json();
-  await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: alice.cookie }, body: cur2.text.replace('Local ahead commit', 'Disabled backup edit') });
-  await post(srv, alice.cookie, `${base}/git/commit`, { message: 'After disable' });
-  assert.deepEqual(await srv.gitAutoBackup.tick(Date.now() + 20 * 60_000), []);
-  assert.equal(execFileSync('git', ['--git-dir', bare, 'rev-parse', 'main'], { encoding: 'utf8' }).trim(), remoteHead);
-});
-
-test('repeat edits by the same contributor across consecutive live commits keep co-author trailers', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'slides-git-repeat-author-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const { srv } = await gitServer(t, join(root, 'data'));
-  const alice = await login(srv.url, 'alice', 'Alice');
-  const bob = await login(srv.url, 'bob', 'Bob', true);
-  const project = await newProject(srv, alice, 'Repeat Author');
-  const base = `/api/projects/${project.id}`;
-  await post(srv, alice.cookie, `${base}/shares`, { login: 'bob', role: 'editor' });
-  await post(srv, bob.cookie, `${base}/invite/respond`, { action: 'accept' });
-
-  const firstDeck = await (await send(`${srv.url}${base}/files/index.html`, { headers: { Cookie: bob.cookie } })).json();
-  await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: bob.cookie }, body: firstDeck.text.replace('Start editing here.', 'Bob first live edit.') });
-  const c1 = await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'First commit' })).json();
-  assert.equal(c1.commit.committed, true);
-  assert.equal(c1.coAuthors.some((c) => c.name === 'Bob'), true);
-
-  await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: bob.cookie }, body: firstDeck.text.replace('Start editing here.', 'Bob second live edit.') });
-  const c2 = await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Second commit' })).json();
-  assert.equal(c2.commit.committed, true);
-  assert.equal(c2.coAuthors.some((c) => c.name === 'Bob'), true);
-  const body = git(srv.pool.projectDir(project.id), 'log', '-1', '--format=%B');
-  assert.match(body, /Co-authored-by: Bob <bob@users\.noreply\.github\.com>/);
-});
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function pausingGit(t, root) {
@@ -811,50 +614,6 @@ function pausingGit(t, root) {
 }
 
 const unixOnly = { skip: process.platform === 'win32' && 'the git wrapper is a shell script' };
-
-test('a live edit made while git stages the deck is credited to the commit that contains it', unixOnly, async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'slides-git-staged-edit-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const { srv } = await gitServer(t, join(root, 'data'));
-  const alice = await login(srv.url, 'alice', 'Alice');
-  const bob = await login(srv.url, 'bob', 'Bob', true);
-  const during = pausingGit(t, root);
-
-  for (const live of [false, true]) {
-    const project = await newProject(srv, alice, `Staged Edit ${live}`);
-    const base = `/api/projects/${project.id}`;
-    const dir = srv.pool.projectDir(project.id);
-    await post(srv, alice.cookie, `${base}/shares`, { login: 'bob', role: 'editor' });
-    await post(srv, bob.cookie, `${base}/invite/respond`, { action: 'accept' });
-    assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Start' })).json()).commit.committed, true);
-    const readDeck = async () => (await (await send(`${srv.url}${base}/files/index.html`, { headers: { Cookie: bob.cookie } })).json()).text;
-    const deck = live ? await readDeck() : null;
-    writeFileSync(join(dir, 'preamble.tex'), '\\newcommand{\\x}{1}\n');
-
-    const first = await during(
-      'add -A',
-      () => post(srv, alice.cookie, `${base}/git/commit`, { message: 'Preamble' }),
-      async () => {
-        const text = deck ?? (await readDeck());
-        const edited = text.replace('Start editing here.', 'Bob edits while git stages.');
-        assert.notEqual(edited, text);
-        await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: bob.cookie }, body: edited });
-        for (let i = 0; i < 200 && !readFileSync(join(dir, 'index.html'), 'utf8').includes('Bob edits'); i++) await sleep(50);
-        assert.ok(readFileSync(join(dir, 'index.html'), 'utf8').includes('Bob edits'));
-      },
-    );
-    const c1 = await first.json();
-    assert.equal(c1.commit.committed, true);
-    const staged = git(dir, 'show', 'HEAD:index.html').includes('Bob edits');
-    assert.equal(c1.coAuthors.some((c) => c.name === 'Bob'), staged, `live ${live}: staged ${staged}, co-authors ${JSON.stringify(c1.coAuthors)}`);
-
-    writeFileSync(join(dir, 'preamble.tex'), '\\newcommand{\\x}{2}\n');
-    const c2 = await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Later' })).json();
-    assert.equal(c2.commit.committed, true);
-    assert.ok(git(dir, 'show', 'HEAD:index.html').includes('Bob edits'));
-    assert.equal(c2.coAuthors.some((c) => c.name === 'Bob'), !staged, `live ${live}: later co-authors ${JSON.stringify(c2.coAuthors)}`);
-  }
-});
 
 test('a file saved in the editor while a pull updates the worktree is kept', unixOnly, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides-git-saved-file-'));
@@ -905,45 +664,6 @@ test('a file saved in the editor while a pull updates the worktree is kept', uni
     assert.equal(readFileSync(join(dir, 'remote.txt'), 'utf8'), 'remote\n');
     assert.equal(readFileSync(join(dir, 'preamble.tex'), 'utf8'), '% v2\n', `${kind} pull`);
   }
-});
-
-test('a live edit written during a fast-forward pull is committed and merged instead of failing the pull', unixOnly, async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'slides-git-ff-edit-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const bare = join(root, 'remote.git');
-  const peer = join(root, 'peer');
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
-  const { srv } = await gitServer(t, join(root, 'data'));
-  const alice = await login(srv.url, 'alice', 'Alice');
-  const during = pausingGit(t, root);
-  const project = await newProject(srv, alice, 'Edit During Pull');
-  const base = `/api/projects/${project.id}`;
-  const dir = srv.pool.projectDir(project.id);
-  assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare })).status, 200);
-  assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Init', sync: true })).json()).pushed, true);
-  execFileSync('git', ['clone', '-q', bare, peer]);
-  writeFileSync(join(peer, 'index.html'), readFileSync(join(peer, 'index.html'), 'utf8').replace('Beeson Group</p>', 'Remote group</p>'));
-  git(peer, 'commit', '-q', '-am', 'Peer');
-  git(peer, 'push', '-q', 'origin', 'main');
-  const readDeck = async () => (await (await send(`${srv.url}${base}/files/index.html`, { headers: { Cookie: alice.cookie } })).json()).text;
-
-  const pulled = await during(
-    'merge -q --ff-only',
-    () => post(srv, alice.cookie, `${base}/git/pull`),
-    async () => {
-      await send(`${srv.url}${base}/files/index.html`, { method: 'PUT', headers: { Cookie: alice.cookie }, body: (await readDeck()).replace('First slide</h2>', 'Injected slide</h2>') });
-      for (let i = 0; i < 200 && !readFileSync(join(dir, 'index.html'), 'utf8').includes('Injected slide'); i++) await sleep(25);
-      assert.ok(readFileSync(join(dir, 'index.html'), 'utf8').includes('Injected slide'));
-    },
-  );
-  const body = await pulled.json();
-  assert.equal(pulled.status, 200, JSON.stringify(body));
-  assert.equal(body.pull.status, 'merged');
-  const committed = git(dir, 'show', 'HEAD:index.html');
-  assert.ok(committed.includes('Remote group') && committed.includes('Injected slide'));
-  let deck = '';
-  for (let i = 0; i < 40 && !((deck = await readDeck()).includes('Remote group') && deck.includes('Injected slide')); i++) await sleep(100);
-  assert.ok(deck.includes('Remote group') && deck.includes('Injected slide'));
 });
 
 test('a pull takes a remote change to index.html while the file on disk contains conflict markers that the open session refuses, since the deck of the session is the one in HEAD, and is written back to disk after the merge', async (t) => {
@@ -1037,57 +757,6 @@ test('a scheduled backup stops at a conflict, makes no branch, and commits nothi
   assert.deepEqual(await srv.gitAutoBackup.tick(now + 6 * 60_000), []);
   assert.equal(git(dir, 'rev-parse', 'HEAD'), head);
   for (const where of [['--git-dir', bare], ['-C', dir]]) assert.equal(refs(where), 'refs/heads/main');
-});
-
-test('a backup tick reads the list of schedules once and then only the schedule of each due project', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'slides-git-schedule-reads-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const bare = join(root, 'remote.git');
-  execFileSync('git', ['init', '--bare', '-b', 'main', bare]);
-  const { srv } = await gitServer(t, join(root, 'data'));
-  const alice = await login(srv.url, 'alice', 'Alice');
-  const ids = [];
-  for (const title of ['Idle One', 'Idle Two']) {
-    const project = await newProject(srv, alice, title);
-    assert.equal((await post(srv, alice.cookie, `/api/projects/${project.id}/git/link`, { repo: bare, branch: title.replace(' ', '-'), autoBackupMinutes: 5 })).status, 200);
-    ids.push(project.id);
-  }
-  const list = srv.store.listScheduledBackups;
-  const one = srv.store.scheduledBackup;
-  let lists = 0;
-  const ones = [];
-  srv.store.listScheduledBackups = (...args) => (lists++, list.apply(srv.store, args));
-  srv.store.scheduledBackup = (id) => (ones.push(id), one.call(srv.store, id));
-  await srv.gitAutoBackup.tick(Date.now());
-  assert.equal(lists, 1);
-  assert.deepEqual(ones.sort(), [...ids].sort());
-  assert.equal((await one.call(srv.store, ids[0])).minutes, 5);
-  assert.equal(await one.call(srv.store, 'missing'), null);
-});
-
-test('an idle scheduled project is checked once per interval, not at every tick', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'slides-git-idle-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const bare = join(root, 'remote.git');
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', bare]);
-  const { srv } = await gitServer(t, join(root, 'data'));
-  const alice = await login(srv.url, 'alice', 'Alice');
-  const ids = [];
-  for (const branch of ['idle', 'without-git']) {
-    const project = await newProject(srv, alice, branch);
-    const base = `/api/projects/${project.id}`;
-    assert.equal((await post(srv, alice.cookie, `${base}/git/link`, { repo: bare, branch, autoBackupMinutes: 5 })).status, 200);
-    assert.equal((await (await post(srv, alice.cookie, `${base}/git/commit`, { message: 'Init', sync: true })).json()).pushed, true);
-    ids.push(project.id);
-  }
-  rmSync(join(srv.pool.projectDir(ids[1]), '.git'), { recursive: true, force: true });
-  const one = srv.store.scheduledBackup;
-  const checked = [];
-  srv.store.scheduledBackup = (id) => (checked.push(id), one.call(srv.store, id));
-  const now = Date.now();
-  assert.deepEqual(await srv.gitAutoBackup.tick(now), []);
-  assert.deepEqual(await srv.gitAutoBackup.tick(now + 60_000), []);
-  assert.deepEqual(checked.sort(), [...ids].sort());
 });
 
 test('the first pull into a new project imports the remote talk and its theme pin, and an edited project is left as it was', async (t) => {

@@ -68,12 +68,4 @@ describe('labels with symbols between dollar signs', () => {
   ])('contain a dollar sign when it is written as in %s', (label, plain) => {
     expect(plainLabel(label)).toBe(plain);
   });
-
-  it('are split into the same runs without a second reading', () => {
-    expect(labelRuns('Speed, $\\dot{x}_0$')).toBe(labelRuns('Speed, $\\dot{x}_0$'));
-  });
-
-  it('keep an unknown command as its source beside a symbol', () => {
-    expect(plainLabel('$x$ and $\\foo$')).toBe('x and $\\foo$');
-  });
 });

@@ -350,7 +350,7 @@ export function install(app: App): void {
     try {
       if (onTop && !apart) {
         keep = true;
-        await app.history.undo().finally(() => (keep = false));
+        await app.history.retract(p.entry).finally(() => (keep = false));
       }
       let made: Element[] = [];
       const body = async () => {
@@ -578,6 +578,7 @@ export function install(app: App): void {
     id: 'insert.theorem',
     label: 'Theorem',
     keys: { mac: ['Ctrl+Mod+T'], other: ['Alt+Shift+T'] },
+    keyArg: 'theorem',
     in: ['canvas', 'navigator', 'text'],
     menu: { ...insertMenu(20.5), submenu: 'Theorem' },
     enabled: ready,

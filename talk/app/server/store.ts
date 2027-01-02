@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import { cleanStem, type ProjectKind } from '../../src/edit/project.ts';
 import { capped, CLI_TOKEN_EXPIRED, cliTokenExpired, expired, MAX_NAME, MAX_NOTE, MAX_TITLE, newCliTokenName, restorable } from './limits.ts';
 import type { Role } from '../../src/session/protocol.ts';

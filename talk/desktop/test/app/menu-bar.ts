@@ -13,7 +13,6 @@ const inMenu = (label: string) => until(() => items().some((item) => item.label 
 const flat = (list: NonNullable<Entry['submenu']>): Entry[] => list.flatMap((e) => ('separator' in e ? [] : [e, ...flat(e.submenu ?? [])]));
 const without = <T>({ window }: Desktop, code: string) => deckFrame(window)!.executeJavaScript(code) as Promise<T>;
 
-const bar = ({ window }: Desktop) => inDeck<Entry[]>(window, `BeesonEditor.menuBar.read()`);
 const open = async (desktop: Desktop, title: string) => {
   const id = await makeTalk(desktop.home, title);
   desktop.cached.open(id);

@@ -15,12 +15,14 @@ export async function presentAt(app: App, fromStart: boolean, tab = false): Prom
 
 export function install(app: App): void {
   const c = app.commands;
-  const local = (menu: Command['menu']): Command['menu'] => (app.session ? undefined : menu);
+  const local = <T>(value: T): T | undefined => (app.session ? undefined : value);
   const both = (...keys: string[]) => ({ mac: keys, other: keys });
   c.define({
     id: 'file.open',
     label: 'Open…',
-    keys: both('Mod+O'),
+    get keys() {
+      return local(both('Mod+O'));
+    },
     in: OUTSIDE_DIALOGS,
     get menu() {
       return local({ bar: 'File', group: 'open', order: 10 });
@@ -40,9 +42,14 @@ export function install(app: App): void {
   c.define({
     id: 'file.saveAs',
     label: 'Save As…',
-    keys: both('Mod+Shift+S'),
+    get keys() {
+      return local(both('Mod+Shift+S'));
+    },
     in: EVERYWHERE,
-    menu: { bar: 'File', group: 'save', order: 21 },
+    get menu() {
+      return local({ bar: 'File', group: 'save', order: 21 });
+    },
+    enabled: (a) => !a.session,
     run: (a) => a.files.saveAs(),
   });
   c.define({

@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, parseEnv } from 'node:util';
 import { readProjectMeta } from '../../src/edit/project.ts';
@@ -18,6 +18,8 @@ const BACKUP = 'org.beeson.tycho-talk-backup';
 const LABELS = [SERVER, BACKUP];
 const MAIN = `${sep}${join('app', 'server', 'main.ts')}`;
 const VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$/;
+const DEPLOY_CHECKOUT = /^tycho-app-main-[0-9a-f]{7,40}$/;
+const DEPLOY_LOG = /^\?\? (talk\/(app\/)?)?deploy[^/]*\.log$/;
 const OLD_CHECKOUT_SETTINGS = ['TYCHO_TALK_REPO_ROOT', 'TYCHO_TALK_WEB_DIST'];
 
 class Stop extends Error {}
@@ -160,6 +162,58 @@ async function healthy(url, version, timeoutMs) {
   }
 }
 
+function git(root, args) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+  const res = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', env });
+  return res.status === 0 ? res.stdout : null;
+}
+
+function reasonToKeep(root, used) {
+  if (used.some((path) => inside(root, real(path)))) return 'the server reads its data, its settings, or its files from it';
+  if (existsSync(join(root, 'talk', 'app', '.data'))) return 'it has talks in talk/app/.data';
+  const status = git(root, ['status', '--porcelain', '--untracked-files=all']);
+  const stash = git(root, ['stash', 'list']);
+  const own = git(root, ['rev-list', '-n', '1', 'HEAD', '--all', '--not', '--remotes']);
+  if (status === null || stash === null || own === null) return 'its changes cannot be read with git';
+  if (stash || status.split('\n').some((line) => line && !DEPLOY_LOG.test(line))) return 'it has changes that are not committed';
+  return own ? 'it has commits that are not on the remote' : null;
+}
+
+function removeCheckouts({ checkout, previous, used, replaced, dryRun, log }) {
+  const [current, before] = [dirname(checkout), dirname(previous)];
+  const home = dirname(current);
+  if (dirname(before) !== home || ![current, before].every((root) => DEPLOY_CHECKOUT.test(basename(root)))) {
+    log(`No older checkout is removed, since ${current} and ${before} are not both checkouts of a deploy in one folder`);
+    return;
+  }
+  const limit = statSync(before).birthtimeMs;
+  for (const entry of readdirSync(home, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const root = join(home, entry.name);
+    if (!entry.isDirectory() || !DEPLOY_CHECKOUT.test(entry.name) || root === current || root === before) continue;
+    if (!existsSync(join(root, 'talk', 'app', 'server', 'main.ts')) || !existsSync(join(root, '.git', 'HEAD'))) continue;
+    if (statSync(root).birthtimeMs >= limit) continue;
+    const reason = reasonToKeep(root, used);
+    if (reason) {
+      log(`Keeping the older checkout ${root}, since ${reason}`);
+      continue;
+    }
+    if (dryRun) {
+      log(`Would remove the older checkout ${root}`);
+      continue;
+    }
+    if (replaced()) {
+      log(`Keeping the older checkout ${root}, since the LaunchAgent of the server was changed by another deploy`);
+      continue;
+    }
+    log(`Removing the older checkout ${root}`);
+    try {
+      rmSync(root, { recursive: true, force: true });
+    } catch (e) {
+      log(`${root} could not be removed, since ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+}
+
 export async function deploy(options = {}) {
   const log = options.log ?? console.log;
   try {
@@ -181,12 +235,11 @@ async function steps(options, log) {
   const dryRun = !!options.dryRun;
   const domain = `gui/${options.uid ?? process.getuid()}`;
 
-  const installed = Object.fromEntries(
-    LABELS.map((label) => {
-      const file = join(agentsDir, `${label}.plist`);
-      return [label, existsSync(file) ? readFileSync(file, 'utf8') : null];
-    }),
-  );
+  const readAgent = (label) => {
+    const file = join(agentsDir, `${label}.plist`);
+    return existsSync(file) ? readFileSync(file, 'utf8') : null;
+  };
+  const installed = Object.fromEntries(LABELS.map((label) => [label, readAgent(label)]));
   const serverArgs = programArgs(installed[SERVER]);
   const main = serverArgs.find((arg) => arg.endsWith(MAIN));
   const dataDir = installedOr('--data-dir', options.dataDir, environmentValue(installed[SERVER], 'TYCHO_TALK_DATA_DIR'), join(homedir(), 'tycho-talk-data'));
@@ -244,6 +297,7 @@ async function steps(options, log) {
       else writeFileSync(file, contents[label], 'utf8');
     }
   };
+  const replaced = () => readAgent(SERVER) !== plists[SERVER];
   if (!dryRun) write(plists);
 
   const projectsDir = join(dataDir, 'projects');
@@ -286,6 +340,7 @@ async function steps(options, log) {
 
   if (!loaded.includes(SERVER)) log(`${SERVER} is not loaded, hence ${healthUrl} is not requested`);
   else log(`Requesting ${healthUrl} until it answers with theme version ${version}, for at most ${Math.round(healthTimeoutMs / 1000)} s`);
+  let answered = dryRun && loaded.includes(SERVER);
   if (!dryRun) {
     const health = failed
       ? { ok: false, last: `launchctl bootstrap of ${failed} failed` }
@@ -295,6 +350,12 @@ async function steps(options, log) {
     if (!health.ok && inPlace) {
       log(
         `The server did not answer with theme version ${version} (${health.last}). The deploy was made in place, hence there is no previous checkout to go back to: repair ${checkout} and run the deploy again.`,
+      );
+      return 1;
+    }
+    if (!health.ok && replaced()) {
+      log(
+        `The server did not answer with theme version ${version} (${health.last}), and its LaunchAgent was changed by another deploy, hence the previous checkout ${previous} is not put back.`,
       );
       return 1;
     }
@@ -308,8 +369,13 @@ async function steps(options, log) {
       return 1;
     }
     if (health.last) log(`The server answers with ${health.last}`);
+    answered = !!health.last;
   }
 
+  if (!inPlace && answered) {
+    const served = OLD_CHECKOUT_SETTINGS.map((name) => resolve(checkout, env[name]?.trim() ?? ''));
+    removeCheckouts({ checkout, previous, used: [dataDir, envFile, ...served], replaced, dryRun, log });
+  }
   return 0;
 }
 

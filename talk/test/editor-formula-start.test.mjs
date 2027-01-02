@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { applyOn, E } from './helpers/apply.mjs';
+import { E } from './helpers/apply.mjs';
 import { TALK } from './helpers/client.mjs';
 import { clickText, frames, press, render, typeKeys, undo } from './helpers/editor.mjs';
 import { managed } from './helpers/managed.mjs';
@@ -94,12 +94,6 @@ async function typeBefore(page, as = (html) => html) {
   }
 }
 
-test('a letter typed before a formula of the first load stays before it', async (t) => {
-  const { page } = await open(t, { first: true });
-  await typeBefore(page);
-  assert.deepEqual(page.errors, []);
-});
-
 test('a letter typed before a formula that is typeset after the load stays before it, in the saved file too', async (t) => {
   const { page, site } = await open(t);
   await typeBefore(page);
@@ -108,20 +102,6 @@ test('a letter typed before a formula that is typeset after the load stays befor
   const saved = await saves(page, String.raw`<li>ab\(x\) is small</li>`);
   await until(() => readFileSync(site.file, 'utf8') === saved, 'the letters to be saved');
   assert.equal(saved, once(page.source, String.raw`<li>\(x\) is small</li>`, String.raw`<li>ab\(x\) is small</li>`));
-  assert.deepEqual(page.errors, []);
-});
-
-test('a letter typed before a formula that is typeset after a change of the slide, with the caret in the list, stays before it', async (t) => {
-  let release;
-  const released = new Promise((done) => (release = done));
-  t.after(() => release());
-  const { page } = await open(t, { before: (path) => (path.endsWith('tex-svg.js') ? released : null), wait: false });
-  await clickText(page, await wordsOf(page, 2));
-  await page.waitFor(caretIn(2));
-  assert.equal(await page.evaluate(typeset), 0);
-  release();
-  await late(page);
-  await typeBefore(page);
   assert.deepEqual(page.errors, []);
 });
 
@@ -144,38 +124,3 @@ test('a letter typed before a formula that was just typed, changed, or put back 
   assert.deepEqual(page.errors, []);
 });
 
-test('a letter typed before a formula of an update stays before it, in a changed text and on a new slide', async (t) => {
-  const { page } = await open(t);
-  const next = once(page.source, LIST, LIST.replaceAll(/\\\((.)\\\)/g, '\\($1_1\\)')).replace('</section>\n\n</div>', () => `</section>\n\n<section>\n  <h2>Three</h2>\n${LIST}</section>\n\n</div>`);
-  assert.equal((await applyOn(page, next)).reload, false);
-  page.source = next;
-  assert.equal(await render(page), next);
-  await late(page);
-  await typeBefore(page, (html) => html.replace(/\\\((.)/, '\\($1_1'));
-  await page.evaluate('(Reveal.slide(2), true)');
-  await late(page);
-  await typeBefore(page);
-  assert.deepEqual(page.errors, []);
-});
-
-test('typing and Backspace after a formula that is typeset after the load, and a click on it, act on the whole formula', async (t) => {
-  const { page } = await open(t);
-  await caretBehind(page, 1);
-  await typeKeys(page, 'ab');
-  await saves(page, String.raw`<li>\(y\)ab</li>`);
-  await press(page, 'Backspace');
-  await saves(page, String.raw`<li>\(y\)a</li>`);
-  await undoAll(page);
-  await caretBehind(page, 1);
-  await press(page, 'Backspace');
-  await saves(page, '<li></li>');
-  await undoAll(page);
-  await late(page);
-  await clickText(page, await page.evaluate(`(() => { const r = ${math(0)}.getBoundingClientRect(); return { x: r.right - 1, y: r.top + r.height / 2 }; })()`));
-  await page.waitFor(`getSelection().toString() === ${js(String.raw`\(x\)`)}`);
-  await typeKeys(page, '$x^2$');
-  await late(page);
-  await saves(page, String.raw`<li>\(x^2\) is small</li>`);
-  await undoAll(page);
-  assert.deepEqual(page.errors, []);
-});

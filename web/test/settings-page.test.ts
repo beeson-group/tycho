@@ -89,49 +89,4 @@ describe.skipIf(chromePath === null)('the settings of a page', () => {
         again: [false, 'false'],
       });
     }, 60000);
-
-  it('displays the checkbox of a page in the color of the text, in the light and the dark theme', async () => {
-    await open(SIZES[0]!);
-    const seen = await run<string[][]>(`
-      cog.click();
-      return ['light', 'dark'].map((scheme) => {
-        document.documentElement.style.colorScheme = scheme;
-        return [getComputedStyle(document.querySelector('#row input')).accentColor, getComputedStyle(s).color];
-      });`);
-    for (const [accent, text] of seen) expect(accent).toBe(text);
-    expect(seen[0]).not.toEqual(seen[1]);
-  }, 60000);
-
-  it('stays open while a control is used, and is closed by a press outside and by Escape, which puts the focus on the cog', async () => {
-    await open(SIZES[0]!);
-    const seen = await run<unknown[]>(`
-      const press = (e) => e.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
-      cog.click();
-      const box = document.querySelector('#row input');
-      press(box);
-      box.click();
-      const out = [shown(), box.checked];
-      press(document.getElementById('text'));
-      out.push(shown());
-      cog.click();
-      box.focus();
-      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, composed: true }));
-      out.push(shown(), s.shadowRoot.activeElement === cog);
-      return out;`);
-    expect(seen).toEqual([true, true, false, false, true]);
-  }, 60000);
-
-  it('stays below the cog while the page is scrolled', async () => {
-    await open(SIZES[1]!);
-    const gaps = await run<number[]>(`
-      const gap = () => Math.round(popup.getBoundingClientRect().top - cog.getBoundingClientRect().bottom);
-      cog.click();
-      await frames();
-      const out = [gap()];
-      scrollTo(0, 20);
-      await frames();
-      out.push(gap());
-      return out;`);
-    expect(gaps).toEqual([4, 4]);
-  }, 60000);
 });

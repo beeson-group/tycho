@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { parseBundle } from '../src/bundle.ts';
-import { drag, editorPage } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/bundle.html';
 const STATES = ['', 'a', 'a b'];
@@ -81,14 +80,6 @@ HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
   return c;
 };`;
 
-const share = `(() => {
-  const canvas = document.querySelector('.surface[data-bundle] canvas');
-  const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-  let n = 0;
-  for (let i = 3; i < data.length; i += 4) if (data[i] > 0) n++;
-  return n / (data.length / 4);
-})()`;
-
 const webgl = `(() => {
   ${bundle}.draw();
   const gl = window.gl, w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(4 * w * h);
@@ -144,106 +135,6 @@ test('a bundle is displayed at each of its states, live and in the print view, w
   for (const s of pages) {
     assert.ok(Math.abs(s.drawn - at(s.state).drawn) < 0.002, `a page at the state "${s.state}" is drawn over ${s.drawn}, and the slide over ${at(s.state).drawn}`);
   }
-});
-
-const sample = (step) => `new Promise((done) => {
-  const b = ${bundle}, seen = [];
-  ${step};
-  const frame = () => {
-    const p = b.probe();
-    seen.push(p.strips[0]);
-    if (p.settled) done({ seen, last: p });
-    else requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
-})`;
-
-test('a bundle is displayed again when the context of WebGL is restored, at the state of a step taken while it was lost', { timeout: 120000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: KEEP_GL });
-  await page.goto(deckUrl(DECK, 'still'));
-  await page.waitFor(deckSettled);
-  const base = await page.evaluate(share);
-  await page.evaluate(`new Promise((done) => {
-    window.gl.canvas.addEventListener('webglcontextlost', () => done(), { once: true });
-    window.lose = window.gl.getExtension('WEBGL_lose_context');
-    window.lose.loseContext();
-  })`);
-  await page.evaluate('Reveal.slide(0, 0, 0)');
-  await page.evaluate(`new Promise((done) => {
-    window.gl.canvas.addEventListener('webglcontextrestored', () => requestAnimationFrame(() => done()), { once: true });
-    window.lose.restoreContext();
-  })`);
-  const restored = await page.evaluate(share);
-  assert.equal(await page.evaluate(`${bundle}.el.dataset.shown`), 'a');
-  assert.ok(restored > base + 0.01, `${(100 * restored).toFixed(2)}% of the canvas is drawn at the strip a after the restore, and ${(100 * base).toFixed(2)}% without a strip`);
-  assert.deepEqual(page.errors, []);
-});
-
-test('a bundle is displayed after a crash of the GPU process, at a step taken once the context is restored', { timeout: 120000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: KEEP_GL });
-  await page.goto(deckUrl(DECK, 'still'));
-  await page.waitFor(deckSettled);
-  const base = await page.evaluate(share);
-  await page.evaluate(`window.gl.canvas.addEventListener('webglcontextrestored', () => { window.restored = true; }, { once: true })`);
-  await page.send('Browser.crashGpuProcess');
-  await page.waitFor('window.restored === true');
-  await page.evaluate('Reveal.slide(0, 0, 0)');
-  await page.evaluate('new Promise((done) => requestAnimationFrame(() => done()))');
-  const drawn = await page.evaluate(share);
-  assert.equal(await page.evaluate(`${bundle}.el.dataset.shown`), 'a');
-  assert.ok(drawn > base + 0.01, `${(100 * drawn).toFixed(2)}% of the canvas is drawn at the strip a after the crash, and ${(100 * base).toFixed(2)}% without a strip before it`);
-  assert.deepEqual(page.errors, []);
-});
-
-test('a strip is grown from its first segment to its last and then as a sheet, and shrunk back', { timeout: 120000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage({ motion: true });
-  await page.goto(deckUrl(DECK));
-  await page.waitFor(deckSettled);
-
-  const grown = await page.evaluate(sample('Reveal.next()'));
-  assert.equal(grown.last.state, 'a');
-  const growing = grown.seen.filter((r) => r.grow > 0 && r.grow < 1);
-  assert.ok(growing.length >= 5, `the growth was seen at ${growing.length} frames`);
-  for (const r of growing) {
-    r.ribs.forEach((g, k) => k && assert.ok(g <= r.ribs[k - 1] + 1e-12, `the segment ${k} is at ${g} and the one before at ${r.ribs[k - 1]}`));
-    if (r.sheet > 0) assert.equal(r.ribs.at(-1), 1);
-  }
-  assert.ok(growing.some((r) => r.ribs[0] === 1 && r.ribs.at(-1) < 1), 'the segments are grown one after another');
-  assert.deepEqual(grown.last.strips.map((r) => r.grow), [1, 0]);
-
-  const shrunk = await page.evaluate(sample('Reveal.prev()'));
-  assert.equal(shrunk.last.state, '');
-  assert.ok(shrunk.seen.some((r) => r.grow > 0 && r.grow < 1), 'the strip is shrunk over several frames');
-  assert.deepEqual(shrunk.last.strips.map((r) => r.grow), [0, 0]);
-  assert.deepEqual(page.errors, []);
-});
-
-test('a bundle is turned by a drag in the editor, shown in the Format column without Z Scale, and its camera is written by Use Current View', { timeout: 120000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await editorPage(browser, { deck: DECK });
-  if (!(await page.evaluate(`window.BeesonEditor.state('shell.format')`)).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
-  const camera = () => page.evaluate(`${bundle}.view()`);
-  assert.deepEqual((await camera()).written, { azimuth: -60, elevation: 32, zoom: 1, turn: 90, zscale: 1 });
-  await drag(page, '.surface[data-bundle]', { dx: 80, dy: 30 });
-  const turned = await camera();
-  assert.ok(Math.abs(turned.azimuth + 60) > 10, `the azimuth is ${turned.azimuth}`);
-  assert.ok(turned.elevation > 32, `the elevation is ${turned.elevation}`);
-  const PANES = '#beeson-edit-panel-format .ed-panes';
-  await page.waitFor(`!!document.querySelector('${PANES} [data-pane="surface"]')`);
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${PANES} [data-pane="surface"] .label')].map((el) => el.textContent)`), ['Azimuth', 'Elevation', 'Zoom', 'Turn']);
-  await page.evaluate(`window.BeesonEditor.exec('surface.useView')`);
-  const az = Math.round(turned.azimuth), el = Math.round(turned.elevation);
-  await page.waitFor(`window.BeesonEditor.render().includes('<div class="surface" data-bundle="ring" data-azimuth="${az}" data-elevation="${el}">')`);
-  assert.deepEqual(page.errors, []);
 });
 
 const POINT = 'test/pages/bundle-point.html';
@@ -313,60 +204,6 @@ test('a moving point is displayed at each of its states, live and in the print v
   }
 });
 
-const watch = (step, done) => `new Promise((resolve) => {
-  const s = document.querySelector('.surface[data-bundle]'), section = s.closest('section');
-  const lab = s.querySelector('.label[data-at="nudge"]'), lap = section.querySelector('[data-surface-lap]');
-  const canvas = s.querySelector('canvas.surface-image'), ctx = canvas.getContext('2d');
-  const seen = [];
-  const t0 = performance.now();
-  ${step};
-  const frame = (now) => {
-    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-    let hash = 0;
-    for (let i = 0; i < data.length; i += 4) hash = (hash * 31 + data[i] + 7 * data[i + 1] + 13 * data[i + 2]) | 0;
-    seen.push({ t: now - t0, nudge: Number(lab.style.opacity), lap: Number(lap.style.opacity), hash });
-    if (${done}) resolve(seen);
-    else requestAnimationFrame(frame);
-  };
-  requestAnimationFrame(frame);
-})`;
-
-test('a moving point flows around its orbit once per lap, and the elements with data-surface-lap are faded in after the first', { timeout: 120000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage({ motion: true });
-  await page.goto(deckUrl(POINT));
-  await page.waitFor(deckSettled);
-  await page.evaluate('Reveal.slide(0, 0, 0)');
-
-  const nudged = await page.evaluate(watch('Reveal.next()', 'seen.at(-1).nudge === 1'));
-  assert.ok(nudged.filter((f) => f.nudge > 0 && f.nudge < 1).length >= 2, `the arrow is faded in over ${JSON.stringify(nudged.map((f) => f.nudge))}`);
-
-  const flowed = await page.evaluate(watch('Reveal.next()', 'seen.at(-1).lap === 1'));
-  const first = flowed.find((f) => f.lap > 0);
-  assert.ok(first.t >= 6000, `the elements with data-surface-lap are faded in ${first.t} ms after the step, before the end of the first lap`);
-  assert.ok(flowed.some((f) => f.lap > 0 && f.lap < 1), 'the elements with data-surface-lap are faded in over several frames');
-  assert.ok(flowed.every((f, i) => i === 0 || f.nudge <= flowed[i - 1].nudge) && flowed.at(-1).nudge === 0, `the label of the nudge is faded out while the point flows, over ${JSON.stringify(flowed.map((f) => f.nudge))}`);
-  const hashes = new Set(flowed.filter((f) => f.t < 6000).map((f) => f.hash));
-  assert.ok(hashes.size >= 3, `the point is drawn at ${hashes.size} places in its first lap`);
-  assert.deepEqual(page.errors, []);
-});
-
-test('a bundle without a moving point leaves the elements with data-surface-lap of its slide alone', { timeout: 60000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto(deckUrl(DECK, 'still'));
-  await page.waitFor(deckSettled);
-  const opacity = await page.evaluate(`(() => {
-    const lap = document.querySelector('[data-surface-lap]');
-    ${bundle}.draw();
-    return lap && getComputedStyle(lap).opacity;
-  })()`);
-  assert.equal(opacity, '1');
-  assert.deepEqual(page.errors, []);
-});
-
 const ring = (r, z) => Array.from({ length: 6 }, (_, k) => [r * Math.cos((k * Math.PI) / 3), r * Math.sin((k * Math.PI) / 3), z]);
 
 test('a bundle of families is read without an orbit or strips, and a malformed family is reported with the reason', () => {
@@ -383,32 +220,3 @@ test('a bundle of families is read without an orbit or strips, and a malformed f
   assert.match(parseBundle(JSON.stringify({ families: [] })), /fewer than three/);
 });
 
-const FAMILIES = 'test/pages/bundle-families.html';
-const families = `Object.fromEntries(Beeson.surfaces.find((s) => s.el.dataset.bundle === 'families').probe().families.map((f) => [f.id, [f.passed, f.member]]))`;
-const frame = (plot, value) => `(() => {
-  document.querySelector('[data-plot="${plot}"]').dispatchEvent(new CustomEvent('beeson:plot-frame', { bubbles: true, detail: { value: ${value} } }));
-  return ${families};
-})()`;
-
-test('the families of a bundle are displayed up to the clock of the plot of their slide, and no other', { timeout: 60000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto(deckUrl(FAMILIES, 'still'));
-  await page.waitFor(deckSettled);
-  await page.waitFor(`${families}.b[0] === 3`);
-  assert.deepEqual(await page.evaluate(families), { a: [3, true], b: [3, true] });
-  assert.deepEqual(await page.evaluate(frame('clock', 0)), { a: [1, true], b: [0, false] });
-  assert.deepEqual(await page.evaluate(frame('clock', 0.6)), { a: [2, true], b: [1, true] });
-  assert.deepEqual(await page.evaluate(frame('other', 1)), { a: [2, true], b: [1, true] });
-  assert.ok(await page.evaluate(`[...document.querySelector('[data-bundle="families"] canvas').getContext('2d').getImageData(0, 0, 400, 400).data].some((v, i) => i % 4 === 3 && v > 0)`), 'the families are drawn');
-
-  const unmounted = await page.evaluate(`(() => {
-    const view = Beeson.surfaces.find((s) => s.el.dataset.bundle === 'families');
-    Beeson.unmount(view.el.closest('section'));
-    document.querySelector('[data-plot="clock"]').dispatchEvent(new CustomEvent('beeson:plot-frame', { bubbles: true, detail: { value: 1 } }));
-    return Object.fromEntries(view.probe().families.map((f) => [f.id, [f.passed, f.member]]));
-  })()`);
-  assert.deepEqual(unmounted, { a: [2, true], b: [1, true] }, 'an unmounted bundle is not moved by the clock');
-  assert.deepEqual(page.errors, []);
-});

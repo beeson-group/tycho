@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { SyncServer } from '../server/sync.ts';
 import { copied, desktopOf, FAST, retitle, type, until } from './helpers/devices.mjs';
-import { count, rows, signedIn, statusOf, syncServer } from './helpers/sync.mjs';
+import { count, rows, statusOf, syncServer } from './helpers/sync.mjs';
 
 const signIn = async (desktop) => {
   await desktop.ask('/api/device/sign-in', 'POST');
@@ -196,7 +196,7 @@ for (const isOpen of [true, false])
   });
 
 test('an edit that the server refuses is taken out of the open talk, and its text is kept, also after a restart', async (t) => {
-  const { server, a, b, startAgain } = await twoDesktops(t, ['Open']);
+  const { a, b, startAgain } = await twoDesktops(t, ['Open']);
   const { id } = recordOf(a, 'Open');
   let isRefused = true;
   const { handle } = SyncServer.prototype;

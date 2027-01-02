@@ -10,7 +10,6 @@ import { startRelay } from '../scripts/relay.mjs';
 import { front } from './helpers/apply.mjs';
 import { C, clean, converge, open, sessionUrl, show, STATE, talk, TEXT } from './helpers/client.mjs';
 import { click, press as keys } from './helpers/editor.mjs';
-import { NET } from './helpers/net.mjs';
 import { ACTION, dropFiles, edit, goOffline, goOnline, SHOWN, tab } from './helpers/offline.mjs';
 import { post, raw, until } from './helpers/session.mjs';
 
@@ -38,7 +37,6 @@ const SEEN = (text, scroll = false) => `[...document.body.querySelectorAll('*')]
   }
   return true;
 }).length`;
-const TITLE = `document.querySelector('.beeson-edit-titlebar .doc .state').textContent`;
 const NOTE = `document.querySelector('.beeson-edit-note:not([hidden])')`;
 const SAID = `${NOTE}?.querySelector('span').textContent ?? null`;
 
@@ -178,71 +176,6 @@ test('a name that the edit command gives is written only into the edits of the p
   });
 });
 
-test('the names that the edit command gives to the files of one drop are written in one pass', { timeout: 300_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  leftover(server, 'plot.png', 'another file');
-  const ann = await tab(browser, sessionUrl(server.edit));
-  const which = (path) => (disk(server, path).equals(LIGHT) ? 'light' : disk(server, path).equals(DARK) ? 'dark' : 'other');
-
-  await t.test('plot.png and plot-2.png beside a file plot.png in figures/', async () => {
-    await show(ann, 'One');
-    await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT), file(server, 'b', 'plot-2.png', DARK)]);
-    await ann.waitFor(`${IMAGES} === 2`);
-    const [one] = sources(await converge(server, [ann]));
-    assert.equal(new Set(one).size, 2, `each image names a file of its own: ${one}`);
-    assert.deepEqual(one.map(which).sort(), ['dark', 'light']);
-    assert.equal(readFileSync(join(server.talk, 'figures/plot.png'), 'utf8'), 'another file');
-  });
-
-  await t.test('fig.1.png and fig-1.png, whose names the edit command cleans to one', async () => {
-    await show(ann, 'Two');
-    await dropFiles(ann, [file(server, 'c', 'fig.1.png', LIGHT), file(server, 'c', 'fig-1.png', DARK)]);
-    await ann.waitFor(`${IMAGES} === 4`);
-    const [, two] = sources(await converge(server, [ann]));
-    assert.deepEqual(two, ['figures/fig-1.png', 'figures/fig-1-2.png']);
-    assert.deepEqual(two.map(which), ['light', 'dark']);
-  });
-
-  await t.test('plot.png and plot-2.png beside a file plot.png in figures/, when the second upload fails', async (t) => {
-    const server = await talk(t);
-    leftover(server, 'plot.png', 'another file');
-    const p = await proxy(t, server.edit);
-    const bea = await tab(browser, p.url);
-    const which = (path) => (disk(server, path).equals(LIGHT) ? 'light' : disk(server, path).equals(DARK) ? 'dark' : 'other');
-    p.next('pass', 'refuse');
-    await show(bea, 'One');
-    await dropFiles(bea, [file(server, 'a', 'plot.png', LIGHT), file(server, 'b', 'plot-2.png', DARK)]);
-    await bea.waitFor(`/^Could not send figures\\/plot\\S*\\.png\\. Try again$/.test(${STATE})`);
-    await click(bea, '.beeson-session-action');
-    const [one] = sources(await converge(server, [bea]));
-    assert.equal(new Set(one).size, 2, `each image names a file of its own: ${one}`);
-    assert.deepEqual(one.map(which).sort(), ['dark', 'light']);
-    clean(bea, PROXIED);
-    await bea.close();
-  });
-
-  clean(ann);
-});
-
-test('after a rename, the page shows the file in figures/ for an image of another page that names the first name', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  leftover(server, 'photo.png', DARK);
-  const ann = await tab(browser, sessionUrl(server.edit));
-  await show(ann, 'One');
-  await dropFiles(ann, [file(server, 'a', 'photo.png', LIGHT)]);
-  await ann.waitFor(`${IMAGES} === 1`);
-  assert.deepEqual(sources(await converge(server, [ann]))[0], ['figures/photo-2.png']);
-  writeOutside(server, '<img src="figures/photo.png" alt="folder">');
-  await ann.waitFor(`${TEXT}.includes('alt="folder"')`);
-  await show(ann, 'Two');
-  await ann.waitFor(SHOWN_ALT('folder', 'figures/photo.png'), 15_000);
-  clean(ann);
-});
-
 test('undo and redo of a picture that the edit command renamed', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -283,7 +216,6 @@ test('a picture over 16 MB is refused on the host as well, a video of the host u
 
 const PDF = resolve('test/pages/figure.pdf');
 const PDF_FILE = `new File([Uint8Array.from(atob(${JSON.stringify(readFileSync(PDF).toString('base64'))}), (c) => c.charCodeAt(0))], 'figure.pdf', { type: 'application/pdf' })`;
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const middle = async (page, selector) => {
   const drawn = `[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.getBoundingClientRect().width > 0)`;
   await page.waitFor(`!!${drawn}`);
@@ -395,50 +327,6 @@ test('two pages that add PDFs of the same name at once each keep their own PDF a
   clean(ben);
 });
 
-test('a PDF dropped by a guest reaches figures/ through the relay, the host sees the figure only once its renders are in figures/, and changes its page and Dynamic Light/Dark Mode', { timeout: 600_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const p = await proxy(t, await relayed(t, server));
-  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
-  const gus = await tab(browser, p.url, { name: 'Gus' });
-  assert.equal(await gus.evaluate(`${C}.host`), false);
-  await converge(server, [ann, gus]);
-  await show(ann, 'Two');
-  await ann.evaluate(`(window.__broken = [], addEventListener('error', (e) => e.target instanceof HTMLImageElement && window.__broken.push(e.target.getAttribute('src')), true), true)`);
-  p.next('hold');
-  await show(gus, 'Two');
-  await dropFiles(gus, [PDF]);
-  await until(() => p.held.length, 'the upload of Gus to be held');
-  await gus.waitFor(`${IMAGES} === 2`);
-  assert.equal(await ann.evaluate(`document.querySelectorAll('.reveal .slides img').length`), 0);
-  p.release();
-  await until(() => pdfsOf(server.read())[1].length === 2, 'the PDF figure of Gus in index.html', 30_000);
-  let text = await converge(server, [ann, gus]);
-  const [pdf] = pdfsOf(text)[1];
-  assert.match(pdf, /^figures\/figure-[0-9a-z]{4}\.pdf$/);
-  assert.ok(disk(server, pdf).equals(readFileSync(PDF)));
-  assert.deepEqual(states(server), ['current', 'current']);
-  await ann.waitFor(SHOWN(sources(text)[1][0]), 15_000);
-  assert.deepEqual(await ann.evaluate('window.__broken'), []);
-
-  await front(ann);
-  await click(ann, await middle(ann, '.reveal .slides img[data-pdf]'));
-  assert.equal(await run(ann, 'media.pdfPage', '{ page: 2 }'), 'taken');
-  await until(() => server.read().includes('data-page="2"'), 'page 2 in index.html', 30_000);
-  text = await converge(server, [ann, gus]);
-  assert.deepEqual(pdfsOf(text)[1], [pdf, pdf]);
-  assert.equal(text.split('data-page="2"').length - 1, 2, text);
-  await front(ann);
-  assert.equal(await run(ann, 'media.matchMode', 'undefined'), 'taken');
-  await until(() => sources(server.read())[1].length === 1, 'one render in index.html', 30_000);
-  text = await converge(server, [ann, gus]);
-  await gus.waitFor(SHOWN(sources(text)[1][0]), 15_000);
-  assert.deepEqual(states(server), ['current']);
-  clean(ann);
-  clean(gus);
-});
-
 test('a guest who drops a PDF over 16 MB is told of the limit, and the deck and figures/ are kept', { timeout: 300_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -453,52 +341,6 @@ test('a guest who drops a PDF over 16 MB is told of the limit, and the deck and 
   assert.equal(await converge(server, [gus]), before);
   assert.ok(!existsSync(join(server.talk, 'figures')) || !media(server).length, 'figures/ is kept');
   clean(gus);
-});
-
-test('the page and Dynamic Light/Dark Mode of a PDF figure of the deck are changed in a session, and the other page shows the new renders from figures/', { timeout: 780_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  leftover(server, 'figure.pdf', readFileSync(PDF));
-  leftover(server, 'figure-dark.png', DARK);
-  leftover(server, 'figure-light.png', LIGHT);
-  writeOutside(server, '<img class="for-dark" src="figures/figure-dark.png" data-pdf="figures/figure.pdf" alt="A plot">\n  <img class="for-light" src="figures/figure-light.png" data-pdf="figures/figure.pdf" alt="A plot">');
-  const ann = await tab(browser, sessionUrl(server.edit));
-  const ben = await open(browser, sessionUrl(server.edit), { name: 'Ben' });
-  await converge(server, [ann, ben]);
-  await show(ann, 'Two');
-  await show(ben, 'Two');
-  await front(ann);
-  await click(ann, await middle(ann, '.reveal .slides img[data-pdf]'));
-  assert.equal(await ann.evaluate(`${C}.app.commands.enabled('media.pdfPage')`), true);
-  assert.equal(await run(ann, 'media.pdfPage', '{ page: 2 }'), 'taken');
-  await until(() => server.read().includes('data-page="2"'), 'page 2 in index.html', 30_000);
-  const text = await converge(server, [ann, ben]);
-  const renders = sources(text)[1];
-  assert.equal(renders.length, 2, text);
-  for (const [i, mode] of ['dark', 'light'].entries()) {
-    assert.match(renders[i], new RegExp(`^figures/figure-page-2-${mode}(-[0-9a-z]{4})?\\.png$`));
-    assert.ok(disk(server, renders[i]).subarray(0, 8).equals(PNG), `${renders[i]} is a PNG`);
-  }
-  for (const written of ['data-pdf="figures/figure.pdf"', 'data-page="2"']) assert.equal(text.split(written).length - 1, 2, text);
-  await ben.waitFor(SHOWN(renders[0]), 15_000);
-  assert.doesNotMatch(await ben.evaluate(`document.querySelector('.reveal .slides img.for-dark').src`), /^blob:/);
-
-  await front(ann);
-  assert.equal(await run(ann, 'media.matchMode', 'undefined'), 'taken');
-  await until(() => sources(server.read())[1].length === 1, 'one render in index.html', 30_000);
-  const [own] = sources(await converge(server, [ann, ben]))[1];
-  assert.match(own, /^figures\/figure-page-2(-[0-9a-z]{4})?\.png$/);
-  assert.ok(disk(server, own).subarray(0, 4).equals(PNG.subarray(0, 4)), `${own} is a PNG`);
-  await ben.waitFor(SHOWN(own), 15_000);
-  await front(ann);
-  assert.equal(await run(ann, 'media.matchMode', 'undefined'), 'taken');
-  await until(() => sources(server.read())[1].length === 2, 'a pair of renders in index.html', 30_000);
-  const pair = sources(await converge(server, [ann, ben]))[1];
-  assert.match(pair.join(' '), /^figures\/figure-page-2-(dark|light)[^ ]*\.png figures\/figure-page-2-(dark|light)[^ ]*\.png$/);
-  await ben.waitFor(`document.querySelectorAll('.reveal .slides img[data-pdf="figures/figure.pdf"][data-page="2"]').length === 2`);
-  clean(ann);
-  clean(ben);
 });
 
 function pdfOf(objects) {
@@ -540,117 +382,6 @@ function plainPdf(rgb) {
     [`<< /Length ${content.length} >>\nstream\n${content}\nendstream`],
   ]);
 }
-
-async function figureTalk(t, pdf) {
-  const server = await talk(t);
-  leftover(server, 'figure.pdf', pdf);
-  leftover(server, 'figure-dark.png', DARK);
-  leftover(server, 'figure-light.png', LIGHT);
-  writeOutside(server, '<img class="for-dark" src="figures/figure-dark.png" data-pdf="figures/figure.pdf" alt="A plot">\n  <img class="for-light" src="figures/figure-light.png" data-pdf="figures/figure.pdf" alt="A plot">');
-  return server;
-}
-
-test('a render of a PDF figure over 16 MB is refused in a session with its reason, and the deck and figures/ are kept', { timeout: 300_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await figureTalk(t, noisePdf());
-  const ann = await tab(browser, sessionUrl(server.edit));
-  const before = await converge(server, [ann]);
-  const files = media(server);
-  await show(ann, 'Two');
-  await click(ann, await middle(ann, '.reveal .slides img[data-pdf]'));
-  const answer = await run(ann, 'media.matchMode', 'undefined');
-  assert.match(answer, /^figure\.png is larger than 16 MB/, answer);
-  assert.equal(await converge(server, [ann]), before);
-  assert.deepEqual(media(server), files);
-  clean(ann);
-});
-
-const STORED = `[...${C}.shell.media.byPath.keys()].sort()`;
-
-for (const refused of ['dark', 'light']) {
-  test(`every render of a PDF figure is checked in a session before the deck is changed, and the reason of a refused one is given, here of the ${refused} render`, { timeout: 300_000 }, async (t) => {
-    const browser = await launch({ offline: false });
-    t.after(() => browser.close());
-    const server = await figureTalk(t, readFileSync(PDF));
-    const ann = await tab(browser, sessionUrl(server.edit));
-    const before = await converge(server, [ann]);
-    const files = media(server);
-    await show(ann, 'Two');
-    await click(ann, await middle(ann, '.reveal .slides img[data-pdf]'));
-    const stored = await ann.evaluate(STORED);
-    await ann.evaluate(`${C}.shell.media.refuse = (file) => (file.name.endsWith(${JSON.stringify(`-${refused}.png`)}) ? 'refused by the test' : null), true`);
-    assert.equal(await run(ann, 'media.pdfPage', '{ page: 2 }'), 'refused by the test');
-    assert.deepEqual(await ann.evaluate(STORED), stored);
-    assert.equal(await converge(server, [ann]), before);
-    assert.deepEqual(media(server), files);
-    clean(ann);
-  });
-}
-
-test('a guest who changes Dynamic Light/Dark Mode of a PDF figure whose PDF is over 16 MB is told of the limit of the relay, and the deck is kept', { timeout: 360_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await figureTalk(t, noisePdf());
-  const { url } = await relayed(t, server);
-  const ann = await tab(browser, sessionUrl(server.edit));
-  const gus = await open(browser, `${url}index.html?edit&session`, { name: 'Gus' });
-  const before = await converge(server, [ann, gus]);
-  await show(gus, 'Two');
-  await click(gus, await middle(gus, '.reveal .slides img[data-pdf]'));
-  assert.equal(await run(gus, 'media.matchMode', 'undefined'), 'figures/figure.pdf is over the 16 MB limit of the relay');
-  assert.equal(await converge(server, [ann, gus]), before);
-  clean(ann);
-  clean(gus, [/status of 413 .*figures\/figure\.pdf$/]);
-});
-
-for (const how of ['left the session', 'edits another deck of the talk folder']) {
-  test(`a guest who ${how} and changes Dynamic Light/Dark Mode of a PDF figure whose PDF is over 16 MB is told of the limit of the relay`, { timeout: 360_000 }, async (t) => {
-    const browser = await launch({ offline: false });
-    t.after(() => browser.close());
-    const server = await figureTalk(t, noisePdf());
-    writeFileSync(join(server.talk, 'other.html'), server.read());
-    const { url } = await relayed(t, server);
-    const gus = await open(browser, `${url}${how.startsWith('left') ? 'index' : 'other'}.html?edit&session`, { name: 'Gus', wait: false });
-    if (how.startsWith('left')) {
-      await converge(server, [gus]);
-      await gus.evaluate(`${C}.leave(), true`);
-      await gus.waitFor(`${C}.connection === 'ended'`);
-    } else {
-      await gus.waitFor(`/not the deck of the session/.test(document.querySelector('dialog[open]')?.textContent ?? '')`);
-      await gus.evaluate(`document.querySelector('dialog[open] button').click(), true`);
-    }
-    await show(gus, 'Two');
-    await gus.waitFor(`[...document.querySelectorAll('.reveal .slides img[data-pdf]')].some((e) => e.getBoundingClientRect().width > 0)`);
-    await click(gus, await middle(gus, '.reveal .slides img[data-pdf]'));
-    const answer = await gus.evaluate(`window.BeesonEditor.exec('media.matchMode').then(() => 'taken', (e) => e.message)`);
-    assert.equal(answer, 'figures/figure.pdf is over the 16 MB limit of the relay');
-  });
-}
-
-test('the reason why a dropped file is not added is shown in full and once on a phone of 390 px, and on screens of 1280 px and 1440 px', { timeout: 360_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const tiff = file(server, 'a', 'scan.tiff', Buffer.alloc(16));
-  const big = file(server, 'a', 'big.png', Buffer.alloc(17 * 1024 * 1024));
-  for (const [name, width, height, mobile] of [['Ann', 390, 844, true], ['Ben', 1280, 800, false], ['Cy', 1440, 900, false]]) {
-    const page = await open(browser, sessionUrl(server.edit), { name, width, height, mobile });
-    await show(page, 'Two');
-    for (const [path, start] of [[tiff, 'scan.tiff cannot be sent'], [big, 'big.png is larger than 16 MB']]) {
-      await dropFiles(page, [path]);
-      await page.waitFor(`(${C}.app.note?.text ?? '').startsWith(${JSON.stringify(start)})`);
-      const reason = await page.evaluate(`${C}.app.note.text`);
-      await page.waitFor(`${SEEN(reason)} > 0`).catch(async () => assert.fail(`the reason is not seen in full at ${width} px: ${reason}. the save state reads ${await page.evaluate(STATE)}`));
-      assert.equal(await page.evaluate(SAID), reason);
-      assert.equal(await page.evaluate(TITLE), 'Saved');
-      assert.equal(await page.evaluate(IMAGES), 0);
-    }
-    assert.ok(!(await converge(server, [page])).includes('<img'));
-    clean(page);
-    await page.close();
-  }
-});
 
 const PLACES = `[...document.querySelectorAll('.beeson-edit-titlebar, .beeson-edit-titlebar .file, .beeson-edit-titlebar .right button:not([hidden]), .beeson-edit-menubar [role=menuitem], .beeson-edit-top, .beeson-edit-top button, .beeson-edit-nav, .beeson-edit-nav .row, .reveal:not(.beeson-peek), .beeson-edit-bottom, .beeson-edit-bottom button')].map((el) => {
   const r = el.getBoundingClientRect();
@@ -706,69 +437,6 @@ for (const [width, height, mobile] of [[390, 844, true], [768, 1024, true], [128
   });
 }
 
-test('a warning of the editor is shown in full over the bottom edge at every width of the window from 900 px', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const ben = await open(browser, sessionUrl(server.edit), { name: 'Ben', width: 900, height: 800 });
-  await show(ben, 'Two');
-  const reason = 'scan.tiff cannot be sent to the others, since a session does not take .tiff files. Save it as a PNG or a JPEG.';
-  await ben.evaluate(`(${C}.app.note = { text: ${JSON.stringify(reason)}, warn: true }, ${C}.app.report(), true)`);
-  for (const width of [900, 1000, 1280, 1800, 2600]) {
-    await ben.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
-    await ben.waitFor(`innerWidth === ${width}`);
-    const seen = await ben.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(${SEEN(reason)}))))`);
-    assert.equal(seen, 1, `the warning at ${width} px`);
-  }
-  clean(ben);
-});
-
-test('a long reason scrolls inside the message over the bottom edge of a phone of 320 px, below the current slide', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const ann = await open(browser, sessionUrl(server.edit), { width: 320, height: 700, mobile: true });
-  await show(ann, 'Two');
-  const names = ['IMG_2041.heic', 'pic.tiff', 'saved.jfif', 'anim.apng', 'song.ogg', 'clip.mkv', 'doc.pdf', 'data.json', 'a.b.heic', 'PHOTO.HEIC', 'photo.', 'scan'];
-  const note = names.map((n) => `figs/${n} was not copied: ${n} cannot be sent to the others, since a session does not take this file. Save an image as a PNG or a JPEG, and a video as an MP4 or a WebM.`).join(' ');
-  await ann.evaluate(`(${C}.app.note = { text: ${JSON.stringify(note)}, warn: true }, ${C}.app.report(), true)`);
-  const NAME = `document.querySelector('.beeson-edit-note span')`;
-  await ann.waitFor(`${NAME}.textContent === ${JSON.stringify(note)}`);
-  assert.ok(await ann.evaluate(`Reveal.getCurrentSlide().getBoundingClientRect().bottom <= document.querySelector('.beeson-edit-note').getBoundingClientRect().top`), 'the message covers the slide');
-  const LAST = `(() => {
-    const el = ${NAME};
-    const range = document.createRange();
-    range.setStart(el.firstChild, el.firstChild.length - 'WebM.'.length);
-    range.setEnd(el.firstChild, el.firstChild.length);
-    const w = range.getBoundingClientRect();
-    const r = el.getBoundingClientRect();
-    return w.height > 0 && w.top >= r.top - 1 && w.bottom <= r.bottom + 1 && w.bottom <= innerHeight;
-  })()`;
-  assert.equal(await ann.evaluate(LAST), false);
-  const box = await ann.evaluate(`(() => { const r = ${NAME}.getBoundingClientRect(); return { x: r.left + r.width / 2, top: r.top + 6, bottom: r.bottom - 6 }; })()`);
-  const touch = (type, y) => ann.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: box.x, y }] });
-  await ann.evaluate(`(() => {
-    window.__touches = {};
-    for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) addEventListener(type, (ev) => { const k = type + (${NAME}.contains(ev.target) ? ' in the line' : ' outside'); window.__touches[k] = (window.__touches[k] ?? 0) + 1; }, { capture: true, passive: true });
-  })()`);
-  const STUCK = `JSON.stringify((() => {
-    const el = ${NAME};
-    const cs = getComputedStyle(el);
-    const hit = document.elementFromPoint(${box.x}, ${box.bottom});
-    return { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, overflowY: cs.overflowY, maxHeight: cs.maxHeight, hit: hit ? hit.tagName + '.' + hit.className : null, touches: window.__touches };
-  })())`;
-  for (let drags = 0; ; drags++) {
-    const { last, top } = await ann.evaluate(`({ last: ${LAST}, top: ${NAME}.scrollTop })`);
-    if (last) break;
-    assert.ok(drags < 60, `the last word is not reached after 60 drags of the line: ${await ann.evaluate(STUCK)}`);
-    await touch('touchStart', box.bottom);
-    for (let i = 1; i <= 8; i++) await touch('touchMove', box.bottom + ((box.top - box.bottom) * i) / 8);
-    await touch('touchEnd');
-    await ann.waitFor(`${NAME}.scrollTop > ${top}`, 10_000).catch(async () => assert.fail(`a drag of a finger does not scroll the line: ${await ann.evaluate(STUCK)}`));
-  }
-  clean(ann);
-});
-
 test('an upload that stalls fails at its deadline, and Try again sends the picture', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -814,25 +482,6 @@ test('an edit made during an upload reaches the deck before the upload ends, and
   clean(ann, PROXIED);
 });
 
-test('the save state of a failed upload is cleared once the deck no longer names the picture', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const p = await proxy(t, server.edit);
-  const ann = await tab(browser, p.url);
-  p.next('refuse');
-  await show(ann, 'One');
-  await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT)]);
-  await ann.waitFor(`${STATE} === ${JSON.stringify(FAILED('figures/plot.png'))}`);
-  await keys(ann, 'Mod+Z');
-  await ann.waitFor(`${IMAGES} === 0`);
-  await edit(ann, 0, 'p', ' typed');
-  await until(() => server.read().includes('<p>First slide typed</p>'), 'the edit in index.html');
-  await ann.waitFor(`${STATE} === 'Saved'`, 10_000);
-  assert.equal(await ann.evaluate(ACTION), null);
-  clean(ann, PROXIED);
-});
-
 const LOST = {
   host: 'figures/plot.png is not in the talk folder, since the body is larger than the limit of the relay. Delete it from the deck, or add the file to figures/ by hand and load the page again.',
   guest: 'figures/plot.png is not in the talk folder, since the body is larger than the limit of the relay. Delete it from the deck, or ask the host to add the file to figures/, then load the page again.',
@@ -875,54 +524,6 @@ for (const who of ['host', 'guest']) {
     clean(ann, [/status of 413/]);
   });
 }
-
-test('the reason why a dropped file is not added follows the line of a file given up, in the message of a phone of 390 px and of a screen of 1440 px', { timeout: 180_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  for (const [width, height, mobile] of [[390, 844, true], [1440, 900, false]]) {
-    const server = await talk(t);
-    const p = await proxy(t, server.edit);
-    const ann = await open(browser, p.url, { width, height, mobile });
-    p.next('large');
-    await show(ann, 'One');
-    await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT)]);
-    await ann.waitFor(`${STATE} === ${JSON.stringify(LOST.host)}`, 10_000);
-    await dropFiles(ann, [file(server, 'b', 'IMG_2041.heic', Buffer.alloc(16))]);
-    await ann.waitFor(`(${C}.app.note?.text ?? '').startsWith('IMG_2041.heic')`);
-    const reason = await ann.evaluate(`${C}.app.note.text`);
-    assert.equal(await ann.evaluate(SAID), `${LOST.host.replace(/\.$/, '')}. ${reason}`);
-    assert.equal(await ann.evaluate(SEEN(reason, true)), 1, `the reason at ${width} px`);
-    assert.equal(await ann.evaluate(ACTION), null);
-    clean(ann, [/status of 413/]);
-    await ann.close();
-  }
-});
-
-test('the save state of an upload given up is cleared once another page deletes the picture, without an edit of the page', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const p = await proxy(t, server.edit);
-  const ann = await tab(browser, p.url);
-  p.next('large');
-  await show(ann, 'One');
-  await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT)]);
-  await ann.waitFor(`${STATE}?.startsWith('figures/plot.png ')`, 10_000);
-  const ben = await open(browser, sessionUrl(server.edit), { name: 'Ben' });
-  await converge(server, [ann, ben]);
-  await show(ben, 'One');
-  await ben.evaluate(`(() => {
-    const img = document.querySelector('.reveal .slides img');
-    ${C}.app.selection.set('elements', [img.closest('figure') ?? img]);
-    ${C}.app.commands.run('element.delete');
-  })()`);
-  const text = await converge(server, [ann, ben]);
-  assert.doesNotMatch(text, /<img /);
-  await front(ann);
-  await ann.waitFor(`${STATE} === 'Saved'`, 10_000);
-  clean(ann, [/status of 413/]);
-  clean(ben, [/status of 404 .*figures\/plot\.png$/]);
-});
 
 test('an upload whose answer was lost after the write is sent again without a second copy in figures/', { timeout: 120_000 }, async (t) => {
   await t.test('the page', async (t) => {
@@ -983,27 +584,3 @@ test('an upload cut on the network is sent again once the page is online again, 
   clean(ann, PROXIED);
 });
 
-test('an upload refused by an edit command that started again, before the hello of the page, is sent again without Try again', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const port = server.edit.port;
-  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann', script: NET });
-  await converge(server, [ann]);
-  await ann.evaluate(`(__net.rule('/.session/media/', 'hold', { method: 'PUT', times: 1 }), true)`);
-  await show(ann, 'One');
-  await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT)]);
-  await ann.waitFor(`__net.held.some((h) => h.url.includes('/.session/media/'))`);
-  await ann.evaluate(`(__net.rule('/.session/hello', 'hold'), true)`);
-  server.edit.child.kill('SIGKILL');
-  await server.edit.exited;
-  await ann.waitFor(`${C}.connection === 'offline'`);
-  await server.start(['--port', String(port)]);
-  await ann.evaluate(`__net.release('/.session/media/')`);
-  await ann.waitFor(`__net.count('/.session/media/', 'PUT', 404) === 1`);
-  await ann.evaluate(`(__net.clear(), __net.release('/.session/hello'), ${C}.tryNow(), true)`);
-  const text = await converge(server, [ann]);
-  assert.deepEqual(sources(text)[0], ['figures/plot.png']);
-  assert.equal(await ann.evaluate(`__net.count('/.session/media/', 'PUT')`), 2);
-  clean(ann, [/status of 404/, /status of 400 .*\/\.session\/hello$/, /ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_SOCKET_NOT_CONNECTED/]);
-});

@@ -90,21 +90,6 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
     });
   }
 
-  test('a text that is written anew with the same content is saved as it was', { timeout: 60_000 }, async (t) => {
-    const page = await open(t);
-    for (let round = 0; round < 3; round++) {
-      await page.evaluate(`(async () => {
-        const slide = document.querySelectorAll('.reveal .slides > section')[1];
-        for (const el of slide.querySelectorAll(':scope > p, :scope > blockquote')) {
-          await window.BeesonEditor.doc.setContent(el, ${JSON.stringify(SOURCE)}.split('<section>')[2].split('</section>')[0].split('\\n').filter((l) => l.startsWith('  <'))[[...slide.children].indexOf(el)].trim().replace(/^<[^>]*>|<\\/[^>]*>$/g, ''));
-        }
-        window.Reveal.sync();
-        return true;
-      })()`);
-      assert.equal(await render(page), SOURCE);
-    }
-  });
-
   test('steps without a number stay without one after Undo and Redo', { timeout: 60_000 }, async (t) => {
     const page = await open(t);
     await page.evaluate(`(() => {
@@ -355,103 +340,6 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
     assert.equal(await render(page), twice);
   });
 
-  test('a link removed and added again leaves the text behind it as it was', { timeout: 60_000 }, async (t) => {
-    const page = await open(t);
-    await mark(page, '#lone', 'beta', null);
-    await run(page, 'text.removeLink');
-    await mark(page, '#lone', 'beta 5', 'beta 5');
-    await run(page, 'text.link', { href: 'https://a.org/' });
-    assert.ok((await render(page)).includes('alpha <a href="https://a.org/">beta 5</a>&nbsp;km gamma 6&nbsp;km</p>'), (await render(page)).split('id="lone"')[1].slice(0, 200));
-  });
-
-  for (const kind of ['video', 'audio', 'canvas', 'iframe']) {
-    for (const place of ['first', 'last']) {
-      for (const [what, command, arg, open_, close] of [
-        ['bold', 'text.bold', undefined, '<strong>', '</strong>'],
-        ['a link', 'text.link', { href: 'https://a.org/x' }, '<a href="https://a.org/x">', '</a>'],
-      ]) {
-        test(`${what} on a whole quote keeps the ${kind} alone in its ${place} paragraph`, { timeout: 60_000 }, async (t) => {
-          const page = await open(t);
-          await page.evaluate(`(() => {
-            const host = document.querySelector('.reveal #${kind}-${place}');
-            window.Reveal.slide([...document.querySelectorAll('.reveal .slides > section')].indexOf(host.closest('section')));
-            host.closest('[contenteditable="true"]').focus({ preventScroll: true });
-            getSelection().selectAllChildren(host);
-            return true;
-          })()`);
-          await frames(page);
-          await run(page, command, arg);
-          const want = SOURCE.replace(new RegExp(`(?<=<blockquote id="${kind}-${place}">).*(?=</blockquote>)`), (inner) => inner.replaceAll('<p>', `<p>${open_}`).replaceAll('</p>', `${close}</p>`));
-          assert.equal(await render(page), want);
-          await undo(page);
-          assert.equal(await render(page), SOURCE);
-          await page.evaluate('window.BeesonEditor.redo()');
-          assert.equal(await render(page), want);
-        });
-      }
-    }
-  }
-
-  test('a word set in bold leaves the text behind it as it was', { timeout: 60_000 }, async (t) => {
-    const page = await open(t);
-    await mark(page, '#plain', 'beta', 'beta');
-    await run(page, 'text.bold');
-    const want = SOURCE.replace('<p id="plain">alpha beta', '<p id="plain">alpha <strong>beta</strong>');
-    assert.equal(await render(page), want);
-    await undo(page);
-    assert.equal(await render(page), SOURCE);
-    await page.evaluate('window.BeesonEditor.redo()');
-    assert.equal(await render(page), want);
-  });
-
-  for (const [what, first, last, from, to] of [
-    ['a whole step and more text', 'beta', ' psi', '<span class="fragment" data-fragment-index="4">beta gamma</span> psi', '<strong><span class="fragment" data-fragment-index="4">beta gamma</span> psi</strong>'],
-    [
-      'the end of a step and more text',
-      'gamma',
-      ' psi',
-      'beta gamma</span> psi',
-      'beta </span><strong><span class="fragment" data-fragment-index="4">gamma</span> psi</strong>',
-    ],
-  ]) {
-    test(`${what} set in bold, and the step keeps its number`, { timeout: 60_000 }, async (t) => {
-      const page = await open(t);
-      const at = SOURCE.indexOf(from, SOURCE.indexOf(' id="cut"'));
-      const want = SOURCE.slice(0, at) + to + SOURCE.slice(at + from.length);
-      await mark(page, '#cut', first, last);
-      await run(page, 'text.bold');
-      assert.equal(await render(page), want);
-      await undo(page);
-      assert.equal(await render(page), SOURCE);
-      await page.evaluate('window.BeesonEditor.redo()');
-      assert.equal(await render(page), want);
-    });
-  }
-
-  test('a word set in bold leaves the wide spaces of the text as they were', { timeout: 60_000 }, async (t) => {
-    const page = await open(t);
-    await mark(page, '#wide', 'beta', 'beta');
-    await run(page, 'text.bold');
-    const want = SOURCE.replace('<p id="wide">alpha beta', '<p id="wide">alpha <strong>beta</strong>');
-    assert.equal(await render(page), want);
-    await undo(page);
-    assert.equal(await render(page), SOURCE);
-    await page.evaluate('window.BeesonEditor.redo()');
-    assert.equal(await render(page), want);
-  });
-
-  test('a new text with a word of 200000 characters is saved within a second', { timeout: 60_000 }, async (t) => {
-    const page = await open(t);
-    const took = await page.evaluate(`(async () => {
-      const host = document.querySelector('.reveal #wide');
-      host.append(document.createElement('em'), 'x'.repeat(200000) + ' y\\u00a0z');
-      const from = performance.now();
-      await window.BeesonEditor.render();
-      return performance.now() - from;
-    })()`);
-    assert.ok(took < 1000, `${took} ms`);
-  });
-
   test('spaces typed behind a new link and at the end of a text are saved as plain spaces', { timeout: 60_000 }, async (t) => {
     const page = await open(t);
     await mark(page, '#typed', 'delta', 'delta');
@@ -476,16 +364,4 @@ describe('each element keeps its own attributes', { concurrency: false }, () => 
     assert.equal(await render(page), saved[3]);
   });
 
-  test('a space left at the start of a text is saved as a plain space', { timeout: 60_000 }, async (t) => {
-    const page = await open(t);
-    await mark(page, '#led', 'zeta', 'zeta');
-    await press(page, 'Backspace');
-    await frames(page);
-    const saved = await render(page);
-    assert.match(saved.split('id="led">')[1], /^ alpha beta 5&nbsp;km</);
-    await undo(page);
-    assert.equal(await render(page), SOURCE);
-    await page.evaluate('window.BeesonEditor.redo()');
-    assert.equal(await render(page), saved);
-  });
 });

@@ -47,7 +47,6 @@ import {
   duplicateProjectFolder,
   editablePath,
   initProjectFolder,
-  listProjectFiles,
   listProjectTree,
   makeProjectFolder,
   mediaFile,

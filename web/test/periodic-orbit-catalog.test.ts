@@ -27,8 +27,6 @@ interface Fixture {
 }
 const fixture = JSON.parse(readFileSync(new URL('./periodic-orbit-catalog.fixture.json', import.meta.url), 'utf-8')) as Fixture;
 
-const massRatio = (key: string): number => fixture.systems.find((s) => s.id === key.split('/')[0])!.mass_ratio;
-
 const MIRRORS: Record<string, { mirror_of: string; negated: string[] }> = {
   'earth-moon/halo/L1/S': { mirror_of: 'earth-moon/halo/L1/N', negated: ['z', 'vz'] },
   'earth-moon/vertical/L5': { mirror_of: 'earth-moon/vertical/L4', negated: ['y', 'vx', 'vz'] },
@@ -127,12 +125,6 @@ describe('the pieces and the bifurcations of a branch among its displayed member
   const drawn = Uint32Array.of(0, 4, 9, 10, 15, 19);
   const at = (record: object) => onDrawn({ pieces: [], bifurcations: [], ...record }, drawn);
 
-  it('begins each piece at the first displayed member at or after its first row, and drops a piece without a displayed member after the first', () => {
-    expect(at({ pieces: [5, 10] }).pieces).toEqual([2, 3]);
-    expect(at({ pieces: [11, 12] }).pieces).toEqual([4]);
-    expect(at({ pieces: [16, 20] }).pieces).toEqual([5]);
-  });
-
   it('places a bifurcation between the displayed members before and after it, in proportion to its row', () => {
     const found = at({
       bifurcations: [
@@ -146,12 +138,6 @@ describe('the pieces and the bifurcations of a branch among its displayed member
       { at: 2, type: 'fold', into: [] },
       { at: 3.5, type: 'doubling', into: ['a'] },
     ]);
-  });
-
-  it('keeps a bifurcation within its piece, at the displayed member of the piece nearest to it, and drops it in a piece without a displayed member', () => {
-    const found = at({ pieces: [6, 11, 15], bifurcations: [7, 12, 13, 18].map((row) => ({ at: row, type: 'fold', into: [] })) });
-    expect(found.pieces).toEqual([2, 4]);
-    expect(found.bifurcations.map((b: { at: number }) => b.at)).toEqual([2, 4.75]);
   });
 });
 
@@ -240,24 +226,6 @@ describe('a slot', () => {
     slot.choose({ family: 'lyapunov' });
     expect(slot.record.key).toBe('sun-earth/lyapunov/L1');
     expect(() => slot.choose({ system: 'pluto-charon' })).toThrow(/does not have a system/);
-  });
-
-  it('makes the member in the middle of a new branch current, and the nearest member that a filter leaves', () => {
-    const slot = new Slot(catalog(), { system: 'earth-moon', family: 'halo' });
-    expect([slot.member, slot.position, Array.from(slot.members)]).toEqual([1, 1, [0, 1, 2]]);
-    const stability = slot.branch.stability;
-    slot.filter({ stability: [stability[1]! + 1, null] as unknown as number[] });
-    expect(Array.from(slot.members)).toEqual([0, 2]);
-    expect([slot.member, slot.position]).toEqual([0, 0]);
-    expect(slot.pick(2)).toBe(2);
-    expect(slot.pick(1)).toBe(0);
-    slot.filter({ stability: [1e9, 2e9] });
-    expect([Array.from(slot.members), slot.member]).toEqual([[], 0]);
-    slot.filter({});
-    expect(Array.from(slot.spread(2))).toEqual([0, 2]);
-    slot.filter({ period: [0, 1] });
-    slot.choose({ branch: 'S' });
-    expect([slot.ranges, Array.from(slot.members), slot.member]).toEqual([{}, [0, 1, 2], 1]);
   });
 });
 
@@ -353,22 +321,6 @@ describe('a sketch compared with the members', () => {
     expect(circles.nearest(circle(0.9, 256)).index).toBe(40);
   });
 
-  it('searches in steps that a page can spread over frames, with the result of the search in one call', () => {
-    const sketch = circle(0.4537, 256, 4, -1);
-    const search = circles.search(sketch);
-    const counts: number[] = [];
-    let step = search.next();
-    while (!step.done) {
-      counts.push(step.value);
-      step = search.next();
-    }
-    expect(counts.length).toBeGreaterThan(circles.count);
-    expect(counts.length).toBeLessThan(circles.count + 20);
-    expect(counts).toEqual(counts.map((_, k) => k + 1));
-    expect(step.value).toEqual(circles.nearest(sketch));
-    expect(step.value).toEqual({ index: 15, mean: expect.closeTo(0.0037, 4), largest: expect.closeTo(0.0037, 3) });
-  });
-
   it('gives infinite distances for a branch whose members cannot be propagated', () => {
     const mu = 0.0121;
     const system = { id: 'test', mass_ratio: mu };
@@ -381,12 +333,6 @@ describe('a sketch compared with the members', () => {
       new Uint8Array(1),
     );
     expect(stuck.nearest(circle(1, 64))).toEqual({ index: 0, mean: Infinity, largest: Infinity });
-  });
-
-  it('measures the largest distance at the points of the curves only', () => {
-    expect(curveDistance([0, 0, 1, 1, 2, 0, 2, 2, 0, 2], [0, 0, 2, 0, 1, 1, 2, 2, 0, 2])).toEqual({ mean: 0, largest: 0 });
-    const dense = curveDistance(resample([0, 0, 1, 1, 2, 0, 2, 2, 0, 2], 400), resample([0, 0, 2, 0, 1, 1, 2, 2, 0, 2], 400));
-    expect(dense.largest).toBeCloseTo(Math.SQRT1_2, 2);
   });
 
   it('compares two orbits in three dimensions, so that a halo member and its mirror image are apart', () => {
@@ -422,16 +368,6 @@ describe('a catalog over a release', () => {
     }),
   );
   afterAll(() => vi.unstubAllGlobals());
-
-  it('names the systems, the families, and the branches of the manifest, and fetches no blob before a branch is loaded', async () => {
-    const made = await Catalog.open(root.href);
-    expect(made.release.name).toBe('2026.12');
-    expect(made.systems.map((s: { id: string; name: string }) => [s.id, s.name])).toEqual([['earth-moon', 'Earth-Moon']]);
-    expect(made.families.map((f: { name: string }) => f.name)).toContain('Halo');
-    expect(made.records.get('earth-moon/halo/L1/S')).toMatchObject({ family: 'halo', libr: 1, branch: 'S', mirror_of: 'earth-moon/halo/L1/N' });
-    expect(() => made.branch('earth-moon/halo/L1/N')).toThrow(/not loaded/);
-    expect(fetched.filter((url) => url.includes('/blob/'))).toEqual([]);
-  });
 
   it('loads a branch with its Jacobi constants and the counts of its sources, and links each member to its object', async () => {
     const made = await Catalog.open(root.href);

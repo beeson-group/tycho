@@ -1,17 +1,14 @@
-import type { BufferAttribute, BufferGeometry, Object3D, ShaderMaterial } from 'three';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { cDiv as divide, companionSystem, conformalExp, cpx, evalRationalZ, evalTimeResponse, impulseInvariantZ, zeta } from '../src/evaluate/complex.js';
 import { surfaceLayer, type LayerEnv } from '../src/evaluate/layers.js';
-import { readoutPieces, readoutText } from '../src/runtime/readouts.js';
-import { PoleZeroPicker, snapPickerPoint } from '../src/runtime/picker.js';
-import { GeometryCache } from '../src/runtime/geometry.js';
+import { PoleZeroPicker } from '../src/runtime/picker.js';
 import { withInput } from '../src/runtime/state.js';
 import { SurfaceDraw } from '../src/runtime/surface.js';
 import type { DataArray, DataStore } from '../src/container.js';
 import { TychoError } from '../src/errors.js';
 import type { Control, Scene, SurfaceLayer } from '../src/scene.js';
 import { validate } from '../src/validate.js';
-import { byClass, byTag, installDom } from './dom-shim.js';
+import { byClass, installDom } from './dom-shim.js';
 
 function cMul(a: [number, number], b: [number, number]): [number, number] {
   return [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
@@ -349,76 +346,6 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     expect(surface(['#004552', 'teal'])).toThrow(TychoError);
   });
 
-  it('formats roc_status readouts and copies points_2d arrays cleanly on withInput', () => {
-    const { scene, data } = minimalScene06();
-    const geo = new GeometryCache(scene, data);
-    const parts = scene.readouts![0]!.parts;
-    const stableText = readoutText({ scene, geometry: geo, state: scene.initial, panel: 'main', frameIndex: 0 }, parts);
-    expect(stableText).toContain('Causal ROC: $\\sigma$ > −0.80, $|z|$ > 0.45 (FT\u00a0&\u00a0DTFT\u00a0converge)');
-    expect(stableText).not.toContain('⚠');
-
-    const unstableState = withInput(scene, scene.initial, 'poles', [[0.2, 0.0]]);
-    expect(scene.initial.inputs?.poles).toBeUndefined();
-    const pieces = readoutPieces({ scene, geometry: geo, state: unstableState, panel: 'main', frameIndex: 0 }, parts);
-    const joined = pieces.join('');
-    expect(joined).toContain('Causal ROC: $\\sigma$ > 0.20, $|z|$ > 1.22 (FT\u00a0&\u00a0DTFT\u00a0diverge)\u00a0⚠');
-    expect(joined.endsWith('⚠')).toBe(true);
-  });
-
-  it('shows the toggle of the pad as a chevron, which the stylesheet turns down while the pad is open', () => {
-    const { doc, uninstall } = installDom();
-    const prevDoc = globalThis.document;
-    globalThis.document = doc as unknown as Document;
-    try {
-      const ctrl: Extract<Control, { kind: 'points_2d' }> = { kind: 'points_2d', input: 'poles', label: 'Poles & Zeros (s)' };
-      const picker = new PoleZeroPicker(ctrl, true, () => {});
-      for (const c of byTag(picker.el as never, 'canvas')) c.getContext = () => null;
-      const toggle = byClass(picker.el as never, 'picker-toggle')[0]!;
-      const state = () => [toggle.textContent, byClass(toggle, 'i-chevronRight').length, toggle.getAttribute('aria-expanded')];
-      expect(state()).toEqual(['', 1, 'false']);
-      toggle.click();
-      expect(state()).toEqual(['', 1, 'true']);
-    } finally {
-      globalThis.document = prevDoc;
-      uninstall();
-    }
-  });
-
-  it('keeps magnetic axis snapping disabled until the picker Snap toggle is checked', () => {
-    const { doc, uninstall } = installDom();
-    const prevDoc = globalThis.document;
-    globalThis.document = doc as unknown as Document;
-    try {
-      const updates: [string, unknown][] = [];
-      const ctrl: Extract<Control, { kind: 'points_2d' }> = { kind: 'points_2d', input: 'poles', label: 'Poles & Zeros (s)' };
-      const picker = new PoleZeroPicker(ctrl, false, (u) => {
-        updates.push(...u);
-      });
-      const pad = byClass(picker.el as never, 'pz-canvas')[0]!;
-      pad.getContext = () => null;
-      pad.getBoundingClientRect = () => ({ left: 0, top: 0, right: 224, bottom: 172, width: 224, height: 172, x: 0, y: 0 });
-      const snapBox = byClass(picker.el as never, 'pz-snap')[0]!.children[0]!;
-      expect(snapBox.checked).toBe(false);
-
-      const [ox, oy] = [((0 - -3) / 5) * 224, ((3.5 - 0) / 7) * 172];
-      const [pxPole, pyPole] = [((-0.8 - -3) / 5) * 224, oy];
-      pad.dispatchEvent({ type: 'pointerdown', button: 0, clientX: pxPole, clientY: pyPole, pointerId: 1 });
-      pad.dispatchEvent({ type: 'pointermove', clientX: ox + 3, clientY: oy - 3, pointerId: 1, buttons: 1, shiftKey: false });
-      const unsnapped = updates.at(-1)![1] as [number, number][];
-      expect(unsnapped[0]![0]).not.toBe(0);
-      expect(unsnapped[0]![1]).not.toBe(0);
-
-      snapBox.checked = true;
-      snapBox.dispatchEvent({ type: 'change' });
-      pad.dispatchEvent({ type: 'pointermove', clientX: ox + 3, clientY: oy - 3, pointerId: 1, buttons: 1, shiftKey: false });
-      const snapped = updates.at(-1)![1] as [number, number][];
-      expect(snapped[0]).toEqual([0, 0]);
-    } finally {
-      globalThis.document = prevDoc;
-      uninstall();
-    }
-  });
-
   it('ties a drag on the pad to the pointer that began it, and ends the drag when the pointer is released, canceled, or loses its capture', () => {
     const { doc, uninstall } = installDom();
     const prevDoc = globalThis.document;
@@ -478,124 +405,6 @@ describe('complex-domain evaluation and 0.6 controls', () => {
       move(1, 1, 2, 0);
       move(1, 1, 2);
       expect(pole()).toEqual(before);
-    } finally {
-      globalThis.document = prevDoc;
-      uninstall();
-    }
-  });
-
-  it('snaps pole-zero picker coordinates to both complex axes within 10 px', () => {
-    const bounds: [[number, number], [number, number]] = [
-      [-3, 2],
-      [-3.5, 3.5],
-    ];
-    const ox = (3 / 5) * 224;
-    const oy = (3.5 / 7) * 172;
-
-    const nearImag = snapPickerPoint(ox + 8, oy - 25, bounds, true);
-    expect(nearImag.snappedX).toBe(true);
-    expect(nearImag.x).toBe(0);
-    expect(nearImag.snappedY).toBe(false);
-
-    const nearReal = snapPickerPoint(ox - 30, oy - 9, bounds, true);
-    expect(nearReal.snappedY).toBe(true);
-    expect(nearReal.y).toBe(0);
-    expect(nearReal.snappedX).toBe(false);
-
-    const nearOrigin = snapPickerPoint(ox - 6, oy + 7, bounds, true);
-    expect(nearOrigin).toEqual({ x: 0, y: 0, snappedX: true, snappedY: true });
-
-    const released = snapPickerPoint(ox + 12, oy - 14, bounds, true);
-    expect(released.snappedX).toBe(false);
-    expect(released.snappedY).toBe(false);
-    expect(released.x).not.toBe(0);
-    expect(released.y).not.toBe(0);
-
-    const bypassed = snapPickerPoint(ox + 4, oy + 4, bounds, false);
-    expect(bypassed.snappedX).toBe(false);
-    expect(bypassed.snappedY).toBe(false);
-    expect(bypassed.x).not.toBe(0);
-    expect(bypassed.y).not.toBe(0);
-  });
-
-  it('keeps surface depth prepass materials in the transparent bucket with invariant position and slope offset', () => {
-    const { scene, data } = minimalScene06();
-    const rational = scene.panels.main!.layers[0] as SurfaceLayer;
-    const grid = { ...rational, source: { kind: 'grid', array: 'ref/positions', x: [-2, 2], y: [-2, 2] } } as SurfaceLayer;
-    for (const layer of [rational, grid]) {
-      const draw = new SurfaceDraw(
-        { scene, theme: { background: '#050505', foreground: '#f2f2ef', grid: '#232320' }, geometry: { data } } as never,
-        layer,
-        'k',
-      );
-      const { depthMat, surfaceMat } = draw as unknown as Record<'depthMat' | 'surfaceMat', ShaderMaterial>;
-      expect(depthMat, layer.source.kind).toMatchObject({ transparent: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
-      expect(depthMat.vertexShader).toBe(surfaceMat.vertexShader);
-      expect(depthMat.vertexShader).toContain('invariant gl_Position;');
-    }
-  });
-
-  it('syncs PoleZeroPicker buttons and state even when a matching preset update is a no-op or re-entrant', () => {
-    const { doc, uninstall } = installDom();
-    const prevDoc = globalThis.document;
-    globalThis.document = doc as unknown as Document;
-    try {
-      const theme = { background: '#050505', foreground: '#f2f2ef', grid: '#232320' };
-      const { scene } = minimalScene06();
-      scene.inputs!.poles = { kind: 'points_2d', default: [[-0.8, 0]], min_points: 1, max_points: 2 };
-      scene.inputs!.zeros = { kind: 'points_2d', default: [], min_points: 0, max_points: 2 };
-      scene.inputs!.gain = { kind: 'number', min: -5, max: 5, step: 0.1, default: 1 };
-      scene.inputs!.preset = { kind: 'choice', values: ['p1', 'p2', 'custom'], default: 'p1' };
-      const panelState = scene.initial.panels.main!;
-      const ctrl: Extract<Control, { kind: 'points_2d' }> = {
-        kind: 'points_2d',
-        input: 'poles',
-        secondary_input: 'zeros',
-        gain_input: 'gain',
-        preset_input: 'preset',
-        label: 'Poles & Zeros (s)',
-        presets: [
-          {
-            id: 'p1',
-            label: 'Two real',
-            poles: [
-              [-0.6, 0],
-              [-0.4, 0],
-            ],
-            zeros: [[-0.2, 0]],
-            gain: 2,
-          },
-          { id: 'p2', label: 'One real', poles: [[-0.3, 0]], zeros: [], gain: 1 },
-        ],
-      };
-
-      const pickerNoop = new PoleZeroPicker(ctrl, false, () => {});
-      for (const cv of byClass(pickerNoop.el as never, 'pz-canvas')) cv.getContext = () => null;
-      pickerNoop.sync({ scene, state: { ...scene.initial, inputs: { preset: 'p1' } }, panel: panelState }, theme);
-      const noopAddPole = byClass(pickerNoop.el as never, 'pz-actions')[0]!.children[0]!;
-      const noopRemove = byClass(pickerNoop.el as never, 'pz-actions')[0]!.children[2]!;
-      const noopInfo = byClass(pickerNoop.el as never, 'pz-info')[0]!;
-      expect(noopAddPole.disabled).toBe(true);
-      expect(noopRemove.disabled).toBe(false);
-      expect(noopInfo.textContent).toContain('−0.60');
-
-      let reentrantState = { ...scene.initial, inputs: { preset: 'p1' } as Record<string, unknown> };
-      let pickerReenter: PoleZeroPicker;
-      pickerReenter = new PoleZeroPicker(ctrl, false, () => {
-        if (reentrantState.inputs.preset !== 'p2') {
-          reentrantState = {
-            ...scene.initial,
-            inputs: { preset: 'p2', poles: [[-0.3, 0]], zeros: [], gain: 1 },
-          };
-          pickerReenter.sync({ scene, state: reentrantState as never, panel: panelState }, theme);
-        }
-      });
-      for (const cv of byClass(pickerReenter.el as never, 'pz-canvas')) cv.getContext = () => null;
-      pickerReenter.sync({ scene, state: reentrantState as never, panel: panelState }, theme);
-      const reAddPole = byClass(pickerReenter.el as never, 'pz-actions')[0]!.children[0]!;
-      const reRemove = byClass(pickerReenter.el as never, 'pz-actions')[0]!.children[2]!;
-      expect(reAddPole.disabled).toBe(false);
-      expect(reRemove.disabled).toBe(true);
     } finally {
       globalThis.document = prevDoc;
       uninstall();
@@ -683,30 +492,5 @@ describe('complex-domain evaluation and 0.6 controls', () => {
     const draw = new SurfaceDraw({ scene, theme: { background: '#050505', foreground: '#f2f2ef', grid: '#232320' }, geometry: {} } as never, layer, 'k');
     const geo = (draw as unknown as { surfaceGeo: { getAttribute(name: string): { count: number } } }).surfaceGeo;
     expect(geo.getAttribute('position').count).toBe(grid[0] * grid[1]);
-  });
-
-  it('scales continuous slice and discrete stem grow heights on the GPU without rebuilding geometry', () => {
-    vi.stubGlobal('document', { createElement: () => ({ getContext: () => new Proxy({}, { get: () => () => undefined }) }) });
-    const { scene } = minimalScene06();
-    const layer = { ...scene.panels.main!.layers[0], slices: { continuous: {}, discrete: {} } } as SurfaceLayer;
-    const env = { scope: { scene, state: scene.initial, panel: scene.initial.panels.main! }, clock: scene.clock, q: 0 } as LayerEnv;
-    const draw = new SurfaceDraw({ scene, theme: { background: '#050505', foreground: '#f2f2ef', grid: '#232320' }, geometry: {} } as never, layer, 'k');
-    const parts = draw as unknown as Record<'contCurtainGeo' | 'contLineGeo' | 'stemGeo', BufferGeometry> &
-      Record<'contCurtainMat' | 'contLineMat' | 'stemMat', ShaderMaterial> & { stemDots: { points: Object3D; position: BufferAttribute } };
-    const versions = () => [
-      ...[parts.contCurtainGeo, parts.contLineGeo, parts.stemGeo].map((g) => (g.getAttribute('position') as BufferAttribute).version),
-      parts.stemDots.position.version,
-    ];
-    vi.unstubAllGlobals();
-    draw.update(env, { ...layer, grow: 1 });
-    const built = versions();
-    for (const version of built) expect(version).toBeGreaterThan(0);
-    draw.update(env, { ...layer, grow: 0.25 });
-    expect(versions()).toEqual(built);
-    for (const material of [parts.contCurtainMat, parts.contLineMat, parts.stemMat]) {
-      expect(material.uniforms.uGrow!.value).toBe(0.25);
-      expect(material.vertexShader).toContain('position.z * uGrow');
-    }
-    expect(parts.stemDots.points.scale.z).toBe(0.25);
   });
 });

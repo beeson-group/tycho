@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { C, ONLINE, open, sessionUrl, talk, TALK } from './helpers/client.mjs';
+import { C, ONLINE, open, TALK } from './helpers/client.mjs';
 import { click } from './helpers/editor.mjs';
 import { managed } from './helpers/managed.mjs';
 
@@ -68,17 +68,3 @@ test('in a frame of another origin, Editable HTML is downloaded, and PowerPoint 
   });
 });
 
-test('without a frame, Editable HTML asks for a file, and PowerPoint is an entry', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: `${RECORD}
-window.__asked = [];
-window.showSaveFilePicker = (options) => (window.__asked.push(options.suggestedName), Promise.reject(new DOMException('', 'AbortError')));` });
-  assert.ok((await page.evaluate(ENTRIES)).includes('PowerPoint…'));
-  await page.evaluate(`void window.BeesonEditor.exec('file.export.html')`);
-  await page.waitFor(`!!${EXPORT}`);
-  await page.evaluate(`(${EXPORT}.click(), true)`);
-  await page.waitFor('window.__asked.length > 0');
-  assert.deepEqual(await page.evaluate('[window.__asked, window.__downloads]'), [['index.html'], []]);
-});

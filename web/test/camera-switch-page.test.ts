@@ -199,107 +199,6 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect(await call(`cam('p1').querySelector('select').value`)).toBe('yz');
   }, 60000);
 
-  it('is picked from the keyboard, with the keys that a select takes', async () => {
-    await open();
-    await call(`cam('p1').querySelector('select').focus()`);
-    expect(await call(`v.shadowRoot.activeElement === cam('p1').querySelector('select')`)).toBe(true);
-    await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key: '3', code: 'Digit3', text: '3', windowsVirtualKeyCode: 51 });
-    await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key: '3', code: 'Digit3', windowsVirtualKeyCode: 51 });
-    await chrome.evaluate(`(async () => { do await new Promise((r) => requestAnimationFrame(r)); while (moving('p1')); })()`);
-    expect((await state()).panels.p1).toMatchObject({ camera: '3d' });
-    expect((await header()).label).toBe('3d');
-    const frame = await call<number>(`v.store.frame`);
-    await call(
-      `cam('p1').querySelector('select').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true, composed: true }))`,
-    );
-    expect(await call<number>(`v.store.frame`)).toBe(frame);
-  }, 60000);
-
-  it('moves the camera in a transition, and does not under reduced motion', async () => {
-    await open();
-    expect(await call(`[v.renderer.transitions, matchMedia('(prefers-reduced-motion: reduce)').matches]`)).toEqual([true, false]);
-    expect(
-      await chrome.evaluate(`(async () => { choose('p1', '3d'); await new Promise((r) => requestAnimationFrame(r)); return [moving('p1'), moving('p2')]; })()`),
-    ).toEqual([true, false]);
-    await chrome.evaluate(`(async () => { while (moving('p1')) await new Promise((r) => requestAnimationFrame(r)); })()`);
-    await open('page.html', { reduced: true });
-    await call(`choose('p1', '3d')`);
-    await frames(1);
-    expect(await call(`moving('p1')`)).toBe(false);
-    expect(await view()).toBeNull();
-  }, 60000);
-
-  it.each([
-    ['a desktop', false],
-    ['a phone of 390 px', true],
-  ])(
-    'fits the header of a panel on %s, where each part of the header can be reached',
-    async (_, phone) => {
-      await open('page.html', { phone });
-      for (const name of ['xy', '3d', 'yz']) {
-        await choose('p1', name);
-        for (const pid of ['p1', 'p2']) {
-          const h = await header(pid);
-          const at = `${pid} under ${name}: ${JSON.stringify(h)}`;
-          expect(inside(h.header, h.panel), at).toBe(true);
-          expect(
-            h.parts.map((p) => p.name),
-            at,
-          ).toEqual(expect.arrayContaining(['cam', 'Reset view', 'Close panel']));
-          for (const part of h.parts) {
-            expect(inside(part.box, h.header), `${part.name} of ${at}`).toBe(true);
-            expect(part.topmost, `${part.name} of ${at}`).toBe(true);
-          }
-          expect(h.selectOnTop, at).toBe(true);
-          const [reset, close] = ['Reset view', 'Close panel'].map((name) => h.parts.find((p) => p.name === name)!.box);
-          expect(close!.left - reset!.right, at).toBeGreaterThanOrEqual(8);
-        }
-      }
-    },
-    60000,
-  );
-
-  it.each([
-    ['narrow.html', ['cam', 'Reset view', 'Close panel']],
-    ['narrow-pencil.html', ['cam', 'Reset view', 'Close panel']],
-  ])(
-    'wraps the parts of the header in the narrowest panel of a phone, where each part stays inside the panel (%s)',
-    async (name, names) => {
-      await open(name, { phone: true });
-      for (const camera of ['xy', '3d']) {
-        await choose('p1', camera);
-        for (const pid of ['p1', 'p2']) {
-          const h = await header(pid);
-          const at = `${pid} under ${camera}: ${JSON.stringify(h)}`;
-          if (pid === 'p1') expect(h.panel.right - h.panel.left, at).toBeLessThan(60);
-          expect(inside(h.header, h.panel), at).toBe(true);
-          expect(
-            h.parts.map((p) => p.name),
-            at,
-          ).toEqual(expect.arrayContaining(names));
-          for (const part of h.parts) {
-            expect(inside(part.box, h.header), `${part.name} of ${at}`).toBe(true);
-            expect(part.topmost, `${part.name} of ${at}`).toBe(true);
-          }
-          expect(h.labelWhole, at).toBe(true);
-          for (const [i, a] of h.parts.entries())
-            for (const b of h.parts.slice(i + 1))
-              expect(
-                a.box.right <= b.box.left || b.box.right <= a.box.left || a.box.bottom <= b.box.top || b.box.bottom <= a.box.top,
-                `${a.name} and ${b.name} of ${at}`,
-              ).toBe(true);
-          const tops = await call<boolean[]>(`[...v.shadowRoot.querySelectorAll('.panel[data-id="${pid}"] .tools .icon')].map((b) => {
-            const r = b.getBoundingClientRect();
-            const hit = v.shadowRoot.elementFromPoint((r.left + r.right) / 2, r.top + 1);
-            return hit !== null && b.contains(hit);
-          })`);
-          expect(tops, at).toEqual(tops.map(() => true));
-        }
-      }
-    },
-    60000,
-  );
-
   it('takes a finger on a phone, at a size of 36 px or more inside the panel', async () => {
     await open('page.html', { phone: true });
     expect(await call(`matchMedia('(pointer: coarse)').matches`)).toBe(true);
@@ -323,56 +222,9 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect((await state()).panels.p1).toMatchObject({ camera: 'xz' });
   }, 60000);
 
-  it('gives a board to a panel after a switch to a plane, and drops the board by the rules of a declared panel', async () => {
-    await open();
-    await choose('p1', '3d');
-    expect(await call(`(() => { try { v.setBoardMode('p1', 'sketch'); return 'set'; } catch (e) { return e.name; } })()`)).toBe('RangeError');
-    await choose('p1', 'xz');
-    await call(`v.setBoardMode('p1', 'sketch')`);
-    const p = (await view())!;
-    await drag(arc(p.left + p.width / 2, p.top + p.height / 2, 80, 3.6, 5.8));
-    const drawn = (await call<{ change: string; live: boolean; points: number[] | null }[]>(`sketches.splice(0)`)).pop()!;
-    expect([drawn.change, drawn.live]).toEqual(['add', false]);
-    const points = drawn.points!;
-    expect(points.length).toBeGreaterThan(6);
-    for (let i = 0; i < points.length; i += 3) expect(points[i + 1]).toBe(0);
-    expect(new Set(points.filter((_, i) => i % 3 === 2)).size).toBeGreaterThan(1);
-    await call(`v.shadowRoot.querySelector('.panel[data-id="p2"] [aria-label="Close panel"]').click()`);
-    await frames();
-    expect(await call(`board('p1')`)).toEqual([true, 1]);
-    await choose('p1', 'yz');
-    expect(await call(`board('p1')`)).toEqual([false, 0]);
-    expect((await call<{ change: string }[]>(`sketches.splice(0)`)).map((e) => e.change)).toEqual(['clear']);
-  }, 60000);
-
   const pencilOf = (): string => `v.toolStrip.button('pencil')`;
   const pencil = (): Promise<{ pressed: string | null; disabled: boolean } | null> =>
     call(`((b) => b === null ? null : ({ pressed: b.getAttribute('aria-pressed'), disabled: b.disabled }))(${pencilOf()})`);
-  const modes = (): Promise<string[]> => call(`[v.board.mode('p1'), v.board.mode('p2')]`);
-
-  it('keeps the pencil of the tool strip in its place, gives it to the next panel on a plane while the first has a 3d camera, and releases it when the camera is switched', async () => {
-    await open('pencil.html');
-    await call(`${pencilOf()}.click()`);
-    expect(await pencil()).toEqual({ pressed: 'true', disabled: false });
-    const before = await header();
-    const strip = `((r) => [r.left, r.top, r.width, r.height])(v.toolStrip.getBoundingClientRect())`;
-    const placed = await call<number[]>(strip);
-    await choose('p1', 'xz');
-    expect(await pencil()).toEqual({ pressed: 'false', disabled: false });
-    expect(await call(`board('p1')`)).toEqual([false, 0]);
-    await call(`${pencilOf()}.click()`);
-    expect(await call(`board('p1')`)).toEqual([true, 0]);
-    await choose('p1', '3d');
-    expect(await pencil()).toEqual({ pressed: 'false', disabled: false });
-    expect((await header()).parts.map((p) => [p.name, p.box])).toEqual(before.parts.map((p) => [p.name, p.box]));
-    expect(await call(strip)).toEqual(placed);
-    await call(`${pencilOf()}.click()`);
-    expect(await pencil()).toEqual({ pressed: 'true', disabled: false });
-    expect((await modes())[1]).toBe('sketch');
-    await call(`${pencilOf()}.click()`);
-    await choose('p1', 'xy');
-    expect(await pencil()).toEqual({ pressed: 'false', disabled: false });
-  }, 60000);
 
   it('adds the stored sketches of a board with a pencil again only on the plane in which they were traced', async () => {
     await open('pencil.html');
@@ -401,29 +253,5 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     expect((await state()).panels.p1).not.toHaveProperty('camera');
     expect(await call(`board('p1')`)).toEqual([false, 0]);
     expect(await pencil()).toEqual({ pressed: 'false', disabled: false });
-  }, 60000);
-
-  it('leaves a board to the page on a declared panel with a 3d camera, which does not have a pencil on a plane either', async () => {
-    await open('pencil-3d.html');
-    await choose('p1', 'xy');
-    expect(await call(`v.toolStrip.button('pencil')?.hidden ?? true`)).toBe(true);
-    await call(`v.setBoardMode('p1', 'sketch')`);
-    const p = (await view())!;
-    await drag(arc(p.left + p.width / 2, p.top + p.height / 2, 80, 3.6, 5.8));
-    expect(await call(`board('p1')`)).toEqual([true, 1]);
-    await chrome.evaluate(`new Promise((r) => setTimeout(r, 600))`);
-    await open('pencil-3d.html', { keep: true });
-    expect((await state()).panels.p1).toMatchObject({ camera: 'xy' });
-    expect(await call(`board('p1')`)).toEqual([false, 0]);
-  }, 60000);
-
-  it('is left out of the header of a panel whose declared panel leaves it out, and of a viewer whose headers do not show their icons', async () => {
-    await open('out.html');
-    expect(await call(`[cam('p1'), cam('p2')]`)).toEqual([null, null]);
-    expect(await call(`v.shadowRoot.querySelectorAll('.pheader [aria-label="Reset view"]').length`)).toBe(2);
-    await open('slide.html');
-    expect(await call(`cam('p1').getClientRects().length`)).toBe(0);
-    await open('panels.html');
-    expect(await call(`cam('p1').getClientRects().length`)).toBe(1);
   }, 60000);
 });

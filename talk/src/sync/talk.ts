@@ -9,7 +9,6 @@ import {
   KEY,
   knows,
   NEWER_FORMAT,
-  pastUntil,
   SYNC_PATH,
   VERSION,
   type AccountInfo,

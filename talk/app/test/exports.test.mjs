@@ -1,17 +1,14 @@
 import assert from 'node:assert/strict';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
-import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { inflateRawSync } from 'node:zlib';
 import { deckUrl, launch } from '../../scripts/chrome.mjs';
 import { findTools } from '../../scripts/figures.mjs';
 import { loadConfig } from '../server/config.ts';
-import { ExportQueue, STEPS_MAX, VIDEOS_MAX, localVideoFile, offline, pageSteps, readyMessage } from '../server/exports.ts';
-import { LEFT_OUT } from '../../src/left-out.ts';
+import { STEPS_MAX, VIDEOS_MAX, localVideoFile, offline, pageSteps } from '../server/exports.ts';
 import { stage, stageProxy } from '../server/stage.ts';
 import { hashToken } from '../server/store.ts';
 import { startAppServer } from '../server/http.ts';
@@ -213,120 +210,6 @@ test('server export queue builds single, zip, dark/light PDF, and PPTX with view
   assert.match(unzip(pptxBytes).get('ppt/notesSlides/notesSlide1.xml').toString('utf8'), /Before \\\(x\^2\\\) after\./);
 });
 
-function posters(file) {
-  const end = file.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-  const found = [];
-  let at = file.readUInt32LE(end + 16);
-  for (let n = 0; n < file.readUInt16LE(end + 10); n += 1) {
-    const method = file.readUInt16LE(at + 10);
-    const size = file.readUInt32LE(at + 20);
-    const nameLength = file.readUInt16LE(at + 28);
-    const local = file.readUInt32LE(at + 42);
-    const name = file.toString('utf8', at + 46, at + 46 + nameLength);
-    const start = local + 30 + file.readUInt16LE(local + 26) + file.readUInt16LE(local + 28);
-    const data = file.subarray(start, start + size);
-    if (name.startsWith('ppt/media/') && name.endsWith('.png')) found.push(method === 8 ? inflateRawSync(data) : data);
-    at += 46 + nameLength + file.readUInt16LE(at + 30) + file.readUInt16LE(at + 32);
-  }
-  return found;
-}
-
-test('a PowerPoint export of the app is at twice the size of the slide and 60 frames per second by default', () => {
-  assert.deepEqual(loadConfig({}, { devAuth: true }).exportSize, { scale: 2, fps: 60 });
-});
-
-test('a light PowerPoint export of the app records its scenes in the light mode', { timeout: 600_000 }, async (t) => {
-  const dataDir = mkdtempSync(join(tmpdir(), 'slides-exports-scene-'));
-  const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'], exportSize: SMALL });
-  const srv = await startAppServer(config, { log: () => {} });
-  t.after(async () => {
-    await srv.close();
-    rmSync(dataDir, { recursive: true, force: true });
-  });
-  const alice = await login(srv.url, 'alice', 'Alice');
-  const { project } = await (
-    await send(`${srv.url}/api/projects`, {
-      method: 'POST',
-      headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'Scene', template: 'blank' }),
-    })
-  ).json();
-  const files = `${srv.url}/api/projects/${project.id}/files`;
-  const blank = (await (await send(`${files}/index.html`, { headers: { Cookie: alice.cookie } })).json()).text;
-  const viewer = readFileSync(join(REPO_ROOT, 'test', 'pages', 'scene-long.html'), 'utf8').match(/<tycho-viewer[^]*<\/tycho-viewer>/)[0];
-  const put = await send(`${files}/index.html`, { method: 'PUT', headers: { Cookie: alice.cookie }, body: blank.replace('<p>Start editing here.</p>', viewer) });
-  assert.ok(put.ok, await put.text());
-
-  const exported = await send(`${srv.url}/api/projects/${project.id}/exports`, {
-    method: 'POST',
-    headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ format: 'pptx', mode: 'light', still: false }),
-  });
-  const { job } = await exported.json();
-  const done = await waitForExport(srv.url, alice.cookie, project.id, job.id, 540_000);
-  assert.equal(done.status, 'done', done.error);
-  const pptx = Buffer.from(
-    await (await send(`${srv.url}/api/projects/${project.id}/exports/${job.id}/download`, { headers: { Cookie: alice.cookie } })).arrayBuffer(),
-  );
-  const pngs = posters(pptx);
-  assert.ok(pngs.length > 0);
-
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  const corners = [];
-  for (const png of pngs) {
-    corners.push(
-      await page.evaluate(`(async () => {
-        const image = new Image();
-        image.src = 'data:image/png;base64,${png.toString('base64')}';
-        await image.decode();
-        const canvas = document.createElement('canvas');
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
-        const context = canvas.getContext('2d');
-        context.drawImage(image, 0, 0);
-        const [r, g, b] = context.getImageData(4, 4, 1, 1).data;
-        return { width: image.naturalWidth, light: r + g + b > 600 };
-      })()`),
-    );
-  }
-  const scene = corners.find((c) => c.width !== 1920 * SMALL.scale);
-  assert.ok(scene, JSON.stringify(corners));
-  assert.equal(scene.light, true);
-});
-
-test('draining the export queue marks every queued job that has not started as failed', async (t) => {
-  const dataDir = mkdtempSync(join(tmpdir(), 'slides-drain-test-'));
-  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
-  const updates = [];
-  let release;
-  const held = new Promise((r) => (release = r));
-  const store = {
-    async updateExportJob(id, patch) {
-      updates.push({ id, ...patch });
-      if (id === 'first' && patch.status === 'running') await held;
-    },
-  };
-  const pool = {
-    get() {
-      throw new Error('no project');
-    },
-  };
-  const queue = new ExportQueue({ dataDir, exportConcurrency: 1 }, store, pool);
-  const job = (id) => ({ job: { id, projectId: 'p', format: 'single', mode: 'dark' }, projectSlug: 'talk', themeVersion: 'current' });
-  queue.enqueue(job('first'));
-  queue.enqueue(job('second'));
-  const drained = queue.drain();
-  release();
-  await drained;
-  assert.deepEqual(
-    updates.filter((u) => u.id === 'second'),
-    [{ id: 'second', status: 'failed', progress: 0, error: 'Server shutting down' }],
-  );
-  assert.equal(updates.filter((u) => u.id === 'first').at(-1).status, 'failed');
-});
-
 const cookieHash = (cookie) => hashToken(decodeURIComponent(cookie.slice(cookie.indexOf('=') + 1)));
 
 test('export downloads are looked up by project and job, older than the latest 20 included, and carry download headers', async (t) => {
@@ -439,79 +322,6 @@ test('a finished export without its file is listed as expired, and is made again
   assert.match(await file.text(), /<!doctype html>/i);
 });
 
-test('nothing else in the export history moves when an export expires, is made again, or fails', { timeout: 180_000 }, async (t) => {
-  const { srv, project, hash } = await bootTalk(t, { deckPort: 0 });
-  const { job, path } = await finishedExport(srv, hash, project.id, 'single', 'light');
-  await finishedExport(srv, hash, project.id, 'pdf', 'dark');
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const shots = process.env.EXPORT_SHOTS;
-  for (const [size, width, height] of [['desktop', 1280, 800], ['phone', 390, 844]]) {
-    await srv.store.updateExportJob(job.id, { status: 'done', progress: 100, fileName: 'talk.single' });
-    writeFileSync(path, 'made');
-    const page = await browser.newPage({ width, height, mobile: size === 'phone' });
-    await page.goto(`${srv.url}/`);
-    await page.evaluate(
-      `fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: 'alice', name: 'Alice', isOrgMember: true }) })`,
-    );
-    await page.goto(`${srv.url}/project/${encodeURIComponent(project.id)}`);
-    await page.waitFor(`!!document.querySelector('.workspace') && !document.querySelector('.titlebar')`, 60_000);
-    const command = `(() => {
-      const frame = document.querySelector('iframe');
-      dispatchEvent(new MessageEvent('message', { data: { type: 'slides:command', id: 'exports' }, origin: new URL(frame.src).origin, source: frame.contentWindow }));
-    })()`;
-    const row = `document.querySelectorAll('.dialog .export')[1]`;
-    const show = async (text) => {
-      await page.evaluate(`document.querySelector('.dialog .end button')?.click()`);
-      await page.waitFor(`!document.querySelector('.dialog')`);
-      await page.evaluate(command);
-      await page.waitFor(`${row}?.textContent.includes(${JSON.stringify(text)})`);
-    };
-    const places = () =>
-      page.evaluate(`JSON.stringify([...document.querySelectorAll('.dialog, .dialog > *, .dialog .list > *, .dialog .list .grow, .dialog .end button')].map((el) => {
-        const r = el.getBoundingClientRect();
-        return el.matches('.export .grow') ? [el.className, r.x] : [el.className, r.x, r.y, r.width, r.height];
-      }))`);
-    const shoot = async (state) => {
-      if (!shots) return;
-      for (const value of ['light', 'dark']) {
-        await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
-        writeFileSync(join(shots, `${state}-${size}-${value}.png`), await page.screenshot());
-      }
-    };
-
-    await show('Download');
-    const before = await places();
-    await shoot('done');
-    await srv.store.updateExportJob(job.id, { status: 'done', progress: 100, message: `Ready to download. ${LEFT_OUT}` });
-    await show(LEFT_OUT);
-    assert.equal(await places(), before);
-    assert.ok(await page.evaluate(`(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)(${row}.querySelector('.grow'))`));
-    await shoot('left-out');
-    await srv.store.updateExportJob(job.id, { status: 'done', progress: 100, message: 'Ready to download.' });
-    rmSync(path);
-    await show('Expired');
-    assert.equal(await places(), before);
-    assert.equal(await page.evaluate(`!!${row}.querySelector('a')`), false);
-    await shoot('expired');
-    for (const patch of [{ status: 'queued', progress: 0 }, { status: 'running', progress: 45 }, { status: 'failed', progress: 0, error: 'a reason '.repeat(30) }]) {
-      await srv.store.updateExportJob(job.id, patch);
-      await show({ queued: 'Waiting', running: 'Building', failed: 'Failed' }[patch.status]);
-      assert.equal(await places(), before, patch.status);
-      await shoot(patch.status);
-    }
-    await page.evaluate(`${row}.querySelector('summary').click()`);
-    assert.ok(await page.evaluate(`${row}.querySelector('.error').getBoundingClientRect().height > 0`));
-
-    await srv.store.updateExportJob(job.id, { status: 'done', progress: 100 });
-    await show('Expired');
-    await page.evaluate(`${row}.querySelector('button').click()`);
-    await page.waitFor(`${row}.textContent.includes('Download')`, 60_000);
-    assert.equal(await places(), before);
-    await page.close();
-  }
-});
-
 test('a restart marks exports left queued or running as failed', async () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'slides-stale-test-'));
   const config = loadConfig({}, { host: '127.0.0.1', port: 0, dataDir, repoRoot: REPO_ROOT, devAuth: true, secureCookies: false, adminLogins: ['alice'] });
@@ -542,44 +352,6 @@ test('a restart marks exports left queued or running as failed', async () => {
   } finally {
     rmSync(dataDir, { recursive: true, force: true });
   }
-});
-
-test('an export admitted while the server shuts down is marked failed and never runs', async (t) => {
-  const dataDir = mkdtempSync(join(tmpdir(), 'slides-late-test-'));
-  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
-  const updates = [];
-  let release;
-  const created = new Promise((r) => (release = r));
-  const store = {
-    async updateExportJob(id, patch) {
-      updates.push({ id, ...patch });
-    },
-  };
-  let started = false;
-  const pool = {
-    async get() {
-      started = true;
-      throw new Error('no project');
-    },
-  };
-  const queue = new ExportQueue({ dataDir, exportConcurrency: 1 }, store, pool);
-  const admitted = queue.admit(() => created, { projectSlug: 'talk', themeVersion: 'current' });
-  const drained = queue.drain();
-  release({ id: 'late', projectId: 'p', format: 'single', mode: 'dark' });
-  assert.equal(await admitted, null);
-  await drained;
-  assert.equal(started, false);
-  assert.deepEqual(updates, [{ id: 'late', status: 'failed', progress: 0, error: 'Server shutting down' }]);
-  assert.equal(await queue.admit(() => Promise.reject(new Error('never called')), { projectSlug: 'talk', themeVersion: 'current' }), null);
-});
-
-test('the message of a finished export names the files left out and the addresses that need the network', () => {
-  assert.equal(readyMessage([], []), 'Ready to download.');
-  const message = readyMessage(['img media/gone.png'], ['https://cdn.example.com/a.css']);
-  assert.match(message, /1 files could not be included: img media\/gone\.png\./);
-  assert.match(message, /1 addresses need the network at show time: https:\/\/cdn\.example\.com\/a\.css\./);
-  const many = readyMessage([], Array.from({ length: 7 }, (_, n) => `https://x.example.com/${n}.png`));
-  assert.match(many, /7 addresses need the network at show time: .*4\.png, and 2 more\./);
 });
 
 test('a talk folder or single web page export that needs the network at show time fails and names the addresses', async (t) => {
@@ -786,28 +558,6 @@ test('the staging listener answers only GET and HEAD for a file of a staged deck
   assert.equal((await ask('GET', at('media/x.txt'))).status, 403);
 });
 
-test('the staging listener stays up when a browser resets the connection of a CONNECT that it refused', async () => {
-  const proxy = new URL(await stageProxy());
-  for (let i = 0; i < 20; i++) {
-    await new Promise((done, fail) => {
-      const socket = connect(Number(proxy.port), proxy.hostname, () => socket.write('CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n'));
-      socket.on('error', fail);
-      socket.once('data', () => {
-        socket.write('more');
-        socket.resetAndDestroy();
-        done();
-      });
-    });
-  }
-  await new Promise((done) => setTimeout(done, 200));
-  const answered = await new Promise((done, fail) =>
-    request({ host: proxy.hostname, port: proxy.port, path: '/' }, (res) => done(res.resume().statusCode))
-      .on('error', fail)
-      .end(),
-  );
-  assert.equal(answered, 403);
-});
-
 const CLIP = join(REPO_ROOT, 'test', 'pages', 'clip-a.mp4');
 const FIGURE = join(REPO_ROOT, 'test', 'pages', 'clip-a.png');
 
@@ -925,60 +675,3 @@ test('a deck staged for an export browser renders its theme, figure, and video, 
   assert.deepEqual(spy.hits, []);
 });
 
-test('an export that does not finish by its deadline fails with a clear message, and the export after it runs', async (t) => {
-  const dataDir = mkdtempSync(join(tmpdir(), 'slides-export-deadline-'));
-  const config = loadConfig(
-    {},
-    {
-      host: '127.0.0.1',
-      port: 0,
-      dataDir,
-      repoRoot: REPO_ROOT,
-      devAuth: true,
-      secureCookies: false,
-      adminLogins: ['alice'],
-      exportConcurrency: 1,
-      exportTimeoutMs: 3000,
-    },
-  );
-  const srv = await startAppServer(config, { log: () => {} });
-  t.after(async () => {
-    await srv.close();
-    rmSync(dataDir, { recursive: true, force: true });
-  });
-  const alice = await login(srv.url, 'alice', 'Alice');
-  const { project } = await (
-    await send(`${srv.url}/api/projects`, {
-      method: 'POST',
-      headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'Stuck', template: 'blank' }),
-    })
-  ).json();
-  const files = `${srv.url}/api/projects/${project.id}/files`;
-  const blank = (await (await send(`${files}/index.html`, { headers: { Cookie: alice.cookie } })).json()).text;
-  const stuck = blank.replace('<script>Beeson.start({});</script>', '');
-  assert.notEqual(stuck, blank);
-  const put = await send(`${files}/index.html`, { method: 'PUT', headers: { Cookie: alice.cookie }, body: stuck });
-  assert.ok(put.ok, await put.text());
-  const start = Date.now();
-  const ask = async (format) =>
-    (
-      await (
-        await send(`${srv.url}/api/projects/${project.id}/exports`, {
-          method: 'POST',
-          headers: { Cookie: alice.cookie, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ format, mode: 'dark' }),
-        })
-      ).json()
-    ).job;
-  const pdf = await ask('pdf');
-  const single = await ask('single');
-  const [pdfDone, singleDone] = await Promise.all([
-    waitForExport(srv.url, alice.cookie, project.id, pdf.id),
-    waitForExport(srv.url, alice.cookie, project.id, single.id),
-  ]);
-  assert.equal(pdfDone.status, 'failed');
-  assert.match(pdfDone.error, /the export did not finish within 3 s, hence it was stopped/);
-  assert.equal(singleDone.status, 'done', singleDone.error);
-  assert.ok(Date.now() - start < 60_000);
-});

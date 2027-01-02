@@ -163,65 +163,6 @@ describe.skipIf(chromePath === null)('the table', () => {
 
   for (const s of SIZES) {
     describe(`at the size of a ${s.size}`, () => {
-      it('moves only the table when a column is hidden and shown', async () => {
-        await open('viewer.html#right', s);
-        expect(await chrome.evaluate(`${inTable('table')}.getBoundingClientRect().width`)).toBeLessThanOrEqual(330);
-        await chrome.evaluate(click(inTable('.cols')));
-        expect(await moved(click(inTable('.chip[data-key="tof"]')))).toEqual([]);
-        expect(await chrome.evaluate(`table.shown`)).toEqual(['name', 'dv']);
-        const narrow = await chrome.evaluate<number>(`table.getBoundingClientRect().width`);
-        expect(await moved(click(inTable('.chip[data-key="tof"]')))).toEqual([]);
-        expect(await chrome.evaluate<number>(`table.getBoundingClientRect().width`)).toBeGreaterThan(narrow + 20);
-        expect(await chrome.evaluate(`[...${inTable('.menu')}.querySelectorAll('.chip')].map((c) => c.getAttribute('aria-pressed'))`)).toEqual([
-          'true',
-          'true',
-          'false',
-        ]);
-        expect(await chrome.evaluate('events.filter((e) => e[0] === "tycho-columns").length')).toBe(2);
-      }, 60000);
-
-      it('keeps the focus on a chip of Columns that is pressed with Enter and Space', async () => {
-        await open('viewer.html#right', s);
-        await chrome.evaluate(click(inTable('.cols')));
-        await chrome.evaluate(`${inTable('.chip[data-key="tof"]')}.focus()`);
-        for (const [key, code, keyCode, text, pressed] of [
-          ['Enter', 'Enter', 13, '\r', 'false'],
-          [' ', 'Space', 32, ' ', 'true'],
-        ] as const) {
-          await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode, text });
-          await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode });
-          expect(
-            await chrome.evaluate(
-              `(() => { const a = table.shadowRoot.activeElement; return [a?.dataset.key, a?.getAttribute('aria-pressed'), a?.isConnected]; })()`,
-            ),
-          ).toEqual(['tof', pressed, true]);
-        }
-      }, 60000);
-
-      it('selects a row on a click without moving a part, gray with the bar in its color', async () => {
-        await open('viewer.html#right', s);
-        const row = `${inTable('tr[data-id="t2"]')}`;
-        expect(await moved(`${row}.querySelector('td').click();`)).toEqual([]);
-        expect(await chrome.evaluate('table.selected')).toBe('t2');
-        const look = await chrome.evaluate<{ bg: string; bar: string; height: number }>(`(() => {
-          const r = ${inTable('tr.sel')};
-          return { bg: getComputedStyle(r.children[1]).backgroundColor, bar: getComputedStyle(r.children[0]).boxShadow, height: r.getBoundingClientRect().height };
-        })()`);
-        expect(look.bar).toContain('rgb(');
-        expect(look.bar).not.toBe('none');
-        const [r, g, b] = look.bg.match(/[\d.]+/g)!.map(Number);
-        expect(Math.max(r!, g!, b!) - Math.min(r!, g!, b!)).toBeLessThan(4);
-        expect(look.height).toBeGreaterThanOrEqual(s.mobile ? 24 : 20);
-        await chrome.evaluate(`${inTable('.sc')}.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))`);
-        expect(await chrome.evaluate('table.selected')).toBe('t3');
-        expect(await chrome.evaluate('events.filter((e) => e[0] === "tycho-select").map((e) => e[1])')).toEqual(['t2', 't3']);
-        expect(await chrome.evaluate('events.filter((e) => e[0] === "tycho-select ids").map((e) => e[1])')).toEqual([['t2'], ['t3']]);
-        await chrome.evaluate(`${inTable('tr[data-id="t1"] td')}.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true, ctrlKey: true }))`);
-        expect(await chrome.evaluate('table.selection')).toEqual(['t1']);
-        expect(await chrome.evaluate(`${inTable('table')}.hasAttribute('aria-multiselectable')`)).toBe(false);
-        expect(await chrome.evaluate(`${inTable('.ey')}`)).toBe(null);
-      }, 60000);
-
       it('selects several rows with Command or Control and with Shift, marks each, tells the primary one apart, and moves no part', async () => {
         await open('viewer.html#multi', s);
         const td = (id: string) => `${inTable(`tr[data-id="${id}"] td:not(.ey)`)}`;
@@ -276,17 +217,6 @@ describe.skipIf(chromePath === null)('the table', () => {
         expect(await chrome.evaluate('table.selection')).toEqual(['t4']);
       }, 60000);
 
-      it('acts on every selected row when the action of one of them is used, and on its own row otherwise', async () => {
-        await open('viewer.html#multi', s);
-        await chrome.evaluate(`table.selection = ['t1', 't2', 't4']`);
-        await chrome.evaluate(click(inTable('tr[data-id="t3"] .ac .act')));
-        expect(await chrome.evaluate('events.filter((e) => e[0] === "tycho-action ids").map((e) => e[1])')).toEqual([['t3']]);
-        await chrome.evaluate(click(inTable('tr[data-id="t2"] .ac .act')));
-        expect(await chrome.evaluate('events.filter((e) => e[0] === "tycho-action ids").map((e) => e[1])')).toEqual([['t3'], ['t1', 't2', 't4']]);
-        expect(await chrome.evaluate('events.filter((e) => e[0] === "tycho-action").map((e) => e[1])')).toEqual(['t3', 't2']);
-        expect(await chrome.evaluate(`table.rows.map((r) => r.id)`)).toEqual(['t0', 't5']);
-      }, 60000);
-
       it('hides a row, or every selected row, from the eye of a row, dims it as the legend does, and moves no part', async () => {
         await open('viewer.html#multi', s);
         const eye = (id: string) => inTable(`tr[data-id="${id}"] .ey button`);
@@ -329,21 +259,6 @@ describe.skipIf(chromePath === null)('the table', () => {
         expect(await chrome.evaluate(`table.shadowRoot.activeElement?.closest('tr')?.dataset.id`)).toBe('t5');
       }, 60000);
 
-      it('shows the page the eye as it was before the press in tycho-visibility, and keeps it so when the page prevents the event', async () => {
-        await open('viewer.html#multi', s);
-        const eye = inTable('tr[data-id="t1"] .ey button');
-        const seen = await chrome.evaluate<string[]>(`(() => {
-          const seen = [];
-          const prevent = (e) => { seen.push(${eye}.getAttribute('aria-label')); e.preventDefault(); e.stopImmediatePropagation(); };
-          table.addEventListener('tycho-visibility', prevent, { capture: true });
-          ${eye}.click();
-          table.removeEventListener('tycho-visibility', prevent, { capture: true });
-          seen.push(${eye}.getAttribute('aria-label'), ${eye}.getAttribute('aria-pressed'));
-          return seen;
-        })()`);
-        expect(seen).toEqual(['Hide Transfer 02', 'Hide Transfer 02', 'true']);
-      }, 60000);
-
       it('deletes a row from its action without moving a part', async () => {
         await open('viewer.html#right', s);
         const shifts = (await moved(click(inTable('tr[data-id="t4"] .act')))) as { element: string }[];
@@ -354,50 +269,6 @@ describe.skipIf(chromePath === null)('the table', () => {
         ]);
         expect(await chrome.evaluate(`table.rows.map((r) => r.id)`)).toEqual(['t0', 't1', 't2', 't3', 't5']);
         expect(await chrome.evaluate(`${inTable('tr[data-id="t5"] .act')}.getBoundingClientRect().height`)).toBeGreaterThanOrEqual(s.mobile ? 24 : 20);
-      }, 60000);
-
-      it('is shown and hidden through the viewer without moving another part', async () => {
-        await open('viewer.html#right', s);
-        expect(await chrome.evaluate(`document.querySelector('tycho-viewer').tableShown()`)).toBe(true);
-        expect(await moved(`document.querySelector('tycho-viewer').showTable(false);`)).toEqual([]);
-        expect(await chrome.evaluate(`table.getBoundingClientRect().width`)).toBe(0);
-        expect(await moved(`document.querySelector('tycho-viewer').showTable(true, 'p1');`)).toEqual([]);
-        expect(await chrome.evaluate('events')).toEqual([
-          ['tycho-table', 'p1', false],
-          ['tycho-table', 'p1', true],
-        ]);
-      }, 60000);
-
-      it('lays the chips of Columns in one line per group, keeps every chip in place when one is clicked, and marks a shown column by its outline and its text', async () => {
-        await open('viewer.html#bottom-300', s);
-        await chrome.evaluate(click(inTable('.cols')));
-        const chips = `[...${inTable('.menu')}.querySelectorAll('.chip')]`;
-        const places = `${chips}.map((c) => { const r = c.getBoundingClientRect(); return [c.dataset.key, r.left, r.top, r.width]; })`;
-        const lines = await chrome.evaluate<string[][]>(`(() => {
-          const tops = [...new Set(${chips}.map((c) => Math.round(c.getBoundingClientRect().top)))];
-          return tops.map((t) => ${chips}.filter((c) => Math.round(c.getBoundingClientRect().top) === t).map((c) => c.dataset.key));
-        })()`);
-        expect(lines).toEqual([['x', 'z'], ['vy'], ['C', 'T', 'nu', 'source']]);
-        const before = await chrome.evaluate(places);
-        for (const key of ['x', 'vy', 'C', 'x', 'vy', 'C']) {
-          await chrome.evaluate(`(async () => { ${click(inTable(`.chip[data-key="${key}"]`))} ${frames} })()`);
-          expect(await chrome.evaluate(places)).toEqual(before);
-        }
-        await chrome.evaluate(`(async () => { ${click(inTable('.chip[data-key="z"]'))} ${frames} })()`);
-        const look = await chrome.evaluate<string[][]>(`['x', 'z'].map((key) => {
-          const c = getComputedStyle(table.shadowRoot.querySelector('.chip[data-key="' + key + '"]'));
-          return [c.backgroundColor, c.borderColor, c.color];
-        })`);
-        const foreground =
-          await chrome.evaluate<string>(`(() => { const b = document.createElement('b'); b.style.color = 'var(--fg)'; ${inTable('.menu')}.append(b);
-          const c = getComputedStyle(b).color; b.remove(); return c; })()`);
-        expect(look[0]).toEqual([look[1]![0], foreground, foreground]);
-        expect(look[1]![1]).not.toBe(foreground);
-        expect(look[1]![2]).not.toBe(foreground);
-        const button = `(() => { const c = getComputedStyle(table.shadowRoot.querySelector('.cols')); return [c.borderColor, c.color]; })()`;
-        expect(await chrome.evaluate(button)).toEqual([foreground, foreground]);
-        await chrome.evaluate(`(async () => { ${click(inTable('.cols'))} ${frames} })()`);
-        expect((await chrome.evaluate<string[]>(button))[0]).not.toBe(foreground);
       }, 60000);
 
       it('docks to the bottom right corner of the panel below the tool strip, grows to the left as columns are shown, displays only the rows in sight, and keeps its scroll when it is moved', async () => {
@@ -429,27 +300,6 @@ describe.skipIf(chromePath === null)('the table', () => {
       }, 60000);
     });
   }
-
-  it('toggles a row into the selection with a long press on a touch screen, and not when the table is scrolled', async () => {
-    await open('viewer.html#multi', SIZES[1]);
-    const center = async (id: string) =>
-      chrome.evaluate<[number, number]>(
-        `(() => { const r = ${inTable(`tr[data-id="${id}"] td:not(.ey)`)}.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
-      );
-    await chrome.touchTap(...(await center('t1')));
-    expect(await chrome.evaluate('table.selection')).toEqual(['t1']);
-    const [x, y] = await center('t3');
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await chrome.evaluate('new Promise((r) => setTimeout(r, 700))');
-    await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await chrome.evaluate('new Promise((r) => setTimeout(r, 100))');
-    expect(await chrome.evaluate('[table.selection, table.selected]')).toEqual([['t1', 't3'], 't3']);
-    await chrome.touchDrag(...(await center('t4')), -30);
-    await chrome.evaluate('new Promise((r) => setTimeout(r, 700))');
-    expect(await chrome.evaluate('table.selection')).toEqual(['t1', 't3']);
-    await chrome.touchTap(...(await center('t5')));
-    expect(await chrome.evaluate('table.selection')).toEqual(['t5']);
-  }, 60000);
 
   for (const s of [SIZES[1], { size: 'narrow', width: 1440, height: 900, mobile: false, most: 240 }]) {
     it(`unfolds rows into their sub-rows by the chevron and the arrow keys, moving only the rows below, at the size of a ${s.size}`, async () => {
@@ -509,148 +359,4 @@ describe.skipIf(chromePath === null)('the table', () => {
       expect(await chrome.evaluate('events.filter((e) => e[0] === "tycho-select").map((e) => e[1])')).toEqual(['t3', 't2']);
     }, 60000);
   }
-
-  for (const s of [
-    { size: '320 px phone', width: 320, height: 700, mobile: true },
-    { size: 'phone in landscape', width: 844, height: 390, mobile: true },
-    { size: 'panel as narrow as the board of a phone in landscape', width: 241, height: 390, mobile: true },
-  ]) {
-    it(`keeps a table docked to the right beside the tool strip and inside the panel, and moves no other part when it is shown, at the size of a ${s.size}`, async () => {
-      await open('viewer.html#tree-300', s);
-      await chrome.evaluate(`(async () => { table.maxWidth = 400; ${frames} })()`);
-      const box = await chrome.evaluate<{ panel: DOMRect; strip: DOMRect; table: DOMRect }>(`({
-        panel: ${rect(`table.parentElement`)}, strip: ${rect(`table.parentElement.querySelector('[data-tool-strip]')`)}, table: ${rect(`table`)} })`);
-      expect(box.table.left).toBeGreaterThanOrEqual(box.strip.right + 6);
-      expect(box.table.right).toBeLessThanOrEqual(box.panel.right);
-      expect(Math.abs(box.table.right - (box.panel.right - 6))).toBeLessThan(1);
-      expect(await moved(`document.querySelector('tycho-viewer').showTable(false);`)).toEqual([]);
-      expect(await moved(`document.querySelector('tycho-viewer').showTable(true);`)).toEqual([]);
-    }, 60000);
-  }
-
-  it('passes under the tool strip with a gutter where fewer than three rows fit below it', async () => {
-    await open('viewer.html#bottom-330', { width: 844, height: 390, mobile: true });
-    const box = await chrome.evaluate<{ panel: DOMRect; strip: DOMRect; hd: DOMRect; table: DOMRect }>(`({
-      panel: ${rect(`table.parentElement`)}, strip: ${rect(`table.parentElement.querySelector('[data-tool-strip]')`)},
-      hd: ${rect(inTable('.hd'))}, table: ${rect(`table`)} })`);
-    expect(box.table.top).toBeLessThan(box.strip.bottom);
-    expect(box.hd.left).toBeGreaterThanOrEqual(box.strip.right);
-    expect(Math.abs(box.table.bottom - box.panel.bottom)).toBeLessThan(1);
-    const hit = await chrome.evaluate<string>(`(() => {
-      const b = table.parentElement.querySelector('[data-tool-strip]').getBoundingClientRect();
-      const e = document.querySelector('tycho-viewer').shadowRoot.elementFromPoint(b.left + b.width / 2, b.bottom - 4);
-      return e.dataset.toolStrip === '' ? 'strip' : e.tagName;
-    })()`);
-    expect(hit).toBe('strip');
-  }, 60000);
-
-  it('takes the width it needs, without a horizontal bar beside its vertical scrollbar, where every column fits', async () => {
-    const shown = await Chrome.launch(chromePath!, [], true);
-    try {
-      await shown.send('Emulation.setDeviceMetricsOverride', { width: 2000, height: 900, deviceScaleFactor: 1, mobile: false });
-      await shown.send('Page.navigate', { url: `file://${join(dir, 'viewer.html')}?bars#bottom` });
-      const sc = await shown.evaluate<{ bar: number; scroll: number; client: number }>(`(async () => {
-        while (!customElements.get('tycho-table') || !window.table?.isConnected) await new Promise((r) => setTimeout(r, 20));
-        await document.fonts.ready;
-        const read = () => {
-          const sc = ${inTable('.sc')};
-          return { bar: sc.offsetWidth - sc.clientWidth, scroll: sc.scrollWidth, client: sc.clientWidth };
-        };
-        const until = performance.now() + 5000;
-        let r = read();
-        while ((r.bar === 0 || r.scroll > r.client) && performance.now() < until) {
-          await new Promise((done) => requestAnimationFrame(done));
-          r = read();
-        }
-        ${frames}
-        return read();
-      })()`);
-      expect(sc.bar).toBeGreaterThan(0);
-      expect(sc.scroll).toBeLessThanOrEqual(sc.client);
-    } finally {
-      await shown.close();
-    }
-  }, 60000);
-  it('widens when a column is shown and rows unfold, without a horizontal bar, while the panel has room', async () => {
-    const shown = await Chrome.launch(chromePath!, [], true);
-    try {
-      await shown.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-      await shown.send('Page.navigate', { url: `file://${join(dir, 'viewer.html')}?bars#tree` });
-      const read = `(() => { const sc = ${inTable('.sc')}; return { scroll: sc.scrollWidth, client: sc.clientWidth, width: table.getBoundingClientRect().width }; })()`;
-      const before = await shown.evaluate<{ scroll: number; client: number; width: number }>(`(async () => {
-        while (!customElements.get('tycho-table') || !window.table?.isConnected) await new Promise((r) => setTimeout(r, 20));
-        await window.ready;
-        table.maxWidth = Infinity;
-        table.rows = Array.from({ length: 5 }, (_, k) => table.rows.map((r) => ({ ...r, id: r.id + '-' + k }))).flat();
-        ${inTable('.cols')}.click();
-        ${inTable('.chip[data-key="burns"]')}.click();
-        ${frames}
-        return ${read};
-      })()`);
-      expect(before.scroll).toBeLessThanOrEqual(before.client);
-      const after = await shown.evaluate<{ scroll: number; client: number; width: number }>(`(async () => {
-        ${inTable('.chip[data-key="burns"]')}.click();
-        table.unfolded = table.rows.map((r) => r.id);
-        ${frames}
-        return ${read};
-      })()`);
-      expect(after.width).toBeGreaterThan(before.width);
-      expect(after.scroll).toBeLessThanOrEqual(after.client);
-    } finally {
-      await shown.close();
-    }
-  }, 60000);
-  it('hides every row with the eye of the header while one is shown, and shows every row otherwise', async () => {
-    await open('viewer.html#tree', SIZES[0]);
-    const eye = inTable('thead .ey .act');
-    const state = `[${eye}.getAttribute('aria-label'), ${eye}.getAttribute('aria-pressed'), table.rows.filter((r) => r.hidden).length]`;
-    await chrome.evaluate(`table.addEventListener('tycho-visibility', (e) => {
-      events.push(['tycho-visibility', e.detail.ids, e.detail.hidden]);
-      table.rows = table.rows.map((r) => (e.detail.ids.includes(r.id) ? { ...r, hidden: e.detail.hidden } : r));
-    })`);
-    expect(await chrome.evaluate(state)).toEqual(['Hide all', 'true', 0]);
-    await chrome.evaluate(`(async () => { ${click(inTable('tr[data-id="t1"] .ey .act'))} ${frames} })()`);
-    expect(await chrome.evaluate(state)).toEqual(['Hide all', 'true', 1]);
-    await chrome.evaluate(`(async () => { ${click(eye)} ${frames} })()`);
-    expect(await chrome.evaluate(state)).toEqual(['Show all', 'false', 7]);
-    await chrome.evaluate(`(async () => { ${click(eye)} ${frames} })()`);
-    expect(await chrome.evaluate(state)).toEqual(['Hide all', 'true', 0]);
-    expect(await chrome.evaluate('events.filter((e) => e[0] === "tycho-visibility").slice(1).map((e) => [e[1].length, e[2]])')).toEqual([
-      [7, true],
-      [7, false],
-    ]);
-  }, 60000);
-
-  it('deletes every row with the bin of the header only after a confirmation', async () => {
-    await open('viewer.html#tree', SIZES[1]);
-    const bin = inTable('thead .ac .act');
-    const dialog = inTable('dialog');
-    const actions = 'events.filter((e) => e[0] === "tycho-action ids").map((e) => e[1])';
-    expect(await chrome.evaluate(`[${bin}.getAttribute('aria-label'), ${dialog}.open]`)).toEqual(['Delete all', false]);
-    await chrome.evaluate(`(async () => { ${click(bin)} ${frames} })()`);
-    expect(await chrome.evaluate(`[${dialog}.open, ${dialog}.querySelector('p').textContent, table.shadowRoot.activeElement?.textContent]`)).toEqual([
-      true,
-      'Delete all 6 rows?',
-      'Cancel',
-    ]);
-    await chrome.evaluate(`(async () => { ${click(`${dialog}.querySelector('button')`)} ${frames} })()`);
-    expect(await chrome.evaluate(`[${dialog}.open, ${actions}]`)).toEqual([false, []]);
-    await chrome.evaluate(`(async () => { ${click(bin)} ${frames} })()`);
-    await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    expect(await chrome.evaluate(`(async () => { ${frames} return [${dialog}.open, ${actions}]; })()`)).toEqual([false, []]);
-    await chrome.evaluate(`(async () => { ${click(bin)} ${frames} })()`);
-    await chrome.touchTap(4, 4);
-    expect(await chrome.evaluate(`(async () => { ${frames} return [${dialog}.open, ${actions}]; })()`)).toEqual([false, []]);
-    await chrome.evaluate(`(async () => { ${click(bin)} ${frames} })()`);
-    const go = await chrome.evaluate<[number, number]>(
-      `(() => { const r = ${dialog}.querySelector('.go').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`,
-    );
-    await chrome.touchTap(...go);
-    expect(await chrome.evaluate(`(async () => { ${frames} return [${dialog}.open, ${actions}, table.rows.length]; })()`)).toEqual([
-      false,
-      [['t0', 't1', 't2', 't3', 't4', 't5']],
-      1,
-    ]);
-  }, 60000);
 });

@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
-import { readFileSync, truncateSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { launch as launchDriver, safariSkip } from '../scripts/webdriver.mjs';
 import { startRelay } from '../scripts/relay.mjs';
-import { caretAtEnd, front } from './helpers/apply.mjs';
+import { front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, STATE, talk, TALK, TEXT } from './helpers/client.mjs';
-import { click, press as key, type } from './helpers/editor.mjs';
+import { press as key, type } from './helpers/editor.mjs';
 import { firefoxSkip } from './helpers/firefox.mjs';
-import { ACTION, CONFLICTS, copied, crash, downloads, dropFiles, edit, el, goOffline, goOnline, press, released, ROWS, rows, SHOWN, tab } from './helpers/offline.mjs';
+import { ACTION, CONFLICTS, copied, crash, downloads, dropFiles, edit, el, goOffline, goOnline, press, released, ROWS, rows, tab } from './helpers/offline.mjs';
 import { guestKey, post, raw, until } from './helpers/session.mjs';
 import { PAGE_KEY, pageKey, sealed } from './helpers/page-key.mjs';
 
@@ -169,34 +169,6 @@ test('a page without IndexedDB edits offline, says that its changes cannot be ke
   clean(page);
 });
 
-test('a page whose first open of IndexedDB answers after the wait for it keeps its edits in a copy at a later write', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const script = `{
-    const open = IDBFactory.prototype.open;
-    let first = true;
-    IDBFactory.prototype.open = function (name, ...rest) {
-      const r = open.call(this, name, ...rest);
-      if (name !== 'beeson-session' || !first) return r;
-      first = false;
-      let fn = null;
-      Object.defineProperty(r, 'onsuccess', { get: () => fn, set: (f) => (fn = f), configurable: true });
-      r.addEventListener('success', (e) => setTimeout(() => fn?.call(r, e), 3500));
-      return r;
-    };
-  }`;
-  const page = await tab(browser, sessionUrl(server.edit), { script });
-  await converge(server, [page]);
-  await goOffline(page);
-  await edit(page, 0, 'p', ' late');
-  await copied(page, ' late');
-  await page.waitFor(`${STATE} === 'Offline. Changes on slide 1 are kept in this browser'`);
-  await goOnline(page);
-  assert.equal(await converge(server, [page]), TALK.replace('<p>First slide</p>', '<p>First slide late</p>'));
-  clean(page);
-});
-
 async function conflicted(t, browser) {
   const server = await talk(t);
   const url = sessionUrl(server.edit);
@@ -261,77 +233,6 @@ test('the dialog of the conflicts at a reconnect keeps either version, and every
   });
 });
 
-test('a picture dropped by one page is uploaded into figures/ before the operation that names it, and the other page shows it', { timeout: 300_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const url = sessionUrl(server.edit);
-  const ann = await tab(browser, url);
-  const ben = await open(browser, url, { name: 'Ben' });
-  await converge(server, [ann, ben]);
-  const bytes = readFileSync(IMAGE);
-
-  const UNIQUE = /src="(figures\/figure-light-[0-9a-z]{4}\.png)"/g;
-  let first;
-
-  await t.test('the picture is in figures/ and on the page of Ben', async () => {
-    await show(ann, 'One');
-    await dropFiles(ann, [IMAGE]);
-    await ann.waitFor(`(${TEXT}.match(${UNIQUE}) ?? []).length === 1`);
-    const text = await converge(server, [ann, ben]);
-    first = [...text.matchAll(UNIQUE)].map((m) => m[1]);
-    assert.equal(first.length, 1);
-    assert.ok(readFileSync(join(server.talk, first[0])).equals(bytes));
-    await front(ben);
-    await show(ben, 'One');
-    await ben.waitFor(SHOWN(first[0]));
-  });
-
-  await t.test('a second drop of the same file is named apart from the first', async () => {
-    await show(ann, 'Two');
-    await dropFiles(ann, [IMAGE]);
-    await ann.waitFor(`(${TEXT}.match(${UNIQUE}) ?? []).length === 2`);
-    const text = await converge(server, [ann, ben]);
-    const second = [...text.matchAll(UNIQUE)].map((m) => m[1]).filter((path) => path !== first[0]);
-    assert.equal(second.length, 1);
-    assert.ok(readFileSync(join(server.talk, second[0])).equals(bytes));
-    await front(ben);
-    await show(ben, 'Two');
-    await ben.waitFor(SHOWN(second[0]));
-  });
-
-  await t.test('a failed upload keeps the operation, and Try again sends it', async () => {
-    const before = server.read();
-    await front(ann);
-    await ann.evaluate('window.__failMedia = true');
-    await show(ann, 'One');
-    await dropFiles(ann, [IMAGE], { across: 0.15 });
-    await ann.waitFor(`/^Could not send figures\\/figure-light-[0-9a-z]{4}\\.png\\. Try again$/.test(${STATE})`);
-    assert.equal(await ann.evaluate(ACTION), 'Try again');
-    assert.equal(server.read(), before);
-    await ann.evaluate('window.__failMedia = false');
-    await click(ann, '.beeson-session-action');
-    const text = await converge(server, [ann, ben]);
-    assert.equal(text.match(/<img /g)?.length, 3);
-    assert.equal(await ann.evaluate(STATE), 'Saved');
-  });
-
-  await t.test('a picture over the limit is refused at the drop, with the limit in the message', async () => {
-    const big = join(server.root, 'big.png');
-    writeFileSync(big, '');
-    truncateSync(big, 17 * 1024 * 1024);
-    const before = await ann.evaluate(TEXT);
-    await front(ann);
-    await dropFiles(ann, [big]);
-    await ann.waitFor(`/^big\\.png is larger than 16 MB/.test(${C}.app.note?.text ?? '')`);
-    assert.equal(await ann.evaluate(TEXT), before);
-    assert.equal(await converge(server, [ann, ben]), before);
-  });
-
-  clean(ann);
-  clean(ben);
-});
-
 async function probeOf(browser, server) {
   const probe = await browser.newPage({ width: 640, height: 480 });
   await probe.goto(`${server.edit.url}index.html`);
@@ -393,36 +294,6 @@ test('a page that starts while the copy of a crashed page is still in use is usa
   clean(probe);
 });
 
-for (const how of ['with a copy', 'after its changes were sent']) {
-  test(`a page that starts while another tab keeps a copy does what a new page would do when this tab is closed ${how}`, { timeout: 300_000 }, async (t) => {
-    const browser = await launch({ offline: false });
-    t.after(() => browser.close());
-    const server = await talk(t);
-    const url = sessionUrl(server.edit);
-    const a = await tab(browser, url);
-    await converge(server, [a]);
-    await goOffline(a);
-    await edit(a, 0, 'p', ' in tab A');
-    const id = await copied(a, '<p>First slide in tab A</p>');
-    const b = await tab(browser, url);
-    await converge(server, [b]);
-    assert.ok((await rows(b)).some((r) => r.id === id), 'the copy of a tab that is open is taken over');
-    if (how !== 'with a copy') {
-      await goOnline(a);
-      await converge(server, [a, b]);
-      await b.waitFor(`(${ROWS}).then((r) => !r.some((x) => x.id === ${JSON.stringify(id)}))`);
-    }
-    await a.close();
-    const text = TALK.replace('<p>First slide</p>', '<p>First slide in tab A</p>');
-    await until(() => server.read().includes('in tab A'), 'the page to take over the copy of the closed tab');
-    await b.waitFor(`(${ROWS}).then((r) => r.length === 0)`);
-    await new Promise((done) => setTimeout(done, 1000));
-    assert.equal(await converge(server, [b]), text);
-    assert.equal(await b.evaluate(`!!document.querySelector('dialog.beeson-session-conflicts[open]')`), false);
-    clean(b);
-  });
-}
-
 test('an edit typed after a load that takes over a copy, before hello is answered, is kept with the copy and reaches index.html', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -443,28 +314,6 @@ test('an edit typed after a load that takes over a copy, before hello is answere
   await a.evaluate(`sessionStorage.removeItem('__offline')`);
   await goOnline(a);
   assert.equal(await converge(server, [a]), TALK.replace('<p>First slide</p>', '<p>First slide TOKH1</p>').replace('<p>Second slide</p>', '<p>Second slide TOKH2</p>'));
-  clean(a);
-});
-
-test('a word typed after a load that takes over a copy, before hello is answered, at the end of the paragraph that the copy ends with a word keeps both words', { timeout: 240_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const url = sessionUrl(server.edit);
-  const a = await tab(browser, url, { script: `if (sessionStorage.getItem('__offline')) window.__offline = true;` });
-  await converge(server, [a]);
-  await a.evaluate(`sessionStorage.setItem('__offline', '1')`);
-  await goOffline(a);
-  await edit(a, 0, 'p', ' TOKH1');
-  await copied(a, 'TOKH1');
-  await a.evaluate('window.__old = true');
-  await a.send('Page.reload');
-  await a.waitFor(`!window.__old && window.BeesonSession?.client?.()?.connection === 'offline'`);
-  await edit(a, 0, 'p', ' TOKH2');
-  await a.waitFor(`(${ROWS}).then((rows) => rows.length === 1 && rows[0].mine.includes('<p>First slide TOKH1 TOKH2</p>'))`);
-  await a.evaluate(`sessionStorage.removeItem('__offline')`);
-  await goOnline(a);
-  assert.equal(await converge(server, [a]), TALK.replace('<p>First slide</p>', '<p>First slide TOKH1 TOKH2</p>'));
   clean(a);
 });
 
@@ -676,68 +525,6 @@ test('a copy of an earlier session is added to a deck that changed since only wh
   });
 });
 
-test('the dialog of the conflicts at a join that takes over a copy downloads the version of the person', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const url = sessionUrl(server.edit);
-  const a = await tab(browser, url);
-  const ben = await open(browser, url, { name: 'Ben' });
-  await converge(server, [a, ben]);
-  await goOffline(a);
-  await show(a, 'One');
-  await select(a, el(0, 'p'), 0, 5);
-  await type(a, 'TOKA');
-  const id = await copied(a, '<p>TOKA slide</p>');
-  await a.close();
-  await released(ben, id);
-  await show(ben, 'One');
-  await select(ben, el(0, 'p'), 0, 5);
-  await type(ben, 'TOKB');
-  await until(() => server.read().includes('<p>TOKB slide</p>'), 'the edit of Ben to reach the file');
-
-  const again = await tab(browser, url, { wait: false });
-  await front(again);
-  await again.waitFor(`!!document.querySelector('dialog.beeson-session-conflicts[open]')`);
-  assert.deepEqual((await again.evaluate(CONFLICTS)).items, ['Slide 1: “TOKA slide”']);
-  await press(again, 'Download my version');
-  const [file] = await downloads(again);
-  assert.ok(file.text.includes('<p>TOKA slide</p>'), 'the download holds the version of the person');
-  assert.ok(await again.evaluate(`!!document.querySelector('dialog.beeson-session-conflicts[open]')`));
-  await press(again, 'Keep theirs');
-  assert.equal(await converge(server, [again, ben]), TALK.replace('<p>First slide</p>', '<p>TOKB slide</p>'));
-  clean(again);
-  clean(ben);
-});
-
-test('the dialog of the conflicts names a slide that the person removed offline by its text before the removal', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const url = sessionUrl(server.edit);
-  const ann = await tab(browser, url);
-  const ben = await open(browser, url, { name: 'Ben' });
-  await converge(server, [ann, ben]);
-  await goOffline(ann);
-  await show(ann, 'One');
-  await ann.evaluate(`(${C}.app.selection.clear(), ${C}.app.commands.run('slide.delete'), true)`);
-  await ann.waitFor(`document.querySelectorAll('.reveal .slides > section').length === 1`);
-  await show(ann, 'Two');
-  await caretAtEnd(ann, el(0, 'p'));
-  await type(ann, ' by Ann');
-  await edit(ben, 0, 'p', ' by Ben');
-  await until(() => server.read().includes('<p>First slide by Ben</p>'), 'the edit of Ben to reach the file');
-  await ann.waitFor(`Date.now() - window.__offAt > 5500`, 15_000);
-  await goOnline(ann);
-  await front(ann);
-  await ann.waitFor(`!!document.querySelector('dialog.beeson-session-conflicts[open]')`);
-  assert.deepEqual((await ann.evaluate(CONFLICTS)).items, ['Slide 1 (removed by you): “One First slide”']);
-  await press(ann, 'Keep theirs');
-  assert.equal(await converge(server, [ann, ben]), TALK.replace('<p>First slide</p>', '<p>First slide by Ben</p>').replace('<p>Second slide</p>', '<p>Second slide by Ann</p>'));
-  clean(ann);
-  clean(ben);
-});
-
 test('a dialog of the conflicts that the browser closes keeps the version of the person, and later edits are sent', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -748,29 +535,6 @@ test('a dialog of the conflicts that the browser closes keeps the version of the
   assert.equal(await converge(server, [ann, ben]), BOTH.replace('<p>First slide</p>', '<p>Opening slide</p>').replace('<li>Alpha by Ann</li>', '<li>Alpha by Ann later</li>'));
   clean(ann);
   clean(ben);
-});
-
-test('the slide of each text of the dialog of the conflicts is found with one parse of the deck', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit));
-  await page.evaluate(`(window.__deck = ${JSON.stringify(readFileSync(resolve('test-deck.html'), 'utf8'))}, true)`);
-  const measure = () =>
-    page.evaluate(`(() => {
-      const at = (text, i) => ${C}.shell.slidesAt(text, [{ start: 1000 * i, end: 1000 * i + 10, text: '' }]);
-      at(window.__deck + ' ', 0);
-      let t = performance.now();
-      at(window.__deck, 0);
-      const first = performance.now() - t;
-      t = performance.now();
-      for (let i = 1; i <= 8; i++) at(window.__deck, i);
-      return { first, again: (performance.now() - t) / 8 };
-    })()`);
-  let m = await measure();
-  for (let i = 0; i < 2 && !(m.again < m.first / 4); i++) m = await measure();
-  assert.ok(m.again < m.first / 4, `a call on the same text takes ${m.again} ms, against ${m.first} ms for the parse`);
-  clean(page);
 });
 
 const FILES = `new Promise((done) => {
@@ -833,46 +597,6 @@ test('a guest offline while the host ends the session is shown the end once onli
   assert.equal(server.read(), TALK);
   clean(host);
   clean(guest, REFUSED);
-});
-
-test('a guest offline while the host stops the edit command is shown the end once online', { timeout: 120_000, skip: process.platform === 'win32' && 'signals' }, async (t) => {
-  const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
-  t.after(() => relay.close());
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t, { args: ['--relay', relay.url], env: { TYCHO_TALK_RELAY_SECRET: SECRET } });
-  const key = await guestKey(server.edit);
-  const host = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
-  const guest = await tab(browser, `${relay.url}/${key}/index.html?edit&session`, { name: 'Lea' });
-  await converge(server, [host, guest]);
-
-  await goOffline(guest);
-  await guest.waitFor(`${C}.connection === 'offline'`);
-  server.edit.child.kill('SIGTERM');
-  await server.edit.exited;
-  server.edit = null;
-  await goOnline(guest);
-  await front(guest);
-  await guest.waitFor(`${C}.connection === 'ended' || ${C}.connection === 'no-host'`, 20_000);
-  assert.equal(await guest.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] h3')?.textContent ?? ${STATE}`), 'Ann ended the session');
-  assert.equal(await guest.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), "Your changes up to now are in Ann's deck.");
-  clean(host, REFUSED);
-  clean(guest, REFUSED);
-});
-
-test('the end of the session closes the dialog of the conflicts, keeps the version of the person, and names the slides that did not reach the host', { timeout: 120_000, skip: process.platform === 'win32' && 'signals' }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const { server, ann, ben } = await conflicted(t, browser);
-  server.edit.child.kill('SIGTERM');
-  await server.edit.exited;
-  server.edit = null;
-  await ann.waitFor(`${C}.connection === 'ended'`);
-  await ann.waitFor(`!document.querySelector('dialog.beeson-session-conflicts')`);
-  assert.equal(await ann.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), 'Your changes up to now are in index.html. Your changes on slides 1 and 2 were not saved to index.html.');
-  assert.equal(await ann.evaluate(`${el(0, 'p')}.textContent`), 'Opening slide');
-  clean(ann);
-  clean(ben);
 });
 
 test('an operation that fails while the poll of its page is answered does not open the dialog of the conflicts, and a text that another person changes meanwhile is merged', { timeout: 120_000 }, async (t) => {

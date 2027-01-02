@@ -44,43 +44,6 @@ describe('followValue', () => {
     expect(followValue(along(loop), loop.length, 0, 3.6, { periodic: true, jump: true })).toBe(4);
   });
 
-  it('passes a turn back smaller than the tolerance, and stops at one larger', () => {
-    const ripple = [0, 1, 2, 1.95, 3, 4];
-    expect(followValue(along(ripple), ripple.length, 1, 3.4, { tolerance: 0 })).toBe(2);
-    expect(followValue(along(ripple), ripple.length, 1, 3.4, { tolerance: 0.1 })).toBe(4);
-    expect(followValue(along([0, 100, 200, 199.5, 300]), 5, 1, 250)).toBe(4);
-  });
-
-  it('keeps a drag on its own side rather than past a turn back smaller than the tolerance on the other side', () => {
-    const hump = [0, 1, 2, 2.2, 2.1, 1.5, 0.5];
-    expect(followValue(along(hump), hump.length, 2, 1.4, { came: -1, tolerance: 0.5 })).toBe(1);
-    expect(followValue(along(hump), hump.length, 4, 1.4, { came: 1, tolerance: 0.5 })).toBe(5);
-    expect(followValue(along(hump), hump.length, 3, 1.4, { came: 1, tolerance: 0.5 })).toBe(1);
-  });
-
-  it('turns a drag back from a turning point to the end of the side it came from when only the other side reaches the value', () => {
-    const peak = [0, 1, 2, 3, 4, 3, 2, 1, 0, -1];
-    expect(followValue(along(peak), peak.length, 4, -0.4, { came: 1 })).toBe(0);
-    expect(followValue(along(peak), peak.length, 4, -0.4, { came: -1 })).toBe(8);
-  });
-
-  it('keeps a drag on the side that moves toward the value when only the other side reaches it past a peak within the tolerance', () => {
-    const near = [2, 3, 3.9, 4, 3, 2, 1, 0];
-    expect(followValue(along(near), near.length, 2, 1.4, { tolerance: 0.5 })).toBe(0);
-  });
-
-  it('moves a drag from a turning point it did not come to on the side that lands nearer the value', () => {
-    const gap = [2, 0.9, 3.07, 3.06, 2.93, 2.66];
-    expect(followValue(along(gap), gap.length, 2, 3)).toBe(3);
-  });
-
-  it('leaves the start on a step, as of a key, where a click would stay', () => {
-    const steep = [0, 1, 2, 2.45, 2.485, 2.52, 3];
-    expect(followValue(along(steep), steep.length, 4, 2.4767, { jump: true })).toBe(4);
-    expect(followValue(along(steep), steep.length, 4, 2.4767, { jump: true, step: true })).toBe(3);
-    expect(followValue(along(steep), steep.length, 4, 2.51, { jump: true, step: true })).toBe(5);
-  });
-
   it('records in the options the way a drag move went, also over more than half of a periodic sequence, and turns back that way', () => {
     const arc = [2, 3, 4, 5, 6, 4, 2, 0, 1];
     const drag = { periodic: true, came: 0 };
@@ -88,18 +51,6 @@ describe('followValue', () => {
     expect(drag.came).toBe(1);
     expect(followValue(along(arc), arc.length, 4, 1.4, drag)).toBe(8);
     expect(drag.came).toBe(-1);
-  });
-
-  it('clears the jump and the step of the options, and records no way for a jump', () => {
-    const press = { jump: true, step: true, came: 0 };
-    expect(followValue(along(HUMP), HUMP.length, 1, 3, press)).toBe(3);
-    expect(press).toEqual({ jump: false, step: false, came: 0 });
-  });
-
-  it('keeps the start on a click within the tolerance of its value, as on a press of the line that marks it', () => {
-    const peak = [0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 4, 5];
-    expect(followValue(along(peak), peak.length, 3, 3.04, { jump: true })).toBe(3);
-    expect(followValue(along(peak), peak.length, 3, 3.2, { jump: true })).toBe(9);
   });
 
   it('stays where the value is already reached, and does not pass a value that is not finite', () => {

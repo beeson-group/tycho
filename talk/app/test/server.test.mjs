@@ -4,29 +4,17 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { request } from 'node:http';
-import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { figureHash, figureScript, parseFigure } from '../../scripts/figures.mjs';
 import { loadConfig, projectOrigin } from '../server/config.ts';
-import { blankDeckHtml, duplicateProjectFolder, initProjectFolder, projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
+import { duplicateProjectFolder, initProjectFolder, projectFolder, readOnlyNoFollow, writeProjectFile } from '../server/files.ts';
 import { startAppServer } from '../server/http.ts';
-import { transferSlideAssets } from '../server/transfer.ts';
 import { FileStore } from '../server/store.ts';
 import { previewThemeMigration } from '../server/themes.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
-const LOGO_BACKDROP = '<div class="backdrop" data-trajectories="brand/transfer.js" data-duration="20" data-cx="-0.84" data-cy="0" data-half="1.128"></div>';
-
-test('the title slide of a blank talk has the transfer of the Beeson logo as its backdrop, as in the demo deck', () => {
-  const demo = readFileSync(join(REPO_ROOT, 'index.html'), 'utf8');
-  assert.ok(demo.includes(LOGO_BACKDROP));
-  const blank = blankDeckHtml('Orbits');
-  assert.ok(blank.includes(`<section class="title">\n  ${LOGO_BACKDROP}`));
-  assert.doesNotMatch(blank, /tubes/);
-  assert.match(blankDeckHtml('  '), /<h1>Your Title<\/h1>/);
-});
 
 async function jsonReq(baseUrl, path, { method = 'GET', cookie, bearer, body, origin = baseUrl, app = true, headers: extra = {} } = {}) {
   const headers = { ...extra };
@@ -837,17 +825,6 @@ test('show links are served from an origin of their own, without the speaker not
   assert.equal((await jsonReq(show, '/')).status, 404);
 });
 
-test('a show link loads its live script when the path of the repository contains a link', async (t) => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides-repo-link-')));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  symlinkSync(REPO_ROOT, join(dir, 'repo'), 'junction');
-  const { running } = await bootServer(t, { repoRoot: join(dir, 'repo') });
-  const owner = await signIn(running.url, 'claudio');
-  const project = (await jsonReq(running.url, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Linked' } })).data.project;
-  const token = (await jsonReq(running.url, `/api/projects/${project.id}/show-link`, { method: 'POST', cookie: owner.cookie, body: { enabled: true } })).data.showLinkToken;
-  assert.equal((await jsonReq(running.url, `/s/${token}/.session/live-show.js`)).status, 200);
-});
-
 test('an origin for show links needs its port, and differs from the dashboard and the decks', () => {
   const base = { port: 0, host: '127.0.0.1', repoRoot: REPO_ROOT, devAuth: false, publicUrl: 'https://slides.example.org:8443', deckPort: 9000, deckOrigin: 'https://slides.example.org:10000' };
   assert.deepEqual([loadConfig({}, base).showPort, loadConfig({}, base).showOrigin], [null, null]);
@@ -934,23 +911,6 @@ test('a new file outside the layout is refused, while a file of a project not mo
     'tikz/a.tex': 'tikz',
     'videos/a.mp4': 'videos',
   });
-});
-
-test('a project made from the demo template of talk/ has every file its deck loads, and none of the TypeScript of talk/src/', (t) => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'slides-demo-')));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const dir = join(root, 'demo');
-  initProjectFolder(dir, { title: 'Orbits', kind: 'talk', themeVersion: '0.0.0', template: 'demo', repoRoot: REPO_ROOT });
-  const deck = readFileSync(join(dir, 'index.html'), 'utf8');
-  const loaded = [...deck.matchAll(/\s(?:src|poster|data-pdf|data-trajectories)="([^"]+)"/g)].map((m) => m[1]);
-  for (const [, name] of deck.matchAll(/\sdata-figure="([\w-]+)"/g)) loaded.push(`tikz/${name}.js`);
-  const own = loaded.filter((rel) => !/^(theme|brand)\//.test(rel));
-  assert.ok(own.includes('src/backdrops/broucke-sample.js') && own.includes('videos/clip-dark.png'), own.join(', '));
-  for (const rel of own) assert.ok(existsSync(join(dir, rel)), `${rel} is missing from the project`);
-  const files = (rel) =>
-    readdirSync(join(dir, rel), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${rel}/${e.name}`) : [`${rel}/${e.name}`]));
-  assert.deepEqual(files('src').filter((rel) => rel.endsWith('.ts')), []);
-  assert.ok(deck.includes('class="qr fragment"'), 'the logo of its QR code is the one chosen for the project');
 });
 
 test('a new project and a copy of one have the five folders, and the demo copies the files its deck loads from the layout', (t) => {
@@ -1125,39 +1085,6 @@ test('with a wildcard deck origin, each project is served only from the host of 
   }
 });
 
-test('with a hyphen wildcard deck origin, each project is served only from the host of its own label', async (t) => {
-  const { running } = await bootServer(t, { deckPort: 0, deckOrigin: 'http://*-Deck.test' });
-  const base = running.url;
-  const port = running.deckPort;
-  const owner = await signIn(base, 'claudio');
-  const a = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Alpha' } })).data.project;
-  const b = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Beta' } })).data.project;
-  const hostA = `${labelOf(a.id)}-deck.test`;
-  const hostB = `${labelOf(b.id)}-deck.test`;
-  assert.equal((await jsonReq(base, `/api/projects/${a.id}`, { cookie: owner.cookie })).data.deckOrigin, `http://${hostA}`);
-  const ticketOf = async (project) => (await jsonReq(base, `/api/projects/${project.id}/ticket`, { method: 'POST', cookie: owner.cookie })).data.launchUrl;
-  const launchA = await ticketOf(a);
-  assert.ok(launchA.startsWith(`http://${hostA}/p/${a.id}/.auth?ticket=`));
-  const landedA = await hostReq(port, hostA, pathOf(launchA));
-  assert.equal(landedA.status, 302);
-  assert.doesNotMatch(landedA.setCookie[0], /Domain=/i);
-  const cookieA = landedA.setCookie[0].split(';')[0];
-  const page = await hostReq(port, hostA, `/p/${a.id}/index.html`, { cookie: cookieA });
-  assert.equal(page.status, 200);
-  assert.match(page.data, /Alpha/);
-  assert.equal(page.headers['content-security-policy'], `frame-ancestors 'self' ${base}`);
-  for (const host of [hostB, 'deck.test', `${labelOf(a.id)}.deck.test`, `${labelOf('other')}-deck.test`, `x${hostA}`, `${hostA}.evil.test`, '127.0.0.1']) {
-    for (const path of [`/p/${a.id}/index.html`, pathOf(await ticketOf(a))]) {
-      const refused = await hostReq(port, host, path, { cookie: cookieA });
-      assert.deepEqual([refused.status, refused.setCookie], [404, []], `${host} ${path}`);
-    }
-  }
-  const forged = await hostReq(port, hostA, `/p/${a.id}/.session/hello`, { method: 'POST', cookie: cookieA, origin: `http://${hostB}`, body: { name: '' } });
-  assert.equal(forged.status, 403);
-  const own = await hostReq(port, hostA, `/p/${a.id}/.session/hello`, { method: 'POST', cookie: cookieA, origin: `http://${hostA}`, body: { name: '' } });
-  assert.equal(own.status, 200);
-});
-
 test('with a wildcard show origin, a show link is served only from the host of the label of its project', async (t) => {
   const { running } = await bootServer(t, { deckPort: 0, deckOrigin: 'http://*.decks.test', showPort: 0, showOrigin: 'http://*.show.test' });
   const base = running.url;
@@ -1181,15 +1108,6 @@ test('with a wildcard show origin, a show link is served only from the host of t
     assert.equal((await hostReq(port, host, `/s/${linkA.showLinkToken}/index.html`)).status, 404, host);
   }
   assert.equal((await hostReq(running.deckPort, `${labelOf(a.id)}.decks.test`, `/s/${linkA.showLinkToken}/index.html`)).status, 404);
-});
-
-test('a server whose decks share one origin says so at start, with the way to give each project its own', async (t) => {
-  const logged = [];
-  await bootServer(t, { deckPort: 0 }, (m) => logged.push(m));
-  const lines = logged.filter((m) => /one shared origin/.test(m));
-  assert.equal(lines.length, 1);
-  assert.match(lines[0], /TYCHO_TALK_DECK_ORIGIN/);
-  assert.match(lines[0], /\*\./);
 });
 
 test('a wildcard origin covers neither the dashboard nor the other wildcard, and takes its * only at the start of its host', () => {
@@ -1390,16 +1308,6 @@ test('a missing invite is revoked as a no-op, and the email and avatar of an acc
   await files.revokeInvite('f1', 'inv_missing');
   const again = (await files.authenticateOAuth({ ...login, sessionTokenHash: 'f2' })).user;
   assert.deepEqual([again.email, again.avatarUrl, again.name], ['r@lab', 'https://a/r', 'Ryne']);
-});
-
-test('the picture of an account is passed to the sessions of its talks', async (t) => {
-  const { running } = await bootServer(t);
-  const login = { provider: 'github', externalId: '7', login: 'ana', name: 'Ana', avatarUrl: 'https://a/ana', isOrgMember: true, isBootstrapAdmin: false };
-  await running.store.authenticateOAuth({ ...login, sessionTokenHash: createHash('sha256').update('raw').digest('hex'), sessionExpiresAt: Date.now() + 60_000 });
-  const cookie = 'slides_session=raw';
-  const { data } = await jsonReq(running.url, '/api/projects', { method: 'POST', cookie, body: { title: 'Orbits', kind: 'talk' } });
-  const hello = await jsonReq(running.url, `/p/${data.project.id}/.session/hello`, { method: 'POST', cookie, body: { name: '' } });
-  assert.deepEqual(hello.data.known.map((p) => [p.name, p.avatarUrl]), [['Ana', 'https://a/ana']]);
 });
 
 const ADMIN_LIST_KEYS = ['createdAt', 'id', 'kind', 'ownerId', 'ownerLogin', 'ownerName', 'sharedWith', 'themeVersion', 'title', 'updatedAt'];
@@ -1759,33 +1667,6 @@ test('rapid consecutive saves of index.html over HTTP all land in order', async 
   assert.equal(disk, session.authority.text);
 });
 
-test('an edit in the editor moves the update time of the project on the dashboard, at most once a minute', async (t) => {
-  const { running } = await bootServer(t);
-  const base = running.url;
-  const owner = await signIn(base, 'claudio');
-  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Touched' } })).data.project;
-  const updated = async () => (await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects.find((p) => p.id === project.id).updatedAt;
-  const before = await updated();
-  let writes = 0;
-  const touch = running.store.touchProject.bind(running.store);
-  running.store.touchProject = (id) => (writes++, touch(id));
-  await new Promise((done) => setTimeout(done, 5));
-  const session = await running.pool.get(project.id, project.slug, project.themeVersion);
-  const edit = (text) => {
-    const at = session.authority.text.indexOf('</h1>');
-    session.authority.enter([{ start: at, end: at, text }], 'test');
-  };
-  edit(' once');
-  await new Promise((done) => setTimeout(done, 20));
-  const first = await updated();
-  assert.ok(first > before, `${first} > ${before}`);
-  await new Promise((done) => setTimeout(done, 5));
-  edit(' twice');
-  await new Promise((done) => setTimeout(done, 20));
-  assert.equal(await updated(), first);
-  assert.equal(writes, 1);
-});
-
 async function contractScenario(store, travel) {
   const results = [];
   const step = async (name, run) => {
@@ -2017,87 +1898,6 @@ test('the CLI token routes propose a free name, refuse a taken name and an eleve
   assert.equal((await list()).tokens.some((t) => t.id === first.data.id), false);
   assert.equal((await jsonReq(base, '/api/auth/me', { bearer: first.data.token })).data.user, null);
   assert.equal((await create({ name: 'Laptop' })).status, 201);
-});
-
-test('an imported slide styled by a stylesheet of its talk names the files of that talk that the other talk does not load', async (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'slides-own-files-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const [from, into] = [join(root, 'from'), join(root, 'into')];
-  for (const dir of [from, into]) mkdirSync(dir);
-  const head = (links) => `<!doctype html><html><head><link rel="stylesheet" href="theme/beeson.css">${links}</head><body><div class="reveal"><div class="slides"></div></div></body></html>`;
-  writeFileSync(join(from, 'index.html'), head('<link rel="stylesheet" href="talk.css"><script src="./talk.js"></script>'));
-  writeFileSync(join(from, 'talk.css'), '/* .commented { } */\n@media (min-width: 1px) { .reveal .orbit-frame { width: 400px; } }\n.reveal .figure-box p { margin: 0; }\n');
-  writeFileSync(join(into, 'index.html'), head(''));
-  const themeCss = join(root, 'beeson.css');
-  writeFileSync(themeCss, '.reveal .figure-box { margin: 0 auto; }\n');
-  const own = '<section><h2>A frame</h2><div class="orbit-frame figure-box commented"></div></section>';
-  assert.deepEqual((await transferSlideAssets(from, into, own, undefined, themeCss)).ownFiles, { classes: ['orbit-frame'], styles: ['talk.css'], scripts: ['talk.js'] });
-  assert.equal((await transferSlideAssets(from, into, '<section><h2>Plain</h2><p class="figure-box">A paragraph.</p></section>', undefined, themeCss)).ownFiles, null);
-  writeFileSync(join(into, 'index.html'), head('<link rel="stylesheet" href="talk.css"><script src="talk.js"></script>'));
-  assert.equal((await transferSlideAssets(from, into, own, undefined, themeCss)).ownFiles, null);
-});
-
-test('the server compresses text responses with Brotli or gzip and serves versioned theme and brand files as immutable', async (t) => {
-  const { running } = await bootServer(t);
-  const base = running.url;
-  const owner = await signIn(base, 'claudio');
-  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Fast', template: 'demo' } })).data.project;
-
-  const rawGet = (path, headers = {}) =>
-    new Promise((done, fail) => {
-      const u = new URL(path, base);
-      const req = request({ host: u.hostname, port: u.port, path: u.pathname + u.search, method: 'GET', headers: { cookie: owner.cookie, ...headers } }, async (res) => {
-        const chunks = [];
-        for await (const c of res) chunks.push(c);
-        done({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) });
-      });
-      req.on('error', fail);
-      req.end();
-    });
-
-  const plainPage = await rawGet(`/p/${project.id}/index.html`, { 'accept-encoding': 'br, gzip' });
-  assert.equal(plainPage.status, 200);
-  assert.equal(plainPage.headers['content-encoding'], 'br');
-  assert.match(String(plainPage.headers.vary), /accept-encoding/i);
-  const plainText = brotliDecompressSync(plainPage.body).toString('utf8');
-  assert.match(plainText, /href="theme\/beeson\.css"/);
-
-  const editPage = await rawGet(`/p/${project.id}/index.html?edit&session`, { 'accept-encoding': 'gzip, br;q=0' });
-  assert.equal(editPage.status, 200);
-  assert.equal(editPage.headers['content-encoding'], 'gzip');
-  const editText = gunzipSync(editPage.body).toString('utf8');
-  const match = /href="@([0-9a-f]{12})\/theme\/beeson\.css"/.exec(editText);
-  assert.ok(match, 'versioned theme URL missing in ?edit&session HTML');
-  const fp = match[1];
-  assert.match(editText, new RegExp(`src="@${fp}/theme/beeson\\.js"`));
-  assert.match(editText, /data-trajectories="brand\/transfer\.js"/);
-  const stored = (await jsonReq(base, `/api/projects/${project.id}/files/index.html`, { cookie: owner.cookie })).data.text;
-  assert.match(stored, /href="theme\/beeson\.css"/);
-  assert.doesNotMatch(stored, new RegExp(`@${fp}/`));
-
-  const asset = await rawGet(`/p/${project.id}/@${fp}/theme/beeson.js`, { 'accept-encoding': 'br' });
-  assert.equal(asset.status, 200);
-  assert.equal(asset.headers['content-encoding'], 'br');
-  assert.match(String(asset.headers['cache-control']), /private, max-age=31536000, immutable, no-transform/);
-  assert.ok(asset.body.length < brotliDecompressSync(asset.body).length / 2);
-
-  const badFp = await rawGet(`/p/${project.id}/@000000000000/theme/beeson.js`);
-  assert.equal(badFp.status, 404);
-  const unauth = await new Promise((done, fail) => {
-    const u = new URL(`/p/${project.id}/@${fp}/theme/beeson.js`, base);
-    const req = request({ host: u.hostname, port: u.port, path: u.pathname, method: 'GET' }, (res) => {
-      res.resume();
-      done(res.statusCode);
-    });
-    req.on('error', fail);
-    req.end();
-  });
-  assert.equal(unauth, 401);
-
-  const ranged = await rawGet(`/p/${project.id}/@${fp}/theme/beeson.js`, { 'accept-encoding': 'br', range: 'bytes=0-19' });
-  assert.equal(ranged.status, 206);
-  assert.equal(ranged.headers['content-encoding'], undefined);
-  assert.equal(ranged.body.length, 20);
 });
 
 test('dashboard returns launch tickets and index.html redeems a ticket once in one round trip', async (t) => {

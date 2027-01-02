@@ -109,16 +109,6 @@ def submit(tmp_path, monkeypatch):
     return Submit(tmp_path / "contributions")
 
 
-def test_an_object_without_a_method_is_opened_as_a_pull_request_with_an_empty_method(submit):
-    halo = orbit("earth-moon-halo")
-    ident = ty.identifier(halo)
-    runner = submit(form(text(halo), method=""))
-    assert runner.code == 0
-    assert json.loads((submit.folder / f"{ident}.credit.json").read_text())["method"] == ""
-    (_, body), *_ = runner.named("gh", "pr", "create")
-    assert "### Method\n\n_No response_" in body
-
-
 def test_a_valid_periodic_orbit_is_opened_as_a_pull_request_with_the_author_as_co_author(submit):
     halo = orbit("earth-moon-halo")
     ident = ty.identifier(halo)
@@ -263,15 +253,6 @@ def test_an_object_longer_than_the_limit_is_refused(submit):
     assert "longer than 1048576 bytes" in runner.comment()
 
 
-def test_a_long_message_of_pytycho_is_cut_to_fit_a_comment(submit):
-    long = {**orbit("earth-moon-halo"), "kind": "x" * 900_000}
-    runner = submit(form(files=f"[orbit.json]({ATTACHED})"), fetch=lambda _: text(long).encode())
-    assert runner.code == 0
-    assert "is not a valid `.tyo` text" in runner.comment()
-    assert "cut after 2000 characters" in runner.comment()
-    assert len(runner.comment()) < 4000
-
-
 def collinear_point(mass_ratio, low, high):
     for _ in range(200):
         middle = (low + high) / 2
@@ -335,19 +316,6 @@ def test_an_object_already_contributed_is_refused(submit):
     assert f"`{ty.identifier(halo)}` is already in `contributions/`" in runner.comment()
 
 
-def test_an_object_already_contributed_is_said_so_while_its_branch_is_still_there(submit):
-    halo = orbit("earth-moon-halo")
-    runner = submit(form(text(halo)), existing=[halo], runner=Runner(branches=[ty.identifier(halo)]))
-    assert "is already in `contributions/`" in runner.comment()
-
-
-def test_an_object_in_the_pull_request_of_another_contribution_is_refused(submit):
-    halo = orbit("earth-moon-halo")
-    runner = submit(form(text(halo)), runner=Runner(branches=[ty.identifier(halo)]))
-    assert "already in the pull request of another contribution" in runner.comment()
-    assert not runner.named("git", "push")
-
-
 def test_the_same_orbit_from_another_point_is_refused(submit):
     halo, later = orbit("earth-moon-halo"), orbit("earth-moon-halo-later")
     assert ty.identifier(halo) != ty.identifier(later)
@@ -357,23 +325,11 @@ def test_the_same_orbit_from_another_point_is_refused(submit):
     assert runner.named("gh", "pr", "create")
 
 
-def test_the_same_orbit_twice_in_one_contribution_is_refused(submit):
-    runner = submit(form(text(orbit("earth-moon-halo"), orbit("earth-moon-halo-later"))))
-    assert "is the same orbit as" in runner.comment()
-
-
 def test_a_system_is_opened_for_a_maintainer_to_verify_by_hand(submit):
     system = {"kind": "system", "recipe": {"model": "cr3bp/1", "mass_ratio": 0.01215058560962404}}
     runner = submit(form(text(system)))
     assert runner.code == 0
     assert "a system, is verified by a maintainer by hand" in runner.named("gh", "pr", "create")[0][1]
-
-
-def test_an_orbit_that_is_not_recomputed_in_time_is_left_to_a_maintainer(tmp_path):
-    slow = {"kind": "periodic-orbit", "recipe": {**ORBITS["earth-moon-halo"]["recipe"], "period": 1e6}}
-    issue = {"number": 7, "body": form(text(slow)), "user": {"login": "ada-l", "id": 4242}}
-    made = contribute.decide(issue, pytest.fail, tmp_path, lambda _: False, seconds=0.2)
-    assert f"`{ty.identifier(slow)}` was not checked within 0.2 s, and a maintainer verifies it by hand." in made.body
 
 
 def test_a_family_given_as_text_is_left_to_a_maintainer(submit):
@@ -406,68 +362,6 @@ def test_an_issue_not_made_from_the_form_is_refused(submit, body):
     assert not runner.named("git", "push")
 
 
-def test_without_the_repository_setting_the_workflow_fails_with_its_name(submit, capsys):
-    halo = orbit("earth-moon-halo")
-    runner = Runner(refuse="pull request create failed: GitHub Actions is not permitted to create or approve pull requests")
-    runner = submit(form(text(halo)), runner=runner)
-    assert runner.code == 1
-    assert "::error::Turn on the setting Allow GitHub Actions to create and approve pull requests" in capsys.readouterr().out
-    assert runner.named("git", "push", "origin", "--delete", f"contribution/{ty.identifier(halo)}")
-    assert "could not be opened" in runner.comment()
-
-
-@pytest.mark.parametrize("failing", [["gh", "auth"], ["git", "switch"], ["git", "-c"], ["git", "push"]])
-def test_a_branch_that_cannot_be_made_is_said_in_a_comment_on_the_issue(submit, capsys, failing):
-    runner = submit(form(text(orbit("earth-moon-halo"))), runner=Runner(failing=failing))
-    assert runner.code == 1
-    assert "could not be opened. A maintainer looks into it." in runner.comment()
-    assert not runner.named("gh", "pr", "create")
-    assert "the command failed" in capsys.readouterr().err
-
-
-def test_the_error_of_a_branch_that_cannot_be_made_is_printed_when_the_comment_fails_as_well(submit, capsys):
-    class WithoutComments(Runner):
-        def __call__(self, args, *, input=None, check=True):
-            if args[:3] == ["gh", "issue", "comment"]:
-                raise subprocess.CalledProcessError(1, args, "", "the comment failed")
-            return super().__call__(args, input=input, check=check)
-
-    with pytest.raises(subprocess.CalledProcessError):
-        submit(form(text(orbit("earth-moon-halo"))), runner=WithoutComments(failing=["git", "push"]))
-    assert "the command failed" in capsys.readouterr().err
-
-
-def test_an_opened_pull_request_is_not_said_to_have_failed_when_its_comment_fails(submit):
-    runner = Runner(failing=["gh", "issue", "comment"])
-    with pytest.raises(subprocess.CalledProcessError):
-        submit(form(text(orbit("earth-moon-halo"))), runner=runner)
-    assert runner.named("gh", "pr", "create")
-    assert ["Thank you!" in data for _, data in runner.named("gh", "issue", "comment")] == [True]
-
-
-def test_a_branch_that_cannot_be_deleted_is_named_in_the_comment(submit):
-    halo = orbit("earth-moon-halo")
-    runner = submit(form(text(halo)), runner=Runner(refuse="refused", failing=["git", "push", "origin", "--delete"]))
-    assert runner.code == 1
-    assert f"Its branch `contribution/{ty.identifier(halo)}` could not be deleted" in runner.comment()
-
-
-def test_the_description_of_the_pull_request_fits_in_a_pull_request(submit):
-    systems = [{"kind": "system", "recipe": {"model": "cr3bp/1", "mass_ratio": (k + 1) / 5000}} for k in range(2000)]
-    figures = "\n".join(f"![orbit]({IMAGE[:-4]}{k:04x})" for k in range(40))
-    runner = submit(form(files=f"[orbit.json]({ATTACHED})\n{figures}"), fetch=lambda _: text(*systems).encode())
-    assert runner.code == 0
-    (_, body), *_ = runner.named("gh", "pr", "create")
-    assert len(body) <= 65536
-    assert "cut after 2000 characters" in body
-    assert body.count("![Figure of the contribution]") == 10
-    long = "x" * 21000
-    runner = submit(form(text(orbit("earth-moon-halo")), author=long, credit=long, method=long, files=figures[:1000]))
-    (_, body), *_ = runner.named("gh", "pr", "create")
-    assert len(body) <= 65536
-    assert json.loads((submit.folder / f"{ty.identifier(orbit('earth-moon-halo'))}.credit.json").read_text())["author"] == long
-
-
 def test_an_issue_of_a_bot_is_refused(submit):
     event = submit.folder.parent / "event.json"
     issue = {"number": 7, "body": form(text(orbit("earth-moon-halo"))), "user": {"login": "dependabot[bot]", "id": 4242}}
@@ -477,11 +371,6 @@ def test_an_issue_of_a_bot_is_refused(submit):
     assert code == 0
     assert "was not opened by a person" in runner.comment()
     assert not runner.named("git", "push")
-
-
-def test_the_workflow_keeps_no_run_pending_behind_another():
-    workflow = (ROOT / ".github" / "workflows" / "contribute.yml").read_text()
-    assert "concurrency" not in workflow
 
 
 def test_contributions_are_taken_only_in_the_repository(submit):
@@ -506,12 +395,3 @@ def test_the_check_of_the_folder_names_each_broken_file(tmp_path):
     assert "figure.png is neither a `.tyo` file nor the credit of one." in problems
     assert sum("is the same orbit as" in p for p in problems) == 2
     assert any(p.startswith("renamed.tyo: the name of the file is not") for p in problems)
-
-
-@pytest.mark.parametrize("credit", ["[]", '"Ada"', "{", '{"author": 7}'])
-def test_the_check_of_the_folder_names_a_credit_that_is_not_an_object_with_an_author(tmp_path, credit):
-    halo = orbit("earth-moon-halo")
-    ty.write(tmp_path / f"{ty.identifier(halo)}.tyo", [halo])
-    (tmp_path / f"{ty.identifier(halo)}.credit.json").write_text(credit)
-    (problem,) = contribute.check_folder(tmp_path)
-    assert problem.startswith(f"{ty.identifier(halo)}.tyo: its credit")

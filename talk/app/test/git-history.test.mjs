@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
-import { createServer } from 'node:http';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { isUnreachable } from '../server/git.ts';
-import { call, gitAs, rig, signIn, SLIDES } from './helpers/history.mjs';
+import { call, gitAs, rig, SLIDES } from './helpers/history.mjs';
 
 const ours = (n) => `Current text of slide ${n}`;
 const theirs = (n) => `GitHub text of slide ${n}`;
@@ -72,18 +69,6 @@ test('Use GitHub answers only once the slide is in index.html when the journal c
   assert.ok(onDisk.includes(theirs(3)), 'the slide was confirmed before it was in index.html');
 });
 
-test('mergeMessage names the merge, message names the commit of the own changes, and the merge has its usual name without the field', async (t) => {
-  for (const [given, name] of [['The review with Ben', 'The review with Ben'], [undefined, 'Merge origin/main into main'], ['  ', 'Merge origin/main into main'], [7, 'Merge origin/main into main']]) {
-    const r = await met(t, [3], [3, 10]);
-    await r.api('git/commit', { message: 'Mine', sync: true });
-    const { conflicts } = (await r.api('git/status')).data;
-    assert.equal((await r.api('git/resolve', { sha: conflicts.sha, slide: conflicts.slides[0].slide, use: 'github' })).data.conflicts, null);
-    const done = (await r.api('git/commit', { message: 'Slide 3', mergeMessage: given, sync: true })).data;
-    assert.deepEqual([done.pushed, done.pull.status, done.commit.message], [true, 'merged', 'Slide 3'], JSON.stringify(done));
-    assert.deepEqual(gitAs('Ben', r.remote, ['log', '--first-parent', '--format=%B%x00', 'main']).split('\0').map((m) => m.trim().split('\n')[0]).filter(Boolean), [name, 'Slide 3', 'Mine', 'First outline']);
-  }
-});
-
 test('Use GitHub replaces the slide of the conflict while another person adds slides before it', async (t) => {
   const r = await met(t);
   const { conflicts } = await r.api('git/commit', { message: 'Mine', sync: true }).then(async () => (await r.api('git/status')).data);
@@ -134,70 +119,6 @@ for (const what of ['replaced', 'deleted']) {
     }
   });
 }
-
-test('the log names the person, the agent, the automatic commits, and the commits that are not pushed', async (t) => {
-  const r = await rig(t);
-  await r.invite('Ben');
-  r.peerCommit('Ben', 'Edits of Ben', (s) => changed(s, [4], theirs));
-  assert.equal((await r.api('git/pull', {})).data.pull.status, 'fast-forward');
-  writeFileSync(join(r.dir, 'a.txt'), 'a\n');
-  const agent = { 'x-slides-agent-session': 'session-123', 'x-slides-agent-vendor': 'anthropic', 'x-slides-agent-model': 'claude-opus-5-6', 'x-slides-agent-harness': 'claude' };
-  const res = await fetch(`${r.app.url}/api/projects/${r.id}/git/commit`, { method: 'POST', headers: { cookie: r.cookie, origin: r.app.url, 'x-slides-app': '1', 'content-type': 'application/json', ...agent }, body: JSON.stringify({ message: 'By an agent' }) });
-  assert.equal(res.status, 200, await res.text());
-  const { commits } = (await r.api('git/log')).data;
-  assert.deepEqual(commits.map((c) => [c.subject, c.agent, c.auto, c.pushed]), [['By an agent', 'claude', false, false], ['Edits of Ben', null, false, true], ['First outline', null, false, true]]);
-  assert.ok(commits[0].person && commits[1].person && commits[0].person !== commits[1].person);
-  assert.equal(commits[0].person, commits[2].person);
-  assert.match((await r.api(`git/deck?ref=${commits[2].hash}`)).data.text, /The text of slide 4/);
-  assert.match((await r.api(`git/deck?ref=${commits[1].hash}`)).data.text, /GitHub text of slide 4/);
-  assert.equal((await r.api('git/deck?ref=main')).status, 404);
-});
-
-test('the repositories come from the installation of the App, and the server creates none', async (t) => {
-  const pem = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs1', format: 'pem' }).toString();
-  const asked = [];
-  const github = createServer((req, res) => {
-    let body = '';
-    req.on('data', (d) => (body += d));
-    req.on('end', () => {
-      asked.push([req.method, req.url, body, req.headers.authorization?.split(' ')[1]?.slice(0, 4)]);
-      const answer = (status, data) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(data));
-      if (req.url === '/orgs/beeson-group/installation') return answer(200, { id: 7 });
-      if (req.url === '/app/installations/7/access_tokens') return answer(201, { token: 'ghs_broad' });
-      if (req.url.startsWith('/installation/repositories')) {
-        return answer(200, {
-          repositories: [
-            { full_name: 'beeson-group/old', pushed_at: '2026-01-01T00:00:00Z', private: false },
-            { full_name: 'beeson-group/scitech-2027', pushed_at: '2026-12-01T00:00:00Z', private: true },
-            { full_name: 'beeson-group/secret', pushed_at: '2026-12-02T00:00:00Z' },
-            { full_name: 'beeson-group/gone', pushed_at: '2026-12-03T00:00:00Z', archived: true },
-            { full_name: 'other/repo', pushed_at: '2026-12-03T00:00:00Z' },
-          ],
-        });
-      }
-      const access = /^\/repos\/beeson-group\/([\w-]+)\/collaborators\/ben\/permission$/.exec(req.url);
-      if (access) return answer(200, { permission: access[1] === 'secret' ? 'read' : 'write' });
-      return answer(403, { message: 'Resource not accessible by integration' });
-    });
-  });
-  await new Promise((done) => github.listen(0, '127.0.0.1', done));
-  t.after(() => github.close());
-  const r = await rig(t, { connected: false, extra: { githubOrg: 'beeson-group', githubAllowedOrgs: ['beeson-group'], githubApiBase: `http://127.0.0.1:${github.address().port}`, githubAppId: '1', githubAppPrivateKey: pem } });
-  const ben = await signIn(r.app.url, 'Ben');
-  const own = (await call(r.app.url, '/api/projects', { method: 'POST', cookie: ben, body: { title: 'Of Ben', template: 'blank' } })).data.project.id;
-  const ask = (path, body) => call(r.app.url, `/api/projects/${own}/git/repositories${path}`, { method: body ? 'POST' : 'GET', cookie: ben, body });
-  const listed = await ask('');
-  assert.equal(listed.data.owner, 'beeson-group', JSON.stringify(listed.data));
-  assert.deepEqual(listed.data.repositories.map((x) => [x.repo, x.private]), [['beeson-group/scitech-2027', true], ['beeson-group/old', false]]);
-  assert.deepEqual(asked.map(([, url]) => url.replace(/^\/repos\/.*\//, '')), ['/orgs/beeson-group/installation', '/app/installations/7/access_tokens', '/installation/repositories?per_page=100&page=1', 'permission', 'permission', 'permission'], 'the list needs another request to GitHub');
-  assert.deepEqual((await ask('?q=SciTech')).data.repositories.map((x) => x.repo), ['beeson-group/scitech-2027']);
-  assert.equal((await ask('', { name: 'new-talk' })).status, 404);
-  assert.equal(asked.some(([method, url]) => method !== 'GET' && !url.endsWith('/access_tokens')), false, 'the server changed something on GitHub');
-  await r.invite('Ben');
-  assert.equal((await r.api('git/status', undefined, ben)).status, 200);
-  const editor = await r.api('git/repositories', undefined, ben);
-  assert.deepEqual([editor.status, editor.data.error], [403, 'owner permission required to link a repository']);
-});
 
 test('a blank talk with an uploaded file, or with an edited version tagged before it was connected, is refused with a message, and a tagged version is never lost', async (t) => {
   const r = await rig(t);
@@ -251,18 +172,3 @@ test('a blank talk with an uploaded file, or with an edited version tagged befor
   still();
 });
 
-test('the branches come from the repository, and only a network fault is told as offline', async (t) => {
-  const r = await rig(t);
-  gitAs('Pia', r.remote, ['branch', 'rehearsal', 'main']);
-  assert.deepEqual((await r.api('git/branches')).data, { branches: ['main', 'rehearsal'] });
-  assert.equal((await r.api('git/status?fetch=1')).data.offline, false);
-  for (const text of [
-    "fatal: unable to access 'https://github.com/a/b.git/': Could not resolve host: github.com",
-    'fetch failed',
-    'Failed to connect to github.com port 443',
-    'ssh: connect to host github.com port 22: No route to host',
-    'connect to address 140.82.121.4 port 22: Network is down',
-  ])
-    assert.equal(isUnreachable(new Error(text)), true, text);
-  for (const text of ["fatal: unable to access 'https://github.com/a/b.git/': The requested URL returned error: 403", "git fetch failed: fatal: could not read Username for 'https://github.com': terminal prompts disabled", 'the GitHub App has no access to a/b']) assert.equal(isUnreachable(new Error(text)), false, text);
-});

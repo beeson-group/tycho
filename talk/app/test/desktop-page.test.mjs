@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { after, before, test } from 'node:test';
-import { setTimeout as wait } from 'node:timers/promises';
 import { launch } from '../../scripts/chrome.mjs';
 import { startDeviceServer } from '../server/device-server.ts';
 import { LABELS } from '../web/src/desktop-labels.ts';
@@ -126,8 +125,3 @@ test('a talk that a newer version of the app wrote is not opened, neither from i
   assert.deepEqual((await page.evaluate(calls)).at(-1), ['open', older.id, null]);
 });
 
-const update = (page, value) => call(page, (sent) => window.standIn.update(sent), value);
-const key = async (page, name) => {
-  for (const type of ['rawKeyDown', 'keyUp'])
-    await page.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: { Tab: 9, Escape: 27 }[name] });
-};

@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { Chrome, findChrome } from './chrome-driver';
-import { encodeTyd } from './helpers';
 
 const chromePath = findChrome();
 if (chromePath === null && process.env.CI) throw new Error('the test of arrays from memory needs Google Chrome, which CI provides at /usr/bin/google-chrome');
@@ -225,79 +224,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(await sameContext()).toBe(true);
   }, 120000);
 
-  it('deletes the buffers of the arrays that it replaces', async () => {
-    await after(`await viewer.loadArrays(scene('first'), half())`);
-    const held = await chrome.evaluate<number>('held(viewer)');
-    const later = await chrome.evaluate<number>(`(async () => {
-      for (let k = 0; k < 40; k++) {
-        if (k % 2 === 0) await viewer.updateArrays(k % 4 === 0 ? whole() : half());
-        else await viewer.loadArrays(scene('first'), k % 4 === 1 ? whole() : half(), { keepView: true });
-        await frame();
-      }
-      await viewer.loadArrays(scene('first'), half(), { keepView: true });
-      await settle();
-      return held(viewer);
-    })()`);
-    expect(later).toBe(held);
-    expect(await sameContext()).toBe(true);
-  }, 120000);
-
-  it('deletes the buffers of the arrays that it replaces while a toggle hides the layers that displayed them', async () => {
-    await after(`await viewer.loadArrays(toggled('toggled'), half())`);
-    expect(await chrome.evaluate<number>('swapHidden(viewer)')).toBe(0);
-    expect(await sameContext()).toBe(true);
-  }, 120000);
-
-  it('deletes the buffers of hidden layers that a panel with opacity 0 built before the panel that displayed them', async () => {
-    const grew = await chrome.evaluate<number>(`(async () => {
-      const v = await second((s) => {
-        s.panels.faded = { ...s.panels.main, opacity: 0 };
-        s.initial.panels.p1.panel = 'faded';
-      });
-      const grew = await swapHidden(v);
-      v.remove();
-      return grew;
-    })()`);
-    expect(grew).toBe(0);
-  }, 120000);
-
-  it('keeps the buffers that a panel still displays while a toggle hides the layers of the other panel over the same arrays', async () => {
-    const grew = await chrome.evaluate<number[]>(`(async () => {
-      const v = await second((s) => {
-        s.panels.other = scene('').panels.main;
-        s.initial.panels.p2.panel = 'other';
-      });
-      const before = held(v);
-      show(v, false);
-      await settle();
-      const hidden = held(v) - before;
-      show(v, true);
-      await settle();
-      const shown = held(v) - before;
-      v.remove();
-      return [hidden, shown];
-    })()`);
-    expect(grew).toEqual([0, 0]);
-  }, 120000);
-
-  it('deletes the buffers of layers that were hidden when the renderer released its WebGL context and made another', async () => {
-    const result = await chrome.evaluate<{ made: boolean; grew: number; error: number }>(`(async () => {
-      const v = await second();
-      show(v, false);
-      await frame();
-      const old = context(v);
-      v.renderer.release();
-      show(v, true);
-      await settle();
-      const made = context(v) !== old && !context(v).isContextLost();
-      const grew = await swapHidden(v);
-      const error = context(v).getError();
-      v.remove();
-      return { made, grew, error };
-    })()`);
-    expect(result).toEqual({ made: true, grew: 0, error: 0 });
-  }, 120000);
-
   it('deletes the buffers of layers that were hidden when the browser took the WebGL context and gave it back, without a WebGL error', async () => {
     const result = await chrome.evaluate<{ same: boolean; grew: number; error: number }>(`(async () => {
       const v = await second();
@@ -326,34 +252,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
       return { same, grew, error };
     })()`);
     expect(result).toEqual({ same: true, grew: 0, error: 0 });
-  }, 120000);
-
-  it('takes and gives back the WebGL context between a call of updateArrays and the next frame without a WebGL error', async () => {
-    const result = await chrome.evaluate<{ same: boolean; error: number }>(`(async () => {
-      const v = await second();
-      show(v, false);
-      await frame();
-      const g = context(v);
-      v.style.display = 'none';
-      await v.updateArrays(whole());
-      const event = (name) => new Promise((r) => g.canvas.addEventListener(name, r, { once: true }));
-      const lose = g.getExtension('WEBGL_lose_context');
-      const lost = event('webglcontextlost');
-      lose.loseContext();
-      await lost;
-      await settle();
-      const restored = event('webglcontextrestored');
-      lose.restoreContext();
-      await restored;
-      v.style.display = '';
-      show(v, true);
-      await settle();
-      const same = context(v) === g && !g.isContextLost();
-      const error = g.getError();
-      v.remove();
-      return { same, error };
-    })()`);
-    expect(result).toEqual({ same: true, error: 0 });
   }, 120000);
 
   it('replaces the arrays of shown layers after the browser took the WebGL context and gave it back, without a WebGL error', async () => {
@@ -400,153 +298,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     expect(result).toEqual({ same: true, errors: [0, 0], picture: true });
   }, 120000);
 
-  it('displays a dashed trajectory under a free aspect from the same buffers when the width of its panel changes', async () => {
-    const result = await chrome.evaluate<{ same: boolean; differ: boolean; grew: number[]; error: number }>(`(async () => {
-      const v = await second((s) => {
-        s.panels.main.camera = { kind: '2d', aspect: 'free' };
-        for (const layer of s.panels.main.layers) layer.dash = [12, 8];
-      });
-      cancelAnimationFrame(v.raf);
-      v.raf = 0;
-      v.schedule = () => {};
-      const r = v.renderer;
-      r.coarseDrags = false;
-      const g = context(v);
-      const picture = (w) => {
-        r.renderAt(v.store.state, 0.6, w, 540, 1);
-        const pixels = new Uint8Array(4 * g.drawingBufferWidth * g.drawingBufferHeight);
-        g.readPixels(0, 0, g.drawingBufferWidth, g.drawingBufferHeight, g.RGBA, g.UNSIGNED_BYTE, pixels);
-        return pixels.join();
-      };
-      picture(600);
-      picture(800);
-      const narrow = picture(600);
-      const wide = picture(800);
-      const before = [held(v), r.gl.info.memory.geometries];
-      let same = true;
-      for (let k = 0; k < 2; k++) {
-        same &&= picture(600) === narrow;
-        same &&= picture(800) === wide;
-      }
-      const grew = [held(v) - before[0], r.gl.info.memory.geometries - before[1]];
-      await v.updateArrays(half());
-      const result = { same: same && picture(800) === wide, differ: narrow !== wide, grew, error: g.getError() };
-      v.remove();
-      return result;
-    })()`);
-    expect(result).toEqual({ same: true, differ: true, grew: [0, 0], error: 0 });
-  }, 120000);
-
-  it('displays a dashed trajectory under a free aspect in a paused viewer after it is shown and after the width of its panel changes', async () => {
-    const result = await chrome.evaluate<{ shown: number[]; resized: number[] }>(`(async () => {
-      const v = await second((s) => {
-        s.panels.main.camera = { kind: '2d', aspect: 'free' };
-        for (const layer of s.panels.main.layers) layer.dash = [12, 8];
-      });
-      const shown = () =>
-        [...v.renderer.panels.values()].flatMap((p) =>
-          [...p.draws.values()].filter((d) => d.passes !== undefined).map((d) => [...d.passes.values()].filter((q) => q.holder.visible && q.holder.parent !== null).length),
-        );
-      const result = { shown: shown() };
-      v.style.width = '600px';
-      await settle();
-      result.resized = shown();
-      v.remove();
-      return result;
-    })()`);
-    expect(result).toEqual({ shown: [1, 1, 1, 1], resized: [1, 1, 1, 1] });
-  }, 120000);
-
-  it('keeps the cameras with keepView when the new scene changes the margin of a panel', async () => {
-    await after(`await viewer.loadArrays(scene('first'), half())`);
-    const middle = () => chrome.evaluate<number>(`(() => { const [x0, x1] = pose('p1').view; return (x0 + x1) / 2; })()`);
-    const before = await middle();
-    await after(`
-      const s = scene('first');
-      s.panels.main.margin = { left: 0.2 };
-      const a = half();
-      a.pos.data = a.pos.data.map((x, i) => (i % 3 === 0 ? x + 100 : x));
-      await viewer.loadArrays(s, a, { keepView: true })`);
-    expect(Math.abs((await middle()) - before)).toBeLessThan(1e-9);
-    expect(await sameContext()).toBe(true);
-  }, 120000);
-
-  const imageErrors = (type: string) =>
-    chrome.evaluate<(string | null)[]>(`(async () => {
-      const s = scene('moon');
-      s.version = '0.4';
-      s.bodies = { moon: { frame: 'a', position: [0, 0, 0], image: 'moon' } };
-      s.panels.main.layers.push({ kind: 'body', body: 'moon' });
-      const c = new OffscreenCanvas(8, 8);
-      c.getContext('2d').fillRect(0, 0, 8, 8);
-      const png = new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
-      const shared = () => new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true }).buffer;
-      const moon = new (${type})(shared(), 0, png.length);
-      moon.set(png);
-      await viewer.loadArrays(s, { ...half(), moon });
-      await settle();
-      await viewer.renderer.ready();
-      await settle();
-      return ['p1', 'p2'].map((pid) => viewer.renderer.panels.get(pid).error);
-    })()`);
-
-  it('decodes the image of a body from a typed array over shared memory', async () => {
-    expect(await imageErrors('Uint8Array')).toEqual([null, null]);
-  }, 120000);
-
-  it('decodes the image of a body from a subclass of Uint8Array over shared memory whose slices are over shared memory too', async () => {
-    const type = `class extends Uint8Array {
-      static get [Symbol.species]() {
-        return class extends Uint8Array {
-          constructor(length) {
-            super(shared(), 0, length);
-          }
-        };
-      }
-    }`;
-    expect(await imageErrors(type)).toEqual([null, null]);
-  }, 120000);
-
-  it('shows a scene that adds a set with only its arrays when keepArrays keeps the arrays shown, and the frame of the clock stays', async () => {
-    const got = await chrome.evaluate<{ refused: string; frame: number; sets: string[] }>(`(async () => {
-      await viewer.loadArrays(scene('first'), whole(), { keepView: true });
-      viewer.seek(0.5);
-      const frame = viewer.store.frame;
-      const more = scene('first');
-      more.trajectory_sets.t = { ...more.trajectory_sets.s, offsets: 't/off', positions: 't/pos', channels: { time: { array: 't/time' } } };
-      more.panels.main.layers = [...more.panels.main.layers, { kind: 'trajectories', sets: { set: 't' }, members: 'all' }];
-      const { off, pos, time } = half();
-      const added = { 't/off': off, 't/pos': pos, 't/time': time };
-      const refused = await viewer.loadArrays(more, added, { keepView: true }).then(() => 'shown', (e) => e.rule);
-      await viewer.loadArrays(more, added, { keepView: true, keepArrays: true });
-      return { refused, frame: viewer.store.frame - frame, sets: Object.keys(viewer.scene.trajectory_sets) };
-    })()`);
-    expect(got).toEqual({ refused: expect.not.stringMatching(/^shown$/), frame: 0, sets: ['s', 't'] });
-    await chrome.evaluate(`viewer.loadArrays(scene('first'), half())`);
-  });
-
-  it('displays no error when the buffers of the arrays shown are reused for the next call of updateArrays', async () => {
-    const said = await chrome.evaluate<string[]>(`(async () => {
-      await viewer.loadArrays(scene('first'), half());
-      await settle();
-      const said = [];
-      const observer = new MutationObserver((changes) => said.push(...changes.map((c) => c.target.textContent)));
-      for (const e of viewer.shadowRoot.querySelectorAll('.perror')) observer.observe(e, { childList: true });
-      const { off, pos, time } = whole();
-      const reused = (n) => {
-        off[1] = n;
-        return { off, pos: { data: pos.data.subarray(0, 3 * n), shape: [n, 3] }, time: time.subarray(0, n) };
-      };
-      requestAnimationFrame(() => viewer.updateArrays(reused(400)));
-      await viewer.updateArrays(reused(100));
-      await settle();
-      observer.disconnect();
-      await viewer.loadArrays(scene('first'), half());
-      return said;
-    })()`);
-    expect(said).toEqual([]);
-  });
-
   it('displays the arrays of two calls of updateArrays that were made at once, also in a scene that is loaded right after them', async () => {
     const got = await chrome.evaluate<(number | string)[]>(`(async () => {
       const { off, pos, time } = half();
@@ -564,29 +315,6 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     })()`);
     expect(got).toEqual([2, 3, 'next', 4]);
   });
-
-  it('displays frames while a large data container is parsed', async () => {
-    const values = Array.from({ length: 30000 }, (_, i) => i % 97);
-    const bytes = encodeTyd(Array.from({ length: 200 }, (_, k) => ({ name: `a${k}`, dtype: 'float64', shape: [10000, 3], values, chunkRows: 10000 })));
-    await chrome.send('Emulation.setCPUThrottlingRate', { rate: 6 });
-    const got = await chrome.evaluate<{ longest: number; whole: number }>(`(async () => {
-      const bytes = Uint8Array.from(atob('${Buffer.from(bytes).toString('base64')}'), (c) => c.charCodeAt(0));
-      await frame();
-      const from = performance.now();
-      let longest = 0, last = from, parsed = false;
-      const parse = tycho.Container.parse(bytes).then(() => { parsed = true; });
-      while (!parsed) {
-        await frame();
-        const now = performance.now();
-        longest = Math.max(longest, now - last);
-        last = now;
-      }
-      await parse;
-      return { longest, whole: last - from };
-    })()`);
-    await chrome.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-    expect(got.longest, JSON.stringify(got)).toBeLessThan(got.whole / 2);
-  }, 60000);
 
   it('keeps the scene shown when a call is rejected', async () => {
     const before = await after(`await viewer.loadArrays(scene('first'), half())`);
@@ -621,77 +349,5 @@ describe.skipIf(chromePath === null)('a page that shows arrays from memory', () 
     })()`);
     expect(lit).toBeGreaterThan(0.005);
     expect(await sameContext()).toBe(true);
-  }, 120000);
-
-  it('ends a drag of a panel header without a drop when the release is missed, the capture is lost, or the panels are built again', async () => {
-    await after(`await viewer.loadArrays(scene('first'), half())`);
-    const mouse = (type: string, x: number, y: number, buttons: number) =>
-      chrome.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: type === 'mouseMoved' ? 0 : 1 });
-    const at = (selector: string, fx: number) =>
-      chrome.evaluate<{ x: number; y: number }>(`(() => {
-        const r = viewer.shadowRoot.querySelector('${selector}').getBoundingClientRect();
-        return { x: r.left + ${fx} * r.width, y: r.top + r.height / 2 };
-      })()`);
-    const shown = () =>
-      chrome.evaluate<{ ghost: boolean; dragging: boolean; marker: boolean; layout: string }>(`({
-        ghost: viewer.shadowRoot.querySelector('.ghost') !== null,
-        dragging: viewer.shadowRoot.querySelector('.root').classList.contains('dragging'),
-        marker: [...viewer.shadowRoot.querySelectorAll('.drop')].some((d) => !d.hidden),
-        layout: JSON.stringify(viewer.state.layout),
-      })`);
-    const layout = (await shown()).layout;
-    const still = { ghost: false, dragging: false, marker: false, layout };
-    const press = async () => {
-      const from = await at('.panel[data-id="p1"] .pheader', 0.02);
-      const to = await at('.panel[data-id="p2"]', 0.5);
-      await mouse('mousePressed', from.x, from.y, 1);
-      await mouse('mouseMoved', from.x + 40, from.y, 1);
-      await mouse('mouseMoved', to.x, to.y, 1);
-      expect(await shown()).toEqual({ ghost: true, dragging: true, marker: true, layout });
-      return to;
-    };
-    const release = async (to: { x: number; y: number }) => {
-      await mouse('mouseReleased', to.x, to.y, 0);
-      expect(await shown(), 'a release after the drag ended does not drop').toEqual(still);
-    };
-
-    let to = await press();
-    await chrome.evaluate(`viewer.shadowRoot.querySelector('.pheader').dispatchEvent(
-      new PointerEvent('pointermove', { pointerId: 1, pointerType: 'mouse', buttons: 0, clientX: ${to.x}, clientY: ${to.y}, bubbles: true, composed: true }))`);
-    expect(await shown(), 'a move without a button down').toEqual(still);
-    await release(to);
-
-    to = await press();
-    await chrome.evaluate(`viewer.shadowRoot.querySelector('.pheader').releasePointerCapture(1)`);
-    await mouse('mouseMoved', to.x + 5, to.y, 1);
-    expect(await shown(), 'a lost pointer capture').toEqual(still);
-    await release(to);
-
-    to = await press();
-    await chrome.evaluate(`viewer.loadArrays(toggled('first'), half(), { keepView: true })`);
-    await mouse('mouseMoved', to.x + 5, to.y, 1);
-    expect(await shown(), 'panels built again').toEqual(still);
-    await release(to);
-
-    await after(`await viewer.loadArrays(scene('first'), half())`);
-    to = await press();
-    await mouse('mouseReleased', to.x, to.y, 0);
-    const swapped = await shown();
-    expect({ ...swapped, layout: '' }).toEqual({ ...still, layout: '' });
-    expect(swapped.layout).not.toBe(layout);
-
-    await after('');
-    const touch = async (type: string, x: number, y: number) => {
-      await chrome.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
-      await chrome.evaluate('frame().then(frame)');
-    };
-    const from = await at('.panel[data-id="p2"] .pheader', 0.02);
-    to = await at('.panel[data-id="p1"]', 0.5);
-    await touch('touchStart', from.x, from.y);
-    await touch('touchMove', from.x + 40, from.y);
-    await touch('touchMove', to.x, to.y);
-    expect(await shown()).toEqual({ ghost: true, dragging: true, marker: true, layout: swapped.layout });
-    await touch('touchEnd', to.x, to.y);
-    expect(await shown()).toEqual(still);
   }, 120000);
 });

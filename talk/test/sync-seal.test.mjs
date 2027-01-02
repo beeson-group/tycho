@@ -1,20 +1,14 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { build } from 'esbuild';
-import { deckUrl, launch } from '../scripts/chrome.mjs';
-import { launch as launchDriver, serve } from '../scripts/webdriver.mjs';
+import { deckUrl } from '../scripts/chrome.mjs';
+import { serve } from '../scripts/webdriver.mjs';
 import * as Seal from '../src/sync/seal.ts';
+import { BROWSERS, pageIn } from './helpers/engines.mjs';
 
-const geckodriver = !!process.env.GECKOWEBDRIVER || !spawnSync('geckodriver', ['--version']).error;
-const SKIP = {
-  chrome: false,
-  firefox: !geckodriver && 'geckodriver is not installed',
-  safari: (process.platform !== 'darwin' || !existsSync('/usr/bin/safaridriver')) && 'Safari runs on macOS only',
-};
 const TEXT = 'Halo orbits, 😀, and a line\nwith "quotes"';
 
 async function exchange(Seal, { publicKey, text, box }) {
@@ -50,8 +44,8 @@ async function exchange(Seal, { publicKey, text, box }) {
   };
 }
 
-for (const name of Object.keys(SKIP)) {
-  test(`a text sealed in ${name} is opened in Node.js, and the other way around`, { skip: SKIP[name] }, async (t) => {
+for (const [name, skip] of BROWSERS) {
+  test(`a text sealed in ${name} is opened in Node.js, and the other way around`, { skip }, async (t) => {
     const { PersonKey, TalkKey, textOf, toBase64Url, fromBase64Url, utf8 } = Seal;
     const folder = mkdtempSync(join(tmpdir(), 'tycho-talk-seal-'));
     t.after(() => rmSync(folder, { recursive: true, force: true }));
@@ -59,9 +53,7 @@ for (const name of Object.keys(SKIP)) {
     writeFileSync(join(folder, 'index.html'), '<!doctype html><title>Seal</title><script src="seal.js"></script>');
     const site = name === 'safari' ? await serve(folder) : null;
     t.after(() => site?.close());
-    const browser = await (name === 'chrome' ? launch() : launchDriver(name));
-    t.after(() => browser.close());
-    const page = await browser.newPage();
+    const page = await pageIn(t, name);
     await page.goto(deckUrl(site ? `${site.origin}/index.html` : join(folder, 'index.html')));
 
     const person = await PersonKey.make();

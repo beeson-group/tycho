@@ -597,8 +597,13 @@ h2 {
   font-size: max(13px, calc(1.2 * var(--u)));
   --tycho-ui-background: var(--paper);
   --tycho-ui-foreground: var(--ink);
-  --thumb: max(18px, calc(1.45 * var(--u)));
   --box: max(24px, calc(2 * var(--u)));
+}
+@media (pointer: fine) {
+  #ecc {
+    --thumb: max(20px, calc(1.6 * var(--u)));
+    --tall: max(16px, calc(1.28 * var(--u)));
+  }
 }
 #law {
   display: flex;

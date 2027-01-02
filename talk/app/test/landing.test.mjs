@@ -13,6 +13,15 @@ const GITHUB = { githubClientId: 'id', githubClientSecret: 'secret', devAuth: fa
 const LANDING = /id="engraving"/;
 const APP = /<div id="root">/;
 const QUIET = `document.getAnimations().every(({ playState }) => playState !== 'running')`;
+const until = async (evaluate, expression) => {
+  for (const start = Date.now(); !(await evaluate(expression)); await new Promise((done) => setTimeout(done, 50)))
+    if (Date.now() - start > 30_000) throw new Error(`timed out waiting for ${expression}`);
+};
+const openedDeck = async (page) => {
+  const deck = await page.frame('/landing/template/');
+  await until(deck, '!!window.Reveal?.isReady?.()');
+  return deck;
+};
 const SLIDE = (n) => `document.querySelector('main').dataset.slide === '${n}'`;
 
 async function boot(t, extra = GITHUB) {
@@ -216,24 +225,24 @@ test('every slide of the landing page works, its diagram stays as it was left, a
 
   await next(4);
   await next(5);
-  const deck = `document.querySelector('iframe').contentWindow`;
-  await page.waitFor(`!!${deck}?.Reveal?.isReady?.() && !document.querySelector('#forward').disabled`, 30_000);
+  const deck = await openedDeck(page);
+  await page.waitFor(`!document.querySelector('#forward').disabled`, 30_000);
   assert.equal(await page.evaluate(`document.querySelector('#back').disabled`), true);
   await page.evaluate(`document.querySelector('#forward').click()`);
   await page.waitFor(`!document.querySelector('#back').disabled`);
   await page.evaluate(`document.querySelector('.theme-switch').click()`);
-  await page.waitFor(`${deck}.document.documentElement.dataset.theme === '${mode}'`);
-  const count = await page.evaluate(`${deck}.Reveal.getTotalSlides()`);
-  await page.evaluate(`${deck}.document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 69, key: 'e', bubbles: true }))`);
+  await until(deck, `document.documentElement.dataset.theme === '${mode}'`);
+  const count = await deck('Reveal.getTotalSlides()');
+  await deck(`document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 69, key: 'e', bubbles: true }))`);
   await new Promise((done) => setTimeout(done, 300));
-  assert.equal(await page.evaluate(`${deck}.location.search.includes('edit')`), false);
+  assert.equal(await deck(`location.search.includes('edit')`), false);
   assert.ok(count > 5, `${count} slides`);
   for (let n = 0; n < count; n++) {
-    await page.evaluate(`${deck}.Reveal.slide(${n})`);
+    await deck(`Reveal.slide(${n})`);
     await page.evaluate(`new Promise((done) => setTimeout(done, 200))`);
   }
-  const lost = `[window, ${deck}].flatMap((w) => w.performance.getEntriesByType('resource')).filter((r) => r.responseStatus >= 400 || !r.name.startsWith(location.origin)).map((r) => r.name)`;
-  assert.deepEqual(await page.evaluate(lost), []);
+  const lost = `performance.getEntriesByType('resource').filter((r) => r.responseStatus >= 400 || !r.name.startsWith(location.origin)).map((r) => r.name)`;
+  for (const evaluate of [page.evaluate, deck]) assert.deepEqual(await evaluate(lost), []);
   assert.deepEqual(page.errors, []);
 });
 

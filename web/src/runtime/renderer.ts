@@ -3736,6 +3736,8 @@ export function sunPose(camera: AnyCamera, target: THREE.Vector3, light: THREE.V
   return turnRaise((sign * (lo + hi)) / 2).position;
 }
 
+type PartOfDraw = (THREE.Mesh | THREE.Points) & { material: THREE.Material };
+
 export class PanelAreaRenderer implements ContextHolder {
   canvas: HTMLCanvasElement;
   onChange: () => void = () => undefined;
@@ -3744,6 +3746,7 @@ export class PanelAreaRenderer implements ContextHolder {
   private gl: THREE.WebGLRenderer | null = null;
   private canvasUsed = false;
   private compiled = false;
+  private undrawn: PartOfDraw[] = [];
   private readonly preserveDrawingBuffer: boolean;
   private ctx: DrawContext;
   private readonly panels = new Map<string, PanelRender>();
@@ -3830,6 +3833,7 @@ export class PanelAreaRenderer implements ContextHolder {
     });
     this.gl = gl;
     this.compiled = false;
+    this.undrawn = [];
     this.size = { w: 0, h: 0, ratio: 0 };
     const phone = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     this.ctx.maps!.limit = Math.min(gl.capabilities.maxTextureSize, phone ? PHONE_MAP_WIDTH : Infinity);
@@ -4918,6 +4922,33 @@ export class PanelAreaRenderer implements ContextHolder {
     for (const d of p.draws.values()) if (d instanceof MarkDraw) d.follow(p.view, spec);
   }
 
+  private programOf(gl: THREE.WebGLRenderer, part: PartOfDraw): { isReady(): boolean } | undefined {
+    return (gl.properties.get(part.material) as { currentProgram?: { isReady(): boolean } }).currentProgram;
+  }
+
+  private partPerProgram(gl: THREE.WebGLRenderer, draw: MorphDraw | SurfaceDraw): PartOfDraw[] {
+    const parts = draw.group.children as PartOfDraw[];
+    return [...new Map(parts.map((part) => [this.programOf(gl, part), part])).values()];
+  }
+
+  private drawAhead(gl: THREE.WebGLRenderer): void {
+    const part = this.undrawn[0];
+    if (part === undefined) return;
+    this.onChange();
+    if (this.programOf(gl, part)?.isReady() === false) return;
+    this.undrawn.shift();
+    if (part.parent?.parent == null) return;
+    const { visible, geometry } = part;
+    const { start, count } = geometry.drawRange;
+    part.visible = true;
+    geometry.setDrawRange(start, Math.max(3, count));
+    gl.setScissorTest(true);
+    gl.setScissor(0, 0, 1, 1);
+    gl.render(part, this.blit.camera);
+    part.visible = visible;
+    geometry.setDrawRange(start, count);
+  }
+
   renderAt(state: State, q: number, width: number, height: number, pixelRatio: number): Map<string, string> {
     const gl = this.gl;
     if (gl === null) return new Map();
@@ -4935,6 +4966,7 @@ export class PanelAreaRenderer implements ContextHolder {
     this.lastState = state;
     const errors = new Map<string, string>();
 
+    this.drawAhead(gl);
     gl.setScissorTest(false);
     gl.setClearColor(this.background, 1);
     gl.clear();
@@ -4967,10 +4999,17 @@ export class PanelAreaRenderer implements ContextHolder {
       depthRange(p);
       this.dress(p, q, w, h, pixelRatio);
       if (p.flight !== null) this.dress(p.flight.from, q, w, h, pixelRatio);
-      if (this.compiled || !displayed(p)) continue;
-      for (const scene of [p.sky, p.staticScene, p.scene]) gl.compile(scene, p.drawn);
+    }
+    if (!this.compiled && drawn.some(([pid]) => displayed(this.panel(pid)))) {
+      for (const [pid] of drawn) {
+        const p = this.panel(pid);
+        if (p.error !== null) continue;
+        for (const scene of [p.sky, p.staticScene, p.scene]) gl.compile(scene, p.drawn);
+        for (const d of p.draws.values()) if (d instanceof MorphDraw || d instanceof SurfaceDraw) this.undrawn.push(...this.partPerProgram(gl, d));
+      }
       gl.getContext().flush();
       this.compiled = true;
+      if (this.undrawn.length > 0) this.onChange();
     }
     this.ctx.geometry.dropColumns();
     for (const [pid] of drawn) {

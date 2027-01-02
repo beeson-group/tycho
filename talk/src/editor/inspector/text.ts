@@ -2,18 +2,32 @@ import type { App } from '../app.ts';
 import { TONES as STEP_TONES, colorSteps, wordColors, type ColorStep } from '../commands/math.ts';
 import { deckKinds, theoremOf } from '../commands/text.ts';
 import { isShape, toneOfShape } from '../commands/shape.ts';
-import { kindOf, listKind, type ListKind, selectedTextElements, startList, styleOf, styleWhy } from '../text/elements.ts';
-import { around, FORMATS, inlineTargets, isTone, type FormatName } from '../text/inline.ts';
+import { kindOf, listKind, type ListKind, PARAGRAPH_STYLES, selectedTextElements, startList, styleOf } from '../text/elements.ts';
+import { around, FORMATS, inlineTargets, isTone, wordsSelected, type FormatName } from '../text/inline.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { parseNumber } from '../ui/number.ts';
-import { button, dropdown, entering, keepFocus, numberField, row, section, segmented, textField, type Control, type Run } from './controls.ts';
+import { dropdown, entering, icons, kept, numberField, row, section, shownWhen, swatches, textField, type Control, type Item, type Run } from './controls.ts';
 import { COLOR_CSS, coloredItem, stepRow, toneName } from './formula.ts';
 
-const STYLES = ['body', 'small', 'subheading', 'caption', 'footnote'];
+const STYLES = PARAGRAPH_STYLES.map((s) => `text.style.${s}`);
 
 const CSS = `
-.beeson-edit-inspector .ed-seg .u { font: 14px/1 Georgia, "Times New Roman", serif; text-decoration: underline; }
-.beeson-edit-inspector .ed-colored.words .sym { font: 12px/1.3 var(--ed-font); }
+.beeson-edit-inspector [data-pane="text"] > .ed-sec { padding-top: 8px; border-top: 0; }
+.beeson-edit-inspector [data-pane="text"] > .ed-sec > * + * { margin-top: 0; }
+.beeson-edit-inspector [data-pane="text"] .ed-drop:not(:has(> .label)) { width: fit-content; max-width: calc(100% + 16px); }
+.beeson-edit-inspector [data-pane="text"] .ed-drop:not(:has(> .label)) > [aria-haspopup] { font-weight: 600; }
+.beeson-edit-inspector [data-pane="text"] .ed-drop:not(:has(> .label)) > .ed-warn { order: 1; }
+.beeson-edit-inspector [data-pane="text"] .ed-row:has(> .ed-icons) { justify-content: flex-start; gap: 10px; }
+.beeson-edit-inspector [data-pane="text"] .ed-icons { gap: 2px; }
+.beeson-edit-inspector .ed-icon :is(.b, .i, .u) { font: 16px/1 Georgia, "Times New Roman", serif; }
+.beeson-edit-inspector .ed-icon .b { font-weight: 700; }
+.beeson-edit-inspector .ed-icon .i { font-style: italic; }
+.beeson-edit-inspector .ed-icon .u { text-decoration: underline; text-underline-offset: 2px; }
+.beeson-edit-inspector .ed-icon .mono { font: 13px/1 ui-monospace, Menlo, Consolas, monospace; white-space: nowrap; }
+.beeson-edit-inspector .ed-step .ed-swatches { justify-content: flex-end; gap: calc((100% - 168px) / 6); }
+.beeson-edit-inspector .ed-step .ed-colored { min-height: 26px; margin: 0 -6px; }
+.beeson-edit-inspector .ed-step .sym { font: 13px/18px var(--ed-font); }
+@media (hover: none) { .beeson-edit-inspector .ed-step .ed-colored { min-height: 44px; } }
 `;
 
 const TONES: [string, string, string][] = [
@@ -75,23 +89,21 @@ function tagName(app: App, textEl?: Element): string {
 }
 
 function styleRow(app: App): Control {
-  const ids = STYLES.map((s) => `text.style.${s}`).filter((id) => app.commands.get(id));
-  const enabled = () => ids.some((id) => app.commands.enabled(id));
-  return dropdown(app, {
+  return shownWhen(dropdown(app, {
     name: 'Paragraph Style',
     value: () => {
-      const on = ids.find((id) => app.commands.state(id).checked);
+      const on = STYLES.find((id) => app.commands.state(id).checked);
       const textEls = app.selection.kind === 'elements' && app.selection.elements().length > 1 ? selectedTextElements(app) : [];
       const names = new Set(textEls.map((el) => {
         const s = styleOf(app, el);
-        return s && app.commands.get(`text.style.${s}`) ? app.commands.label(`text.style.${s}`) : tagName(app, el);
+        return s ? app.commands.label(`text.style.${s}`) : tagName(app, el);
       }));
       return names.size > 1 ? 'Mixed' : on ? app.commands.label(on) : tagName(app);
     },
-    items: () => ids.map((command) => ({ command })),
-    enabled,
-    title: () => (!enabled() && styleWhy(app, 'Paragraph Style')) || 'Paragraph Style',
-  });
+    items: () => STYLES.map((command) => ({ command })),
+    enabled: () => STYLES.some((id) => app.commands.enabled(id)),
+    title: () => 'Paragraph Style',
+  }), () => STYLES.some((id) => app.commands.applies(id)));
 }
 
 function startField(app: App, run: Run): Control {
@@ -102,7 +114,6 @@ function startField(app: App, run: Run): Control {
     same: true,
     value: () => startList(app)?.start ?? null,
     enabled: () => app.commands.enabled('text.list.start'),
-    why: () => 'Start at is set only on a numbered list',
     commit: (n) => run('text.list.start', { start: n }),
   });
   const input = field.input;
@@ -124,152 +135,126 @@ function startField(app: App, run: Run): Control {
     read(false);
     typed = false;
   }, true);
-  return field;
+  return shownWhen(field, () => app.commands.applies('text.list.start'));
 }
 
-function swatches(app: App, run: Run, step: () => ColorStep | null, fresh: () => ColorStep | null | false): Control {
-  const el = make('div', 'ed-swatches');
-  el.setAttribute('role', 'group');
-  el.setAttribute('aria-label', 'Text color');
-  const buttons = TONES.map(([tone, label, token]) => {
-    const b = make('button');
-    b.type = 'button';
-    b.title = label;
-    b.setAttribute('aria-label', label);
-    b.dataset.command = `text.tone.${tone}`;
-    keepFocus(b);
-    b.addEventListener('click', () => {
-      const o = fresh();
-      if (o === false) return;
-      if (!o) return void run(`text.tone.${tone}`);
-      void Promise.resolve(run('text.color', { tone, step: o.step, ...(o.step === null ? { with: o.with } : {}) })).then(() => o.step === null && (fresh(), sync()));
-    });
-    el.append(b);
-    return { b, tone, token };
+function textSwatches(app: App, run: Run): Control {
+  return swatches(app, run, {
+    label: 'Text color',
+    tones: TONES,
+    command: (tone) => `text.tone.${tone}`,
+    pressed: () => {
+      const tones = tonesOf(app);
+      return (tone) => (tones && tones.size > 1 ? tones.has(tone) && 'mixed' : !!app.commands.state(`text.tone.${tone}`).checked);
+    },
   });
-  const sync = () => {
-    const slide = app.current() ?? document.querySelector('.reveal');
-    const style = slide ? getComputedStyle(slide) : null;
-    const tones = tonesOf(app);
-    const o = step();
-    const at = o && wordColors(app).filter((c) => c.step === o.step);
-    for (const { b, tone, token } of buttons) {
-      const id = at ? 'text.color' : `text.tone.${tone}`;
-      const s = app.commands.get(id) ? app.commands.state(id) : null;
-      b.style.setProperty('--swatch', style?.getPropertyValue(token).trim() || 'transparent');
-      b.disabled = !s?.enabled || (!!at && !STEP_TONES.some(([t]) => t === tone));
-      const on = at ? String(at.some((c) => c.tone === tone)) : tones && tones.size > 1 ? (tones.has(tone) ? 'mixed' : 'false') : String(!!s?.checked);
-      b.setAttribute('aria-pressed', b.disabled ? 'false' : on);
-    }
-  };
-  sync();
-  return { el, sync };
 }
 
-function colorStep(app: App, run: Run, changed: () => void): { step: () => ColorStep | null; fresh: () => ColorStep | null | false; parts: Control[] } {
+function stepRows(app: App, run: Run): Control {
   let options: ColorStep[] = [];
   let chosen: string | null = null;
   const step = () => options.find((o) => o.label === chosen) ?? null;
-  const anchor = (): Element | undefined => {
-    const els = app.selection.kind === 'text' ? app.selection.items : app.selection.elements();
-    return els[els.length - 1];
-  };
   const read = () => {
-    const a = anchor();
-    options = a?.isConnected ? colorSteps(app, a) : [];
+    const els = app.selection.kind === 'text' ? app.selection.items : [];
+    const last = els[els.length - 1];
+    options = last?.isConnected ? colorSteps(app, last) : [];
   };
   const first = (o: ColorStep) => (o.step === null ? o.with : o.els[0]);
-  const fresh = (): ColorStep | null | false => {
-    const was = step();
-    if (!was) return null;
+  const fresh = (was: ColorStep): ColorStep | null => {
     read();
     const made = was.step === null ? was.with : null;
     const o = options.find((o) => o.step === was.step && first(o) === first(was)) ?? options.find((o) => o.step !== null && !!made && o.els.includes(made)) ?? null;
     chosen = o?.label ?? null;
     sync();
     if (!o) app.fail(new Error('The step of the color is not a step of the slide any more'));
-    return o ?? false;
+    return o;
+  };
+  const color = async (tone: string) => {
+    const was = step();
+    const o = was && fresh(was);
+    if (!o) return;
+    await run('text.color', { tone, step: o.step, ...(o.step === null ? { with: o.with } : {}) });
+    if (o.step === null) fresh(o);
   };
   const choice = stepRow(app, {
     label: 'Step',
     options: () => (read(), options),
     current: step,
     start: 'From the Start',
-    choose: (o) => ((chosen = o?.label ?? null), sync(), changed()),
+    choose: (o) => ((chosen = o?.label ?? null), sync()),
     enabled: () => app.commands.enabled('text.color'),
   });
-  const list = make('ul', 'ed-colored words');
+  const colors = swatches(app, run, {
+    label: 'Color at a Step',
+    tones: TONES.filter(([tone]) => STEP_TONES.some(([t]) => t === tone)),
+    command: () => 'text.color',
+    choose: color,
+    pressed: () => {
+      const tones = wordColors(app).filter((c) => c.step !== null && c.step === step()?.step).map((c) => c.tone as string);
+      return (tone) => tones.includes(tone);
+    },
+  });
+  const list = make('ul', 'ed-colored');
   list.setAttribute('aria-label', 'Words colored at a step');
+  const words = () => list.replaceChildren(...wordColors(app).map((c) => coloredItem(app, c, c.step === null ? 'not colored' : `${toneName(c.tone ?? 'accent')}, Step ${c.step + 1}`, () => void run('text.uncolor', { name: c.name }), 'text.uncolor')));
+  const later = [colors, { el: list, sync: words }].map((c) => shownWhen(c, () => !!step()));
+  const el = make('div', 'ed-step');
+  el.append(choice.el, ...later.map((c) => c.el));
   const sync = () => {
     const o = step();
     if (o && !(o.step === null ? [o.with] : o.els).every((e) => e.isConnected)) chosen = null;
     choice.sync();
-    const colored = wordColors(app);
-    if (!colored.length && list.hidden) return;
-    list.hidden = !colored.length;
-    list.replaceChildren(...colored.map((c) => coloredItem(app, c, c.step === null ? 'not colored' : `${toneName(c.tone ?? 'accent')}, Step ${c.step + 1}`, () => void run('text.uncolor', { name: c.name }), 'text.uncolor')));
+    later.forEach((c) => c.sync());
   };
-  list.hidden = true;
-  sync();
-  return { step, fresh, parts: [{ el: choice.el, sync }, { el: list, sync: () => {} }] };
+  return kept({ el, sync }, () => wordsSelected(app));
 }
 
-function theoremSection(app: App, run: Run, el: HTMLElement): Control {
+function kindRow(app: App, run: Run, el: HTMLElement): Control {
   const kind = () => el.getAttribute('data-kind') || 'theorem';
   const title = () => (Object.hasOwn(deckKinds(), kind()) ? deckKinds()[kind()].title : null);
-  return section('Theorem', [
-    dropdown(app, {
-      label: 'Kind',
-      value: () => title() ?? kind(),
-      items: () => Object.entries(deckKinds()).map(([k, { title }]) => ({ label: title, checked: kind() === k, run: () => void run('theorem.kind', { el, value: k }) })),
-      enabled: () => el.isConnected,
-      warning: () => (title() === null ? `The kind ${kind()} is not defined in the preamble.` : ''),
-    }),
-    textField(app, { label: 'Name', name: 'theorem-name', placeholder: 'None', value: () => el.getAttribute('data-name') ?? '', enabled: () => el.isConnected, commit: (value) => run('theorem.name', { el, value }) }),
-  ]);
+  return dropdown(app, {
+    name: 'Kind',
+    value: () => title() ?? kind(),
+    items: () => Object.entries(deckKinds()).map(([k, { title }]) => ({ label: title, checked: kind() === k, run: () => void run('theorem.kind', { el, value: k }) })),
+    enabled: () => el.isConnected,
+    warning: () => (title() === null ? `The kind ${kind()} is not defined in the preamble.` : ''),
+  });
 }
+
+const nameField = (app: App, run: Run, el: HTMLElement): Control =>
+  textField(app, { label: 'Name', name: 'theorem-name', value: () => el.getAttribute('data-name') ?? '', enabled: () => el.isConnected, commit: (value) => run('theorem.name', { el, value }) });
 
 export function textPane(app: App, run: Run): Control[] {
   injectStyle('inspector-text', CSS);
   injectStyle('inspector-color', COLOR_CSS);
   const theorem = theoremOf(app);
-  let tones: Control | null = null;
-  const color = colorStep(app, run, () => tones?.sync());
-  tones = swatches(app, run, color.step, color.fresh);
+  const letter = (name: FormatName, className: string, text: string, title: string): Item => ({ command: `text.${name}`, text: () => make('span', className, text), title, pressed: formatState(app, name) });
+  const list = (kind: ListKind, icon: string, title: string): Item => ({ command: `text.list.${kind}`, off: 'text.list.none', icon, title, pressed: listState(app, kind) });
   return [
-    section(null, [styleRow(app)]),
-    ...(theorem ? [theoremSection(app, run, theorem)] : []),
-    section('Font', [
-      row([segmented(app, run, [
-        { command: 'text.bold', text: () => make('span', 'b', 'B'), title: 'Bold', pressed: formatState(app, 'bold') },
-        { command: 'text.italic', text: () => make('span', 'i', 'I'), title: 'Italic', pressed: formatState(app, 'italic') },
-        { command: 'text.underline', text: () => make('span', 'u', 'U'), title: 'Underline', pressed: formatState(app, 'underline') },
-        { command: 'text.code', text: () => make('span', 'mono', '{ }'), title: 'Code', pressed: formatState(app, 'code') },
+    section(null, [
+      theorem ? kindRow(app, run, theorem) : styleRow(app),
+      row([icons(app, run, [
+        letter('bold', 'b', 'B', 'Bold'),
+        letter('italic', 'i', 'I', 'Italic'),
+        letter('underline', 'u', 'U', 'Underline'),
+        letter('code', 'mono', '{ }', 'Code'),
+        { command: 'text.link', icon: 'link' },
       ], 'Font')]),
-    ]),
-    section('Text Color', [row([tones]), ...color.parts]),
-    section('Alignment', [row([segmented(app, run, [
-      { command: 'text.align.left', icon: 'text-left', title: 'Align Left' },
-      { command: 'text.align.center', icon: 'text-center', title: 'Center' },
-    ], 'Alignment')])]),
-    section('Bullets & Lists', [
-      row([segmented(app, run, [
-        { command: 'text.list.none', text: 'Paragraphs', title: 'Paragraphs', pressed: listState(app, 'none') },
-        { command: 'text.list.ul', text: 'Bullets', title: 'Bullets', pressed: listState(app, 'ul') },
-        { command: 'text.list.ol', text: 'Numbers', title: 'Numbers', pressed: listState(app, 'ol') },
-      ], 'List')]),
-      row([segmented(app, run, [
-        { command: 'text.outdent', icon: 'outdent', title: 'Decrease Indent Level' },
-        { command: 'text.indent', icon: 'indent', title: 'Increase Indent Level' },
-      ], 'Indent level')], 'Indent'),
-      row([startField(app, run)]),
-    ]),
-    section('Link', [
+      textSwatches(app, run),
       row([
-        button(app, run, { command: 'text.link', icon: 'link', text: 'Link…' }),
-        button(app, run, { command: 'text.removeLink', text: 'Remove Link' }),
+        icons(app, run, [
+          { command: 'text.align.left', icon: 'text-left', title: 'Align Left' },
+          { command: 'text.align.center', icon: 'text-center', title: 'Center' },
+        ], 'Alignment'),
+        shownWhen(icons(app, run, [list('ul', 'bullets', 'Bullets'), list('ol', 'numbers', 'Numbers')], 'List'), () => app.commands.applies('text.list.ul')),
+        shownWhen(icons(app, run, [
+          { command: 'text.outdent', icon: 'outdent', title: 'Decrease Indent Level' },
+          { command: 'text.indent', icon: 'indent', title: 'Increase Indent Level' },
+        ], 'Indent level'), () => app.commands.applies('text.indent')),
       ]),
-      row([button(app, run, { command: 'text.clear', text: 'Clear Formatting' })]),
+      ...(theorem ? [nameField(app, run, theorem)] : []),
+      startField(app, run),
+      stepRows(app, run),
     ]),
   ];
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
@@ -318,6 +318,125 @@ test('a rename writes the new name into the head, the styles, and the scripts of
   await shows('logo', 'look', 'boot');
   clean(ann);
   clean(bob);
+});
+
+const QUESTION = 'dialog.beeson-edit-dialog[open]';
+const ASKED = `(() => { const d = document.querySelector('${QUESTION}'); return d && [d.querySelector('h3').textContent, ...[...d.querySelectorAll('.row button')].map((b) => b.textContent), document.activeElement.textContent].join(' | '); })()`;
+const question = (name) => `Replace "${name}"? | Cancel | Replace | Cancel`;
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+async function choose(page, paths) {
+  const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector('${TREE} input[type=file]')` });
+  await page.send('DOM.setFileInputFiles', { files: paths, objectId: result.objectId });
+}
+
+function desktop(server, files) {
+  const desk = join(server.root, 'desk');
+  mkdirSync(desk, { recursive: true });
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(desk, name), text);
+  return (...names) => names.map((name) => join(desk, name));
+}
+
+test('a file is replaced only after the question, which is asked once for each name that exists, at 1440 and 390 px', { timeout: 180_000 }, async (t) => {
+  const server = await served(t);
+  const long = `${'orbit-of-the-halo-family-'.repeat(7)}a.csv`;
+  const from = desktop(server, { 'orbits.csv': 'new', 'second.csv': 'new', 'third.csv': 'new', 'fourth.csv': 'new', [long]: 'new' });
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const text = (name) => readFileSync(server.at(`data/${name}`), 'utf8');
+  for (const [name, size] of [['Ann', { width: 1440, height: 900 }], ['Ben', { width: 390, height: 844, mobile: true }]]) {
+    for (const file of ['orbits.csv', 'second.csv', 'third.csv', long]) server.put(`data/${file}`, 'old');
+    rmSync(server.at('data/fourth.csv'), { force: true });
+    const page = await open(browser, sessionUrl(server.edit), { name, ...size });
+    if (size.mobile) await page.evaluate(`window.BeesonEditor.exec('app.files')`);
+    else await showFiles(page);
+    await page.waitFor(has(row('data')), 10_000);
+    if (!(await page.evaluate(has(row('data/orbits.csv'))))) await click(page, row('data'));
+    await page.waitFor(has(row('data/third.csv')), 5000);
+    const send = size.mobile ? (...names) => choose(page, from(...names)) : async (...names) => dropOn(page, await center(page, row('data')), from(...names));
+    const button = (label) => page.evaluate(`(() => { const r = [...document.querySelectorAll('${QUESTION} .row button')].find((b) => b.textContent === '${label}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const asked = (file, what) => page.waitFor(`${ASKED} === ${JSON.stringify(question(file))}`, 5000).catch(async () => assert.equal(await page.evaluate(ASKED), question(file), what));
+    const closed = () => page.waitFor(`!document.querySelector('${QUESTION}')`, 5000);
+    const parts = `[...document.querySelectorAll('${TREE}, ${TREE} .tools button, ${TREE} .row, .beeson-edit-titlebar, .reveal .slides, .beeson-edit-bottom')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(' '); })`;
+
+    await send('orbits.csv');
+    await asked('orbits.csv', `one file at ${size.width} px`);
+    await press(page, 'Escape');
+    await closed();
+    const before = await page.evaluate(parts);
+    await send('orbits.csv');
+    await asked('orbits.csv', 'after Escape');
+    assert.deepEqual(await page.evaluate(parts), before, 'the other parts while the question is asked');
+    await press(page, 'Enter');
+    await closed();
+    await send('orbits.csv');
+    await asked('orbits.csv', 'after Return');
+    await press(page, 'Tab');
+    await page.waitFor(`document.activeElement.textContent === 'Replace'`, 5000);
+    await pause(600);
+    await press(page, 'Enter');
+    await closed();
+    assert.equal(await page.evaluate(NOTE), undefined, 'nothing is uploaded');
+    assert.deepEqual(await page.evaluate(parts), before);
+    assert.equal(text('orbits.csv'), 'old');
+
+    await send('orbits.csv', 'second.csv', 'third.csv', 'fourth.csv');
+    await asked('orbits.csv', 'several files');
+    await click(page, await button('Cancel'));
+    await asked('second.csv', 'after Cancel');
+    await pause(600);
+    await click(page, await button('Replace'), { count: 2 });
+    await asked('third.csv', 'after a double click on Replace');
+    assert.deepEqual(['second.csv', 'third.csv'].map(text), ['old', 'old'], 'a file is written before the last answer');
+    await pause(600);
+    await click(page, await button('Replace'));
+    await closed();
+    await page.waitFor(`${NOTE} === 'Uploaded 3 files' && ${has(row('data/fourth.csv'))}`, 10_000);
+    assert.deepEqual(['orbits.csv', 'second.csv', 'third.csv', 'fourth.csv'].map(text), ['old', 'new', 'new', 'new']);
+
+    await send(long);
+    await asked(long, 'a long name');
+    assert.deepEqual(
+      await page.evaluate(`(() => { const d = document.querySelector('${QUESTION}'); const r = d.getBoundingClientRect(); return [d.scrollWidth - d.clientWidth, r.left >= 0 && r.right <= innerWidth]; })()`),
+      [0, true],
+      'a long name is wrapped',
+    );
+    await press(page, 'Escape');
+    await closed();
+    assert.equal(text(long), 'old');
+    clean(page);
+    await page.close();
+  }
+});
+
+test('a file that the File Tree does not list yet is not replaced, and the files of an upload that failed are listed', { timeout: 120_000 }, async (t) => {
+  const server = await served(t);
+  const from = desktop(server, { 'late.csv': 'new', 'one.csv': 'one', 'two.csv': 'two' });
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await open(browser, sessionUrl(server.edit));
+  await showFiles(page);
+  const data = await center(page, row('data'));
+  await front(page);
+  server.put('data/late.csv', 'old');
+  await dropOn(page, data, from('late.csv'));
+  await page.waitFor(`${NOTE} === 'data/late.csv exists'`, 5000).catch(async () => assert.equal(await page.evaluate(NOTE), 'data/late.csv exists'));
+  await page.waitFor(has(row('data')), 5000);
+  assert.equal(readFileSync(server.at('data/late.csv'), 'utf8'), 'old');
+
+  await page.evaluate(`(() => {
+    const { fetch } = window;
+    window.fetch = (...request) => {
+      const path = new URL(request[0]?.url ?? request[0], location.href).pathname;
+      return path.endsWith('/two.csv') ? Promise.resolve(new Response('{"error":"the disk is full"}', { status: 507 })) : fetch(...request);
+    };
+  })()`);
+  await dropOn(page, data, from('one.csv', 'two.csv'));
+  await page.waitFor(`${NOTE} === 'the disk is full' && ${has(row('data/one.csv'))}`, 5000).catch(async () => assert.deepEqual(await page.evaluate(`[${NOTE}, ${PATHS}]`), ['the disk is full', 'with data/one.csv']));
+  assert.ok(await page.evaluate(`document.querySelector('${TREE} .note').classList.contains('error')`));
+  assert.equal(readFileSync(server.at('data/one.csv'), 'utf8'), 'one');
+  assert.equal(server.has('data/two.csv'), false);
+  clean(page, [/status of 409/]);
 });
 
 test('what one person deleted or replaced comes back under the name that another person gave the file since', { timeout: 120_000 }, async (t) => {

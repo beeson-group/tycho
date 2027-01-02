@@ -65,8 +65,8 @@ const view = (root) => `(() => {
 })()`;
 
 const TEXT = 'rgb(242, 242, 239)';
-const ACCENT = 'rgb(240, 128, 80)';
-const VIOLET = 'rgb(201, 79, 230)';
+const ACCENT = 'rgb(255, 122, 61)';
+const VIOLET = 'rgb(169, 112, 255)';
 
 const EXPECTED = [
   { display: ['0', false], sentence: '0', first: [TEXT, TEXT], second: TEXT },

@@ -2,11 +2,11 @@ import { ROLE_FOLDERS } from '../../layout.mjs';
 import type { FigureError } from '../../session/protocol.ts';
 import type { FigureOutput } from '../../tikz.ts';
 import type { Point } from '../commands/place.ts';
-import type { FigureLink } from '../session/port.ts';
 import { code as asCode, markLines } from '../ui/code.ts';
 import { trapTab } from '../ui/dialog.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { csvOf, fromHeader, writeFigure } from './from-data.ts';
+import { failure, post } from './request.ts';
 import type { Starter, TexHost, TexSheets } from './install.ts';
 
 const CSS = `
@@ -39,18 +39,7 @@ const BLANK = `\\begin{tikzpicture}
 const PAUSE = 1000;
 const NEW_BOX = { width: 800, height: 600 };
 
-type Answer = { status: number; value: Record<string, unknown> | null };
 type Preview = { figure?: FigureOutput; errors?: FigureError[]; superseded?: true };
-
-export async function post(link: FigureLink, route: string, body: object): Promise<Answer> {
-  const r = await fetch(new URL(`.session/figures/${route}`, location.href), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: link.token(), ...body }) });
-  return { status: r.status, value: await r.json().catch(() => null) };
-}
-
-export const failure = (a: Answer): Error => {
-  const text = typeof a.value?.error === 'string' ? a.value.error : `the edit command answered ${a.status}`;
-  return new Error(text[0].toUpperCase() + text.slice(1));
-};
 
 export async function sourceOf(name: string): Promise<string | null> {
   const r = await fetch(new URL(`${ROLE_FOLDERS.tikz}/${name}.tex`, location.href), { cache: 'no-store' });

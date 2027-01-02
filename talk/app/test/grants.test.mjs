@@ -5,6 +5,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { figureScript } from '../../scripts/figures.mjs';
 import { loadConfig } from '../server/config.ts';
 import { CopyGrants, GRANT_PATHS, USER_GRANTS } from '../server/grants.ts';
 import { startAppServer } from '../server/http.ts';
@@ -184,4 +185,33 @@ test('the grants of one person are bounded, and the oldest is dropped first', ()
   assert.equal(grants.find(made[1], 'u', 'media/a.png'), 'p');
   assert.equal(grants.find(made.at(-1), 'u', 'media/a.png'), 'p');
   assert.equal(grants.find(made.at(-1), 'v', 'media/a.png'), null);
+});
+
+test('a copy grant of a figure also gives the files that the figure reads, and no other file of its project', async (t) => {
+  const { running, dataDir } = await boot(t);
+  const claudio = await person(running, 'claudio');
+  const a = await project(running, claudio, 'Alpha');
+  const b = await project(running, claudio, 'Beta');
+  const dir = join(dataDir, 'projects', a.id);
+  const files = {
+    'tikz/plot.tex': '\\addplot table {data/plot.csv}; \\addplot table {../secret.csv}; \\addplot table {index.html};',
+    'tikz/plot.js': figureScript('plot', { hash: 'abc', inputs: ['tikz/arrows.tex', 'project.json', 'tikz/other.js'], dark: '<svg/>', light: '<svg/>' }),
+    'tikz/arrows.tex': '% arrows',
+    'tikz/other.tex': '% other',
+    'tikz/other.js': '% other',
+    'data/plot.csv': '0,1',
+    'data/other.csv': '0,2',
+    'preamble.tex': '% preamble',
+  };
+  for (const folder of ['tikz', 'data']) mkdirSync(join(dir, folder), { recursive: true });
+  for (const [rel, text] of Object.entries(files)) writeFileSync(join(dir, rel), text);
+  const [cookieA, cookieB] = [await deckCookie(running, claudio, a), await deckCookie(running, claudio, b)];
+  const grant = number();
+  assert.equal((await grantOf(running, a, cookieA, { grant, paths: ['tikz/plot.tex', 'tikz/plot.js'] })).status, 204);
+  for (const rel of ['tikz/plot.tex', 'tikz/plot.js', 'tikz/arrows.tex', 'data/plot.csv', 'preamble.tex']) {
+    const got = await read(running, b, cookieB, grant, rel);
+    assert.equal(got.status, 200, rel);
+    assert.equal(got.bytes.toString(), files[rel], rel);
+  }
+  for (const rel of ['tikz/other.tex', 'tikz/other.js', 'data/other.csv', 'index.html', 'project.json', '../secret.csv', 'references.bib']) assert.equal((await read(running, b, cookieB, grant, rel)).status, 404, rel);
 });

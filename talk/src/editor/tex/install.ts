@@ -6,9 +6,9 @@ import { showFormat } from '../inspector/inspector.ts';
 import * as controls from '../inspector/controls.ts';
 import { chooseFiles } from '../media/actions.ts';
 import { deckFolder } from '../media/save.ts';
-import { figureLink } from '../session/port.ts';
 import { make } from '../ui/dom.ts';
 import { themeUrl } from '../ui/script.ts';
+import { figureLink } from './request.ts';
 import { citedKeys, texScript, type Tex } from '../../texfile.ts';
 
 export type Which = 'preamble' | 'bibliography';

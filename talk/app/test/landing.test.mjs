@@ -616,6 +616,49 @@ test(
   },
 );
 
+test(
+  'on a phone a dragged word stays where it was when the height changes on another slide, and the formula is above the orbit',
+  { timeout: 60_000 },
+  async (t) => {
+    const running = await boot(t);
+    const page = await open(t);
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    const size = (height) => page.send('Emulation.setDeviceMetricsOverride', { width: 390, height, deviceScaleFactor: 1, mobile: true });
+    const choose = async (n) => {
+      await page.evaluate(`document.querySelectorAll('nav > button')[${n}].click()`);
+      await page.waitFor(SLIDE(n));
+    };
+    const word = `document.querySelector('#word').style.transform`;
+    await size(664);
+    await page.goto(`${running.url}/`);
+    await page.waitFor(`!!document.querySelector('.theme-switch')`);
+    await page.evaluate(`{
+    const word = document.querySelector('#word');
+    word.setPointerCapture = () => {};
+    const { top, height } = word.getBoundingClientRect();
+    const fire = (type, y) => word.dispatchEvent(new PointerEvent(type, { clientX: 150, clientY: top + height / 2 + y, pointerType: 'touch', isPrimary: true, bubbles: true }));
+    fire('pointerdown', 0);
+    fire('pointermove', 200);
+    fire('lostpointercapture', 200);
+  }`);
+    const dragged = await page.evaluate(word);
+    assert.match(dragged, /translate\(0px, 200px\)/);
+    for (const slide of [1, 0]) {
+      await choose(slide);
+      for (const height of [745, 664]) {
+        await size(height);
+        await page.waitFor(`document.querySelector('#engraving').height === ${height}`);
+        assert.equal(await page.evaluate(word), dragged, `slide ${slide + 1}, ${height} px`);
+      }
+    }
+    await choose(2);
+    await page.waitFor(`document.querySelector('#latex').hasAttribute('data-complete')`);
+    const [line, law, tex] = await page.evaluate(`['#latex p', '#law', '#tex'].map((q) => document.querySelector(q).getBoundingClientRect().toJSON())`);
+    assert.ok(Math.abs(line.top - law.top) < 2 && law.right <= line.right, 'the law is in one line');
+    assert.ok(tex.bottom < 332, 'the formula is in the upper half of the slide');
+  },
+);
+
 test('the maps of the Earth are asked for again on the first slide after one of them could not be loaded', { timeout: 60_000 }, async (t) => {
   const running = await boot(t);
   const page = await open(t);

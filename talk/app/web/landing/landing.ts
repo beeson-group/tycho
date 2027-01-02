@@ -1115,19 +1115,21 @@ function snapped(...pairs: [number[], number[]][]) {
   return best;
 }
 let seated = true,
-  felt = true;
+  felt = true,
+  dragged = false;
 function arrive(now: boolean) {
   if (now && !seated) felt = navigator.vibrate?.(10) ?? true;
   seated = now;
 }
 function move(resize = false, snap = false) {
-  const left = intro.offsetLeft + word.offsetLeft,
-    top = intro.getBoundingClientRect().top + word.offsetTop,
+  const cover = groups[0].getBoundingClientRect().top,
+    left = intro.offsetLeft + word.offsetLeft,
+    top = intro.getBoundingClientRect().top - cover + word.offsetTop,
     wide = word.offsetWidth,
     tall = word.offsetHeight,
     cx = left + wide / 2,
     cy = top + tall / 2,
-    room = actions.getBoundingClientRect().top - top - 10;
+    room = actions.getBoundingClientRect().top - cover - top - 10;
   scale = clamp(scale, 0.6, Math.min(1.47, (w - 28) / wide, room / tall));
   if (resize) dy = clamp(dy, ((scale - 1) * tall) / 2, room - ((1 + scale) * tall) / 2);
   const shown = [false, false];
@@ -1255,6 +1257,7 @@ word.onpointermove = (ev) => {
     dx = drag.dx + mx;
     dy = drag.dy + ev.clientY - drag.y;
   }
+  dragged = !drag.resize;
   move(drag.resize, !drag.resize && !ev.metaKey && !ev.ctrlKey);
 };
 word.onlostpointercapture = () => {
@@ -1266,6 +1269,7 @@ word.onlostpointercapture = () => {
 word.ondblclick = () => {
   dx = dy = 0;
   scale = 1;
+  dragged = false;
   move();
 };
 word.onkeydown = (ev) => {
@@ -1273,6 +1277,7 @@ word.onkeydown = (ev) => {
   ev.preventDefault();
   dx += ev.key === 'ArrowRight' ? 8 : ev.key === 'ArrowLeft' ? -8 : 0;
   dy += ev.key === 'ArrowDown' ? 8 : ev.key === 'ArrowUp' ? -8 : 0;
+  dragged = !'+-='.includes(ev.key);
   if ('+-='.includes(ev.key)) scale += ev.key === '-' ? -0.05 : 0.05;
   move('+-='.includes(ev.key));
 };
@@ -1438,7 +1443,7 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', (ev) => {
 document.addEventListener('visibilitychange', () => wake(true));
 addEventListener('resize', () => {
   size();
-  move(true);
+  move(!dragged);
 });
 
 const message = $<HTMLOutputElement>('#message');

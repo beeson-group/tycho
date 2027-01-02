@@ -621,6 +621,7 @@ h2 {
 .orange {
   color: var(--orange);
 }
+#law:after,
 #law span {
   opacity: 0;
   transition: opacity 0.15s;
@@ -628,6 +629,7 @@ h2 {
 [data-face='latex'] #law {
   visibility: inherit;
 }
+#law.docked:after,
 #law.docked span {
   opacity: 1;
   transition: opacity 0.4s 0.8s;
@@ -1735,8 +1737,22 @@ iframe.ready {
   #cue span {
     font-size: 17px;
   }
+  #latex p:after {
+    content: ',';
+  }
   #law {
-    top: calc(12% + 19.2 * var(--u));
+    top: calc(12% + 14.5 * var(--u));
+    left: calc(var(--indent) + 23.6 * var(--u));
+    font-size: calc(2.65 * var(--u));
+    line-height: 1.28;
+    letter-spacing: -0.012em;
+  }
+  #law:after {
+    content: ', or';
+    margin-left: -0.35em;
+  }
+  #equation {
+    margin-top: calc(2 * var(--u));
   }
   #together {
     width: calc(40 * var(--u));

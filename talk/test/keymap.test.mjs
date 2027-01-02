@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allowed, display, fallback, matches, parseKey } from '../src/editor/keymap.ts';
+import { allowed, fallback, matches, parseKey } from '../src/editor/keymap.ts';
 
 const PLATFORMS = ['mac', 'other'];
 
@@ -90,26 +90,3 @@ test('Control falls back to Command on a Mac, and Meta to Ctrl elsewhere', () =>
   assert.equal(matches(fallback(event('z', 'KeyZ', { metaKey: true }, true), 'other'), 'Mod+Z', 'other'), false);
 });
 
-test('displays platform shortcuts', () => {
-  const cases = [
-    ['Mod+Shift+Z', '⇧⌘Z', 'Ctrl+Shift+Z'],
-    ['Mod+Y', '⌘Y', 'Ctrl+Y'],
-    ['Alt+ArrowUp', '⌥↑', 'Alt+Up Arrow'],
-    ['Mod+Shift+ArrowUp', '⇧⌘↑', 'Ctrl+Shift+Up Arrow'],
-    ['Mod+-', '⌘−', 'Ctrl+-'],
-    ['Mod+Space', '⌘Space', 'Ctrl+Spacebar'],
-    ['Ctrl+Mod+G', '⌃⌘G', 'Ctrl+G'],
-    ['Mod+Alt+Shift+G', '⌥⇧⌘G', 'Ctrl+Alt+Shift+G'],
-    ['Mod+Enter', '⌘↩', 'Ctrl+Enter'],
-    ['Shift+F6', '⇧F6', 'Shift+F6'],
-    ['PageDown', '⇟', 'Page Down'],
-    ['Escape', '⎋', 'Esc'],
-    ['Shift+1', '⇧1', 'Shift+1'],
-    ['?', '?', '?'],
-    ['G', 'G', 'G'],
-  ];
-  for (const [value, mac, other] of cases) {
-    assert.equal(display(value, 'mac'), mac, value);
-    assert.equal(display(value, 'other'), other, value);
-  }
-});

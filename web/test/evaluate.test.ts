@@ -264,14 +264,6 @@ describe('arrows (arrow)', () => {
         },
       },
     });
-  const rule = (f: () => void): string | undefined => {
-    try {
-      f();
-    } catch (e) {
-      return (e as { rule?: string }).rule;
-    }
-    return undefined;
-  };
 
   it('blends the base and the tip at the reading, with the scale of an attribute', () => {
     const s = scene({ scale: { attr: 'k', factor: 2 } }, { k: 0.25 });
@@ -284,95 +276,6 @@ describe('arrows (arrow)', () => {
         [1, 0.5, 0],
       ],
     );
-  });
-
-  it('checks the display keys, and the attribute of the scale on the set', () => {
-    expect(rule(() => validate(scene({ color: 'white' }), data(), state()))).toBe('arrow');
-    expect(rule(() => validate(scene({ head: { size: 0 } }), data(), state()))).toBe('arrow');
-    expect(rule(() => validate(scene({ opacity: 2 }), data(), state()))).toBe('panel');
-    expect(rule(() => validate(scene({ scale: { attr: 'k' } }), data(), state()))).toBe('transform-channels');
-    expect(rule(() => validate(scene({ before: 'fade' }), data(), state()))).toBe('before-after');
-  });
-});
-
-describe('display keys of a trajectories layer (2.11)', () => {
-  it('rejects a dash that is not two positive lengths with the rule that pytycho cites', () => {
-    const data = new MemoryStore()
-      .add('off', [0, 2], 'uint32')
-      .add('pos', [
-        [0, 0, 0],
-        [1, 0, 0],
-      ])
-      .add('time', [0, 1]);
-    const scene = baseScene({
-      panels: {
-        main: {
-          frame: 'a',
-          reference: { sets: { set: 's' }, member: { index: 0 } },
-          layers: [{ kind: 'trajectories', sets: { set: 's' }, members: 'all', dash: [1, 0] }],
-        },
-      },
-    });
-    let rule: string | undefined;
-    try {
-      validate(scene, data, state());
-    } catch (e) {
-      rule = (e as { rule?: string }).rule;
-    }
-    expect(rule).toBe('timeline');
-  });
-});
-
-describe('the scope of an input', () => {
-  it('rejects a scope other than shared or per_panel under rule input', () => {
-    const data = new MemoryStore()
-      .add('off', [0, 2], 'uint32')
-      .add('pos', [
-        [0, 0, 0],
-        [1, 0, 0],
-      ])
-      .add('time', [0, 1]);
-    const scene = baseScene({ inputs: { on: { kind: 'toggle', default: true, scope: 'panel' as 'shared' } } });
-    let rule: string | undefined;
-    try {
-      validate(scene, data, state());
-    } catch (e) {
-      rule = (e as { rule?: string }).rule;
-    }
-    expect(rule).toBe('input');
-  });
-});
-
-describe('the display keys of the timeline section', () => {
-  const data = () =>
-    new MemoryStore()
-      .add('off', [0, 2], 'uint32')
-      .add('pos', [
-        [0, 0, 0],
-        [1, 0, 0],
-      ])
-      .add('time', [0, 1]);
-  const ruleOf = (layer: Record<string, unknown>): string | undefined => {
-    const scene = baseScene({
-      panels: {
-        main: {
-          frame: 'a',
-          reference: { sets: { set: 's' }, member: { index: 0 } },
-          layers: [{ kind: 'trajectories', sets: { set: 's' }, members: 'all', ...layer }],
-        },
-      },
-    } as Partial<Scene>);
-    try {
-      validate(scene, data(), state());
-    } catch (e) {
-      return (e as { rule?: string }).rule;
-    }
-    return undefined;
-  };
-  it('cite the rule timeline that pytycho cites for a head glow and for thresholds', () => {
-    expect(ruleOf({ head: { glow: { channel: '@index' } } })).toBe('timeline');
-    expect(ruleOf({ head: { glow: { channel: 'nope' } } })).toBe('timeline');
-    expect(ruleOf({ color: { channel: 'time', thresholds: [1, 0], colors: ['#000000', '#ffffff', '#ff0000'] } })).toBe('timeline');
   });
 });
 

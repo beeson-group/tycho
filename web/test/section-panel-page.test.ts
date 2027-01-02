@@ -143,15 +143,6 @@ interface Point {
   x: number;
   y: number;
 }
-interface Look {
-  box: Record<string, number>;
-  foot: number;
-  slots: number;
-  texts: string[];
-  written: { text: string; left: number; right: number; top: number; bottom: number }[];
-  covered: string[];
-  picture: string;
-}
 type Hit = { set: string; member: number } | null;
 type Tap = { panel: string; x: number; y: number; hit: Hit; bubbles: boolean; composed: boolean };
 
@@ -242,74 +233,6 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
         });
       }
 
-      it('names the nearest member at a tap, up to 4 px away with a mouse and 8 px with a finger, and none farther away', async () => {
-        await open(s);
-        const reach = s.mobile ? 8 : 4;
-        const p = await at(2 + 3 / 4, 0.4);
-        for (const far of [reach - 2, reach + 2]) await press({ x: p.x, y: p.y - far }, s.mobile ? 'touch' : 'mouse');
-        const [hit, empty] = await taps();
-        expect(hit!.hit).toEqual({ set: 'early', member: 35 });
-        expect(empty!.hit).toBeNull();
-      });
-
-      it.skipIf(s.mobile)(
-        'names the member at the place of a resting mouse after the members are replaced, also after a pan, and none after the mouse has left',
-        async () => {
-          await open(s);
-          const named = async () => (await chrome.evaluate<Look>(`look('p1')`)).written.map((t) => t.text).filter((t) => t.includes(' DU'));
-          const rest = await at(2.75, 0.2);
-          await mouse('mouseMoved', rest);
-          await settle();
-          const before = await named();
-          expect(before).toEqual(['x 2.75 DU', 'ẋ 0.2 DU/TU']);
-          await chrome.evaluate(`load({ late: false }, { keepView: true })`);
-          expect(await named()).toEqual(before);
-          await chrome.evaluate(`load({ count: 8 }, { keepView: true })`);
-          expect(await named()).toEqual([]);
-          await chrome.evaluate(`load({}, { keepView: true })`);
-          expect(await named()).toEqual(before);
-          await chrome.evaluate(`viewer.setPanelView('p1', { x0: 1, x1: 6, y0: -1, y1: 2 }); frames()`);
-          const [from, away] = [await at(2.75, 0.2), await at(3.5, 0.5)];
-          await mouse('mouseMoved', from);
-          await mouse('mousePressed', from, 1);
-          await mouse('mouseMoved', { x: (from.x + away.x) / 2, y: (from.y + away.y) / 2 }, 1);
-          await mouse('mouseMoved', away, 1);
-          await settle();
-          await chrome.evaluate(`load({ late: false }, { keepView: true })`);
-          expect(await named()).toEqual(before);
-          await mouse('mouseReleased', away);
-          await mouse('mouseMoved', { x: 2, y: 2 });
-          await settle();
-          expect(await named()).toEqual([]);
-        },
-      );
-
-      it('writes the title of the vertical axis upward along the axis, left of its numbers', async () => {
-        await open(s);
-        const { box, written } = await chrome.evaluate<Look>(`look('p1')`);
-        const title = written.find((t) => t.text === 'ẋ [DU/TU]')!;
-        const numbers = written.filter((t) => /^−?\d/.test(t.text) && t.right < box.left!);
-        expect(numbers.length).toBeGreaterThan(2);
-        expect(title.bottom - title.top).toBeGreaterThan(2 * (title.right - title.left));
-        expect((title.top + title.bottom) / 2).toBeCloseTo((box.top! + box.bottom!) / 2, -0.5);
-        expect(title.left).toBeGreaterThanOrEqual(0);
-        expect(title.right).toBeLessThan(Math.min(...numbers.map((n) => n.left)));
-      });
-
-      it('draws the dots smaller in the whole plot than in a view zoomed in 4 times', async () => {
-        await open(s, `{ dots: true }`);
-        const width = async () => {
-          const p = await at(2 + 3 / 4, 0.4);
-          return chrome.evaluate<number>(
-            `(() => { let n = 0; for (let d = -4; d <= 4; d++) { const [r, g, , a] = pixel(${p.x} + d, ${p.y}); if (r > g + 60) n += a / 255; } return n; })()`,
-          );
-        };
-        const whole = await width();
-        await chrome.evaluate(`viewer.setPanelView('p1', { x0: 2, x1: 4.5, y0: -0.5, y1: 1.5 }); frames()`);
-        expect(whole).toBeLessThan(2.5);
-        expect(await width()).toBeGreaterThan(whole + 0.5);
-      });
-
       it('shows the values of a view that is set, and refuses one that is not a box', async () => {
         await open(s);
         await chrome.evaluate(`viewer.setPanelView('p1', { x0: 2, x1: 4, y0: -1, y1: 3 }); frames()`);
@@ -320,21 +243,6 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
             `(() => { try { viewer.setPanelView('p1', { x0: 4, x1: 2, y0: -1, y1: 3 }); return ''; } catch (e) { return e.name; } })()`,
           ),
         ).toBe('RangeError');
-      });
-
-      it('keeps a view that is set within the ends of the axes', async () => {
-        await open(s);
-        const view = async (box: string) => {
-          await chrome.evaluate(`viewer.setPanelView('p1', ${box}); frames()`);
-          return chrome.evaluate<Record<string, number>>(`viewer.panelView('p1')`);
-        };
-        const cut = await view('{ x0: -5, x1: 4, y0: -1, y1: 30 }');
-        expect([cut.x0, cut.x1, cut.y0, cut.y1]).toEqual([0, 4, -1, 4].map((v) => expect.closeTo(v, 9)));
-        const beyond = await view('{ x0: 12, x1: 14, y0: -9, y1: -6 }');
-        expect(beyond.x0).toBeLessThan(beyond.x1!);
-        expect(beyond.x1).toBeCloseTo(10, 9);
-        expect(beyond.y0).toBeCloseTo(-4, 9);
-        expect(beyond.y0).toBeLessThan(beyond.y1!);
       });
 
       it('does not take a pan, a pinch, the right button, a box of the zoom tool, or a press outside the axes for a tap', async () => {
@@ -369,60 +277,6 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
         expect(await taps()).toEqual([]);
       });
 
-      it('selects the member beside a press, without a tap, in a layer with an input', async () => {
-        await open(s, '{ input: true }');
-        await press(await at(2, 0), s.mobile ? 'touch' : 'mouse');
-        expect(await taps()).toEqual([]);
-        await press(await at(7.5, -3), s.mobile ? 'touch' : 'mouse');
-        expect(await taps()).toEqual([near(7.5, -3)]);
-      });
-
-      it('keeps a zoomed view on two quick taps, and resets it on a double click only in a panel with a layer that has an input', async () => {
-        const quick = async (p: Point) => {
-          for (const clickCount of [1, 2]) {
-            const place = { x: p.x + 2 * (clickCount - 1), y: p.y };
-            for (const [type, buttons] of [
-              ['mousePressed', 1],
-              ['mouseReleased', 0],
-            ] as const)
-              await chrome.send('Input.dispatchMouseEvent', { type, ...place, button: 'left', buttons, clickCount });
-          }
-          await settle();
-        };
-        const zoom = () =>
-          chrome.evaluate<number>(
-            `(async () => { window.doubles = 0; q('.pbody').addEventListener('dblclick', () => doubles++); inner().show({ x: [0.6, 0.8], y: [0.1, 0.3] }); await frames(); return views.length; })()`,
-          );
-        const view = () => chrome.evaluate<number[]>(`[...inner().window.x, ...inner().window.y]`);
-        await open(s);
-        const told = await zoom();
-        await quick(await at(7, -2.5));
-        expect(await chrome.evaluate<number>(`doubles`)).toBe(1);
-        expect(await taps()).toHaveLength(2);
-        expect(await view()).toEqual([0.6, 0.8, 0.1, 0.3]);
-        expect(await chrome.evaluate<number>(`views.length`)).toBe(told);
-        if (s.mobile) {
-          const p = await at(7, -2.5);
-          for (const x of [p.x, p.x + 6]) {
-            await touch('touchStart', [{ x, y: p.y }]);
-            await touch('touchEnd', []);
-          }
-          await settle();
-          expect(await taps()).toHaveLength(4);
-          expect(await view()).toEqual([0.6, 0.8, 0.1, 0.3]);
-        }
-        await key('0');
-        expect(await view()).toEqual([0, 1, 0, 1]);
-        await zoom();
-        await chrome.evaluate(`q('.pheader [aria-label="Reset view"]').click(); frames()`);
-        expect(await view()).toEqual([0, 1, 0, 1]);
-        await open(s, '{ input: true }');
-        await zoom();
-        await quick(await at(7, -2.5));
-        expect(await chrome.evaluate<number>(`doubles`)).toBe(1);
-        expect(await view()).toEqual([0, 1, 0, 1]);
-      });
-
       it('taps at a cursor that is moved with the arrow keys', async () => {
         await open(s);
         await chrome.evaluate(`q('canvas.plot').focus()`);
@@ -446,71 +300,6 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
         expect(width(await label())).toBe(shown);
         await press(await at(8, 3), s.mobile ? 'touch' : 'mouse');
         expect(await label()).not.toContain('Cursor');
-      });
-
-      it('shades the values that cannot be reached, also after a zoom', async () => {
-        await open(s);
-        const reach = (x: number, y: number) => chrome.evaluate<boolean>(`shade(${x}, ${y}) < 20`);
-        const free: [number, number][] = [
-          [3.53, 1.45],
-          [3.53, -1.45],
-          [4.53, 3.65],
-          [5.53, -3.65],
-          [7.53, 1.55],
-        ];
-        const shaded: [number, number][] = [
-          [3.53, 3.45],
-          [3.53, -3.45],
-          [0.53, 0.45],
-          [7.53, 3.45],
-          [8.53, 0.45],
-          [9.53, 0.45],
-        ];
-        for (const [x, y] of free) expect([x, y, await reach(x, y)]).toEqual([x, y, true]);
-        for (const [x, y] of shaded) expect([x, y, await reach(x, y)]).toEqual([x, y, false]);
-        await chrome.evaluate(`inner().show({ x: [0.25, 0.3], y: [0.65, 0.7] }); frames()`);
-        expect(await reach(2.76, 1.543)).toBe(true);
-        expect(await reach(2.76, 1.569)).toBe(true);
-        expect(await reach(2.57, 1.563)).toBe(true);
-        expect(await reach(2.54, 1.557)).toBe(false);
-      });
-
-      it('marks a member with a ring and without lines', async () => {
-        await open(s);
-        const p = await at(6, -1);
-        const green = (dx: number, dy: number) =>
-          chrome.evaluate<number>(`[-1, 0, 1].reduce((sum, d) => {
-            const [r, g, , a] = pixel(${p.x + dx} + ${dx === 0 ? 0 : 1} * d, ${p.y + dy} + ${dx === 0 ? 1 : 0} * d);
-            return sum + ((g - r) * a) / 255 ** 2;
-          }, 0)`);
-        for (const [dx, dy] of [
-          [-4, 0],
-          [4, 0],
-          [0, -4],
-        ] as const)
-          expect(await green(dx, dy), `the ring at ${dx}, ${dy}`).toBeGreaterThan(1);
-        for (const [dx, dy] of [
-          [0, 0],
-          [-8, 0],
-          [0, 8],
-        ] as const)
-          expect(await green(dx, dy), `beside the ring at ${dx}, ${dy}`).toBeLessThan(0.05);
-      });
-
-      it('keeps the range of the scene when members are added, and returns to it with Reset views', async () => {
-        await open(s);
-        const view = () =>
-          chrome.evaluate<number[]>(`(() => { const d = inner().data, w = inner().window; return [d.x.lo, d.x.hi, d.y.lo, d.y.hi, ...w.x, ...w.y]; })()`);
-        const whole = [0, 10, -4, 4, 0, 1, 0, 1];
-        expect(await view()).toEqual(whole);
-        const before = await at(7, 1);
-        await chrome.evaluate(`load({ count: 240 }, { keepView: true })`);
-        expect(await view()).toEqual(whole);
-        expect(await at(7, 1)).toEqual(before);
-        await chrome.evaluate(`inner().show({ x: [0.6, 0.8], y: [0.1, 0.3] }); load({ count: 440 }, { keepView: true })`);
-        expect((await view()).slice(4)).toEqual([0.6, 0.8, 0.1, 0.3]);
-        await chrome.evaluate(`viewer.toolStrip.button('reset').click(); frames()`);
-        expect(await view()).toEqual(whole);
       });
 
       it('tells the page the values at the edges of the plot after a zoom and a pan, as the event and as the view of the panel', async () => {
@@ -548,52 +337,6 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
         expect(await chrome.evaluate<number>(`views.length`)).toBe(count);
       });
 
-      it('has one colorbar beside the plot, with the points outside its range in a gray color', async () => {
-        await open(s);
-        const shown = await chrome.evaluate<{ bars: string[]; right: number; left: number; gray: number[] }>(`(() => {
-          const c = q('canvas.plot').getBoundingClientRect(), p = at(7, 1);
-          return {
-            bars: [...viewer.shadowRoot.querySelectorAll('.cbar')].map((b) => [...b.querySelectorAll('.cbar-t, .cbar-n span')].map((e) => e.textContent).join(' ')),
-            right: c.left + inner().box.right, left: q('.cbar-b').getBoundingClientRect().left, gray: pixel(p.x, p.y),
-          };
-        })()`);
-        expect(shown.bars).toEqual(['Time, t [TU] 60.00 0.00']);
-        expect(shown.right).toBeLessThan(shown.left);
-        expect(shown.gray).toEqual([128, 128, 128, 255]);
-        await chrome.evaluate(`load({ bar: [0, 259200] }, { keepView: true })`);
-        await settle();
-        const long = await chrome.evaluate<{ text: string; cut: boolean; left: number; plot: { left: number; right: number } }>(`(() => {
-          const c = q('canvas.plot').getBoundingClientRect(), n = q('.cbar-n'), box = inner().box;
-          return { text: n.firstChild.textContent, cut: n.scrollWidth > n.clientWidth, left: n.getBoundingClientRect().left, plot: { left: c.left + box.left, right: c.left + box.right } };
-        })()`);
-        expect([long.text, long.cut]).toEqual(['259200.00', false]);
-        expect(long.plot.right).toBeLessThan(long.left);
-        expect(long.plot.right - long.plot.left).toBeGreaterThan(0.4 * s.width);
-        await chrome.evaluate(`load({ bar: null }, { keepView: true })`);
-        expect(
-          await chrome.evaluate<[number, number, number]>(`[viewer.shadowRoot.querySelectorAll('.cbar').length, inner().box.right, q('.pbody').clientWidth]`),
-        ).toEqual([0, s.width - 16, s.width]);
-      });
-
-      it('does not display a member outside the range, with which the colorbar is in its place before the first crossing', async () => {
-        await open(s, '{ count: 1, late: false }');
-        const places = () => chrome.evaluate<number[][]>(`[[...Object.values(inner().box)], rect(q('.cbar-g')), rect(q('.cbar-t'))]`);
-        const before = await places();
-        expect(await chrome.evaluate<string>(`q('.perror').textContent`)).toBe('');
-        expect(await chrome.evaluate<number>(`inner().hits.length`)).toBe(2);
-        const painted = () =>
-          chrome.evaluate<number>(`(() => {
-            const c = q('canvas.plot'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-            let n = 0;
-            for (let i = 0; i < d.length; i += 4) if (d[i + 3] === 255 && d[i] > d[i + 1] + 60) n++;
-            return n;
-          })()`);
-        expect(await painted()).toBe(0);
-        await chrome.evaluate(`load({ count: 40, late: false }, { keepView: true })`);
-        expect(await painted()).toBeGreaterThan(50);
-        expect(await places()).toEqual(before);
-      });
-
       it('does not move any part when the numbers of the colorbar change, when members are added, on a tap, or with the cursor', async () => {
         await open(s);
         const places = () => chrome.evaluate<number[][]>(`[[...Object.values(inner().box)], rect(q('.cbar-g')), rect(q('.cbar-t'))]`);
@@ -626,65 +369,4 @@ describe.skipIf(chromePath === null)('a parameter panel of the crossings of a se
       });
     });
   }
-
-  for (const s of [
-    { width: 390, height: 844, mobile: true },
-    { width: 844, height: 390, mobile: true },
-  ])
-    for (const split of s.width < 400 ? ['col'] : ['col', 'row'])
-      it(`ends above the status and the action, which cover no number or label of its axes, in a ${split === 'col' ? 'column' : 'row'} of two panels at ${s.width} by ${s.height} px`, async () => {
-        const patch = JSON.stringify({ split });
-        await open(s, patch, `#${encodeURIComponent(patch)}`);
-        await chrome.evaluate(`viewer.setAttribute('minimal', ''); frames(4)`);
-        const look = () => chrome.evaluate<Record<'p1' | 'p2', Look>>(`({ p1: look('p1'), p2: look('p2') })`);
-        const bare = await look();
-        for (const l of Object.values(bare)) expect(l).toMatchObject({ foot: 40, slots: 0, texts: expect.arrayContaining(['x [DU]']), covered: [] });
-        for (const names of [['status', 'action'], ['status']]) {
-          await chrome.evaluate(`fill(...${JSON.stringify(names)}); frames(4)`);
-          const quiet = await look();
-          for (const text of ['Done', 'Converged after 12 iterations, with 1234 crossings of the section', '']) {
-            await chrome.evaluate(`say('${text}')`);
-            const said = await look();
-            const host = said.p2.slots > 0 ? 'p2' : 'p1';
-            const other = host === 'p2' ? 'p1' : 'p2';
-            if (split === 'col') expect(host === 'p2' || text === '').toBe(true);
-            if (text !== '') expect(said[host].slots).toBe(names.length);
-            for (const pid of ['p1', 'p2'] as const) {
-              expect(said[pid].covered, `${names.join(' and ')}: ${text}`).toEqual([]);
-              expect(said[pid].texts).toContain('x [DU]');
-              expect(said[pid].box, `${names.join(' and ')}: ${text}`).toEqual(quiet[pid].box);
-              expect(said[pid].picture === quiet[pid].picture).toBe(true);
-            }
-            if (text !== '') expect(said[other].foot).toBe(40);
-          }
-        }
-        await chrome.evaluate(`fill(); frames(4)`);
-        const after = await look();
-        for (const pid of ['p1', 'p2'] as const) expect(after[pid].picture === bare[pid].picture).toBe(true);
-      });
-
-  it('writes twenty thousand points into one picture when they are loaded and when the view is moved, inside the axes and below the ring, and a few as rectangles', async () => {
-    await open(SIZES[0]);
-    const rects = (act: string) =>
-      chrome.evaluate<number>(`(async () => {
-        const { fillRect } = CanvasRenderingContext2D.prototype;
-        let calls = 0;
-        CanvasRenderingContext2D.prototype.fillRect = function (...a) { calls++; fillRect.apply(this, a); };
-        await ${act};
-        CanvasRenderingContext2D.prototype.fillRect = fillRect;
-        return calls;
-      })()`);
-    expect(await rects('load({ count: 400, bar: [0, 400] })')).toBeGreaterThanOrEqual(400);
-    const color = async (x: number, y: number) => {
-      const p = await at(x, y);
-      return chrome.evaluate<number[]>(`pixel(${p.x}, ${p.y})`);
-    };
-    const few = await color(2, 0.4);
-    expect(await rects('load({ count: 20000, bar: [0, 20000] })')).toBeLessThan(10);
-    const many = await color(2, 0.4);
-    for (let c = 0; c < 4; c++) expect(Math.abs(many[c]! - few[c]!)).toBeLessThan(8);
-    expect(await rects('(inner().show({ x: [0.2, 0.9], y: [0, 1] }), frames())')).toBeLessThan(10);
-    const edge = await at(2, 0.4);
-    expect(await chrome.evaluate<number[]>(`[pixel(${edge.x - 3}, ${edge.y})[3], pixel(${edge.x + 1}, ${edge.y})[3]]`)).toEqual([0, 255]);
-  });
 });

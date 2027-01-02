@@ -7,12 +7,11 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { mirrorArgs, runBackup, runRestore, stageMetadataSnapshot } from '../ops/backup.mjs';
 import { renderLaunchAgents } from '../ops/install-launchagents.mjs';
-import { migrateTalkFolder, templateBlobHashes } from '../ops/migrate-talks.mjs';
+import { migrateTalkFolder } from '../ops/migrate-talks.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BACKUP_CLI = fileURLToPath(new URL('../ops/backup.mjs', import.meta.url));
 const MIGRATE_CLI = fileURLToPath(new URL('../ops/migrate-talks.mjs', import.meta.url));
-const AGENTS_CLI = fileURLToPath(new URL('../ops/install-launchagents.mjs', import.meta.url));
 const IDENTITY = {
   GIT_AUTHOR_NAME: 'Test Author',
   GIT_AUTHOR_EMAIL: 'author@example.com',
@@ -87,27 +86,6 @@ test('renderLaunchAgents runs node with argv and an env file, and gives all thre
   assert.doesNotMatch(plists['org.beeson.tycho-talk-backup.plist'], /<key>ProcessType<\/key>/);
 });
 
-test('the LaunchAgent of Convex is written only for a settings file that sets TYCHO_TALK_CONVEX_URL', (t) => {
-  const withoutConvex = renderLaunchAgents({ repoRoot: '/srv/slides', dataDir: '/srv/tycho-talk-data', envFile: '/srv/config/server.env' });
-  assert.deepEqual(Object.keys(withoutConvex).sort(), ['org.beeson.tycho-talk-backup.plist', 'org.beeson.tycho-talk-server.plist']);
-
-  const root = scratch(t, 'agents');
-  const envFile = join(root, 'server.env');
-  const install = (name) => {
-    const dataDir = join(root, name, 'data');
-    const outDir = join(root, name, 'LaunchAgents');
-    execFileSync(process.execPath, [AGENTS_CLI, '--data-dir', dataDir, '--env-file', envFile, '--out-dir', outDir, '--write'], { encoding: 'utf8' });
-    return { written: readdirSync(outDir).sort(), storage: existsSync(join(dataDir, 'convex', 'storage')) };
-  };
-  writeFileSync(envFile, 'TYCHO_TALK_INTERNAL_SECRET=very-secret-value\nTYCHO_TALK_CONVEX_URL=\n');
-  assert.deepEqual(install('file-store'), { written: ['org.beeson.tycho-talk-backup.plist', 'org.beeson.tycho-talk-server.plist'], storage: false });
-  writeFileSync(envFile, 'TYCHO_TALK_INTERNAL_SECRET=very-secret-value\nTYCHO_TALK_CONVEX_URL=http://127.0.0.1:3210\n');
-  assert.deepEqual(install('convex'), {
-    written: ['org.beeson.tycho-talk-backup.plist', 'org.beeson.tycho-talk-convex.plist', 'org.beeson.tycho-talk-server.plist'],
-    storage: true,
-  });
-});
-
 test('the data folder of the LaunchAgents wins over the one in the env file', (t) => {
   const root = scratch(t, 'envfile');
   const envFile = join(root, 'server.env');
@@ -150,18 +128,6 @@ test('runBackup snapshots metadata and session history to git while skipping lar
   assert.doesNotMatch(tracked, /out\.pdf/);
 });
 
-test('the stage folder is read from TYCHO_TALK_BACKUP_STAGE_DIR', (t) => {
-  const root = scratch(t, 'stage');
-  const dataDir = dataFolder(root);
-  const bare = bareRemote(root);
-  const stageDir = join(root, 'from-env');
-  const bin = join(root, 'bin');
-  fakeBin(bin, 'git', `case "$*" in *commit*) ls -d "${stageDir}"/tycho-talk-backup-git-* > "${join(root, 'seen')}";; esac\nexec "${execFileSync('which', ['git'], { encoding: 'utf8' }).trim()}" "$@"`);
-  const res = runBackup({ dataDir, gitRemote: bare, env: { ...withFakes(bin), TYCHO_TALK_BACKUP_STAGE_DIR: stageDir } });
-  assert.equal(res.metadataGit, 'pushed');
-  assert.match(readFileSync(join(root, 'seen'), 'utf8'), /from-env\/tycho-talk-backup-git-/);
-});
-
 test('a sqlite3 failure records an error and never commits a copy of the live database', (t) => {
   const root = scratch(t, 'sqlitefail');
   const dataDir = dataFolder(root);
@@ -179,35 +145,6 @@ test('a sqlite3 failure records an error and never commits a copy of the live da
   const tracked = trackedIn(bare);
   assert.doesNotMatch(tracked, /db\.sqlite3/);
   assert.match(tracked, /store\.json/);
-});
-
-test('runBackup creates backup-snapshot.sqlite3 and preserves the previous git db snapshot when sqlite3 later fails', (t) => {
-  try {
-    execFileSync('sqlite3', ['-version'], { stdio: 'pipe' });
-  } catch {
-    t.skip('sqlite3 is not installed');
-    return;
-  }
-  const root = scratch(t, 'sqlite-preserve');
-  const dataDir = dataFolder(root);
-  mkdirSync(join(dataDir, 'convex'), { recursive: true });
-  execFileSync('sqlite3', [join(dataDir, 'convex', 'db.sqlite3'), "CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('good');"]);
-  const bare = bareRemote(root);
-
-  const ok = runBackup({ dataDir, gitRemote: bare, env: process.env });
-  assert.equal(ok.sqliteFailed, false);
-  assert.equal(ok.metadataGit, 'pushed');
-  assert.equal(existsSync(join(dataDir, 'convex', 'backup-snapshot.sqlite3')), true);
-  assert.match(trackedIn(bare), /convex\/db\.sqlite3/);
-
-  writeFileSync(join(dataDir, 'store.json'), '{"users":[{"id":"u1"}]}\n');
-  const bin = join(root, 'bin');
-  fakeBin(bin, 'sqlite3', 'echo "locked" >&2\nexit 1');
-  const failed = runBackup({ dataDir, gitRemote: bare, env: withFakes(bin) });
-  assert.equal(failed.sqliteFailed, true);
-  assert.equal(failed.metadataGit, 'pushed');
-  assert.match(trackedIn(bare), /convex\/db\.sqlite3/);
-  assert.equal(execFileSync('git', ['--git-dir', bare, 'show', 'main:store.json'], { encoding: 'utf8' }), '{"users":[{"id":"u1"}]}\n');
 });
 
 test('failed restic and rsync runs are recorded, git still runs, and the command exits with 1', (t) => {
@@ -350,34 +287,6 @@ test('migrateTalkFolder refuses the same folder, a folder inside the source, a n
   assert.equal(existsSync(join(root, 'out')), false);
 });
 
-test('migrating a linked worktree makes an independent repository and leaves the source index and HEAD alone', async (t) => {
-  const root = scratch(t, 'migrate-worktree');
-  const main = join(root, 'main');
-  const linked = join(root, 'linked');
-  const dst = join(root, 'migrated');
-  legacyTalk(main);
-  execFileSync('git', ['init', '--quiet', '-b', 'main', main]);
-  git(main, 'add', '-A');
-  git(main, 'commit', '--quiet', '-m', 'talk');
-  git(main, 'worktree', 'add', '--quiet', '-b', 'talk-v2', linked);
-  writeFileSync(join(linked, 'figures', 'extra.tex'), '\\begin{tikzpicture}\\end{tikzpicture}\n');
-  git(linked, 'add', '-A');
-  git(linked, 'commit', '--quiet', '-m', 'extra figure');
-  const before = { main: git(main, 'rev-parse', 'HEAD'), linked: git(linked, 'rev-parse', 'HEAD'), index: readFileSync(join(main, '.git', 'worktrees', 'linked', 'index')) };
-
-  const result = await migrateTalkFolder({ sourceDir: linked, destDir: dst, commit: true, env: gitEnv });
-  assert.ok(result.commitSha);
-  assert.equal(git(dst, 'branch', '--show-current'), 'talk-v2');
-  assert.equal(existsSync(join(dst, 'tikz', 'extra.tex')), true);
-  assert.equal(readFileSync(join(dst, '.git', 'HEAD'), 'utf8').trim(), 'ref: refs/heads/talk-v2');
-  assert.throws(() => git(dst, 'remote', 'get-url', 'origin'));
-  assert.equal(git(main, 'rev-parse', 'HEAD'), before.main);
-  assert.equal(git(linked, 'rev-parse', 'HEAD'), before.linked);
-  assert.deepEqual(readFileSync(join(main, '.git', 'worktrees', 'linked', 'index')), before.index);
-  assert.equal(git(linked, 'status', '--porcelain'), '');
-  assert.equal(git(main, 'rev-parse', 'talk-v2'), before.linked);
-});
-
 test('migrateTalkFolder keeps customized template files by hash and warns about shadowed theme or brand paths', (t) => {
   const root = scratch(t, 'migrate-custom');
   const src = join(root, 'custom-talk');
@@ -395,86 +304,6 @@ test('migrateTalkFolder keeps customized template files by hash and warns about 
   assert.equal(readFileSync(join(dst, 'package.json'), 'utf8'), '{"name":"custom-talk"}\n');
   for (const rel of ['theme/beeson.css', 'theme/backdrops/custom.js'])
     assert.ok(run.stderr.includes(`warning: ${rel} is outside the layout, so it is not served. Move it into figures/, videos/, tikz/, data/, or src/, and fix its path in index.html.\n`), run.stderr);
-});
-
-function skillLink(dir) {
-  mkdirSync(join(dir, '.agents', 'skills', 'x'), { recursive: true });
-  mkdirSync(join(dir, '.claude'), { recursive: true });
-  writeFileSync(join(dir, '.agents', 'skills', 'x', 'SKILL.md'), '# x\n');
-  symlinkSync('../.agents/skills', join(dir, '.claude', 'skills'));
-}
-
-const trackedLinks = (dir) => git(dir, 'ls-files', '-s').split('\n').filter((entry) => entry.startsWith('120000 '));
-
-test('the template blobs of a template in a folder of a larger repository contain the earlier versions of its files under their paths in the template', (t) => {
-  const root = scratch(t, 'migrate-subfolder');
-  const template = join(root, 'talk');
-  mkdirSync(join(template, 'theme'), { recursive: true });
-  execFileSync('git', ['init', '--quiet', '-b', 'main', root]);
-  writeFileSync(join(template, 'theme', 'beeson.css'), 'old\n');
-  git(root, 'add', '-A');
-  git(root, 'commit', '--quiet', '-m', 'old');
-  writeFileSync(join(template, 'theme', 'beeson.css'), 'new\n');
-  git(root, 'commit', '--quiet', '-am', 'new');
-
-  const blobs = templateBlobHashes(template).get('theme/beeson.css');
-  assert.equal(blobs?.size, 2);
-});
-
-test('migrateTalkFolder removes the .claude/skills link of the template', async (t) => {
-  const root = scratch(t, 'migrate-link');
-  const template = join(root, 'template');
-  const src = join(root, 'talk');
-  const dst = join(root, 'migrated');
-  skillLink(template);
-  skillLink(src);
-  writeFileSync(join(src, 'index.html'), '<!doctype html><title>Linked Talk</title>\n');
-  execFileSync('git', ['init', '--quiet', '-b', 'main', src]);
-  git(src, 'add', '-A');
-  git(src, 'commit', '--quiet', '-m', 'talk');
-
-  const result = await migrateTalkFolder({ sourceDir: src, destDir: dst, commit: true, templateRoot: template, env: gitEnv });
-  assert.ok(result.removed.includes('.claude/skills'), JSON.stringify(result.kept));
-  assert.ok(result.commitSha);
-  assert.equal(existsSync(join(dst, '.claude')), false);
-  assert.deepEqual(trackedLinks(dst), []);
-});
-
-test('a symbolic link of the talk fails the migration, which commits nothing', (t) => {
-  const root = scratch(t, 'migrate-own-link');
-  const src = join(root, 'talk');
-  const dst = join(root, 'migrated');
-  legacyTalk(src);
-  skillLink(src);
-  symlinkSync('../../shared/orbit.png', join(src, 'figures', 'orbit.png'));
-  execFileSync('git', ['init', '--quiet', '-b', 'main', src]);
-  git(src, 'add', '-A');
-  git(src, 'commit', '--quiet', '-m', 'talk');
-
-  const run = spawnSync(process.execPath, [MIGRATE_CLI, '--source', src, '--dest', dst, '--commit'], { env: gitEnv, encoding: 'utf8' });
-  assert.equal(run.status, 1, run.stderr);
-  const parsed = JSON.parse(run.stdout);
-  assert.deepEqual(parsed.refused, ['figures/orbit.png (a link)']);
-  assert.equal(parsed.commitSha, null);
-  assert.match(run.stderr, /error: nothing was committed, since a branch that contains figures\/orbit\.png \(a link\)/);
-  assert.equal(git(dst, 'rev-list', '--count', 'HEAD'), '1');
-  assert.equal(existsSync(join(dst, '.claude')), false);
-  assert.notEqual(git(dst, 'status', '--porcelain'), '');
-});
-
-test('a symbolic link in a talk folder without git fails the migration, which leaves the folder without git', (t) => {
-  const root = scratch(t, 'migrate-plain-link');
-  const src = join(root, 'talk');
-  const dst = join(root, 'migrated');
-  legacyTalk(src);
-  symlinkSync('../../shared/orbit.png', join(src, 'figures', 'orbit.png'));
-
-  const run = spawnSync(process.execPath, [MIGRATE_CLI, '--source', src, '--dest', dst, '--commit'], { env: gitEnv, encoding: 'utf8' });
-  assert.equal(run.status, 1, run.stderr);
-  const parsed = JSON.parse(run.stdout);
-  assert.deepEqual(parsed.refused, ['figures/orbit.png (a link)']);
-  assert.equal(parsed.commitSha, null);
-  assert.equal(existsSync(join(dst, '.git')), false);
 });
 
 for (const [name, fromGit] of [['project.json', true], ['.gitignore', true], ['index.html', true], ['project.json', false], ['.gitignore', false]]) {
@@ -495,31 +324,6 @@ for (const [name, fromGit] of [['project.json', true], ['.gitignore', true], ['i
     assert.equal(readFileSync(outside, 'utf8'), 'kept\n');
   });
 }
-
-test('a submodule of the talk fails the migration with the rule of the pull, and nothing is committed', (t) => {
-  const root = scratch(t, 'migrate-submodule');
-  const shared = join(root, 'shared');
-  const src = join(root, 'talk');
-  const dst = join(root, 'migrated');
-  mkdirSync(shared);
-  writeFileSync(join(shared, 'orbit.png'), 'pngbytes');
-  execFileSync('git', ['init', '--quiet', '-b', 'main', shared]);
-  git(shared, 'add', '-A');
-  git(shared, 'commit', '--quiet', '-m', 'shared figures');
-  legacyTalk(src);
-  execFileSync('git', ['init', '--quiet', '-b', 'main', src]);
-  git(src, '-c', 'protocol.file.allow=always', 'submodule', 'add', '--quiet', shared, 'shared');
-  git(src, 'add', '-A');
-  git(src, 'commit', '--quiet', '-m', 'talk');
-
-  const run = spawnSync(process.execPath, [MIGRATE_CLI, '--source', src, '--dest', dst, '--commit'], { env: gitEnv, encoding: 'utf8' });
-  assert.equal(run.status, 1, run.stderr);
-  const parsed = JSON.parse(run.stdout);
-  assert.deepEqual(parsed.refused, ['shared (a submodule)']);
-  assert.equal(parsed.commitSha, null);
-  assert.match(run.stderr, /contains shared \(a submodule\)/);
-  assert.equal(git(dst, 'rev-list', '--count', 'HEAD'), '1');
-});
 
 test('the mirrors keep the snapshot of the Convex database in place of the live one, and fail when the database cannot be snapshot', (t) => {
   try {

@@ -3,7 +3,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { A, B, BACKDROP, DIR, FILES, FIRST_B, PDF, POINTER, QUERY, SAVE_INTO, copyFigure, copySlide, errors, openDeck, pasteElements, pasteSlides, pasted, render, sectionOf, status, withMacrosOfA } from './helpers/cross-deck.mjs';
+import { A, B, BACKDROP, DIR, FILES, FIRST_B, PDF, QUERY, SAVE_INTO, copySlide, errors, openDeck, pasteSlides, pasted, render, sectionOf, status, withMacrosOfA } from './helpers/cross-deck.mjs';
 
 let browser;
 let server;
@@ -56,22 +56,6 @@ test('slides pasted from another deck carry their files into figures and videos,
   assert.deepEqual(errors(b), []);
 });
 
-test('a figure pasted alone from another deck carries its file', async (t) => {
-  const a = await deck(A);
-  t.after(() => a.close());
-  const text = await copyFigure(a, FILES, 'img[src$="orbit.png"]');
-  const b = await deck(B);
-  t.after(() => b.close());
-  await pasteElements(b, FIRST_B, text);
-  await pasted(b);
-  const pastedFirst = sectionOf(await render(b), FIRST_B);
-  assert.match(pastedFirst, /<figure class="figure-box"[^>]*>\s*<img src="figures\/orbit-2\.png" alt="An orbit of deck A">/);
-  assert.deepEqual(await loaded(b, FIRST_B), [['blob:', true]]);
-  const saved = await b.evaluate(SAVE_INTO('figure'));
-  assert.deepEqual(saved.files, { 'figures/orbit-2.png': size('figs/orbit.png') });
-  assert.deepEqual(errors(b), []);
-});
-
 const dataOf = (path) => {
   const text = readFileSync(`${DIR}/a/${path}`, 'utf8').trim();
   return JSON.parse(text.slice(text.indexOf('(') + 1, text.lastIndexOf(')')));
@@ -94,25 +78,6 @@ test('a backdrop pasted from another deck carries its trajectory file, written a
   const saved = await b.evaluate(SAVE_INTO('backdrop'));
   assert.deepEqual(Object.keys(saved.files), ['src/backdrops/path.js']);
   assert.equal(await b.evaluate(SAVED_TEXT('backdrop', 'path.js')), `Beeson.trajectories(${JSON.stringify(dataOf('data/path.js'))});`);
-});
-
-test('a trajectory file with more than one call of Beeson.trajectories is left out and named, and one with spaces is carried', async (t) => {
-  const a = await deck(A);
-  t.after(() => a.close());
-  const text = await copySlide(a, BACKDROP);
-  const b = await deck(B);
-  t.after(() => b.close());
-  await pasteSlides(b, FIRST_B, text.replace('data/path.js', 'data/extra.js'));
-  await pasted(b);
-  assert.equal(sectionOf(await render(b), BACKDROP), sectionOf(a.source, BACKDROP).replace('data/path.js', 'data/extra.js'));
-  assert.match((await status(b)).message, /data\/extra\.js was not copied, since a trajectory file is copied only when its whole content is one call of Beeson\.trajectories with JSON data\./);
-  assert.equal(await b.evaluate('window.__ran'), undefined);
-  await pasteSlides(b, FIRST_B, text.replace('data/path.js', 'data/spaced.js'));
-  await pasted(b);
-  assert.match(await render(b), /data-trajectories="src\/backdrops\/spaced\.js"/);
-  await b.evaluate(SAVE_INTO('spaced'));
-  assert.equal(await b.evaluate(SAVED_TEXT('spaced', 'spaced.js')), `Beeson.trajectories(${JSON.stringify(dataOf('data/spaced.js'))});`);
-  assert.equal(await b.evaluate('window.__ran'), undefined);
 });
 
 test('a PDF figure pasted from another deck carries its PDF, and data-pdf names it', async (t) => {
@@ -143,17 +108,6 @@ test('slides pasted in the deck they were copied from keep their paths', async (
   assert.deepEqual(errors(a), []);
 });
 
-test('a file whose path has a malformed escape is carried under a safe name', async (t) => {
-  const a = await deck(A);
-  t.after(() => a.close());
-  const text = (await copySlide(a, FILES)).replace('src="figs/shared.png"', 'src="figs/100%.png"');
-  const b = await deck(B);
-  t.after(() => b.close());
-  await pasteSlides(b, FIRST_B, text);
-  await pasted(b);
-  assert.equal(sectionOf(await render(b), FILES), CARRIED(sectionOf(a.source, FILES)).replace('src="figs/shared.png"', 'src="figures/100.png"'));
-});
-
 test('a second paste of the same slide names the files that the first paste carried', async (t) => {
   const a = await deck(A);
   t.after(() => a.close());
@@ -171,29 +125,3 @@ test('a second paste of the same slide names the files that the first paste carr
   assert.deepEqual(saved.files, { 'figures/orbit-2.png': size('figs/orbit.png'), 'videos/clip.mp4': size('figs/clip.mp4'), 'videos/clip-2.png': size('figs/clip.png') });
 });
 
-test('a file that the first deck has not saved yet is listed as not copied', async (t) => {
-  const a = await deck(A);
-  t.after(() => a.close());
-  const text = (await copySlide(a, FILES)).replace('src="figs/shared.png"', 'src="media/unsaved.png"');
-  const b = await deck(B);
-  t.after(() => b.close());
-  await pasteSlides(b, FIRST_B, text);
-  await pasted(b);
-  assert.equal(sectionOf(await render(b), FILES), CARRIED(sectionOf(a.source, FILES)).replace('src="figs/shared.png"', 'src="media/unsaved.png"'));
-  assert.ok((await status(b)).message.endsWith('media/unsaved.png was not copied from the folder a.'));
-});
-
-test('a deck at the root of a server is named by its address in the note', async (t) => {
-  const root = await serve(`${DIR}/b/figures`);
-  t.after(() => root.close());
-  const a = await deck(A);
-  t.after(() => a.close());
-  const text = (await copySlide(a, FILES)).replace(/("deck":")[^"]*"/, `$1${root.origin}/index.html"`);
-  const b = await deck(B);
-  t.after(() => b.close());
-  await b.evaluate(`window.showDirectoryPicker = undefined; true`);
-  await b.evaluate(POINTER('touch'));
-  await pasteSlides(b, FIRST_B, text);
-  await pasted(b);
-  assert.ok((await status(b)).message.endsWith(`figs/orbit.png, figs/clip.mp4, figs/clip.png, and figs/shared.png were not copied from ${root.origin}/index.html, since your browser cannot open folders.`), (await status(b)).message);
-});

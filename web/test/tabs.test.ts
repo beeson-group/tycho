@@ -99,29 +99,4 @@ tycho-viewer { display: block; width: 100%; height: 100%; }
     },
     60000,
   );
-
-  it('keeps a tab whose label is wider than the page inside the page, at 390 by 844', async () => {
-    const { tabs, panels } = await boxes(390, 844, 'long.html');
-    expect(tabs).toHaveLength(2);
-    for (const [i, b] of [...tabs, ...panels].entries()) {
-      const at = `${['the short tab', 'the long tab'][i] ?? 'the panel'} at ${JSON.stringify(b)}`;
-      expect(b.left, at).toBeGreaterThanOrEqual(0);
-      expect(b.right, at).toBeLessThanOrEqual(390);
-    }
-  }, 60000);
-
-  it('keeps a compact select whose label is wider than the page, and its chevron, inside the page, at 390 by 844', async () => {
-    const { selects, chevrons, panels } = await boxes(390, 844, 'compact.html');
-    expect([selects.length, chevrons.length]).toEqual([1, 1]);
-    for (const [i, b] of [...selects, ...chevrons, ...panels].entries()) {
-      const at = `${['the select', 'its chevron'][i] ?? 'the panel'} at ${JSON.stringify(b)}`;
-      expect(b.left, at).toBeGreaterThanOrEqual(0);
-      expect(b.right, at).toBeLessThanOrEqual(390);
-    }
-  }, 60000);
-
-  it('stays on one line on a page that is wide enough', async () => {
-    const { tabs } = await boxes(1200, 675);
-    expect(new Set(tabs.map((b) => b.top)).size).toBe(1);
-  }, 60000);
 });

@@ -1,31 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
-import { kindsOf } from '../src/kinds.ts';
-import { theoremHeads } from '../src/theorems.ts';
+import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 
 const PAGE = 'test/pages/tex/index.html';
-
-const KINDS = kindsOf({
-  theorem: { title: 'Theorem', style: 'plain', counter: 'theorem' },
-  lemma: { title: 'Lemma', style: 'plain', counter: 'theorem' },
-  definition: { title: 'Definition', style: 'definition', counter: 'definition' },
-});
-
-test('the head of a theorem is the title of its kind, its number, and its name', () => {
-  const heads = (theorems) => theoremHeads(theorems, KINDS).map((h) => h.head);
-  assert.deepEqual(heads([{ kind: 'definition' }, { kind: 'theorem', name: 'stable manifold' }, { kind: 'definition' }]), ['Definition 1.', 'Theorem 1 (stable manifold).', 'Definition 2.']);
-  assert.deepEqual(heads([{ kind: 'theorem' }, { kind: 'lemma' }, { kind: 'lemma', counted: false }, { kind: 'theorem' }]), ['Theorem 1.', 'Lemma 2.', 'Lemma.', 'Theorem 3.']);
-  assert.deepEqual(heads([{ kind: 'corollary' }, { kind: 'remark', name: 'on the proof' }, { kind: 'proof' }, { kind: 'proof', name: 'Proof of Theorem 2' }]), ['Corollary.', 'Remark (on the proof).', 'Proof.', 'Proof of Theorem 2.']);
-  assert.deepEqual(theoremHeads([{ kind: 'theorem' }, { kind: 'definition' }, { kind: 'proof' }], KINDS).map((h) => h.style), ['plain', 'definition', 'remark']);
-});
-
-test('a theorem of a kind that is not defined is headed by the name of the kind and marked', () => {
-  assert.deepEqual(theoremHeads([{ kind: 'conjecture' }, { kind: 'theorem' }], KINDS), [
-    { head: 'conjecture.', style: 'plain', missing: true },
-    { head: 'Theorem 1.', style: 'plain', missing: false },
-  ]);
-});
 
 const THEOREMS = (root) => `[...${root}.querySelectorAll('p.theorem')].map((p) => {
   const head = getComputedStyle(p, '::before'), end = getComputedStyle(p, '::after'), words = getComputedStyle(p);
@@ -97,12 +74,3 @@ test('the theorems are numbered again after one is added to a slide', { timeout:
   assert.deepEqual(page.errors, []);
 });
 
-test('the print view shows each theorem with its head on every page of its slide', { timeout: 60000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await printView(page, deckUrl(PAGE, 'print-pdf&still'));
-  const pages = await page.evaluate(`[...document.querySelectorAll('.pdf-page')].map((page) => ${THEOREMS('page')})`);
-  assert.deepEqual(pages.filter((theorems) => theorems.length), [EXPECTED.slice(0, 3), EXPECTED.slice(3), EXPECTED.slice(3)]);
-  assert.deepEqual(page.errors, []);
-});

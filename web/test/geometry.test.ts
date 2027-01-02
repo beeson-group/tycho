@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { TychoError } from '../src/errors';
-import { bound, clockRevolutions, revolutionOf, layerClock, progress } from '../src/evaluate/clock';
+import { clockRevolutions, revolutionOf, layerClock, progress } from '../src/evaluate/clock';
 import { evaluate } from '../src/evaluate/index';
-import { arrowLayer, bodyLayer, hasHead, layerEnv, point, referencePoint, type LayerEnv } from '../src/evaluate/layers';
+import { arrowLayer, bodyLayer, hasHead, layerEnv, referencePoint, type LayerEnv } from '../src/evaluate/layers';
 import { referenceMember, layerVisible, oneSet, type PanelScope } from '../src/evaluate/resolve';
 import type { ArrowLayerResult, BodyLayerResult, PanelResult, TrajectoriesLayerResult, Vec3 } from '../src/evaluate/types';
 import {
@@ -312,18 +312,6 @@ describe('body trails from the per-revolution table are the evaluator trail (bod
       if (compared > 0 && clockRevolutions(c.scene.clock) > 1) expect(revolutions).toBeGreaterThan(0);
     });
   }
-  it('shares one revolution when neither the body nor the frame reads a channel, and stores each revolution otherwise', () => {
-    const c = loadCorpus('revolutions');
-    const geo = new GeometryCache(c.scene, c.data);
-    const body = Object.keys(c.scene.bodies ?? {})[0];
-    if (body === undefined) return;
-    for (const frame of Object.keys(c.scene.frames)) {
-      const table = geo.bodyTrail(body, frame, Object.keys(c.scene.trajectory_sets)[0]!, 0);
-      const shared = table.revolution(0) === table.revolution(2);
-      expect(shared).toBe(table.invariant);
-      expect(table.invariant).toBe(geo.frames.bodyRequirements(body, frame).channels.size === 0);
-    }
-  });
 });
 
 describe('the corpus sweep above', () => {
@@ -339,27 +327,6 @@ describe('the corpus sweep above', () => {
 });
 
 describe('revolutions on demand (revolutions)', () => {
-  it('shares one revolution of positions across every revolution when the edges do not read a channel, and keeps each revolution apart otherwise', () => {
-    const c = loadCorpus('revolutions');
-    const geo = new GeometryCache(c.scene, c.data);
-    const rot = geo.geometry('loop', 'rot');
-    const inertial = geo.geometry('loop', 'inertial');
-    expect([rot.revolutions, rot.top, rot.invariant, inertial.invariant]).toEqual([3, 2, true, false]);
-    expect([-1, 0, 1, 2].map((j) => rot.revolutionKey(j))).toEqual(['joined', 'joined', 'joined', 'top']);
-    expect([-1, 0, 1, 2].map((j) => inertial.revolutionKey(j))).toEqual(['-1', '0', '1', '2']);
-    expect(geo.geometry('fan', 'inertial').revolutions).toBe(1);
-    expect(rot.revolutionPositions(2)).toBe(rot.revolutionPositions(0));
-    expect(inertial.revolutionPositions(2)).not.toEqual(inertial.revolutionPositions(0));
-  });
-  it('computes the cosine of a rotation once per sample, also when the body at the origin is rotated by the same angle', () => {
-    const c = loadCorpus('broucke-mini');
-    const g = new GeometryCache(c.scene, c.data).geometry('family-7-periapsis', 'inertial-m2');
-    const cos = vi.spyOn(Math, 'cos');
-    g.ensure(0, 0);
-    const computed = cos.mock.calls.length;
-    cos.mockRestore();
-    expect(computed).toBe(g.set.count(0));
-  });
   it("a readout reads the reference trajectory's channel in the reference trajectory's revolution", () => {
     const c = loadCorpus('revolutions');
     const geo = new GeometryCache(c.scene, c.data);

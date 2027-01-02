@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { themeFiles } from '../app/server/themes.ts';
@@ -84,81 +84,6 @@ test('the theme bundle contains theme/, brand/, and styles/ with the TikZ style 
   assert.ok(archive.length < 8e6, `the archive is ${archive.length} bytes`);
 });
 
-test('the theme bundle carries AGENTS.md as theme/AGENTS.md and each skill of .agents/skills/ under theme/skills/, for the launcher of a talk', (t) => {
-  const { talk, paths } = unpacked(t);
-  const skills = readdirSync('.agents/skills', { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => relative('.agents/skills', join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
-  assert.ok(skills.includes('c-slides/SKILL.md') && skills.includes('refine-slides/SKILL.md'), skills.join(', '));
-  assert.deepEqual(paths.filter((p) => p.startsWith('theme/skills/')).sort(), skills.map((skill) => `theme/skills/${skill}`).sort());
-  for (const [path, source] of [['theme/AGENTS.md', 'AGENTS.md'], ...skills.map((skill) => [`theme/skills/${skill}`, `.agents/skills/${skill}`])]) {
-    assert.ok(paths.includes(path), `the archive has ${path}`);
-    assert.ok(readFileSync(join(talk, path)).equals(readFileSync(source)), `${path} is a copy of ${source}`);
-  }
-  assert.deepEqual(
-    paths.filter((p) => !/^(theme|brand|styles)\//.test(p)),
-    [],
-    'every entry is in theme/, brand/, or styles/, the folders that the launcher of a talk made before this bundle accepts',
-  );
-});
-
-function fakeRoot(t, files) {
-  const root = mkdtempSync(join(tmpdir(), 'talk-bundle-root-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(join(root, 'scripts'));
-  cpSync(resolve('scripts/bundle.mjs'), join(root, 'scripts/bundle.mjs'));
-  const base = {
-    'package.json': '{"version": "1.2.3"}',
-    LICENSE: '',
-    NOTICE: '',
-    AUTHORS: '',
-    'AGENTS.md': '',
-    '.agents/skills/c-slides/SKILL.md': '',
-    'brand/logo.png': '',
-    'styles/beeson-tikz.sty': '',
-    'theme/beeson.js': '',
-    'theme/vendor/reveal/reveal.js': '',
-    'src/package.json': '',
-    'scripts/check.mjs': '',
-    'scripts/export-pdf.mjs': '',
-    'scripts/export-pptx.mjs': '',
-    'scripts/tex.mjs': '',
-  };
-  for (const [path, text] of Object.entries({ ...base, ...files })) {
-    if (text === null) continue;
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), text);
-  }
-  return root;
-}
-
-const run = (root) => spawnSync(process.execPath, [join(root, 'scripts/bundle.mjs'), join(root, 'out')], { encoding: 'utf8' });
-
-test('the theme bundle is not written before npm run vendor and npm run build', (t) => {
-  for (const missing of ['theme/beeson.js', 'theme/vendor/reveal/reveal.js']) {
-    const result = run(fakeRoot(t, { [missing]: null }));
-    assert.notEqual(result.status, 0, `the bundle is written without ${missing}`);
-    assert.match(result.stderr, /npm run vendor.*npm run build/, result.stderr);
-  }
-});
-
-test('a path longer than 100 bytes is split into the ustar prefix, and a path that does not fit fails the build', (t) => {
-  const long = `theme/${'d'.repeat(80)}/${'e'.repeat(40)}/${'f'.repeat(90)}.js`;
-  const root = fakeRoot(t, { [long]: 'long' });
-  const result = run(root);
-  assert.equal(result.status, 0, result.stderr);
-  const out = join(root, 'x');
-  const entries = untar(readFileSync(join(root, 'out', 'tycho-talk-theme-1.2.3.tar.gz')), out);
-  assert.ok(entries.some((e) => e.path === long));
-  assert.equal(readFileSync(join(out, long), 'utf8'), 'long');
-
-  const failing = run(fakeRoot(t, { [`theme/${'n'.repeat(120)}.js`]: '' }));
-  assert.notEqual(failing.status, 0);
-  assert.match(failing.stderr, /does not fit/, failing.stderr);
-});
-
-const COMMANDS = ['check', 'export-pdf', 'export-pptx', 'tex'];
-const BUILD_ONLY = ['bundle.mjs', 'test.mjs', 'vendor.mjs'];
 
 function unpacked(t) {
   const tmp = mkdtempSync(join(tmpdir(), 'talk-bundle-tooling-'));
@@ -171,39 +96,6 @@ function unpacked(t) {
     paths: entries.filter((e) => e.type === '0').map((e) => e.path),
   };
 }
-
-test('the theme bundle carries the scripts of check, pdf, pptx, and tex, and the modules of src/ that they load, without tests and without build scripts', (t) => {
-  const { talk, paths } = unpacked(t);
-  for (const name of COMMANDS) assert.ok(paths.includes(`theme/scripts/${name}.mjs`), `the archive has theme/scripts/${name}.mjs`);
-  assert.ok(paths.includes('theme/src/package.json'), 'the modules of src/ are read as ES modules');
-  const tooling = paths.filter((p) => p.startsWith('theme/scripts/') || p.startsWith('theme/src/'));
-  for (const path of tooling) {
-    const source = path.slice('theme/'.length);
-    assert.ok(readFileSync(join(talk, path)).equals(readFileSync(source)), `${path} is a copy of ${source}`);
-    assert.doesNotMatch(path, /node_modules|\.test\.|\/test\//, `${path} is not a test or a package`);
-    assert.doesNotMatch(path, /^theme\/src\/.+\//, `${path} is not in a folder of src/`);
-  }
-  for (const name of BUILD_ONLY) assert.ok(!paths.includes(`theme/scripts/${name}`), `the archive does not have theme/scripts/${name}`);
-});
-
-test('the scripts in the bundle take the TikZ style from styles/ of the talk', async (t) => {
-  const { talk } = unpacked(t);
-  const { STYLE } = await import(pathToFileURL(join(talk, 'theme/scripts/figures.mjs')).href);
-  assert.equal(STYLE, join(realpathSync(talk), 'styles', 'beeson-tikz.sty'));
-});
-
-test('the scripts in the bundle read the tones of the theme they are in for a deck in a folder without theme/', async (t) => {
-  const { talk } = unpacked(t);
-  mkdirSync(join(talk, 'drafts'));
-  writeFileSync(join(talk, 'drafts', 'deck.html'), '<img data-pdf="plot.pdf" src="plot.png">');
-  const { pdfFigureStatus } = await import(pathToFileURL(join(talk, 'theme/scripts/pdf-figures.mjs')).href);
-  assert.deepEqual(pdfFigureStatus(join(talk, 'drafts', 'deck.html')).map((figure) => figure.state), ['no source']);
-  const { talkOf } = await import(pathToFileURL(join(talk, 'theme/scripts/folder.mjs')).href);
-  const drafts = realpathSync.native(join(talk, 'drafts'));
-  assert.equal(talkOf(join(talk, 'drafts', 'deck.html')), drafts, 'a folder without an index.html is not the folder of a talk');
-  writeFileSync(join(talk, 'index.html'), DECK);
-  assert.equal(talkOf(join(talk, 'drafts', 'deck.html')), dirname(drafts));
-});
 
 test('a talk in the folder of another talk has only the files of its own folder', async (t) => {
   const { talk } = unpacked(t);

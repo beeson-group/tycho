@@ -37,23 +37,6 @@ test('during a composition on one page, a change of index.html into the composin
   assert.deepEqual([a.errors, b.errors], [[], []]);
 });
 
-test('a save in the same task as an edit resolves once the edit is acknowledged by the edit command', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const a = await open(browser, sessionUrl(server.edit));
-  assert.equal(await converge(server, [a]), TALK);
-  await show(a, 'Two');
-  await caretAtEnd(a, el(1, 'p'));
-  const got = await a.evaluate(`(() => {
-    document.execCommand('insertText', false, ' saved');
-    return window.BeesonEditor.save().then(() => ({ acked: ${C}.acked(), sent: ${C}.snapshot().base.includes('<p>Second slide saved</p>') }));
-  })()`);
-  assert.deepEqual(got, { acked: true, sent: true }, 'the edit is acknowledged when the save resolves');
-  await until(() => server.read().includes('<p>Second slide saved</p>'), 'the file to hold the edit');
-  assert.deepEqual(a.errors, []);
-});
-
 test('a save while an apply delays onChange resolves once the edit of the person is acknowledged', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());

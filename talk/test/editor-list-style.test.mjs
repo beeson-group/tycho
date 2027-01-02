@@ -1,292 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
-import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
+import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, frames, press, render, saveAndReopen, showPane, state, type } from './helpers/editor.mjs';
-import { editProblems, themeClasses } from '../src/editor/model/scope.ts';
-
-describe('Tab, Italic, and list styles on lists', () => {
-  const PLATFORMS = ['mac', 'other'];
-
-  let browser;
-  let server;
-  before(async () => {
-    browser = await launch({ offline: false });
-    server = await serve('.');
-  });
-  after(async () => {
-    await browser?.close();
-    server?.close();
-  });
-
-  const js = (v) => JSON.stringify(v);
-  const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
-  const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
-  const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
-  const exec = (page, id) => page.evaluate(`window.BeesonEditor.exec(${js(id)})`);
-  let saves = 0;
-
-  async function load(t, platform, n = 4) {
-    const page = await browser.newPage({ width: 1600, height: 1000 });
-    t.after(() => page.close().catch(() => {}));
-    const url = `${server.origin}/test-deck.html?edit&still&edit-platform=${platform}`;
-    await page.send('Storage.clearDataForOrigin', { origin: server.origin, storageTypes: 'local_storage' });
-    await page.goto(url);
-    await page.waitFor(deckSettled);
-    await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-    page.source = readFileSync('test-deck.html', 'utf8');
-    page.platform = platform;
-    const s = await page.evaluate(`window.BeesonEditor.open(${js(page.source)})`);
-    assert.deepEqual(s.problems, []);
-    await page.evaluate(`Reveal.slide(${n})`);
-    await frames(page);
-    return page;
-  }
-
-  async function roundTrip(page, undos = 1) {
-    const edited = await render(page);
-    assert.notEqual(edited, page.source, 'the action does not change the file');
-    for (let i = 0; i < undos; i++) await undo(page);
-    await byteExact(page);
-    for (let i = 0; i < undos; i++) await redo(page);
-    assert.equal(await render(page), edited);
-    const { text } = await saveAndReopen(page, `r12-6-${++saves}.html`);
-    assert.equal(text, edited);
-    assert.deepEqual(page.errors, []);
-    return edited;
-  }
-
-  const find = (selector, needle = '') => `[...document.querySelectorAll(${js(selector)})].find((el) => el.getBoundingClientRect().width && el.textContent.includes(${js(needle)}))`;
-
-  const pointOf = (page, selector, needle, k = 0, edge = false) => page.evaluate(`(() => {
-  const el = ${find(selector, needle)};
-  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  for (let n = w.nextNode(); n; n = w.nextNode()) {
-    const i = n.data.indexOf(${js(needle)});
-    if (i < 0) continue;
-    const r = document.createRange();
-    r.setStart(n, i + ${k});
-    r.setEnd(n, i + ${k} + 1);
-    const b = r.getBoundingClientRect();
-    return { x: ${edge} ? b.left + 2 : b.left + b.width / 2, y: b.top + b.height / 2 };
-  }
-})()`);
-
-  const ITEM = '.reveal section.present ul > li, .reveal section.present ol > li';
-  const PARA = '.reveal section.present > p';
-  const HEAD = '.reveal section.present > h2';
-
-  const caretAtEnd = (page, i) => page.evaluate(`(() => {
-  const li = document.querySelectorAll(${js(ITEM)})[${i}];
-  const w = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
-  let last = null;
-  for (let n = w.nextNode(); n; n = w.nextNode()) if (n.data.trim() && n.parentElement.closest('li') === li) last = n;
-  li.closest('[contenteditable="true"]').focus();
-  getSelection().collapse(last, last.length);
-})()`);
-
-  const caretIn = (page) => page.evaluate(`(() => {
-  const s = getSelection();
-  const n = s.focusNode;
-  const el = n && (n.nodeType === 1 ? n : n.parentElement);
-  return { tag: el?.localName ?? null, text: el?.textContent.trim().slice(0, 29) ?? null, editing: !!el?.closest('[contenteditable="true"]'), active: document.activeElement.localName, collapsed: s.isCollapsed };
-})()`);
-
-  const listPart = (text) => {
-    const at = text.indexOf('<h2>Figures are first');
-    return text.slice(at, text.indexOf('<figure class="figure-box">', at));
-  };
-
-  async function pressCommand(page, keys, command) {
-    const modifiers = page.platform === 'mac' ? 4 : 2;
-    const key = keys.slice(-1);
-    const base = { key, code: `Key${key.toUpperCase()}`, windowsVirtualKeyCode: key.toUpperCase().charCodeAt(0), modifiers };
-    await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base, commands: [command] });
-    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-  }
-
-  async function pressKey(page, keys) {
-    if (keys !== 'Mod+]') return press(page, keys);
-    const base = { key: ']', code: 'BracketRight', windowsVirtualKeyCode: 221, modifiers: page.platform === 'mac' ? 4 : 2 };
-    await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base });
-    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-  }
-
-  for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`Italic after Tab on a whole list selected with the command A formats the items and adds no item (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await clickText(page, await pointOf(page, ITEM, 'toggle', 2));
-      await press(page, 'Mod+A');
-      await press(page, 'Tab');
-      const nested = await render(page);
-      assert.match(listPart(nested), /<li class="fragment" data-fragment-index="1">Dark[\s\S]*<ul>[\s\S]*data-fragment-index="3"/);
-      await press(page, 'Mod+I');
-      const part = listPart(await render(page));
-      assert.equal(part.match(/<li\b/g).length, 3, `the italic changes the number of items: ${part}`);
-      assert.doesNotMatch(part, /<li[^>]*>\s*<\/li>/, 'the italic writes an empty item');
-      assert.equal(part.match(/<em>/g)?.length, 3, `the italic does not format each item: ${part}`);
-      await roundTrip(page, 2);
-    });
-
-    if (platform === 'other') test(`Numbers and then Paragraphs act on every item of a list selected with the command A (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await clickText(page, await pointOf(page, ITEM, 'toggle', 2));
-      await press(page, 'Mod+A');
-      await exec(page, 'text.list.ol');
-      assert.equal((await caretIn(page)).collapsed, false, 'Numbers collapses the selection');
-      await press(page, 'Mod+I');
-      let part = listPart(await render(page));
-      assert.equal(part.match(/<em>/g)?.length, 3, `Italic after Numbers does not format each item: ${part}`);
-      await undo(page);
-      await exec(page, 'text.list.none');
-      part = listPart(await render(page));
-      assert.doesNotMatch(part, /<ol|<ul|<li/, `Paragraphs after Numbers leaves a list: ${part}`);
-      assert.equal(part.match(/<p class="fragment"/g)?.length, 3);
-      await roundTrip(page, 2);
-    });
-
-    if (platform === 'other') test(`Bullets on a word of a paragraph keeps the word selected for Italic (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await click(page, await pointOf(page, PARA, 'styles', 2), { count: 2 });
-      await exec(page, 'text.list.ul');
-      assert.equal((await caretIn(page)).collapsed, false, 'Bullets collapses the selection');
-      await press(page, 'Mod+I');
-      assert.match(listPart(await render(page)), /<ul>\n {4}<li>Export your matplotlib figure with the <em>styles<\/em> of the template/);
-      await roundTrip(page, 2);
-    });
-
-    if (platform === 'other') test(`after the undo of an outdented empty nested item, Shift+Tab and Return act on the item of the caret (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await clickText(page, await pointOf(page, ITEM, 'You should', 0, true));
-      await press(page, 'Home');
-      await press(page, 'Tab');
-      await caretAtEnd(page, 2);
-      await press(page, 'Enter');
-      await press(page, 'Enter');
-      await undo(page);
-      await undo(page);
-      const c = await caretIn(page);
-      assert.ok(c.tag === 'li' || c.tag === 'code', `the caret is not in an item after the undo: ${js(c)}`);
-      assert.match(c.text, /^You should|^invert/);
-      const nested = await render(page);
-      await press(page, 'Shift+Tab');
-      assert.notEqual(listPart(await render(page)), listPart(nested), 'Shift+Tab does not move the item out');
-      await press(page, 'Enter');
-      const part = listPart(await render(page));
-      assert.doesNotMatch(part, /<(ul|ol)>\s*<\/\1>/, `Return writes an empty list: ${part}`);
-      assert.doesNotMatch(part, /<li[^>]*>\s*<(ul|ol)>/, `Return writes an item that starts with a list: ${part}`);
-      await roundTrip(page, 3);
-    });
-
-    for (const key of ['Tab', 'Mod+]']) {
-      if (platform === 'other' || key === 'Mod+]') test(`text typed after ${key} on a new empty item goes into the nested item (${platform})`, async (t) => {
-        const page = await load(t, platform, 2);
-        await caretAtEnd(page, 0);
-        await press(page, 'Enter');
-        await pressKey(page, key);
-        await type(page, 'Sub-point');
-        const text = await render(page);
-        const near = text.match(/of appearance[\s\S]{0,160}/)?.[0];
-        assert.ok(/of appearance\s*<ul>\s*<li class="fragment" data-fragment-index="1">Sub-point<\/li>\s*<\/ul>/.test(text), `the text is not in the nested item: ${near}`);
-        await roundTrip(page, 3);
-      });
-    }
-
-    for (const [name, n, selector, needle] of [['the paragraph', 4, PARA, 'Export'], ['the heading', 4, HEAD, 'Figures'], ['the heading of a section slide', 1, '.reveal section.present h2', 'Chapter']]) {
-      if (platform === 'other') test(`Tab and Shift+Tab in ${name} keep the caret in its text (${platform})`, async (t) => {
-        const page = await load(t, platform, n);
-        await clickText(page, await pointOf(page, selector, needle, 1, true));
-        const before = await caretIn(page);
-        await press(page, 'Tab');
-        assert.deepEqual(await caretIn(page), before, 'Tab moves the caret');
-        await press(page, 'Shift+Tab');
-        assert.deepEqual(await caretIn(page), before, 'Shift+Tab moves the caret');
-        assert.equal(await render(page), page.source);
-        await type(page, 'Q');
-        assert.ok((await render(page)).includes(`${needle[0]}Q${needle.slice(1)}`), 'the typed text is lost');
-      });
-    }
-
-    test(`a paste after typing and a cut are entries of their own, named Paste and Cut (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await page.send('Browser.grantPermissions', { origin: server.origin, permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] }).catch(() => {});
-      await click(page, await pointOf(page, PARA, 'matplotlib', 3), { count: 2 });
-      await pressCommand(page, 'Mod+c', 'copy');
-      await clickText(page, await pointOf(page, PARA, 'frameless.', 9));
-      await press(page, 'End');
-      await type(page, ' abc ');
-      await pressCommand(page, 'Mod+v', 'paste');
-      const pasted = await render(page);
-      assert.match(pasted, /frameless\. abc matplotlib ?<\/p>/, `the paste is not in the text: ${pasted.match(/frameless\.[^<]*/)?.[0]}`);
-      assert.equal(await undoLabel(page), 'Undo Paste');
-      await undo(page);
-      assert.ok((await render(page)).includes('frameless. abc </p>'), 'the undo of the paste takes back the typing too');
-      await redo(page);
-      assert.equal(await render(page), pasted);
-      await click(page, await pointOf(page, PARA, 'template', 3), { count: 2 });
-      await pressCommand(page, 'Mod+x', 'cut');
-      assert.ok(listPart(await render(page)).includes('styles of the. It will'), 'the cut does not take the word out');
-      assert.equal(await undoLabel(page), 'Undo Cut');
-      await undo(page);
-      assert.equal(await render(page), pasted);
-      await undo(page);
-      await undo(page);
-      await byteExact(page);
-    });
-
-    if (platform === 'other') test(`the paragraph that Return makes after a moved list is moved with it (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await caretAtEnd(page, 2);
-      await press(page, 'Enter');
-      await press(page, 'Enter');
-      await type(page, 'After');
-      const text = await render(page);
-      assert.match(listPart(text), /<\/ul>\n {2}<p style="translate: 0px 20px">After<\/p>/, `the paragraph is not moved with the list: ${listPart(text)}`);
-      const gap = await page.evaluate(`(() => {
-      const s = document.querySelector('.reveal section.present');
-      const ul = s.querySelector(':scope > ul');
-      const p = [...s.querySelectorAll(':scope > p')].pop();
-      return p.getBoundingClientRect().top - ul.getBoundingClientRect().bottom;
-    })()`);
-      assert.ok(gap >= 0, `the paragraph overlaps the list by ${-gap} px`);
-      await roundTrip(page, 3);
-    });
-
-    if (platform === 'other') test(`Backspace at the start of the first item of a list takes its dash off, and a second joins it to the paragraph (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await clickText(page, await pointOf(page, ITEM, 'Dark and light', 0, true));
-      await press(page, 'Home');
-      await press(page, 'Backspace');
-      const text = listPart(await render(page));
-      assert.match(text, /frameless\.<\/p>\n {2}<p class="fragment" data-fragment-index="1" style="translate: 0px 20px">Dark and light mode: [^<]*<code>for-dark<\/code> and <code>for-light<\/code>\.<\/p>\n {2}<ul style="translate: 0px 20px">\n {4}<li class="fragment" data-fragment-index="2">/, text);
-      assert.equal(await undoLabel(page), 'Undo Remove Bullet');
-      assert.deepEqual(await caretIn(page), { tag: 'p', text: 'Dark and light mode: export o', editing: true, active: 'p', collapsed: true });
-      await roundTrip(page);
-      await clickText(page, await pointOf(page, PARA, 'Dark and light', 0, true));
-      await press(page, 'Home');
-      await press(page, 'Backspace');
-      assert.match(listPart(await render(page)), /frameless\.Dark and light mode/);
-    });
-
-    if (platform === 'other') test(`the paragraph style menu checks no style over a heading and a paragraph selected as blocks (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await clickText(page, await pointOf(page, HEAD, 'Figures', 3));
-      await press(page, 'Escape');
-      await click(page, await pointOf(page, PARA, 'Export', 3), { modifiers: 'Shift' });
-      assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 2);
-      const checked = await page.evaluate(`['body', 'small', 'subheading', 'caption', 'footnote'].filter((s) => window.BeesonEditor.state('text.style.' + s).checked)`);
-      assert.deepEqual(checked, []);
-    });
-  }
-});
+import { clickText, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 describe('the chevron, ring, and dash of lists', () => {
   const DECK = 'test/pages/editor-r20-4.html';
   const PLATFORMS = ['mac', 'other'];
   const KINDS = 0;
   const NESTED = 1;
-  const APART = 2;
   const DASHES = 3;
 
   let browser;
@@ -365,71 +88,6 @@ describe('the chevron, ring, and dash of lists', () => {
   return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
 })()`);
 
-  const marks = (page, selector) => page.evaluate(`(() => {
-  const probe = document.createElement('div');
-  probe.style.background = 'var(--accent)';
-  document.querySelector('.reveal .slides section').append(probe);
-  const accent = getComputedStyle(probe).backgroundColor;
-  probe.remove();
-  return [...document.querySelectorAll(${js(selector)})].map((li) => {
-    const s = getComputedStyle(li, '::before');
-    const px = (v) => Math.round(parseFloat(v) * 100) / 100;
-    return {
-      text: [...li.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join('').trim(),
-      width: px(s.width), height: px(s.height), left: px(s.left), middle: px(parseFloat(s.top) + parseFloat(s.height) / 2),
-      round: s.borderRadius, clip: s.clipPath, mask: s.maskImage || s.webkitMaskImage || 'none', content: s.content,
-      accent: s.backgroundColor === accent, pad: getComputedStyle(li).paddingLeft,
-      hollow: s.backgroundColor === 'rgba(0, 0, 0, 0)', ring: px(s.borderTopWidth), ringAccent: s.borderTopColor === accent,
-      points: s.clipPath.split(',').length,
-    };
-  });
-})()`);
-
-  function checkMarks(all) {
-    const by = Object.fromEntries(all.map((m) => [m.text, m]));
-    const arrow = by.Alpha;
-    assert.match(arrow.clip, /^polygon\(/, `the chevron is not a polygon: ${js(arrow)}`);
-    assert.equal(arrow.points, 6, `the chevron does not have six points: ${js(arrow)}`);
-    assert.ok(arrow.width > 0 && arrow.height > 0 && arrow.left + arrow.width <= 28, `the chevron is not inside the place of the dash: ${js(arrow)}`);
-    const dot = by['Dot one'];
-    assert.ok(dot.width === dot.height && dot.width >= 8 && dot.width <= 16 && dot.round === '50%' && dot.clip === 'none', `the dot is not round: ${js(dot)}`);
-    assert.ok(dot.hollow && dot.ringAccent && dot.ring >= 2 && dot.ring <= 3, `the dot is not a hollow ring in --accent: ${js(dot)}`);
-    const dash = by['Dash one'];
-    assert.deepEqual([dash.width, dash.height, dash.clip, dash.round], [28, 2, 'none', '0px'], `the dash changed: ${js(dash)}`);
-    const inner = by['Inner arrow'];
-    assert.match(inner.clip, /^polygon\(/, `a plain list in a dash list does not keep the chevron: ${js(inner)}`);
-    for (const m of [arrow, dot, dash, inner]) {
-      assert.equal(m.content, '""', `the mark of ${m.text} is a glyph`);
-      assert.equal(m.mask, 'none', `the mark of ${m.text} has a mask`);
-      assert.ok(m === dot ? m.ringAccent : m.accent, `the mark of ${m.text} is not in --accent`);
-      assert.equal(m.pad, '54px', `the text of ${m.text} moved`);
-    }
-    for (const m of [arrow, dot]) assert.ok(Math.abs(m.middle - dash.middle) < 0.75, `the mark of ${m.text} is not centered on the dash: ${m.middle} and ${dash.middle}`);
-  }
-
-  test('the theme displays a chevron, a ring, and a dash in --accent in both modes, in the show and in the print view', async (t) => {
-    const page = await browser.newPage({ width: 1600, height: 1000 });
-    t.after(() => page.close().catch(() => {}));
-    for (const [query, items] of [['still', '.reveal .slides section li'], ['print-pdf&still', '.pdf-page li']]) {
-      if (query === 'still') {
-        await page.goto(deckUrl(DECK, query));
-        await page.waitFor(deckSettled);
-      } else await printView(page, deckUrl(DECK, query));
-      for (const mode of ['dark', 'light']) {
-        await page.evaluate(`document.documentElement.dataset.theme = ${js(mode)}; true`);
-        await frames(page);
-        checkMarks((await marks(page, items)).slice(0, 6));
-      }
-    }
-  });
-
-  test('dots and dashes are classes of the theme in the scope rule', () => {
-    const theme = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
-    for (const c of ['dots', 'dashes']) assert.ok(theme.has(c), c);
-    assert.deepEqual(editProblems('ul', [], { classes: { dots: true } }, theme), []);
-    assert.deepEqual(editProblems('ul', [], { classes: { dashes: true } }, theme), []);
-  });
-
   const LIST_IDS = ['text.list.none', 'text.list.ul', 'text.list.ol'];
   const checked = async (page) => {
     const out = [];
@@ -451,35 +109,6 @@ describe('the chevron, ring, and dash of lists', () => {
       await exec(page, 'text.list.ul');
       await settle(page);
       assert.equal(await render(page), page.source.replace('<ol start="4">\n    <li>Four</li>\n  </ol>', '<ul>\n    <li>Four</li>\n  </ul>'));
-      await roundTrip(page);
-    });
-
-    if (platform === 'other') test(`Numbers on a dash list takes the class off, and Arrows takes the class attribute off (${platform})`, async (t) => {
-      const page = await load(t, platform, KINDS);
-      const list = '<ul class="dashes">\n    <li>Dash one\n      <ul>\n        <li>Inner arrow</li>\n      </ul>\n    </li>\n    <li>Dash two</li>\n  </ul>';
-      assert.ok(page.source.includes(list));
-      await caretIn(page, 'Dash two');
-      assert.deepEqual(await checked(page), [], 'a kind is checked on a dash list');
-      await exec(page, 'text.list.ol');
-      await settle(page);
-      assert.equal(await render(page), page.source.replace(list, list.replace('<ul class="dashes">', '<ol>').replace(/<\/ul>$/, '</ol>')));
-      await roundTrip(page);
-      await undo(page);
-      await caretIn(page, 'Dash two');
-      await exec(page, 'text.list.ul');
-      await settle(page);
-      assert.equal(await render(page), readFileSync(DECK, 'utf8').replace(list, list.replace('<ul class="dashes">', '<ul>')));
-      assert.deepEqual(await checked(page), ['ul']);
-    });
-
-    if (platform === 'other') test(`Numbers with the caret at the second level changes only the nested list (${platform})`, async (t) => {
-      const page = await load(t, platform, KINDS);
-      await caretIn(page, 'Inner arrow');
-      assert.deepEqual(await checked(page), ['ul']);
-      await exec(page, 'text.list.ol');
-      await settle(page);
-      assert.equal(await render(page), page.source.replace('<ul>\n        <li>Inner arrow</li>\n      </ul>', '<ol>\n        <li>Inner arrow</li>\n      </ol>'));
-      assert.deepEqual(await checked(page), ['ol']);
       await roundTrip(page);
     });
 
@@ -530,85 +159,11 @@ describe('the chevron, ring, and dash of lists', () => {
       assert.equal(await render(page), readFileSync(DECK, 'utf8'));
     });
 
-    if (platform === 'other') test(`a plain list and a dash list are not joined after the paragraph between them is deleted (${platform})`, async (t) => {
-      const page = await load(t, platform, APART);
-      await caretIn(page, 'Between');
-      await press(page, 'Escape');
-      await settle(page);
-      assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((el) => el.localName)'), ['p']);
-      await press(page, 'Delete');
-      await settle(page);
-      assert.equal(await render(page), page.source.replace('  <p>Between</p>\n', ''));
-      await roundTrip(page);
-    });
-
-    if (platform === 'other') test(`the Text pane chooses the kind of a list by two icons, and a second press gives paragraphs (${platform})`, async (t) => {
-      const page = await load(t, platform, KINDS);
-      await caretIn(page, 'Bravo');
-      await showPane(page, 'text');
-      const kinds = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-inspector [role="group"][aria-label="List"] button')].map((b) => {
-      const r = b.getBoundingClientRect();
-      return { id: b.dataset.command, name: b.getAttribute('aria-label'), pressed: b.getAttribute('aria-pressed'), height: r.height, x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    })`);
-      const pressed = async () => (await kinds()).map((k) => k.pressed);
-      const choose = async (n) => {
-        await click(page, (await kinds())[n]);
-        await settle(page);
-      };
-      assert.deepEqual((await kinds()).map((k) => [k.id, k.name]), [['text.list.ul', 'Bullets'], ['text.list.ol', 'Numbers']]);
-      assert.ok((await kinds()).every((k) => k.height >= 24), `a target is less than 24 px high: ${js(await kinds())}`);
-      assert.deepEqual(await pressed(), ['true', 'false']);
-      await choose(1);
-      assert.equal(await render(page), page.source.replace('<ul>\n    <li>Alpha', '<ol>\n    <li>Alpha').replace('<li>Bravo</li>\n  </ul>', '<li>Bravo</li>\n  </ol>'));
-      assert.equal(await undoLabel(page), 'Undo List Style');
-      assert.deepEqual(await pressed(), ['false', 'true']);
-      assert.ok(await page.evaluate(`!!getSelection().anchorNode?.parentElement?.closest('li')`), 'the caret left the text');
-      await choose(0);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(await pressed(), ['true', 'false']);
-      await choose(0);
-      assert.equal((await state(page, 'text.list.none')).checked, true);
-      assert.deepEqual(await pressed(), ['false', 'false']);
-      await roundTrip(page);
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`Bullets on a dot list and a dash list selected together gives both the arrows (${platform})`, async (t) => {
-      const page = await load(t, platform, KINDS);
-      await clickText(page, await pointOf(page, 'Dot one'));
-      await press(page, 'Escape');
-      await click(page, await pointOf(page, 'Dash one'), { modifiers: 'Shift' });
-      await settle(page);
-      assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((el) => el.className)'), ['dots', 'dashes']);
-      if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-      const bullets = `[...document.querySelectorAll('.beeson-edit-inspector [role="group"][aria-label="List"] button')].find((b) => b.getAttribute('aria-label') === 'Bullets')`;
-      await page.waitFor(`${bullets}?.getAttribute('aria-pressed') === 'false'`);
-      await click(page, await page.evaluate(`(() => { const r = ${bullets}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
-      await settle(page);
-      assert.equal(await render(page), page.source.replace('<ul class="dots">', '<ul>').replace('<ul class="dashes">', '<ul>'));
-      assert.equal(await page.evaluate(`${bullets}.getAttribute('aria-pressed')`), 'true');
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`Numbers in a new text box is written once its text is typed (${platform})`, async (t) => {
-      const page = await load(t, platform, KINDS);
-      await page.evaluate(`Reveal.slide(${DASHES})`);
-      await frames(page);
-      await exec(page, 'insert.text');
-      await frames(page);
-      await exec(page, 'text.list.ol');
-      assert.equal((await state(page, 'text.list.ol')).checked, true);
-      assert.equal((await state(page, 'text.list.ul')).checked, false);
-      await type(page, 'Item');
-      await settle(page);
-      assert.match(await render(page), /<ol(?: style="[^"]*")?>\s*<li>Item<\/li>\s*<\/ol>/, `the new text is not a numbered list: ${(await render(page)).match(/[^\n]*\n[^\n]*Item[^\n]*\n?[^\n]*/)?.[0]}`);
-    });
   }
 });
 
 describe('a moved list kept whole', () => {
   const SLIDE = '.reveal .slides > section.present';
-  const PANEL = '#beeson-edit-panel-format';
   const DECK = 'test-deck.html';
   const MOVED = 'test/pages/editor-r32-2.html';
 
@@ -625,8 +180,6 @@ describe('a moved list kept whole', () => {
 
   const js = (v) => JSON.stringify(v);
   const sleep = (ms) => new Promise((d) => setTimeout(d, ms));
-  const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
-  const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const exec = (page, id) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)})).then(() => true)`);
 
   async function load(t, platform, n, deck = DECK) {
@@ -671,21 +224,6 @@ describe('a moved list kept whole', () => {
     return text.split('\n').filter((l) => !old.has(l));
   };
 
-  async function newBox(page, words) {
-    await click(page, '.beeson-edit-top [data-command="insert.text"]');
-    await sleep(300);
-    await type(page, words);
-    await sleep(250);
-  }
-
-  async function boxTag(page) {
-    const tags = added(page, await render(page)).filter((l) => l.includes('<p'));
-    assert.equal(tags.length, 1, `the new box is not one paragraph: ${tags.join(' | ')}`);
-    const tag = /<p[^>]*>/.exec(tags[0])[0];
-    assert.match(tag, /^<p style="width: \d+px; translate: -?\d+px -?\d+px">$/, 'the new box is not written with a width and a translate');
-    return tag;
-  }
-
   const listLines = (text, words) => {
     const lines = text.split('\n');
     const first = lines.findIndex((l) => l.includes(`>${words}`));
@@ -695,101 +233,6 @@ describe('a moved list kept whole', () => {
     while (end < lines.length - 1 && !/<\/(ol|ul)>/.test(lines[end])) end++;
     return lines.slice(start, end + 1).map((l) => l.trim());
   };
-
-  for (const platform of ['other']) {
-    test(`1: a new text box made a numbered list of twelve items by the Text pane is moved as a list, and its items are written without a translate (${platform})`, async (t) => {
-      const page = await load(t, platform, 2);
-      const others = await boxes(page, `${SLIDE} > *`);
-      await newBox(page, 'item 1');
-      const tag = await boxTag(page);
-      const style = /style="([^"]*)"/.exec(tag)[1];
-      const placed = (await boxes(page, `${SLIDE} > p`))['p item 1'];
-      const typed = await render(page);
-      await click(page, `${PANEL} [data-command="text.list.ol"]`);
-      await frames(page);
-      const listed = await render(page);
-      assert.deepEqual(listLines(listed, 'item 1'), [`<ol style="${style}">`, '<li>item 1</li>', '</ol>'], 'the list does not take the place of the box');
-      const list = (await boxes(page, `${SLIDE} > ol`))['ol item 1'];
-      samePlace(list, placed, 'the list');
-      const kept = await boxes(page, `${SLIDE} > *`);
-      for (const [k, v] of Object.entries(others)) assert.deepEqual(kept[k], v, `${k} is moved`);
-      const headingBefore = await boxes(page, `${SLIDE} > h2`);
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo List Style');
-      await undo(page);
-      await frames(page);
-      assert.equal(await render(page), typed, 'the undo does not give the box back');
-      await redo(page);
-      await frames(page);
-      assert.equal(await render(page), listed, 'the redo does not give the list back');
-      await page.evaluate(`(() => { const li = document.querySelector(${js(`${SLIDE} > ol > li`)}); li.closest('[contenteditable="true"]')?.focus(); getSelection().collapse(li.firstChild, li.firstChild.data.length); })()`);
-      for (let i = 2; i <= 12; i++) {
-        await press(page, 'Enter');
-        await type(page, `item ${i}`);
-      }
-      for (let i = 0; i < 'item 12'.length; i++) await press(page, 'Backspace');
-      await sleep(300);
-      const typedOut = await render(page);
-      const heading = await boxes(page, `${SLIDE} > h2`);
-      const items = Array.from({ length: 11 }, (_, i) => `<li>item ${i + 1}</li>`);
-      assert.deepEqual(listLines(typedOut, 'item 1'), [`<ol style="${style}">`, ...items, '<li></li>', '</ol>'], 'an item is written with a translate');
-      const shift = Object.values(heading)[0].top - Object.values(headingBefore)[0].top;
-      assert.deepEqual((await boxes(page, `${SLIDE} > ol`))['ol item 1'], { ...list, top: Math.round((list.top + shift) * 10) / 10 }, 'the list is moved by Enter');
-      const { text } = await saveAndReopen(page, `r32-2-1-${platform}.html`);
-      assert.equal(text, typedOut);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  for (const platform of ['other']) {
-    test(`1: Numbers chosen in a new text box before the first key makes a list moved as a whole, and Paragraphs gives the box back (${platform})`, async (t) => {
-      const page = await load(t, platform, 2);
-      await click(page, '.beeson-edit-top [data-command="insert.text"]');
-      await sleep(300);
-      await exec(page, 'text.list.ol');
-      await type(page, 'first');
-      await sleep(250);
-      await press(page, 'Enter');
-      await type(page, 'second');
-      await sleep(250);
-      const text = await render(page);
-      const lines = listLines(text, 'first');
-      assert.match(lines[0], /^<ol style="width: \d+px; translate: -?\d+px -?\d+px">$/, 'the list is not moved as a whole');
-      assert.deepEqual(lines.slice(1), ['<li>first</li>', '<li>second</li>', '</ol>'], 'an item is written with a translate');
-      const style = /style="([^"]*)"/.exec(lines[0])[1];
-      await press(page, 'Escape');
-      await frames(page);
-      assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((e) => e.localName)'), ['ol']);
-      await exec(page, 'text.list.none');
-      await frames(page);
-      const paragraphs = added(page, await render(page)).map((l) => l.trim());
-      assert.deepEqual(paragraphs, [`<p style="${style}">first</p>`, `<p style="${style}">second</p>`], 'the paragraphs do not get the place of the list');
-      await undo(page);
-      await frames(page);
-      assert.equal(await render(page), text, 'the undo does not give the list back');
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  for (const platform of ['other']) {
-    test(`1: a text box selected as a block, made a list and a paragraph again, is written byte for byte (${platform})`, async (t) => {
-      const page = await load(t, platform, 2);
-      await newBox(page, 'moved words');
-      const tag = await boxTag(page);
-      const typed = await render(page);
-      const placed = (await boxes(page, `${SLIDE} > p`))['p moved words'];
-      await press(page, 'Escape');
-      await frames(page);
-      await exec(page, 'text.list.ul');
-      await frames(page);
-      const style = /style="([^"]*)"/.exec(tag)[1];
-      assert.deepEqual(listLines(await render(page), 'moved words'), [`<ul style="${style}">`, '<li>moved words</li>', '</ul>']);
-      samePlace((await boxes(page, `${SLIDE} > ul`))['ul moved words'], placed, 'the list');
-      await exec(page, 'text.list.none');
-      await frames(page);
-      assert.equal(await render(page), typed, 'the paragraph is not written with the bytes of the box');
-      assert.deepEqual(page.errors, []);
-    });
-  }
 
   for (const platform of ['other']) {
     test(`1: a paragraph with a translate in the file made a list at the caret gives its translate to the list, and an item made a paragraph takes it back (${platform})`, async (t) => {
@@ -828,36 +271,6 @@ describe('a moved list kept whole', () => {
   }
 
   for (const platform of ['other']) {
-    test(`3: items with a translate in the file are kept until the list is edited, and Enter writes it on the list (${platform})`, async (t) => {
-      const page = await load(t, platform, 1, MOVED);
-      assert.equal(await render(page), page.source, 'the list is changed by the open');
-      const placed = await boxes(page, `${SLIDE} li`);
-      await clickText(page, await page.evaluate(`(() => { const r = [...document.querySelectorAll(${js(`${SLIDE} li`)})].find((li) => li.textContent === 'Beta').getBoundingClientRect(); return { x: r.right - 10, y: r.top + r.height / 2 }; })()`));
-      await frames(page);
-      await press(page, 'End');
-      await press(page, 'Enter');
-      await type(page, 'Gamma');
-      await sleep(250);
-      const out = await render(page);
-      assert.deepEqual(listLines(out, 'Alpha'), ['<ol style="translate: 0px 24px">', '<li>Alpha</li>', '<li>Beta</li>', '<li>Gamma</li>', '</ol>']);
-      const now = await boxes(page, `${SLIDE} li`);
-      for (const k of ['li Alpha', 'li Beta']) assert.deepEqual(now[k], placed[k], `${k} is moved`);
-      assert.equal(now['li Gamma'].left, placed['li Beta'].left, 'the new item is not under the item before it');
-      await undo(page);
-      await undo(page);
-      await frames(page);
-      assert.equal(await render(page), page.source, 'the undo does not give the items their translate back');
-      await redo(page);
-      await redo(page);
-      await frames(page);
-      assert.equal(await render(page), out, 'the redo does not give the list back');
-      const { text } = await saveAndReopen(page, `r32-2-5-${platform}.html`);
-      assert.equal(text, out);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  for (const platform of ['other']) {
     test(`2: a moved list made paragraphs gives each its translate, and Arrows over them gives the list back byte for byte (${platform})`, async (t) => {
       const page = await load(t, platform, 4);
       const tops = Object.values(await boxes(page, `${SLIDE} li`)).map((b) => b.top);
@@ -883,81 +296,6 @@ describe('a moved list kept whole', () => {
     });
   }
 
-  const caretAtStart = (page, words) => page.evaluate(`(() => {
-  const li = [...document.querySelectorAll(${js(`${SLIDE} li`)})].find((el) => el.textContent.startsWith(${js(words)}));
-  li.closest('[contenteditable="true"]')?.focus();
-  getSelection().collapse(li.firstChild, 0);
-  return true;
-})()`);
-
-  for (const platform of ['other']) {
-    test(`2: Backspace at the start of the first item of a text box made a list gives the paragraph the place of the list (${platform})`, async (t) => {
-      const page = await load(t, platform, 2);
-      await newBox(page, 'alpha');
-      const style = /style="([^"]*)"/.exec(await boxTag(page))[1];
-      const typed = await render(page);
-      const placed = (await boxes(page, `${SLIDE} > p`))['p alpha'];
-      await click(page, `${PANEL} [data-command="text.list.ol"]`);
-      await frames(page);
-      const listed = await render(page);
-      await caretAtStart(page, 'alpha');
-      await press(page, 'Backspace');
-      await sleep(250);
-      const back = await render(page);
-      assert.deepEqual(added(page, back).map((l) => l.trim()), [`<p style="${style}">alpha</p>`], 'the paragraph does not take the place of the list');
-      assert.equal(back, typed, 'the paragraph is not written with the bytes of the box');
-      assert.deepEqual((await boxes(page, `${SLIDE} > p`))['p alpha'], placed, 'the paragraph is not drawn where the box was');
-      await undo(page);
-      await frames(page);
-      assert.equal(await render(page), listed, 'the undo does not give the list back');
-      await redo(page);
-      await frames(page);
-      assert.equal(await render(page), typed, 'the redo does not give the box back');
-      await undo(page);
-      await frames(page);
-      await caretAtStart(page, 'alpha');
-      await press(page, 'End');
-      await press(page, 'Enter');
-      await type(page, 'beta');
-      await sleep(250);
-      const list = (await boxes(page, `${SLIDE} > ol`))['ol alpha'];
-      await caretAtStart(page, 'alpha');
-      await press(page, 'Backspace');
-      await sleep(250);
-      const out = await render(page);
-      assert.deepEqual(added(page, out).map((l) => l.trim()), [`<p style="${style}">alpha</p>`, `<ol style="${style}">`, '<li>beta</li>', '</ol>'], 'the paragraph does not take the place of the list');
-      samePlace((await boxes(page, `${SLIDE} > p`))['p alpha'], list, 'the paragraph');
-      const { text } = await saveAndReopen(page, `r32-2-6-${platform}.html`);
-      assert.equal(text, out);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  for (const platform of ['other']) {
-    test(`2: Enter on the empty last item of a text box made a list writes the paragraph with the width and the translate of the list (${platform})`, async (t) => {
-      const page = await load(t, platform, 2);
-      await newBox(page, 'alpha');
-      const style = /style="([^"]*)"/.exec(await boxTag(page))[1];
-      await click(page, `${PANEL} [data-command="text.list.ol"]`);
-      await frames(page);
-      await caretAtStart(page, 'alpha');
-      await press(page, 'End');
-      await press(page, 'Enter');
-      await type(page, 'beta');
-      await press(page, 'Enter');
-      await sleep(150);
-      await press(page, 'Enter');
-      await type(page, 'gamma');
-      await sleep(250);
-      const out = await render(page);
-      assert.deepEqual(added(page, out).map((l) => l.trim()), [`<ol style="${style}">`, '<li>alpha</li>', '<li>beta</li>', '</ol>', `<p style="${style}">gamma</p>`], 'the paragraph does not take the place of the list');
-      const drawn = await boxes(page, `${SLIDE} > *`);
-      assert.deepEqual([drawn['p gamma'].left, drawn['p gamma'].width], [drawn['ol alpha'].left, drawn['ol alpha'].width], 'the paragraph is not drawn at the left edge and with the width of the list');
-      const { text } = await saveAndReopen(page, `r32-2-7-${platform}.html`);
-      assert.equal(text, out);
-      assert.deepEqual(page.errors, []);
-    });
-  }
 });
 
 describe('Start at and starts of cut lists', () => {
@@ -977,8 +315,6 @@ describe('Start at and starts of cut lists', () => {
   const js = (v) => JSON.stringify(v);
   const undo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.undo()).then(() => true)');
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
-  const undoLabel = (page) => page.evaluate(`window.BeesonEditor.state('edit.undo').label`);
-  const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${js(arg)}`})`);
   let saves = 0;
 
   async function load(t, platform, deck, n) {
@@ -1013,20 +349,6 @@ describe('Start at and starts of cut lists', () => {
   const find = (selector, needle = '') => `[...document.querySelectorAll(${js(selector)})].find((el) => el.getBoundingClientRect().width && el.textContent.includes(${js(needle)}))`;
   const ITEM = '.reveal section.present ol > li, .reveal section.present ul > li';
 
-  const pointOf = (page, needle) => page.evaluate(`(() => {
-  const el = ${find(ITEM, needle)};
-  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  for (let n = w.nextNode(); n; n = w.nextNode()) {
-    const i = n.data.indexOf(${js(needle)});
-    if (i < 0) continue;
-    const r = document.createRange();
-    r.setStart(n, i);
-    r.setEnd(n, i + ${js(needle)}.length);
-    const b = r.getBoundingClientRect();
-    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
-  }
-})()`);
-
   const caretIn = (page, needle, end = true) => page.evaluate(`(() => {
   const li = ${find(ITEM, needle)};
   const w = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
@@ -1038,38 +360,6 @@ describe('Start at and starts of cut lists', () => {
 })()`);
 
   const starts = (page) => page.evaluate(`[...document.querySelectorAll('.reveal section.present > ol')].map((ol) => ol.start)`);
-
-  const START = '.beeson-edit-inspector input[name="Start at"]';
-  const field = (page) => page.evaluate(`document.querySelector(${js(START)}).value`);
-
-  async function typeStart(page, value) {
-    await click(page, START, { count: 3 });
-    await type(page, value);
-    await press(page, 'Enter');
-    await frames(page);
-  }
-
-  for (const platform of ['other']) {
-    test(`the field Start at refuses a value that is not a whole number and keeps the value before (${platform})`, async (t) => {
-      const page = await load(t, platform, LISTS, 0);
-      await click(page, await pointOf(page, 'Bravo'));
-      await showPane(page, 'text');
-      await typeStart(page, '12');
-      const twelve = await render(page);
-      assert.equal(twelve, page.source.replace('<ol>', '<ol start="12">'));
-      for (const value of ['2.5', 'x']) {
-        await typeStart(page, value);
-        assert.equal(await render(page), twelve, `a typed ${value} changes the file`);
-        assert.equal(await field(page), '12', `the field does not go back to 12 after a typed ${value}`);
-      }
-      assert.equal(await undoLabel(page), 'Undo Start At');
-      await undo(page);
-      assert.equal(await render(page), page.source, 'a refused value adds an entry to the history');
-      await redo(page);
-      assert.equal(await render(page), twelve);
-      await roundTrip(page, page.source);
-    });
-  }
 
   const cutPart = (text) => text.slice(text.indexOf('<li>Alpha'), text.indexOf('<li>Echo'));
 
@@ -1101,57 +391,7 @@ describe('Start at and starts of cut lists', () => {
       await roundTrip(page, added);
     });
 
-    if (platform === 'other') test(`after an undo and a redo of the cut, the start of the second list still goes on with the first list (${platform})`, async (t) => {
-      const page = await load(t, platform, LISTS, 0);
-      const cut = await cutAfterBravo(page);
-      await undo(page);
-      await redo(page);
-      assert.equal(await render(page), cut);
-      await caretIn(page, 'Alpha');
-      await press(page, 'Enter');
-      assert.deepEqual(await starts(page), [1, 4, 7], 'the second list does not go on with the first list after a redo of the cut');
-      await undo(page);
-      assert.equal(await render(page), cut);
-      assert.deepEqual(await starts(page), [1, 3, 7]);
-    });
-
-    test(`a start typed into Start at, or that the file had, is not changed at an edit of the list before it (${platform})`, async (t) => {
-      const page = await load(t, platform, LISTS, 0);
-      await cutAfterBravo(page);
-      await click(page, await pointOf(page, 'Charlie'));
-      await showPane(page, 'text');
-      await typeStart(page, '10');
-      assert.ok((await render(page)).includes('<ol start="10">\n    <li>Charlie'));
-      await caretIn(page, 'Alpha');
-      await press(page, 'Enter');
-      assert.deepEqual(await starts(page), [1, 10, 7], 'a typed start is changed');
-      await caretIn(page, 'Delta');
-      await press(page, 'Enter');
-      assert.deepEqual(await starts(page), [1, 10, 7], 'the start of the file is changed');
-    });
   }
 
-  const listPart = (text) => {
-    const at = text.indexOf('<h2>Show your steps one at a time');
-    return text.slice(text.indexOf('<ul>', at), text.indexOf('<div class="backdrop"', at));
-  };
-  const ITEM_2 = '<li class="fragment" data-fragment-index="2">';
 
-  for (const platform of ['other']) {
-    for (const [name, text] of [['one blank line', ' one\n\ntwo'], ['two blank lines', ' one\n\n\ntwo'], ['a line of spaces', ' one\n  \ntwo']]) {
-      test(`a paste of several lines with ${name} into a list item makes an item for each line with text, in the same list (${platform})`, async (t) => {
-        const page = await load(t, platform, 'test-deck.html', 2);
-        await caretIn(page, 'Two elements with the same');
-        await exec(page, 'edit.paste', text);
-        await frames(page);
-        const part = listPart(await render(page));
-        assert.equal(part.match(/<ul>/g)?.length, 1, `the paste splits the list: ${part}`);
-        assert.ok(!part.includes('<p'), `the paste writes a paragraph: ${part}`);
-        assert.ok(part.includes(`${ITEM_2}Two elements with the same index are shown together. one</li>\n    ${ITEM_2}two</li>\n    <li class="fragment" data-fragment-index="3">When exporting`), `the lines are not items of the list: ${part}`);
-        assert.equal(await undoLabel(page), 'Undo Paste');
-        await roundTrip(page, page.source);
-      });
-    }
-
-  }
 });

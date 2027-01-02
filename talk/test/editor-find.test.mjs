@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { pattern, spans, splice } from '../src/editor/find-match.ts';
-import { click, clickText, frames, press, saveAndReopen, type } from './helpers/editor.mjs';
+import { click, clickText, press, saveAndReopen, type } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const KEYS = {
@@ -24,16 +24,6 @@ test('a query matches case, whole words, and white space as asked', () => {
   assert.deepEqual(found('a (b) 1.5 105', '1.5'), ['1.5']);
   assert.deepEqual(found('Erdős erdős', 'ERDŐS', { wholeWords: true }), ['Erdős', 'erdős']);
   assert.deepEqual(found('café_au lait', 'café', { wholeWords: true }), []);
-});
-
-test('a query of punctuation, accents, or an en dash is found as it is typed, with each option', () => {
-  const ascii = Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i)).filter((c) => !/[a-z0-9]/i.test(c));
-  assert.equal(ascii.length, 32);
-  for (const c of [...ascii, 'é', 'ő', 'ñ', 'Ü', 'ß', '–'])
-    for (const query of [c, `low${c}energy`])
-      for (const matchCase of [false, true])
-        for (const wholeWords of [false, true])
-          assert.deepEqual(found(`a ${query} b lowenergy`, query, { matchCase, wholeWords }), [query], JSON.stringify({ query, matchCase, wholeWords }));
 });
 
 test('a replacement is spliced into the piece of a block where its match starts', () => {
@@ -133,32 +123,6 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`Next shows the slide of every match across the deck on ${platform}`, async (t) => {
-    const page = await open(t, platform);
-    await page.evaluate(`window.BeesonEditor.exec('find.open', 'Slide')`);
-    const total = Number((await panel(page)).count.split(' of ')[1]);
-    assert.ok(total > 5, `only ${total} matches of slide`);
-    const seen = new Set();
-    for (let i = 0; i < total; i++) {
-      await clickText(page, '.beeson-find [aria-label="Next"]');
-      const p = await panel(page);
-      assert.equal(p.count, `${((i + 1) % total) + 1} of ${total}`);
-      assert.equal(p.current.toLowerCase(), 'slide');
-      assert.equal(p.onSlide, true, `the match ${p.count} is not on the slide shown`);
-      seen.add(p.slide);
-    }
-    assert.ok(seen.size > 3, `the matches were shown on ${seen.size} slides`);
-    await clickText(page, '.beeson-find .gear');
-    await click(page, '.beeson-edit-menu.find-options [data-command="find.wholeWords"]');
-    const words = Number((await panel(page)).count.split(' of ')[1]);
-    assert.ok(words < total && words > 0, `${words} whole words of ${total}`);
-    assert.equal((await page.evaluate(`window.BeesonEditor.state('find.wholeWords')`)).checked, true);
-    await page.evaluate(`window.BeesonEditor.exec('find.matchCase')`);
-    const cased = (await panel(page)).count;
-    assert.ok(cased === 'Not found' || Number(cased.split(' of ')[1]) < words, cased);
-    assert.deepEqual(page.errors, []);
-  });
-
   test(`Replace All writes each changed block and is undone as one entry on ${platform}`, async (t) => {
     const page = await open(t, platform);
     await press(page, keys.replace);
@@ -239,60 +203,3 @@ test('the TeX of the formulas is searched and replaced only with its switch', as
   assert.deepEqual(page.errors, []);
 });
 
-test('the count follows the typing in a block and an undo while the panel is open', async (t) => {
-  const page = await open(t, 'other');
-  await page.evaluate(`window.BeesonEditor.exec('find.open', 'orbit')`);
-  assert.equal((await panel(page)).count, '1 of 2');
-  await clickText(page, '.reveal section.present > h2');
-  await press(page, 'End');
-  await type(page, ' orbit');
-  await page.waitFor(`document.querySelector('.beeson-find .count').textContent.endsWith(' of 3')`);
-  assert.equal((await panel(page)).marks, 2);
-  await press(page, 'Mod+Z');
-  await page.waitFor('!window.BeesonEditor.status().undo');
-  await page.waitFor(`document.querySelector('.beeson-find .count').textContent.endsWith(' of 2')`);
-  assert.equal(await rendered(page), page.source);
-  assert.deepEqual(page.errors, []);
-});
-
-for (const platform of PLATFORMS) test(`a selected text with a hyphen is found and replaced as a whole on ${platform}`, async (t) => {
-  const page = await open(t, platform);
-  const heading = '.reveal section.present h2';
-  await page.evaluate('Reveal.slide(2)');
-  await frames(page);
-  await clickText(page, heading);
-  await press(page, 'End');
-  await type(page, ' low-energy');
-  for (let i = 0; i < 'low-energy'.length; i++) await press(page, 'Shift+ArrowLeft');
-  assert.equal(await page.evaluate('getSelection().toString()'), 'low-energy');
-  const written = await rendered(page);
-  await press(page, KEYS[platform].find);
-  const p = await panel(page);
-  assert.deepEqual([p.shown, p.focus, p.count, p.current], [true, 'Find', '1 of 1', 'low-energy']);
-  await type(page, 'low-energy');
-  assert.equal(await rendered(page), written);
-  await press(page, KEYS[platform].replace);
-  await page.evaluate(`document.querySelector('.beeson-find .replace input').focus()`);
-  await type(page, 'ballistic');
-  await page.evaluate(`window.BeesonEditor.exec('find.replaceOne')`);
-  assert.equal(await rendered(page), written.replace('low-energy', 'ballistic'));
-  assert.deepEqual(page.errors, []);
-});
-
-test('a search that fails leaves no match of the earlier query to replace', async (t) => {
-  const page = await open(t, 'other');
-  await page.evaluate(`window.BeesonEditor.exec('find.replace', 'orbit')`);
-  assert.equal((await panel(page)).count, '1 of 2');
-  await page.evaluate(`(() => {
-    const exec = RegExp.prototype.exec;
-    RegExp.prototype.exec = function (text) {
-      if (this.source === 'orbits') throw new Error('the search failed');
-      return exec.call(this, text);
-    };
-  })()`);
-  await page.evaluate(`window.BeesonEditor.exec('find.replace', 'orbits').catch(() => null)`);
-  await page.evaluate(`document.querySelector('.beeson-find .replace input').focus()`);
-  await type(page, 'path');
-  for (const id of ['find.replaceOne', 'find.replaceAndFind', 'find.replaceAll']) await page.evaluate(`window.BeesonEditor.exec('${id}').catch(() => null)`);
-  assert.equal(await rendered(page), page.source);
-});

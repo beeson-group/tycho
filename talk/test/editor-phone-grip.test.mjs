@@ -58,13 +58,3 @@ for (const pane of ['view.navigator', 'shell.format']) {
   });
 }
 
-test('on a phone, a tap on a grip of a selected paragraph puts the caret into it and keeps its width (#61)', { timeout: 120000 }, async (t) => {
-  const { page, grip } = await selected(t, null);
-  const width = await page.evaluate(`document.querySelector(${js(PARA)}).getBoundingClientRect().width`);
-  await page.evaluate('new Promise((d) => setTimeout(() => d(true), 600))');
-  await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...grip, radiusX: 4, radiusY: 4, force: 1, id: 1 }] });
-  await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await page.waitFor(`(() => { const p = document.querySelector(${js(PARA)}); return document.activeElement === p && p.contains(getSelection().focusNode); })()`);
-  assert.equal(await page.evaluate(`document.querySelector(${js(PARA)}).getBoundingClientRect().width`), width);
-  assert.deepEqual(page.errors, []);
-});

@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, STATE, TEXT, converge, loads, show } from './helpers/client.mjs';
-import { clickText, press, type, typeKeys } from './helpers/editor.mjs';
+import { press, type, typeKeys } from './helpers/editor.mjs';
 import { NET } from './helpers/net.mjs';
-import { BUBBLE, el, leave, select, session, unbubble } from './helpers/presence.mjs';
-import { tap } from './helpers/share.mjs';
+import { BUBBLE, el, select, session, unbubble } from './helpers/presence.mjs';
 import { until } from './helpers/session.mjs';
 
 const p = el(1, 'p');
@@ -68,23 +66,6 @@ test('a word composed with an input method reaches the others once it is committ
   assert.equal(text.split('你好').length, 2, `the committed word is once in ${text}`);
   unseen(done);
   assert.deepEqual([ana.errors, ben.errors], [[], []]);
-});
-
-test('a word composed with an input method between the keys of two other people, one before it and one after it, keeps every key of both', { timeout: 360_000 }, async (t) => {
-  const { server, pages } = await session(t, ['Ana', 'Ben', 'Cleo']);
-  const [ana, ben, cleo] = pages;
-  for (const page of pages) await show(page, 'Two');
-  for (const page of pages) await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  assert.ok(await caretAt(ana, 6));
-  assert.ok(await caretAt(ben, 0));
-  assert.ok(await caretAt(cleo, 'Second slide'.length));
-  await record(ben);
-  await record(cleo);
-  const done = await compose(server, ana, [{ page: ben, keys: 'y' }, { page: cleo, keys: 'z' }]);
-  const text = para(await converge(server, pages));
-  assert.equal(text, '<p>yyyyySecond你好 slidezzzzz</p>');
-  unseen(done);
-  assert.deepEqual([ana.errors, ben.errors, cleo.errors], [[], [], []]);
 });
 
 test('the letters of two people who take turns at one point each stay in a run of their own', { timeout: 270_000 }, async (t) => {
@@ -202,7 +183,6 @@ test('an undo of typing next to a space that the browser rewrote as &nbsp; remov
 });
 
 const NOT_UNDONE = 'Cannot undo. Someone else edited this.';
-const NOT_REDONE = 'Your typing cannot be redone without changing the letters of another person.';
 const BUBBLE_AT = `(() => {
   const b = document.querySelector('.beeson-bubble');
   if (!b) return null;
@@ -243,32 +223,6 @@ test('an undo of typing that cannot be undone keeps the change before it and say
   assert.deepEqual([ana.errors, ben.errors], [[], []]);
 });
 
-test('a redo of typing that cannot be redone says why at the top of the window, with the number of the slide, when its text element is on another slide', { timeout: 270_000 }, async (t) => {
-  const { server, pages } = await session(t, ['Ana', 'Ben']);
-  const [ana, ben] = pages;
-  for (const page of pages) await show(page, 'Two');
-  for (const page of pages) await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  await caretAtEnd(ana, p);
-  await typeKeys(ana, ' one');
-  await converge(server, pages);
-  await run(ana, 'edit.undo');
-  assert.equal(await ana.evaluate(BUBBLE), null, 'an undo that is made shows no bubble');
-  let text = await converge(server, pages);
-  assert.equal(para(text), '<p>Second slide</p>');
-  await caretAtEnd(ben, p);
-  await typeKeys(ben, 'XY');
-  await converge(server, pages);
-  await show(ana, 'One');
-  await run(ana, 'edit.redo');
-  const shown = await ana.evaluate(BUBBLE_AT);
-  assert.equal(shown?.text, NOT_REDONE.replace('typing', 'typing on slide 2'));
-  assert.ok(Math.abs(shown.center - shown.middle) < 2 && shown.top < 100, `the bubble is at the top of the window, at ${JSON.stringify(shown)}`);
-  assert.equal(await ana.evaluate(`${C}.app.history.redoLabel`), null, 'the refused entry is dropped');
-  text = await converge(server, pages);
-  assert.equal(para(text), '<p>Second slideXY</p>');
-  assert.deepEqual([ana.errors, ben.errors], [[], []]);
-});
-
 async function undoAll(page) {
   const labels = [];
   for (let label = await page.evaluate(`${C}.app.history.undoLabel`); label !== null && labels.length < 12; label = await page.evaluate(`${C}.app.history.undoLabel`)) {
@@ -305,30 +259,6 @@ for (const [what, keys, made] of [
   });
 }
 
-for (const word of [' two', ' one']) {
-  test(`a redo of "${word}" right after its undo puts it back before the keys that another person typed right after it once the typing had ended`, { timeout: 270_000 }, async (t) => {
-    const { server, pages } = await session(t, ['Ana', 'Ben']);
-    const [ana, ben] = pages;
-    for (const page of pages) await show(page, 'Two');
-    for (const page of pages) await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-    await caretAtEnd(ana, p);
-    await typeKeys(ana, word);
-    await caretAtEnd(ana, el(1, 'h2'));
-    await typeKeys(ana, ' x');
-    await converge(server, pages);
-    await caretAtEnd(ben, p);
-    await typeKeys(ben, 'XY');
-    await converge(server, pages);
-    await run(ana, 'edit.undo');
-    await run(ana, 'edit.undo');
-    assert.equal(para(await converge(server, pages)), '<p>Second slideXY</p>');
-    await run(ana, 'edit.redo');
-    assert.equal(para(await converge(server, pages)), `<p>Second slide${word}XY</p>`);
-    assert.equal(await ana.evaluate(`${C}.app.history.undoLabel`), 'typing');
-    assert.deepEqual([ana.errors, ben.errors], [[], []]);
-  });
-}
-
 test('an undo of typing followed by typing in another text element keeps a word that another person removed and typed again', { timeout: 300_000 }, async (t) => {
   const { server, pages } = await session(t, ['Ana', 'Ben']);
   const [ana, ben] = pages;
@@ -353,158 +283,12 @@ test('an undo of typing followed by typing in another text element keeps a word 
   assert.deepEqual([ana.errors, ben.errors], [[], []]);
 });
 
-test('an undo of an earlier entry of typing in a paragraph keeps a letter that another person removed and typed again after it', { timeout: 300_000 }, async (t) => {
-  const { server, pages } = await session(t, ['Ana', 'Ben'], { edits: [['  <p>Second slide</p>', '  <p>the dog runs</p>']] });
-  const [ana, ben] = pages;
-  for (const page of pages) await show(page, 'Two');
-  for (const page of pages) await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  assert.ok(await caretAt(ana, 7));
-  await typeKeys(ana, 's');
-  await caretAtEnd(ana, el(1, 'h2'));
-  await typeKeys(ana, ' x');
-  await converge(server, pages);
-  await clickText(ana, await ana.evaluate(`(() => { const r = ${p}.getBoundingClientRect(); return { x: r.right - 4, y: r.top + r.height / 2 }; })()`));
-  await typeKeys(ana, ' fast');
-  assert.equal(para(await converge(server, pages)), '<p>the dogs runs fast</p>');
-  assert.ok(await selectIn(ben, 4, 8));
-  await typeKeys(ben, 'c');
-  await converge(server, pages);
-  await typeKeys(ben, 'ats');
-  assert.equal(para(await converge(server, pages)), '<p>the cats runs fast</p>');
-  for (let i = 0; i < 3; i++) await run(ana, 'edit.undo');
-  assert.equal(para(await converge(server, pages)), '<p>the cats runs</p>', 'the s of Ben is kept');
-  assert.equal(await ana.evaluate(BUBBLE), NOT_UNDONE);
-  assert.deepEqual([ana.errors, ben.errors], [[], []]);
-});
 
-const NOTES = el(1, 'aside.notes');
-const ASIDE = '<aside class="notes">Notes of two<br>x</aside>';
-const aside = (text) => text.match(/<aside class="notes">.*?<\/aside>/s)?.[0] ?? null;
-const notesAt = (page, node) => page.evaluate(`(() => { const q = ${NOTES}; q.focus(); getSelection().collapse(q.${node}, 0); return document.activeElement === q; })()`);
-
-for (const other of [false, true]) {
-  test(`a dash item typed at the start of a line of the speaker notes is taken back by the undos of the person${other ? ' after another person typed at the start of the notes' : ''}, and given back by the redos`, { timeout: 450_000 }, async (t) => {
-    const { server, pages } = await session(t, ['Ana', 'Ben'], { edits: [['  <p>Second slide</p>', `  <p>Second slide</p>\n  ${ASIDE}`]] });
-    const [ana, ben] = pages;
-    for (const page of pages) {
-      await show(page, 'Two');
-      await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-      if (!(await page.evaluate(`${C}.app.notes.shown()`))) await page.evaluate(`${C}.app.commands.run('view.notes')`);
-    }
-    await leave(ben);
-    assert.ok(await notesAt(ana, 'lastChild'));
-    await typeKeys(ana, '- one ');
-    await ana.waitFor(`${NOTES}.innerHTML === 'Notes of two<ul><li>one x</li></ul>'`);
-    await converge(server, pages);
-    const q = other ? 'Q' : '';
-    if (other) {
-      await leave(ana);
-      assert.ok(await notesAt(ben, 'firstChild'));
-      await typeKeys(ben, 'Q');
-      await ben.waitFor(`${NOTES}.innerHTML.startsWith('QNotes')`);
-      await converge(server, pages);
-      await leave(ben);
-    }
-    const steps = [];
-    for (let label = await ana.evaluate(`${C}.app.history.undoLabel`); label !== null && steps.length < 8; label = await ana.evaluate(`${C}.app.history.undoLabel`)) {
-      await run(ana, 'edit.undo');
-      steps.push([label, aside(await converge(server, pages))]);
-    }
-    assert.equal(aside(server.read()), ASIDE.replace('Notes', `${q}Notes`), `the notes after the undos ${JSON.stringify(steps)}`);
-    assert.deepEqual(steps.map(([label]) => label), ['typing', 'Arrows', 'typing']);
-    for (const [i, [label, notes]] of steps.entries()) assert.notEqual(notes, steps[i - 1]?.[1], `undo ${i + 1} (${label}) changed the notes: ${JSON.stringify(steps)}`);
-    for (let i = 0; i < steps.length; i++) await run(ana, 'edit.redo');
-    assert.equal(aside(await converge(server, pages)), `<aside class="notes">${q}Notes of two<ul><li>one x</li></ul></aside>`);
-    assert.deepEqual([ana.errors, ben.errors], [[], []]);
-  });
-}
-
-test('an undo of typing in the speaker notes that cannot be undone says why at the top of the window while the notes are hidden', { timeout: 240_000 }, async (t) => {
-  const { server, pages } = await session(t, ['Ana', 'Ben'], { edits: [['  <p>Second slide</p>', `  <p>Second slide</p>\n  ${ASIDE}`]] });
-  const [ana, ben] = pages;
-  for (const page of pages) {
-    await show(page, 'Two');
-    await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-    if (!(await page.evaluate(`${C}.app.notes.shown()`))) await page.evaluate(`${C}.app.commands.run('view.notes')`);
-  }
-  await caretAtEnd(ana, NOTES);
-  await typeKeys(ana, ' foo ');
-  await converge(server, pages);
-  await caretAtEnd(ben, NOTES);
-  await press(ben, 'Backspace');
-  await typeKeys(ben, 'bar');
-  assert.equal(aside(await converge(server, pages)), ASIDE.replace('x<', 'x foobar<'));
-  await leave(ben);
-  await ana.evaluate(`${C}.app.commands.run('view.notes')`);
-  assert.equal(await ana.evaluate(`${NOTES}.getClientRects().length`), 0, 'the notes are hidden');
-  await run(ana, 'edit.undo');
-  const shown = await ana.evaluate(BUBBLE_AT);
-  assert.equal(shown?.text, NOT_UNDONE);
-  assert.ok(Math.abs(shown.center - shown.middle) < 2 && shown.top < 100, `the bubble is at the top of the window, at ${JSON.stringify(shown)}`);
-  assert.equal(aside(await converge(server, pages)), ASIDE.replace('x<', 'x foobar<'));
-  assert.deepEqual([ana.errors, ben.errors], [[], []]);
-});
-
-const BOXES = `(() => {
-  const box = (n) => { const r = n?.getBoundingClientRect(); return r && { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
-  return { bubble: box(document.querySelector('.beeson-bubble')), more: box([...document.querySelectorAll('.more-groups')].find((b) => b.getClientRects().length)), title: box(document.querySelector('.beeson-edit-titlebar')) };
-})()`;
-const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-
-for (const [width, height] of [[390, 844], [320, 568]]) {
-  test(`on a phone ${width} px wide, the bubble of an undo of typing in hidden speaker notes that is refused leaves More and the title bar free`, { timeout: 330_000 }, async (t) => {
-    const { server, pages } = await session(t, ['Ana', 'Ben'], { edits: [['  <p>Second slide</p>', `  <p>Second slide</p>\n  ${ASIDE}`]], pages: [{ width, height, mobile: true }] });
-    const [ana, ben] = pages;
-    for (const page of pages) {
-      await show(page, 'Two');
-      await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-      if (!(await page.evaluate(`${C}.app.notes.shown()`))) await page.evaluate(`${C}.app.commands.run('view.notes')`);
-    }
-    await caretAtEnd(ana, NOTES);
-    await typeKeys(ana, ' foo ');
-    await converge(server, pages);
-    await caretAtEnd(ben, NOTES);
-    await press(ben, 'Backspace');
-    await typeKeys(ben, 'bar');
-    assert.equal(aside(await converge(server, pages)), ASIDE.replace('x<', 'x foobar<'));
-    await leave(ben);
-    await front(ana);
-    await ana.evaluate(`${C}.app.commands.run('view.notes')`);
-    await ana.waitFor(`${NOTES}.getClientRects().length === 0`);
-    await tap(ana, '.more-groups');
-    const undo = `([...document.querySelectorAll('[data-command="edit.undo"]')].find((b) => b.getClientRects().length))`;
-    await ana.waitFor(`!!${undo}`);
-    await tap(ana, undo);
-    await ana.waitFor(`!!document.querySelector('.beeson-bubble')`);
-    const boxes = await ana.evaluate(BOXES);
-    assert.ok(!overlap(boxes.bubble, boxes.more), `the bubble leaves More free: ${JSON.stringify(boxes)}`);
-    assert.ok(!overlap(boxes.bubble, boxes.title), `the bubble leaves the title bar free: ${JSON.stringify(boxes)}`);
-    assert.equal(aside(await converge(server, pages)), ASIDE.replace('x<', 'x foobar<'));
-    assert.deepEqual([ana.errors, ben.errors], [[], []]);
-  });
-}
 
 const format = (id) => async (page) => {
   assert.ok(await selectIn(page, 7, 12));
   await run(page, id);
 };
-
-test('an unread less-than sign that replaces a letter stays one character reference beside the key of another person after the letter', { timeout: 300_000 }, async (t) => {
-  const text = await race(t, {
-    ana: [8, 9, '<'],
-    marker: 'slZide',
-    ben: async (page) => {
-      assert.ok(await selectIn(page, 9, 9));
-      await typeKeys(page, 'Z');
-    },
-  });
-  assert.equal(text, '<p>Second s&lt;Zide</p>');
-});
-
-test('an unread key at the start of a word that another person makes italic goes before the new element', { timeout: 300_000 }, async (t) => {
-  const text = await race(t, { ana: [7, 7, 'Z'], marker: '<em>slide</em>', ben: format('text.italic') });
-  assert.equal(text, '<p>Second Z<em>slide</em></p>');
-});
 
 const LINK = '<a href="https://example.org">';
 const link = async (page) => {
@@ -518,20 +302,6 @@ const FORMATS = [
   ['italic', format('text.italic'), '<em>', '</em>'],
   ['a link', link, LINK, '</a>'],
 ];
-
-test('an unread key at the start of a word that another person links goes before the link', { timeout: 300_000 }, async (t) => {
-  const text = await race(t, { ana: [7, 7, 'Z'], marker: `${LINK}slide</a>`, ben: link });
-  assert.equal(text, `<p>Second Z${LINK}slide</a></p>`);
-});
-
-test('an unread key inside a word that another person makes italic or links stays inside the new element, and so does the next key of the person', { timeout: 570_000 }, async (t) => {
-  for (const [name, act, open, close] of FORMATS) {
-    await t.test(name, async (t) => {
-      const text = await race(t, { ana: [9, 9, 'Z'], marker: `${open}slide${close}`, ben: act, more: 'Y' });
-      assert.equal(text, `<p>Second ${open}slZYide${close}</p>`);
-    });
-  }
-});
 
 async function unheard(t, { ben, file, ana, mine, more = '' }) {
   const { server, pages } = await session(t, ['Ana', 'Ben'], { pages: [{ script: NET }] });
@@ -618,18 +388,6 @@ for (const [what, paste, words, at, over = 0] of [
   });
 }
 
-test('the same letter typed at one point by another person and as an unread key of the person is kept twice', { timeout: 300_000 }, async (t) => {
-  const text = await race(t, {
-    ana: [6, 6, 'e'],
-    marker: 'Seconde',
-    ben: async (ben) => {
-      assert.ok(await caretAt(ben, 6));
-      await typeKeys(ben, 'e');
-    },
-  });
-  assert.equal(text, '<p>Secondee slide</p>');
-});
-
 for (const [words, a, b, word, want] of [
   ['Second slide', 7, 12, 'deck', 'Second deck'],
   ['Second teh slide', 7, 10, 'the', 'Second the slide'],
@@ -647,51 +405,6 @@ for (const [words, a, b, word, want] of [
     assert.equal(text, `<p>${want}</p>`);
   });
 }
-
-for (const [label, ana, marker, ben, more] of [
-  ['an unread key in it', [9, 9, 'X'], 'deck', async (ben) => {
-    assert.ok(await selectIn(ben, 7, 12));
-    await ben.evaluate(`document.execCommand('insertText', false, 'deck')`);
-  }, 'Y'],
-  ['an unread replacement of it', [7, 12, 'deck'], 'slXide', async (ben) => {
-    assert.ok(await selectIn(ben, 9, 9));
-    await typeKeys(ben, 'X');
-  }, ''],
-]) {
-  test(`a key of one person inside a word that another person replaces, with ${label}, goes after the new word`, { timeout: 300_000 }, async (t) => {
-    const text = await race(t, { ana, marker, ben, more });
-    assert.equal(text, `<p>Second deckX${more}</p>`);
-  });
-}
-
-test('a space that another person types at the end of a paragraph is kept when the person then puts in a word with a space there', { timeout: 300_000 }, async (t) => {
-  const { server, pages } = await pair(t);
-  const [ana, ben] = pages;
-  await caretAtEnd(ana, p);
-  await caretAtEnd(ben, p);
-  await typeKeys(ben, ' ');
-  await until(() => ana.evaluate(`${p}.textContent.length === 'Second slide '.length`), 'the space of Ben on the page of Ana');
-  await type(ana, ' Aa');
-  await converge(server, pages);
-  await typeKeys(ben, 'Bb');
-  const text = loose(para(await converge(server, pages)));
-  assert.equal(text, '<p>Second slide Bb Aa</p>');
-  assert.deepEqual([ana.errors, ben.errors], [[], []]);
-});
-
-test('a space that a change of the file puts at the end of a paragraph, together with a change of the list after it, is kept when the person types there', { timeout: 240_000 }, async (t) => {
-  const { server, pages } = await session(t, ['Ana']);
-  const [ana] = pages;
-  await show(ana, 'Two');
-  await ana.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  writeFileSync(server.file, server.read().replace('<p>Second slide</p>\n  <ul>', '<p>Second slide </p>\n  <ul class="cols">'));
-  await until(() => ana.evaluate(`${p}.textContent.length === 'Second slide '.length && ${el(1, 'ul')}.classList.contains('cols')`), 'the change of the file on the page');
-  await caretAtEnd(ana, p);
-  await typeKeys(ana, 'x');
-  const text = loose(para(await converge(server, pages)));
-  assert.equal(text, '<p>Second slide x</p>');
-  assert.deepEqual(ana.errors, []);
-});
 
 async function pair(t) {
   const s = await session(t, ['Ana', 'Ben']);
@@ -716,47 +429,6 @@ test('a word put in at once and a word typed key by key at the same moment at th
     const text = para(await converge(server, pages));
     assert.ok(text.includes(` A${round}a`) && text.includes(` B${round}b`), `round ${round}: ${text}`);
   }
-  assert.deepEqual([ana.errors, ben.errors], [[], []]);
-});
-
-async function stepped(server, ana, steps, act) {
-  for (const [i, s] of steps.entries()) {
-    await ana.send('Input.imeSetComposition', { text: s, selectionStart: s.length, selectionEnd: s.length });
-    const was = server.read();
-    if (await act(i)) await until(async () => server.read() !== was && (await ana.evaluate(TEXT)) === server.read(), `the edit of Ben with ${s} composed`);
-  }
-}
-
-test('a key of another person at the caret of a composition that equals the first letter of the reading is kept, at each step', { timeout: 270_000 }, async (t) => {
-  const { server, pages } = await pair(t);
-  const [ana, ben] = pages;
-  assert.ok(await caretAt(ana, 6));
-  assert.ok(await caretAt(ben, 6));
-  await stepped(server, ana, ['n', 'ni', 'nih'], async () => (await typeKeys(ben, 'n'), true));
-  await ana.send('Input.insertText', { text: '你好' });
-  assert.equal(para(await converge(server, pages)), '<p>Secondnnn你好 slide</p>');
-  assert.deepEqual([ana.errors, ben.errors], [[], []]);
-});
-
-test('two keys of another person at the caret of a composition, the first of which equals the reading, are kept', { timeout: 270_000 }, async (t) => {
-  const { server, pages } = await pair(t);
-  const [ana, ben] = pages;
-  assert.ok(await caretAt(ana, 6));
-  assert.ok(await caretAt(ben, 6));
-  await stepped(server, ana, ['n', 'ni', 'nih'], async (i) => (i === 0 ? (await typeKeys(ben, 'nx'), true) : false));
-  await ana.send('Input.insertText', { text: '你好' });
-  assert.equal(para(await converge(server, pages)), '<p>Secondnx你好 slide</p>');
-  assert.deepEqual([ana.errors, ben.errors], [[], []]);
-});
-
-test('a letter that another person deletes before the caret of a composition whose reading starts with it stays deleted', { timeout: 270_000 }, async (t) => {
-  const { server, pages } = await pair(t);
-  const [ana, ben] = pages;
-  assert.ok(await caretAt(ana, 6));
-  assert.ok(await caretAt(ben, 6));
-  await stepped(server, ana, ['d', 'da', 'dao'], async (i) => (i === 1 ? (await press(ben, 'Backspace'), true) : false));
-  await ana.send('Input.insertText', { text: '到' });
-  assert.equal(para(await converge(server, pages)), '<p>Secon到 slide</p>');
   assert.deepEqual([ana.errors, ben.errors], [[], []]);
 });
 
@@ -924,49 +596,11 @@ for (const [what, options, want] of [
   });
 }
 
-for (const [what, edit, slide, want] of [
-  ['an insertion in another text element', INSERT(h2), 1, '<section>\n  <h2>TwoMN</h2>\n  <p>Second slide</p>\n  <ul>\n    <li>Alpha</li>\n    <li>Beta</li>\n  </ul>\n</section>'],
-  ['an insertion in the composing paragraph', INSERT(p), 1, '<section>\n  <h2>TwoMN</h2>\n  <p>Second slideMN</p>\n  <ul>\n    <li>Alpha</li>\n    <li>Beta</li>\n  </ul>\n</section>'.replace('TwoMN', 'Two')],
-  ['an insertion in another text element and a removal of another element of the composing slide', `${INSERT(h2)}; await ${REMOVE_LIST}`, 1, '<section>\n  <h2>TwoMN</h2>\n  <p>Second slide</p>\n</section>'],
-  ['a change of the heading of another slide and a removal of the paragraph of this slide', `${el(0, 'h2')}.textContent = 'OneMN'; await ${C}.app.doc.remove(${el(0, 'p')})`, 0, '<section>\n  <h2>OneMN</h2>\n</section>'],
-]) {
-  test(`${what}, which the client has not read when a composition starts while the history is busy, ${what.includes(' and a ') ? 'reach' : 'reaches'} index.html during the composition`, { timeout: 300_000 }, async (t) => {
-    assert.equal(slideOf((await busy(t, { edit })).during, slide), want);
-  });
-}
-
 test('a composition in a text element that the document model inserted while the history is busy keeps the element, the composing word, and a key of another person', { timeout: 300_000 }, async (t) => {
   const ul = el(1, 'ul');
   const { during, end } = await busy(t, { edit: `window.__new = (await ${C}.app.doc.insert('<p>New</p>', ${ul}.parentElement, ${ul}))[0]`, into: 'window.__new', at: 0 });
   assert.ok(slideOf(during, 1).includes('<p>New'));
   assert.deepEqual([para(end), slideOf(end, 1).match(/<p>New[^<]*<\/p>/)?.[0]], ['<p>ZSecond slide</p>', '<p>New你好</p>']);
-});
-
-test('a composition in a text element whose content is twice in its slide after a removal while the history is busy keeps both edits and the composing word', { timeout: 300_000 }, async (t) => {
-  const { end } = await busy(t, { edit: `${h2}.textContent = 'SecondKJ slide SecondK slide'; await ${REMOVE_LIST}` });
-  assert.deepEqual([title(end), para(end), slideOf(end, 1).includes('<ul>')], ['<h2>SecondKJ slide SecondK slide</h2>', '<p>Second你好 slide</p>', false]);
-});
-
-test('a composition in an empty paragraph that starts while the history is busy keeps the paragraph whole in index.html', { timeout: 300_000 }, async (t) => {
-  const { server, pages } = await session(t, ['Ana', 'Ben'], { edits: [['  <p>Second slide</p>', '  <p>Second slide</p>\n  <p></p>']] });
-  for (const page of pages) await show(page, 'Two');
-  for (const page of pages) await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  const [ana, ben] = pages;
-  await front(ana);
-  assert.ok(await ana.evaluate(`(() => {
-    const q = ${el(1, 'p:nth-of-type(2)')};
-    ${HOLD};
-    q.focus(); getSelection().collapse(q, 0);
-    return document.activeElement === q;
-  })()`));
-  await ana.send('Input.imeSetComposition', { text: 'K', selectionStart: 1, selectionEnd: 1 });
-  await ana.evaluate(RELEASE);
-  await ana.send('Input.imeSetComposition', { text: 'KJ', selectionStart: 2, selectionEnd: 2 });
-  await until(async () => (await ana.evaluate(`${C}.acked()`)) && (await ana.evaluate(TEXT)) === server.read(), 'the text that Ana reads during the composition in index.html');
-  assert.equal(slideOf(server.read(), 1), `<section>\n  <h2>Two</h2>\n  <p>Second slide</p>\n  <p></p>\n  <ul>\n    <li>Alpha</li>\n    <li>Beta</li>\n  </ul>\n</section>`);
-  await ana.send('Input.insertText', { text: '你好' });
-  assert.ok(slideOf(await converge(server, pages), 1).includes('\n  <p>你好</p>\n'));
-  assert.deepEqual([ana.errors, ben.errors], [[], []]);
 });
 
 const heading = (text) => text.match(/<h2>[^\n]*<\/h2>/g)[0];

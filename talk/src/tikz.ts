@@ -1,4 +1,4 @@
-import { deckFile } from './files.ts';
+import { deckFile, exported, inTheApp } from './files.ts';
 import { ROLE_FOLDERS } from './layout.mjs';
 export type FigureOutput = { hash: string; width: number; height: number; scale: number; parts: string[]; inputs: string[]; dark: string; light: string };
 
@@ -68,6 +68,7 @@ function draw(el: HTMLElement, mode: Mode): void {
   for (const old of el.querySelectorAll(':scope > svg, :scope > .tikz-error')) old.remove();
   const output = previews.get(name) ?? window.beesonFigures?.[name];
   if (!output) {
+    if (name && name !== compiling && (inTheApp || exported())) return;
     const box = document.createElement('div');
     box.className = 'tikz-error';
     box.textContent = !name ? 'a TikZ figure without a name in data-figure' : name === compiling ? `figure ${name} is being compiled` : `figure ${name} is not compiled: run npm run tex`;

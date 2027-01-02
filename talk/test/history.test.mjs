@@ -39,6 +39,36 @@ test('an undo asked for while an undo runs is queued, not dropped', async () => 
   assert.equal(h.canUndo, true);
 });
 
+test('undos asked for while a figure is prepared remove the figure and keep a step that another person holds, a redo asked for meanwhile puts the figure back, and an empty box left meanwhile is taken out alone', async () => {
+  const h = history();
+  const log = [];
+  h.held = (entry) => entry.label === 'text';
+  h.push(slow(log, 'text'));
+  const box = slow(log, 'box');
+  h.push(box);
+  let prepared;
+  const figure = h.expect(async () => {
+    await new Promise((done) => (prepared = done));
+    h.push(slow(log, 'figure'));
+  });
+  await h.retract(box);
+  assert.deepEqual(log, ['undo box']);
+  const undone = [h.undo(), h.undo()];
+  assert.equal(h.canRedo, true, 'a redo is refused while the undo runs');
+  const redone = h.redo();
+  prepared();
+  await Promise.all([figure, ...undone, redone]);
+  assert.deepEqual(log, ['undo box', 'undo figure', 'redo figure']);
+  assert.equal(h.canRedo, false);
+  const broken = h.expect(async () => Promise.reject(new Error('broken')));
+  const kept = h.undo();
+  await assert.rejects(broken, /broken/);
+  await kept;
+  assert.equal(h.last.label, 'figure');
+  await h.undo();
+  assert.equal(h.last.label, 'text');
+});
+
 function change(state, key, value, label = key) {
   const before = state[key];
   state[key] = value;

@@ -1,5 +1,6 @@
 import type { App } from '../app.ts';
 import { OUTSIDE_DIALOGS } from '../commands.ts';
+import { isPoster } from '../poster.ts';
 
 export const PANE_KEYS = (n: number) => ({ keys: { mac: [`Ctrl+Mod+${n}`], other: [`Ctrl+Shift+${n}`] }, in: OUTSIDE_DIALOGS });
 
@@ -77,7 +78,7 @@ export function install(app: App): void {
   c.define({ id: 'view.steps', label: 'Steps', ...PANE_KEYS(2), menu: pane(12), checked: (a) => a.steps.shown, run: (a) => a.steps.toggle() });
   c.define({
     id: 'view.slideDark',
-    label: 'Slide in Dark Mode',
+    label: () => (isPoster() ? 'Poster in Dark Mode' : 'Slide in Dark Mode'),
     keys: { mac: ['D'], other: ['D'] },
     menu: { bar: 'View', group: 'mode', order: 20 },
     enabled: () => !!theme(),

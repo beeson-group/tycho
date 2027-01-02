@@ -459,7 +459,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
     slides: openTransfer,
     git: openUpgrade,
     theme: openUpgrade,
-    template: () => api.saveTemplate(projectId).catch((err) => setError(failure(err, 'That did not work'))),
+    template: () => api.saveTemplate(projectId).then(() => (setError(''), setStatusNote('Saved as Template')), (err) => setError(failure(err, 'That did not work'))),
     exports: openExports,
   };
   fromDeck.current = (data) => {

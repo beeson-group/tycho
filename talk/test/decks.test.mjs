@@ -13,6 +13,9 @@ test('the changes of a deck name each modified, added, and deleted slide', () =>
   assert.deepEqual(slides.map((c) => [c.kind, c.number]), [['M', 2], ['D', 3], ['A', 4]]);
   assert.equal(outside, false);
   assert.deepEqual(deckChanges(base, base), { slides: [], outside: false });
+  const named = (names) => deck(names.split(' ').map((n) => `<section>\n  <h2>${n}</h2>\n</section>`));
+  const kinds = deckChanges(named('gone xray moved lost yoke zulu whis two three'), named('moved newone two three xray yoke zulu whis')).slides.filter((c) => c.kind !== 'M');
+  assert.deepEqual(kinds.map((c) => [c.kind, c.number]), [['D', 1], ['D', 4], ['A', 2]]);
   assert.deepEqual(deckChanges(base, base.replace('Talk', 'Other talk')), { slides: [], outside: true });
 });
 

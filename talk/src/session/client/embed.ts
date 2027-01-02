@@ -92,7 +92,7 @@ export function install(client: Client): void {
       get menu() {
         return state.shown.has(item.id) ? { bar: 'File', group: item.group ?? 'project', order: item.order, submenu: item.submenu } : undefined;
       },
-      run: () => (item.id === 'files' ? column.show(!column.files) : post({ type: 'slides:command', id: item.id })),
+      run: () => (item.id === 'files' ? column.show(!column.files) : post({ type: 'slides:command', id: item.id, inserts: true })),
     });
   }
   let asked = 0;
@@ -142,9 +142,10 @@ export function install(client: Client): void {
     if (ev.data?.type === 'slides:history') return void client.app.commands.run(ev.data.redo === true ? 'edit.redo' : 'edit.undo').catch((e: unknown) => client.app.fail(e));
     if (ev.data?.type === 'slides:insert-hint') return client.shell.tree.hint(String(ev.data.path), pointOf(ev.data.at));
     if (ev.data?.type === 'slides:insert') {
-      const { id, path, near } = ev.data as { id?: unknown; path?: unknown; near?: unknown };
+      const { id, path, near, slide } = ev.data as { id?: unknown; path?: unknown; near?: unknown; slide?: unknown };
       const reply = (answer: object) => post({ type: 'slides:insert', id, ...answer });
-      void client.shell.tree.insert(String(path), [...strings(near)], pointOf(ev.data.at)).then(
+      const inserted = typeof slide === 'string' ? client.shell.slides.insert(slide) : client.shell.tree.insert(String(path), [...strings(near)], pointOf(ev.data.at));
+      void inserted.then(
         () => reply({ ok: true }),
         (e: unknown) => reply({ ok: false, error: e instanceof Error ? e.message : String(e) }),
       );

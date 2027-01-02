@@ -1,4 +1,4 @@
-import { childrenOf, matchSlides, slidesOf, type Slide } from './slides.ts';
+import { childrenOf, matchSlides, pairInPlace, slidesOf, type Slide } from './slides.ts';
 
 export type SlideChange = { kind: 'M' | 'A' | 'D'; before: number; after: number; number: number };
 export type DeckChanges = { slides: SlideChange[]; outside: boolean };
@@ -17,10 +17,19 @@ export function around(text: string, slides: Slide[], between = ''): string {
 
 const bare = (text: string): string => text.replace(/\s+/g, ' ');
 
+const wordsOf = (slide: string): Set<string> => new Set(slide.replace(/<[^>]*>/g, ' ').toLowerCase().match(/[\p{L}\p{N}]+/gu));
+const halfShared = (x: Set<string>, y: Set<string>): boolean => x.size > 0 && 2 * [...x].filter((w) => y.has(w)).length >= Math.max(x.size, y.size);
+
+function matchRewritten(before: string[], after: string[]): ReturnType<typeof matchSlides> {
+  const match = matchSlides(before, after);
+  pairInPlace(match.to, after.length, (i) => before[i], (j) => after[j], wordsOf, halfShared);
+  return match;
+}
+
 export function deckChanges(before: string, after: string, was?: Slide[], now?: Slide[]): DeckChanges {
   if (before === after) return { slides: [], outside: false };
   const x = was ?? slidesOf(before), y = now ?? slidesOf(after);
-  const { to, matched, past } = matchSlides(cut(before, x), cut(after, y));
+  const { to, matched, past } = matchRewritten(cut(before, x), cut(after, y));
   const from = new Map([...to].flatMap((j, i) => (j < 0 ? [] : [[j, i] as const])));
   const same = new Set(matched.filter((p) => p.same).map((p) => p.j));
   const slides: SlideChange[] = [];
@@ -42,7 +51,7 @@ export function deckChanges(before: string, after: string, was?: Slide[], now?: 
   return { slides, outside: bare(around(before, x)) !== bare(around(after, y)) };
 }
 
-export const placesOf = (before: string, after: string): Int32Array => matchSlides(cut(before, slidesOf(before)), cut(after, slidesOf(after))).to;
+export const placesOf = (before: string, after: string): Int32Array => matchRewritten(cut(before, slidesOf(before)), cut(after, slidesOf(after))).to;
 
 export type Path = { name: string; nth: number; of: number }[];
 

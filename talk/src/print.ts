@@ -1,7 +1,8 @@
 import { paperOf } from './paper.ts';
 import { pixelRatio } from './pixel-ratio.ts';
+import { finishViewer, type Viewer as Scene } from './viewers.ts';
 
-type Viewer = HTMLElement & {
+type Viewer = Scene & {
   canvas: HTMLCanvasElement | null;
   renderer: object | null;
   pause(): void;
@@ -35,6 +36,7 @@ async function still(viewer: Viewer): Promise<HTMLImageElement | null> {
   while (!viewer.renderer && !failed()) await sleep(50);
   if (!viewer.canvas || !viewer.renderer) return null;
   viewer.pause();
+  finishViewer(viewer);
   const shown = viewer.canvas.getBoundingClientRect();
   viewer.draw(paperOf(document.body) ? (pixelRatio(shown) * shown.width) / (viewer.canvas.clientWidth || 1) : undefined);
   const image = new Image();

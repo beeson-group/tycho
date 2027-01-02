@@ -508,8 +508,8 @@ describe('Magic Move glide, formula key, and list marks', () => {
     test(`G12: an effect set on an element shown with the slide makes it the last step with the effect (${platform})`, async (t) => {
       const page = await load(t, platform, 3);
       await selectTextElement(page, 'p');
-      await exec(page, 'steps.effect', { effect: 'dim' });
-      await roundTrip(page, edited([[ALPHA, '<p class="fragment semi-fade-out" data-fragment-index="2">Alpha stays with the slide.</p>']]), 'Undo Set Effect of Step');
+      await exec(page, 'steps.effect', { effect: 'out' });
+      await roundTrip(page, edited([[ALPHA, '<p class="fragment fade-out" data-fragment-index="2">Alpha stays with the slide.</p>']]), 'Undo Set Effect of Step');
       assert.deepEqual(page.errors, []);
     });
 

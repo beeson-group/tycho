@@ -1,9 +1,9 @@
 import type { App } from '../app.ts';
-import { CHILD, moveTo, oneByOne, placedIndex, setFinal, setIndexReader, setStart, setStep, shift, stepAt, type Plan, type Start } from '../shown-steps.ts';
+import { CHILD, moveTo, oneByOne, placedIndex, setFinal, setIndexReader, setStep, shift, stepAt, type Plan } from '../shown-steps.ts';
 import { stateOf, type TagEdit, type TagState } from '../tags.ts';
 import { docOf } from './slide.ts';
 import { selectedRows } from './table.ts';
-import { AFTER_DEFAULT, MIN_DELAY, WITH_SLIDE, afterable, carryDelays, classesOf, deliverPlan, deliveryOf, delaysOf, PLAYED, effectEdit, effectOf, indexIn, isKept, listItems, listOf, modelAt, modelOf, startAt, writePlan, type Delivery, type Effect, type Model, type StartKind, type Steps } from '../steps.ts';
+import { WITH_SLIDE, classesOf, deliverPlan, deliveryOf, PLAYED, effectEdit, indexIn, isKept, listItems, listOf, modelAt, modelOf, withEffect, writePlan, type Delivery, type Effect, type Model, type Steps } from '../steps.ts';
 
 type Arg = { el?: Element; els?: Element[] } & Record<string, unknown>;
 
@@ -48,11 +48,6 @@ function stepsFor(app: App, el: Element | null): { m: Model & { i: number }; at:
 }
 
 const stepped = (app: App, arg?: unknown): boolean => !!stepsFor(app, itemOf(app, arg))?.at.length;
-
-function msOf(seconds: number): number {
-  if (!Number.isFinite(seconds) || seconds < 0) throw new Error(`a delay of ${seconds} s is not a time`);
-  return Math.min(600000, Math.max(MIN_DELAY, Math.round(seconds * 1000)));
-}
 
 function listAt(app: App, arg: unknown): Element | null {
   const given = (arg as Arg | undefined)?.el;
@@ -109,16 +104,15 @@ function setDelivery(app: App, list: Element, by: Delivery | null): void {
   if (at < 0 || !items.length || items.some((i) => i < 0)) return;
   const plan = deliverPlan(m.plan, at, items, by);
   const from = m.items[at].fragment ? at : items.find((i) => m.items[i].fragment);
-  const effect = from === undefined ? null : effectOf(classesOf(app, m.els[from])).id;
   const extra = new Map<Element, TagEdit>();
-  if (effect && by) {
+  if (from !== undefined && by) {
+    const effect = classesOf(app, m.els[from]);
     for (const i of by === 'all' ? [at] : items) {
-      const edit = effectEdit(app.doc.tagState(m.els[i]), effect);
+      const edit = withEffect(app.doc.tagState(m.els[i]), effect);
       if (i !== from && Object.keys(edit).length) extra.set(m.els[i], edit);
     }
   }
-  const standIn = new Map(by === 'item' ? [[at, items[0]]] : items.map((i) => [i, at]));
-  writePlan(app, m, plan, extra, carryDelays(m.plan, plan, delaysOf(app, m), standIn));
+  writePlan(app, m, plan, extra);
 }
 
 const num = (v: string | null | undefined): number | null => (v != null && /^\s*-?\d+(\.\d+)?\s*$/.test(v) ? Number(v) : null);
@@ -234,48 +228,6 @@ export function install(app: App): void {
       const s = itemsOf(a, arg);
       const at = s ? s.items.flatMap(({ i }) => stepsIn(s.m, i)) : [];
       if (s && at.length) writePlan(a, s.m, at.reduce((p, k) => setStep(p, k, null), s.m.plan));
-    },
-  });
-  c.define({
-    id: 'steps.start',
-    label: 'Set Start of Step',
-    undoable: true,
-    run: (a, arg) => {
-      const s = itemsOf(a, arg);
-      if (!s) return;
-      const { start, delay } = arg as { start: StartKind; delay?: number };
-      const delays = delaysOf(a, s.m);
-      let plan = s.m.plan;
-      for (const { i } of s.items) {
-        const m = { ...s.m, plan };
-        const g = plan.groups.findIndex((g) => g.includes(i));
-        if (start !== 'after') {
-          delays.delete(i);
-          if (start === 'with' && g >= 0) delays.delete(Math.min(...plan.groups[g]));
-          plan = setStart(plan, i, start as Start);
-          continue;
-        }
-        if (g <= 0 && Math.min(...(plan.groups[g] ?? [i])) === i) throw new Error('the first step of a slide is shown at a click, and it cannot start after a step before it');
-        if (!afterable(m, i)) throw new Error('the step before is set in a text element, and a delay cannot be written on it');
-        delays.set(i, delay === undefined ? (startAt(a, m, i, delays).delay ?? AFTER_DEFAULT) : msOf(delay));
-        plan = setStart(plan, i, 'click');
-      }
-      writePlan(a, s.m, plan, new Map(), delays);
-    },
-  });
-  c.define({
-    id: 'steps.delay',
-    label: 'Set Delay of Step',
-    undoable: true,
-    run: (a, arg) => {
-      const s = itemsOf(a, arg);
-      if (!s) return;
-      const delays = delaysOf(a, s.m);
-      const after = s.items.filter(({ i }) => startAt(a, s.m, i, delays).start === 'after');
-      if (!after.length) return;
-      const ms = msOf((arg as { delay: number }).delay);
-      for (const { i } of after) delays.set(i, ms);
-      writePlan(a, s.m, s.m.plan, new Map(), delays);
     },
   });
   c.define({

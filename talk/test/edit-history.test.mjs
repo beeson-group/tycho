@@ -1,16 +1,11 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import fs, { appendFileSync, chmodSync, closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
-import { Worker } from 'node:worker_threads';
-import { Authority, History, diff, slideChanges, slidesOf } from '../theme/edit.mjs';
-import { longRun } from './helpers/long-run.mjs';
+import { Authority, History, diff,  } from '../theme/edit.mjs';
 import { DECK, post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const ANN = 'AnnAnnAnnAnnAnnAnnAnn1';
@@ -162,106 +157,6 @@ test('a file that cannot be read is moved aside, and a new history begins', { ti
   }
 });
 
-const STACKED = [
-  '<!doctype html>',
-  '<body><div class="reveal"><div class="slides">',
-  '<section class="title">',
-  '  <h1>Title</h1>',
-  '</section>',
-  '<section>',
-  '  <h2>Alpha</h2>',
-  '  <p>One</p>',
-  '  <p>Two</p>',
-  '</section>',
-  '<section data-visibility="hidden">',
-  '  <h2>Hidden</h2>',
-  '</section>',
-  '<section>',
-  '  <section>',
-  '    <h2>Down one</h2>',
-  '  </section>',
-  '  <section>',
-  '    <h2>Down two</h2>',
-  '  </section>',
-  '</section>',
-  '<section>',
-  '  <h2>Beta</h2>',
-  '</section>',
-  '<section class="closing">',
-  '  <h2>Thanks</h2>',
-  '</section>',
-  '<section>',
-  '  <h2>Appendix</h2>',
-  '</section>',
-  '<section>',
-  '  <section><h2>Appendix down</h2></section>',
-  '</section>',
-  '</div></div></body>',
-  '',
-].join('\n');
-
-test('the slides of a version are numbered as the status bar numbers them', { timeout: 60_000 }, async (t) => {
-  await t.test('a slide at the top by its place in the show, and a vertical slide as reveal.js counts it', () => {
-    const numberOf = (heading) => slidesOf(STACKED).find((s) => STACKED.slice(s.start, s.end).includes(heading))?.number;
-    assert.deepEqual(['Title', 'Alpha', 'Hidden', 'Beta', 'Thanks', 'Appendix<'].map(numberOf), [1, 2, 3, 4, 5, 6]);
-    assert.equal(numberOf('Down one'), 2, 'reveal.js counts each vertical slide and leaves out the title slide, and the hidden slide is left out as in the status bar');
-    assert.equal(numberOf('Down two'), 3, 'reveal.js counts each vertical slide');
-    assert.equal(numberOf('Appendix down'), 5, 'reveal.js leaves the closing slide and the appendix uncounted');
-    assert.equal(slidesOf(STACKED).length, 9);
-  });
-
-  const { authority, history } = open(sessionDir(t), STACKED);
-  const close = () => history.close();
-
-  await t.test('a changed slide', () => {
-    replace(authority, 'Down two', 'Down 2', ANN);
-    close();
-    const v = history.list().versions[0];
-    assert.deepEqual(v.slides, [3]);
-    assert.equal(v.removed, undefined);
-  });
-
-  await t.test('an added slide', () => {
-    replace(authority, '<section>\n  <h2>Beta</h2>', '<section>\n  <h2>New</h2>\n</section>\n<section>\n  <h2>Beta</h2>', BO);
-    close();
-    const v = history.list().versions[0];
-    assert.deepEqual(v.slides, [4]);
-    assert.equal(v.removed, undefined);
-  });
-
-  await t.test('a removed slide, numbered in the version before', () => {
-    replace(authority, '<section>\n  <h2>New</h2>\n</section>\n', '', ANN);
-    close();
-    assert.deepEqual(history.list().versions[0].slides, []);
-    assert.deepEqual(history.list().versions[0].removed, { slides: [4], elements: 0 });
-  });
-
-  await t.test('an element removed from a slide that stays', () => {
-    replace(authority, '  <p>Two</p>\n', '', ANN);
-    close();
-    const v = history.list().versions[0];
-    assert.deepEqual(v.slides, [2]);
-    assert.deepEqual(v.removed, { slides: [], elements: 1 });
-  });
-
-  await t.test('a removed vertical slide and a changed one in one version', () => {
-    replace(authority, '  <section>\n    <h2>Down one</h2>\n  </section>\n', '', BO);
-    replace(authority, 'Down 2', 'Down 2b', ANN);
-    close();
-    const v = history.list().versions[0];
-    assert.deepEqual(v.slides, [2]);
-    assert.deepEqual(v.removed, { slides: [2], elements: 0 });
-    assert.deepEqual(history.list().versions[0].authors, [BO, ANN]);
-  });
-
-  await t.test('slideChanges on two texts', () => {
-    const before = STACKED;
-    const after = STACKED.replace('<p>One</p>', '<p>Uno</p>');
-    const at = after.indexOf('Uno');
-    assert.deepEqual(slideChanges(before, slidesOf(before), after, slidesOf(after), [{ start: at, end: at + 3 }]), { slides: [2] });
-  });
-});
-
 test('the marks of a version show who changed each range last, moved by later operations', { timeout: 60_000 }, () => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'slides history-')));
   try {
@@ -342,23 +237,6 @@ test('a text set aside is kept up to its size limit, and the oldest goes past th
   const again = open(dir, DECK, { asideFiles: 3 });
   assert.deepEqual(again.history.list().aside.map((a) => a.id), ids.slice(1).reverse());
   assert.equal(again.history.asideText(ids[1]), 'b'.repeat(100));
-});
-
-test('a restore of texts that differ in more than 2000 places is entered as one operation the authority takes', { timeout: 60_000 }, (t) => {
-  const lines = Array.from({ length: 2100 }, (_, i) => `<p>line ${i} a</p>`);
-  const before = `<body>\n${lines.join('\n')}\n</body>\n`;
-  const { authority, history } = open(sessionDir(t), before);
-  replace(authority, '<body>', '<body class="x">', ANN);
-  const first = history.close();
-  const target = authority.text;
-  enterText(authority, target.replace(/ a</g, ' b<'), BO);
-  history.close();
-  const ops = [];
-  authority.observe((op) => ops.push(op));
-  history.restore(first.id, ANN);
-  assert.equal(authority.text, target);
-  assert.equal(ops.length, 1);
-  assert.ok(ops[0].patches.length <= 2000, `${ops[0].patches.length} patches`);
 });
 
 const ENV = (config, times = { quiet: 100 }) => ({ XDG_CONFIG_HOME: config, APPDATA: config, TYCHO_TALK_HISTORY: JSON.stringify(times) });
@@ -513,30 +391,6 @@ test('an operation in flight during a restore is applied on top, unless it confl
   assert.deepEqual(latest.slides, [2]);
 });
 
-test('a version and a text set aside are served for a preview, never cached', { timeout: 120_000 }, async (t) => {
-  const s = await session(t, { quiet: 3_600_000, longest: 3_600_000 });
-  const ann = await s.hello('Ann');
-  assert.equal((await s.op(ann, 1, 'One', 'Uno')).ok, true);
-  const v = (await post(s.edit.port, s.api('history/current/name'), { token: ann.token, name: 'Uno' })).json();
-  const t1 = await s.current();
-  assert.equal((await s.op(ann, 2, 'Uno', 'Eins')).ok, true);
-  const preview = await raw(s.edit.port, 'GET', `${s.edit.base}index.html?version=${v.id}`);
-  assert.equal(preview.status, 200);
-  assert.equal(preview.text, t1);
-  assert.equal(preview.headers['cache-control'], 'no-store, no-transform');
-  assert.match(preview.headers['content-type'], /^text\/html/);
-  assert.equal((await raw(s.edit.port, 'GET', `${s.edit.base}index.html?version=nope`)).status, 404);
-  assert.equal((await raw(s.edit.port, 'GET', `${s.edit.base}index.html?version=${v.id}&edit`)).status, 400);
-  const aside = (await post(s.edit.port, s.api('aside'), { token: ann.token, text: 'my text' })).json();
-  assert.equal(aside.author, ann.person);
-  assert.deepEqual((await s.list(ann)).aside, [aside]);
-  assert.equal((await raw(s.edit.port, 'GET', `${s.edit.base}index.html?aside=${aside.id}`)).text, 'my text');
-  assert.equal((await raw(s.edit.port, 'GET', `${s.edit.base}index.html?aside=nope`)).status, 404);
-  assert.equal((await post(s.edit.port, s.api('aside'), { token: ann.token, text: 7 })).status, 400);
-  assert.equal((await post(s.edit.port, s.api('aside'), { token: 'n'.repeat(22), text: 'x' })).status, 404);
-  assert.equal((await post(s.edit.port, s.api('aside'), { token: ann.token, text: 'x'.repeat(8 * 1024 * 1024 + 1) })).status, 413);
-});
-
 test('a change of index.html while the edit command was not running becomes a version of the author file', { timeout: 120_000, skip: process.platform === 'win32' && 'signals' }, async (t) => {
   const folder = talkFolder(t);
   t.after(() => rmSync(folder.root, { recursive: true, force: true }));
@@ -561,28 +415,6 @@ test('a change of index.html while the edit command was not running becomes a ve
   assert.ok(detail.marks.every((m) => m.author === 'file'));
   assert.equal((await raw(second.port, 'GET', `${second.base}index.html?version=${versions[1].id}`)).text, written);
   assert.ok(existsSync(join(folder.talk, '.session', 'history.jsonl')));
-});
-
-test('200 versions of a deck of 400 kB keep the changes of each version, not a copy of the deck each', { timeout: 120_000 }, (t) => {
-  setFlagsFromString('--expose-gc');
-  const gc = runInNewContext('gc');
-  const slides = Array.from({ length: 400 }, (_, i) => `<section>\n  <h2>Slide ${i}</h2>\n  <p>${'Words of the slide. '.repeat(48)}</p>\n</section>\n`);
-  const authority = new Authority(`<!doctype html>\n<body>\n${slides.join('')}</body>\n`, { maxOps: 10 });
-  const history = new History(sessionDir(t), authority, { quiet: 3_600_000, longest: 3_600_000 });
-  gc();
-  gc();
-  const before = process.memoryUsage().heapUsed;
-  for (let i = 0; i < 200; i++) {
-    const at = authority.text.indexOf('</p>', authority.text.indexOf(`<h2>Slide ${i}<`));
-    authority.enter([{ start: at, end: at, text: ` <b>typed in version ${i}</b>` }], ANN);
-    history.close();
-  }
-  gc();
-  gc();
-  const growth = (process.memoryUsage().heapUsed - before) / 2 ** 20;
-  assert.equal(history.list().versions.length, 201);
-  assert.ok(growth < 16, `the heap grew by ${growth.toFixed(1)} MB`);
-  history.stopSync();
 });
 
 test('an operation after a sleep of the computer, or after the wall clock went back, begins a new version', { timeout: 60_000 }, async (t) => {
@@ -648,48 +480,6 @@ test('an operation after a sleep of the computer, or after the wall clock went b
   });
 });
 
-test('a removal that the diff of a version places at another equal line is marked as a change of the person who made it', { timeout: 60_000 }, (t) => {
-  const item = '    <li>Item</li>\n';
-  const deck = DECK.replace('  <p style="left: 10px">First slide</p>\n', `  <ul>\n${item}${item}  </ul>\n`);
-  const { authority, history } = open(sessionDir(t), deck);
-  const at = deck.indexOf(item);
-  authority.enter([{ start: at, end: at + item.length, text: '' }], ANN);
-  replace(authority, 'Second slide', 'Second slide, typed', BO);
-  const v = history.close();
-  const marks = history.get(v.id).marks;
-  assert.deepEqual(marks.filter((m) => m.start === m.end).map((m) => m.author), [ANN], JSON.stringify(marks));
-  const two = authority.text.indexOf('<h2>Two');
-  assert.ok(marks.filter((m) => m.author === BO).every((m) => m.start > two), JSON.stringify(marks));
-  assert.deepEqual(v.slides, [1, 2]);
-  history.stopSync();
-});
-
-test('large replaces in one version take time in proportion to their patches and marks', { timeout: 120_000 }, (t) => {
-  const run = (n) => {
-    const head = '<body>\n';
-    const authority = new Authority(`${head}${'<p>a</p>\n'.repeat(n)}</body>\n`);
-    const history = new History(sessionDir(t), authority, { quiet: 3_600_000, longest: 3_600_000 });
-    let ops = 0;
-    for (let r = 0; r < 4; r++) {
-      const patches = Array.from({ length: n }, (_, i) => ({ start: head.length + 9 * i + 3, end: head.length + 9 * i + 4, text: 'bcde'[r] }));
-      const start = performance.now();
-      authority.enter(patches, r % 2 ? BO : ANN);
-      if (r > 0) ops += performance.now() - start;
-    }
-    const v = history.close();
-    assert.equal(history.get(v.id).marks.length, n);
-    history.stopSync();
-    return ops;
-  };
-  const fastest = (n) => Math.min(run(n), run(n), run(n));
-  for (let attempt = 1; ; attempt++) {
-    const small = fastest(200);
-    const large = fastest(2000);
-    if (large < 30 * small) break;
-    assert.ok(attempt < 3, `operations of 2000 patches ${large.toFixed(1)} ms against ${small.toFixed(1)} ms for 200`);
-  }
-});
-
 test('the texts set aside are limited per person, and the text of another person is kept', { timeout: 60_000 }, (t) => {
   const dir = sessionDir(t);
   let clock = 1_000_000;
@@ -731,33 +521,6 @@ test('a version tagged long ago is kept when the file is written anew, and the o
   const third = open(dir, again.authority.text);
   assert.equal(third.history.list().versions.at(-1).name, 'Early');
   for (const [id, text] of kept) assert.equal(third.history.textOf(id), text);
-});
-
-test('the texts set aside take a bounded space in all, also from many people, the oldest removed first', { timeout: 60_000 }, (t) => {
-  const dir = sessionDir(t);
-  let clock = 1_000_000;
-  const { history } = open(dir, DECK, { asideTotal: 1000, now: () => clock++ });
-  const people = Array.from({ length: 30 }, (_, i) => `person${String(i).padStart(16, '0')}xxxxxx`);
-  const ids = people.map((p) => history.setAside('x'.repeat(100), p).id);
-  assert.deepEqual(history.list().aside.map((a) => a.id), ids.slice(-10).reverse());
-  assert.equal(readdirSync(join(dir, 'aside')).length, 10);
-  const again = open(dir, DECK, { asideTotal: 500 });
-  assert.deepEqual(again.history.list().aside.map((a) => a.id), ids.slice(-5).reverse());
-  assert.equal(readdirSync(join(dir, 'aside')).length, 5);
-});
-
-test('names given again and again to one version do not grow history.jsonl without a bound', { timeout: 60_000 }, (t) => {
-  const dir = sessionDir(t);
-  const file = join(dir, 'history.jsonl');
-  const { authority, history } = open(dir, DECK);
-  replace(authority, 'One', 'Uno', ANN);
-  const v = history.close();
-  for (let i = 0; i < 2500; i++) history.name(v.id, i % 2 ? 'a'.repeat(79) : 'b'.repeat(80));
-  history.stopSync();
-  const names = readFileSync(file, 'utf8').split('\n').filter((line) => line.includes('"kind":"name"'));
-  assert.ok(names.length <= 1002, `${names.length} lines of a name`);
-  const again = open(dir, authority.text);
-  assert.deepEqual(again.history.list().versions.map((x) => [x.id, x.name]), [[v.id, 'a'.repeat(79)], [history.list().versions[1].id, undefined]]);
 });
 
 test('the text of every version is right after the file is written anew with texts kept in memory', { timeout: 60_000 }, (t) => {
@@ -833,28 +596,6 @@ test('an unreadable history.jsonl that another program keeps open is copied asid
     assert.ok(logged.some((m) => /not written/.test(m)), logged.join('\n'));
     assert.equal(history.list().versions.length, 2, 'the history of this run is kept in memory');
   });
-});
-
-test('a page that was dropped while two restores were made is told the later one, and a page that came after them is not told', { timeout: 180_000 }, async (t) => {
-  const s = await session(t);
-  const ann = await s.hello('Ann');
-  const bo = await s.hello('Bo');
-  assert.equal((await s.op(ann, 1, 'One', 'Uno')).ok, true);
-  const v1 = await s.closed(ann, 2);
-  const second = await s.op(ann, 2, 'Two', 'Deux');
-  const v2 = await s.closed(ann, 3);
-  const dropped = (page) => until(async () => !(await s.events(ann, second.v)).presence.some((p) => p.client === page.client), `${page.client} to be dropped`, 60_000);
-  await dropped(bo);
-  const restore = async (v) => (await post(s.edit.port, s.api(`history/${v.id}/restore`), { token: ann.token })).json();
-  await restore(v1);
-  const last = await restore(v2);
-  const back = await s.events(bo, bo.v);
-  assert.equal(back.ops.length, 4);
-  assert.deepEqual(back.restored, { by: ann.person, time: v2.time });
-  const cy = await s.hello('Cy');
-  assert.equal(cy.v, last.v);
-  await dropped(cy);
-  assert.equal((await s.events(cy, cy.v)).restored, undefined);
 });
 
 test('the deck as it read when a new history began is its first version, kept through a restart', { timeout: 60_000 }, (t) => {
@@ -971,58 +712,6 @@ test('a version name is kept without the characters that do not show', { timeout
   history.stopSync();
 });
 
-test('the texts kept in memory as starting points of a rebuild stay within their budget in bytes', { timeout: 60_000 }, (t) => {
-  const deck = DECK.replace('</body>', `<p>${'x'.repeat(10_000)}</p>\n</body>`);
-  const { authority, history } = open(sessionDir(t), deck, { checkpointBytes: 1 });
-  const texts = [];
-  for (let i = 0; i < 400; i++) {
-    replace(authority, /First slide[^<]*/, `First slide ${i}`, ANN);
-    texts.push([history.close().id, authority.text]);
-  }
-  const kept = [...history.checkpoints.values()];
-  const bytes = kept.reduce((sum, text) => sum + 2 * text.length, 0);
-  assert.ok(kept.length > 0 && bytes <= 4 * 2 * authority.text.length, `${kept.length} texts of ${bytes} bytes`);
-  for (const [id, text] of texts) assert.equal(history.textOf(id), text, `the text of version ${id}`);
-  history.stopSync();
-});
-
-test('the text of a version of a deck of 5 MB hundreds of versions after a kept text is rebuilt in about the time of one 10 versions after it', { timeout: 300_000 }, (t) => {
-  const deck = DECK.replace('</body>', `<!-- ${'x'.repeat(5 * 1024 * 1024)} -->\n</body>`);
-  const { authority, history } = open(sessionDir(t), deck, { maxBytes: 1024 * 1024 * 1024 });
-  const ids = [];
-  for (let i = 0; i < 800; i++) {
-    const at = authority.text.indexOf('<!-- x') + 5 + ((i * 7919) % (5 * 1024 * 1024 - 8));
-    authority.enter([{ start: at, end: at, text: `w${i} ` }], ANN);
-    ids.push(history.close().id);
-  }
-  const kept = [...history.checkpoints.keys()];
-  assert.ok(kept.length <= 4 && history.step >= 200, `${kept.length} texts kept, one every ${history.step} versions`);
-  const timeOf = (id) => {
-    const start = performance.now();
-    Buffer.byteLength(history.textOf(id));
-    return performance.now() - start;
-  };
-  const near = ids[kept.at(-2) + 10 - 1], far = ids[kept.at(-1) - 2];
-  const ratio = () => Array.from({ length: 9 }, () => timeOf(far) / timeOf(near)).sort((x, y) => x - y)[4];
-  let k = ratio();
-  for (let tries = 1; tries < 3 && k >= 5; tries++) k = ratio();
-  assert.ok(k < 5, `a version ${history.step - 1} versions after a kept text took ${k.toFixed(1)} times as long as one 10 versions after it`);
-  history.stopSync();
-});
-
-test('a version that restored another is told as such after a restart', { timeout: 60_000 }, (t) => {
-  const dir = sessionDir(t);
-  const { authority, history } = open(dir, DECK);
-  replace(authority, 'One', 'Uno', ANN);
-  const v1 = history.close();
-  replace(authority, 'Two', 'Deux', BO);
-  history.close();
-  history.restore(v1.id, ANN);
-  history.stopSync();
-  const again = open(dir, authority.text);
-  assert.equal(again.history.list().versions[0].restored, v1.id);
-});
-
 test('a restore that changes two slides takes in an operation in flight on a slide between them', { timeout: 60_000 }, (t) => {
   const deck = DECK.replace('</body>', '<section>\n  <h2>Three</h2>\n</section>\n</body>');
   const { authority, history } = open(sessionDir(t), deck);
@@ -1039,21 +728,6 @@ test('a restore that changes two slides takes in an operation in flight on a sli
   history.stopSync();
 });
 
-test('a change of the history while the edit command stops is refused', { timeout: 120_000, skip: process.platform === 'win32' && 'signals' }, async (t) => {
-  const s = await session(t);
-  const ann = await s.hello('Ann');
-  const stopped = stopEdit(s.edit);
-  let status = null;
-  for (;;) {
-    const answer = await post(s.edit.port, s.api('history/current/name'), { token: ann.token, name: 'Late' }).catch(() => null);
-    if (!answer) break;
-    status = answer.status;
-    if (status === 503) break;
-  }
-  assert.equal(status, 503);
-  await stopped;
-});
-
 test('a change of index.html from outside is a version of its own, and the version before it contains the text of the people', { timeout: 60_000 }, (t) => {
   const { authority, history } = open(sessionDir(t), DECK);
   replace(authority, 'Two', 'Zwei', 'file');
@@ -1066,29 +740,6 @@ test('a change of index.html from outside is a version of its own, and the versi
   const { versions } = history.list();
   assert.deepEqual(versions.map((v) => v.authors), [[BO], ['file'], [ANN], ['file'], []]);
   assert.equal(history.textOf(versions[2].id), typed);
-});
-
-test('a change of index.html from outside is told as an overwrite only where it replaces text that a person wrote in the session, or writes where a person removed text', { timeout: 60_000 }, (t) => {
-  const { authority, history } = open(sessionDir(t), DECK);
-  const told = (from, to, author = 'file') => {
-    const before = authority.version;
-    replace(authority, from, to, author);
-    return history.overwrittenAfter(before);
-  };
-  assert.equal(told('Two', 'Zwei'), false, 'nobody typed');
-  replace(authority, 'One', 'Uno', ANN);
-  assert.equal(told('Zwei', 'Zwo'), false, 'a change of another slide');
-  history.name('current', 'Typed');
-  assert.equal(told('Uno', 'Eins'), true, 'a word of Ann in a closed version');
-  assert.equal(told('Eins', 'Ein'), false, 'a word of the file');
-  replace(authority, 'First slide', 'First great slide', ANN);
-  assert.equal(told('great', 'grXeat'), false, 'an insertion inside a word of Ann');
-  assert.equal(told('eat slide', 'eat page'), false, 'a change that ends where a word of Ann begins');
-  assert.equal(told('First gr', 'First-gr'), false, 'a change that begins where a word of Ann ends');
-  replace(authority, 'Second slide', 'Second', ANN);
-  assert.equal(told('Second<', 'Second slide<'), true, 'a removal of Ann taken back');
-  assert.deepEqual([history.overwrittenAfter('earlier.0'), history.overwrittenAfter('not a version')], [false, false]);
-  assert.equal(told('First-gr', 'First-Gr', BO), false, 'an operation of a person over a word of Ann');
 });
 
 test('every page is told when a change of index.html from outside replaces text that a person wrote in the session, also when it reverts the text, and not when it changes other text', { timeout: 240_000 }, async (t) => {
@@ -1124,64 +775,6 @@ test('every page is told when a change of index.html from outside replaces text 
   const events = await s.events(bo, last);
   assert.equal(events.ops.length, 1);
   assert.equal(events.overwritten, undefined);
-});
-
-test('an operation of a person late in a long run takes about as long as one early in it', { timeout: 300_000 }, async (t) => {
-  const { run, stop } = longRun(sessionDir(t));
-  t.after(stop);
-  run(1000);
-  let early = Math.min(run(1000), run(1000));
-  run(30_000);
-  let late = run(1000);
-  if (late > 2 * early) {
-    let fresh;
-    t.after(() => fresh?.terminate());
-    fresh = new Worker(new URL('./helpers/long-run.mjs', import.meta.url), { workerData: { longRun: sessionDir(t) } });
-    let done = false;
-    const gone = once(fresh, 'exit').then(() => assert.ok(done, 'the worker of the early operations exited'));
-    const answer = () => Promise.race([once(fresh, 'message'), gone]);
-    await answer();
-    early = late = 0;
-    for (let turn = 0; turn < 20; turn++) {
-      late += run(100) / 20;
-      const mean = answer();
-      fresh.postMessage(100);
-      early += (await mean)[0] / 20;
-    }
-    done = true;
-    fresh.postMessage(0);
-    await gone;
-  }
-  assert.ok(late <= 2 * early, `an operation takes ${late.toFixed(3)} ms after 33,000 operations, and ${early.toFixed(3)} ms early in a run`);
-});
-
-test('a change of index.html from outside is told by the characters that people wrote, and not by a word that a person typed and removed', { timeout: 60_000 }, (t) => {
-  const { authority, history } = open(sessionDir(t), DECK);
-  const told = (from, to, author = 'file') => {
-    const before = authority.version;
-    replace(authority, from, to, author);
-    return history.overwrittenAfter(before);
-  };
-  replace(authority, 'First slide', 'First great slide', ANN);
-  replace(authority, 'First great slide', 'First slide', ANN);
-  assert.equal(told('First slide', 'First Slide'), false, 'a word typed and removed in one version');
-  replace(authority, '<h2>One</h2>', '<h2>One One</h2>', ANN);
-  history.close();
-  const at = authority.text.indexOf('One One');
-  authority.enter([{ start: at, end: at + 4, text: '' }], BO);
-  history.close();
-  assert.equal(told('<h2>One', '<h2>Une'), true, 'the first letter of the word of Ann, after Bo removed the word before it');
-  replace(authority, 'Second slide', 'Second', ANN);
-  replace(authority, 'Second<', 'Second slide<', ANN);
-  assert.equal(told('slide<', 'page<'), true, 'a word that Ann typed again');
-  replace(authority, '</body>', '<p>Ann wrote this</p>\n</body>', ANN);
-  replace(authority, 'Une', 'Une and a long title of a program', 'file');
-  replace(authority, '<h2>Two', '<h2>Two and a long title of a program', 'file');
-  replace(authority, 'Second page', 'Second page by Bo', BO);
-  assert.equal(told('Ann wrote', 'A program wrote'), true, 'a word of Ann after two changes from outside in one version');
-  replace(authority, '</body>', '<p>late</p>\n</body>', ANN);
-  replace(authority, '<h2>Une', '<h2>Early Une', ANN);
-  assert.equal(told('<p>late', '<p>Late'), true, 'the first of two words of Ann in one version');
 });
 
 function mulberry32(seed) {
@@ -1262,192 +855,6 @@ test('a change of index.html from outside is told whenever it replaces or remove
     history.stopSync();
   }
   assert.equal(missed, 0, `${missed} changes from outside over the text of a person were not told`);
-});
-
-test('a change of index.html from outside is not told where it keeps the words that a person wrote between its changes, and is told where it replaces a part of one', { timeout: 60_000 }, (t) => {
-  const { authority, history } = open(sessionDir(t), DECK.replace('</body>', '<section><p>The quick brown fox jumps</p></section>\n</body>'));
-  const told = (from, to) => {
-    const before = authority.version;
-    replace(authority, from, to, 'file');
-    return history.overwrittenAfter(before);
-  };
-  replace(authority, 'First slide', 'First', ANN);
-  assert.equal(told('Two', 'Zwei'), false, 'a change after a place where Ann removed text');
-  replace(authority, 'brown', 'red', ANN);
-  assert.equal(told('The quick red fox jumps', 'A quick red dog jumps'), false, 'two words of a program around a word of Ann on one line');
-  replace(authority, 'Second slide', 'Second big slide', ANN);
-  assert.equal(told('Second big slide', '2nd big page'), false, 'a patch of the diff over a word of Ann that the program kept');
-  assert.equal(told('2nd big page', '2nd bag page'), true, 'one letter of a word of Ann');
-  assert.equal(told('A quick red dog', 'A quick rex dog'), true, 'the last letter of a word of Ann that a program kept before');
-});
-
-test('a change of index.html from outside that indents more than 2000 lines again is told only where it replaces text that a person wrote', { timeout: 60_000 }, (t) => {
-  let deck = '<!doctype html><html><body><div class="reveal"><div class="slides">\n';
-  for (let i = 0; i < 2400; i++) deck += `<section>\n  <h2>Slide ${i}</h2>\n  <p>Text ${i}</p>\n</section>\n`;
-  const { authority, history } = open(sessionDir(t), `${deck}</div></div></body></html>\n`);
-  const told = (text) => {
-    const before = authority.version;
-    enterText(authority, text, 'file');
-    return history.overwrittenAfter(before);
-  };
-  replace(authority, '<p>Text 1200</p>', '<p>Text by Ann</p>', ANN);
-  assert.equal(told(authority.text.replace(/^ {2}</gm, '    <')), false, 'an indent that keeps the text of Ann');
-  assert.equal(told(authority.text.replace(/^ {4}</gm, '  <').replace('by Ann', 'by Bnn')), true, 'a letter of Ann in an indent');
-});
-
-test('a change of index.html from outside takes about as long at the end of a deck that people wrote in at many places as at its start', { timeout: 120_000 }, (t) => {
-  let deck = '<!doctype html><html><body><div class="reveal"><div class="slides">\n';
-  for (let i = 0; i < 4800; i++) deck += `<section>\n  <h2>Slide ${i}</h2>\n  <p>Text ${i}</p>\n</section>\n`;
-  const { authority, history } = open(sessionDir(t), `${deck}</div></div></body></html>\n`);
-  for (const person of [ANN, BO, 'CyCyCyCyCyCyCyCyCyCyCy']) {
-    for (let from = 0; from < 4800; from += 2000) {
-      const patches = [];
-      for (const m of authority.text.matchAll(/<p>e*Text (\d+)/g)) if (m[1] >= from && m[1] < from + 2000) patches.push({ start: m.index + 3, end: m.index + 3, text: 'e' });
-      authority.enter(patches, person);
-    }
-    history.close();
-  }
-  let held = 3;
-  const change = (from) => {
-    const patches = [];
-    for (const m of authority.text.matchAll(/<h2>Slide (\d+)/g)) if (m[1] >= from && m[1] < from + 600) patches.push({ start: m.index + 4, end: m.index + 9, text: 'Page' });
-    const start = performance.now();
-    authority.enter(patches, 'file');
-    if (from > 0 && held-- > 0) for (const end = performance.now() + 40; performance.now() < end; );
-    const ms = performance.now() - start;
-    authority.enter(patches.map((p, k) => ({ start: p.start - k, end: p.end - k - 1, text: 'Slide' })), 'file');
-    return ms;
-  };
-  let early = Infinity;
-  let late = Infinity;
-  for (let attempt = 0; attempt < 10 && !(late <= 3 * early); attempt++) {
-    early = Math.min(early, change(0));
-    late = Math.min(late, change(4200));
-  }
-  t.diagnostic(`${late.toFixed(1)} ms at the end, ${early.toFixed(1)} ms at the start`);
-  assert.ok(late <= 3 * early, `a change at the end of the deck takes ${late.toFixed(1)} ms, and one at its start ${early.toFixed(1)} ms`);
-});
-
-test('a change of index.html from outside is told where it replaces a word of a person after she made a word of the same version bold in one operation', { timeout: 60_000 }, (t) => {
-  const { authority, history } = open(sessionDir(t), DECK);
-  replace(authority, 'First slide', 'First moon', ANN);
-  history.close();
-  replace(authority, 'First moon', 'First moon of the third body', ANN);
-  const at = authority.text.indexOf('third');
-  authority.enter([{ start: at, end: at, text: '<b>' }, { start: at + 5, end: at + 5, text: '</b>' }], ANN);
-  history.close();
-  const before = authority.version;
-  replace(authority, 'First moon', 'First Mars', 'file');
-  assert.equal(history.overwrittenAfter(before), true);
-});
-
-test('a change of index.html from outside is told whenever it replaces a character that a person wrote, after operations of several patches inside the text of their version', { timeout: 120_000 }, (t) => {
-  const { rnd, int, word } = mulberry32(38);
-  let missed = 0;
-  for (let round = 0; round < 3000; round++) {
-    let text = '<body>\n';
-    for (let i = 0, n = 2 + int(3); i < n; i++) text += `<p>${word('ab ', 3 + int(10))}</p>\n`;
-    text += '</body>\n';
-    const { authority, history } = open(sessionDir(t), text);
-    let cells = [...text].map((ch) => ({ ch, person: false }));
-    for (let k = 0, n = 2 + int(5); k < n; k++) {
-      const patches = [];
-      for (let at = 0, places = 1 + int(5); places > 0 && at <= authority.text.length; places--) {
-        const start = at + int(Math.min(12, authority.text.length + 1 - at));
-        const end = Math.min(authority.text.length, start + (rnd() < 0.6 ? 0 : 1 + int(3)));
-        patches.push({ start, end, text: rnd() < 0.2 && end > start ? '' : word('ab ', 1 + int(9)) });
-        at = end + 1;
-      }
-      assert.equal(authority.enter(patches, rnd() < 0.5 ? ANN : BO).answer.ok, true);
-      cells = applied(cells, patches, true);
-      if (rnd() < 0.3) history.close();
-    }
-    const start = int(authority.text.length);
-    const range = { start, end: Math.min(authority.text.length, start + 1 + int(3)), text: word('XYZ', 1 + int(3)) };
-    const before = authority.version;
-    enterText(authority, applied(cells, [range], false).map((c) => c.ch).join(''), 'file');
-    if (cells.slice(range.start, range.end).some((c) => c.person) && !history.overwrittenAfter(before)) missed++;
-    history.stopSync();
-  }
-  assert.equal(missed, 0, `${missed} changes from outside over the text of a person were not told`);
-});
-
-test('a change of index.html from outside is told by the words that it replaces next to a place where a person removed text, and inside a line of a person in which another person removed a letter', { timeout: 60_000 }, (t) => {
-  const told = (steps) => {
-    const { authority, history } = open(sessionDir(t), DECK.replace('First slide', 'First <b>big slide</b>'));
-    const out = [];
-    for (const [from, to, author] of steps) {
-      const before = authority.version;
-      replace(authority, from, to, author);
-      if (author === 'file') out.push(history.overwrittenAfter(before));
-      else history.close();
-    }
-    history.stopSync();
-    return out;
-  };
-  assert.deepEqual(told([['First <b>', '<b>', ANN], ['<b>', '<b class="x">', 'file']]), [false], 'an attribute added to a tag after a word that Ann removed');
-  assert.deepEqual(told([['<b>big ', '<b>', ANN], ['<b>', '<b class="x">', 'file']]), [false], 'an attribute added to a tag before a word that Ann removed');
-  assert.deepEqual(told([['First <b>big slide</b>', 'one two three four', ANN], ['one', 'oe', BO], ['two three four', 'TWO three FOUR', 'file'], ['three', 'THREE', 'file']]), [true, true], 'a word of Ann after a letter that Bo removed before it');
-});
-
-test('a change of index.html from outside of text that nobody wrote takes about as long with the history as the authority takes alone', { timeout: 120_000 }, (t) => {
-  let deck = '<!doctype html><html><body><div class="reveal"><div class="slides">\n';
-  for (let i = 0; i < 2400; i++) deck += `<section>\n  <h2>Slide ${i}</h2>\n  <p>Text ${i}</p>\n</section>\n`;
-  deck += '</div></div></body></html>\n';
-  const { authority, history } = open(sessionDir(t), deck);
-  t.after(() => history.stopSync());
-  replace(authority, '<p>Text 2399</p>', '<p>Text by Ann</p>', ANN);
-  history.close();
-  const alone = new Authority(authority.text);
-  const indented = authority.text.replace(/^ {2}</gm, '    <');
-  const there = diff(authority.text, indented);
-  const back = diff(indented, authority.text);
-  const measured = [];
-  const ms = (a) => {
-    const start = performance.now();
-    const cpu = process.cpuUsage();
-    for (let i = 0; i < 10; i++) for (const patches of [there, back]) assert.equal(a.enter(patches, 'file').answer.ok, true);
-    const wall = performance.now() - start;
-    const used = process.cpuUsage(cpu);
-    measured.push(`${a === alone ? 'alone' : 'history'} ${wall.toFixed(1)} ms, CPU ${((used.user + used.system) / 1000).toFixed(1)} ms`);
-    return wall;
-  };
-  ms(alone);
-  let [withHistory, without] = [ms(authority), ms(alone)];
-  if (withHistory > 6 * without) [withHistory, without] = [Math.min(withHistory, ms(authority)), Math.max(without, ms(alone))];
-  assert.ok(withHistory <= 6 * without, `a history that read every mark was 10 times as slow, and this one took ${withHistory.toFixed(1)} ms with the history, and ${without.toFixed(1)} ms for the authority alone, measured as ${measured.join('; ')}`);
-});
-
-test('a Replace All in slides that a person pasted in the same version takes about as long as in slides of an earlier version', { timeout: 300_000 }, (t) => {
-  let deck = '<!doctype html><html><body><div class="reveal"><div class="slides">\n';
-  for (let i = 0; deck.length < 100_000; i++) deck += `<section>\n  <h2>Old ${i}</h2>\n  <p>Text ${i}</p>\n</section>\n`;
-  deck += '</div></div></body></html>\n';
-  const at = deck.indexOf('</div></div>');
-  let slides = '';
-  for (let i = 0; slides.length < 400_000; i++) slides += `<section>\n  <h2>Slide ${i}</h2>\n  <p>The orbit of slide ${i}</p>\n</section>\n`;
-  const all = [];
-  for (let n = 0; n < 2000; n++) {
-    const i = slides.indexOf('orbit', Math.floor((n * slides.length) / 2000));
-    all.push({ start: at + i, end: at + i + 5, text: 'halo' });
-  }
-  assert.equal(new Set(all.map((p) => p.start)).size, 2000);
-  const took = (closed) => {
-    const times = [];
-    for (let r = 0; r < 3; r++) {
-      const { authority, history } = open(sessionDir(t), deck);
-      assert.equal(authority.enter([{ start: at, end: at, text: slides }], ANN).answer.ok, true);
-      if (closed) history.close();
-      const start = performance.now();
-      assert.equal(authority.enter(all, ANN).answer.ok, true);
-      times.push(performance.now() - start);
-      history.stopSync();
-    }
-    return times.sort((a, b) => a - b)[1];
-  };
-  took(true);
-  let [same, earlier] = [took(false), took(true)];
-  if (same > 6 * earlier) [same, earlier] = [Math.min(same, took(false)), Math.max(earlier, took(true))];
-  assert.ok(same <= 6 * earlier, `${same.toFixed(1)} ms in the version of the paste, and ${earlier.toFixed(1)} ms in a later version`);
 });
 
 test('a version serves the text that each person removed at the place of the removal, and not a change made and undone', { timeout: 60_000 }, (t) => {

@@ -469,7 +469,7 @@ export class Presence {
       present.add(p.client);
       const raw = JSON.stringify(state);
       let o = this.others.get(p.client);
-      if (o && o.raw === raw && o.resolved?.name === p.name && o.resolved?.color === p.color) continue;
+      if (o && o.raw === raw && o.resolved?.name === p.name && o.resolved?.color === p.color && JSON.stringify(o.resolved?.agent) === JSON.stringify(this.agent(p.client))) continue;
       const known = !!o;
       if (!o) {
         o = { raw, key: '', state, activeAt: state.active || state.typing ? t : -Infinity, typedAt: -Infinity, resolved: null, resolvedKey: '', ahead: false };
@@ -533,7 +533,7 @@ export class Presence {
       if (el && !selected.includes(el)) selected.push(el);
     });
     const caretEl = at(1, prev?.caret?.el);
-    const agent = client.people.find((p) => p.client === id)?.agent ?? client.presence.find((p) => p.client === id)?.agent;
+    const agent = this.agent(id);
     o.resolved = {
       client: id,
       person: client.people.find((p) => p.client === id)?.person ?? '',
@@ -551,6 +551,11 @@ export class Presence {
       away: s.away,
       sheet: s.sheet,
     };
+  }
+
+  private agent(id: string): AgentInfo | undefined {
+    const { client } = this;
+    return client.people.find((p) => p.client === id)?.agent ?? client.presence.find((p) => p.client === id)?.agent;
   }
 
   private read(offsets: (number | null)[], v: Version): (Element | null)[] | 'ahead' | null {

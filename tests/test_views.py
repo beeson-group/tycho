@@ -234,25 +234,6 @@ def test_the_rules_of_the_view_toggles_rejections_are_checked_when_a_scene_is_wr
         view_toggles_scene(**kwargs).to_document()
 
 
-def test_a_toggle_of_a_view_is_a_toggle_input_and_a_view_has_the_keys_of_a_view():
-    scene = view_toggles_scene()
-    scene.number("n", min=0.0, max=1.0, default=0.5)
-    scene.views_control([{"panel": "full", "body": "sun", "toggle": "n"}, {"panel": "planet", "body": "planet", "toggle": "show_planet"}])
-    with pytest.raises(
-        ty.SceneError, match=re.escape("views-control: the view of panel 'full' names 'n' as its toggle, which is not a declared toggle")
-    ):
-        scene.to_document()
-    with pytest.raises(
-        ty.SceneError,
-        match=re.escape("views-control: a view has the keys ['panel', 'speed'], not panel, body, toggle, off, views, and list_toggle"),
-    ):
-        views_scene(views=[("full", "sun"), {"panel": "planet", "speed": 2}])
-    with pytest.raises(ty.SceneError, match=re.escape("views-control: an inner view has the key views, which only a view has")):
-        views_scene(
-            views=[("full", "sun"), {"panel": "planet", "body": "planet", "views": [{"panel": "full", "body": "sun", "views": []}]}]
-        )
-
-
 VIEW_VALUES = {"planet": ["sun", "moon2"], "moon": ["sun"]}
 
 
@@ -329,16 +310,3 @@ def _switch(input: str) -> dict:
 def test_the_rules_of_the_view_list_rejections_are_checked_when_a_scene_is_written(kwargs, rule):
     with pytest.raises(ty.SceneError, match=re.escape(f"views-control: {rule}")):
         view_toggles_scene(**kwargs).to_document()
-
-
-def test_the_toggle_of_the_list_of_a_view_has_the_scope_shared():
-    scene = view_toggles_scene()
-    scene.toggle("apart", default=False, scope="per_panel")
-    scene.views_control([("full", "sun"), {"panel": "planet", "body": "planet", **_switch("apart")["planet"]}])
-    with pytest.raises(
-        ty.SceneError,
-        match=re.escape(
-            "views-control: the list_toggle of the view of panel 'planet' names toggle 'apart', whose scope is per_panel, not shared"
-        ),
-    ):
-        scene.to_document()

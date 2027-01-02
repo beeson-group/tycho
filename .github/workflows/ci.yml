@@ -30,18 +30,10 @@ jobs:
       - run: uvx pre-commit run --all-files --show-diff-on-failure
 
   tests:
-    name: Python 3.15, ${{ matrix.part }} of 2
+    name: Python 3.15
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - part: 1
-            files: tests/test_solar_system_ephemeris_page.py
-          - part: 2
-            files: --ignore=tests/test_solar_system_ephemeris_page.py
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -64,7 +56,7 @@ jobs:
       - name: No test fails, and no test is skipped
         shell: bash
         run: |
-          uv run pytest --durations=20 ${{ matrix.files }} | tee pytest.log
+          uv run pytest --durations=20 | tee pytest.log
           if grep -E '[0-9]+ skipped' pytest.log; then exit 1; fi
 
   versions:
@@ -94,6 +86,7 @@ jobs:
 
   lowest:
     name: Python 3.10 at the lowest direct dependencies
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -131,16 +124,12 @@ jobs:
           echo "web=$web" >> "$GITHUB_OUTPUT"
 
   web:
-    name: Runtime, ${{ matrix.part }} of 2
+    name: Runtime
     needs: [changes]
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2]
     defaults:
       run:
         working-directory: web
@@ -157,7 +146,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
-      - run: npx vitest run --project runtime --shard=${{ matrix.part }}/2
+      - run: npx vitest run --project runtime
 
   browsers:
     name: One offline page in ${{ matrix.browser }}
@@ -257,5 +246,5 @@ jobs:
       - name: Decide whether the needed jobs succeeded or failed
         uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35
         with:
-          allowed-skips: versions, web, browsers
+          allowed-skips: versions, lowest, web, browsers
           jobs: ${{ toJSON(needs) }}

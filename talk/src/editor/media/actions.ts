@@ -219,8 +219,11 @@ export function report(app: App, problems: (string | null)[]): void {
 export async function addFiles(app: App, files: File[], into: Element | null = null, at: Point | null = null): Promise<(string | null)[]> {
   if (!app.current() || !app.pairing?.root) return [];
   const refused = files.map(refusal);
-  const ready = await prepare(app, files.filter((_, i) => !refused[i]));
-  await insertReady(app, ready, into, at);
+  const ready = await app.history.expect(async () => {
+    const prepared = await prepare(app, files.filter((_, i) => !refused[i]));
+    await insertReady(app, prepared, into, at);
+    return prepared;
+  });
   return [...refused, ...ready.map((r) => r.problem)];
 }
 

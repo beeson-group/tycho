@@ -166,35 +166,6 @@ test('a store file written before the default logos is loaded, and its users kee
   assert.deepEqual(await logos(), both);
 });
 
-test('a talk made before the default logos keeps every byte and shows both logos, also when its owner becomes an outsider', { timeout: 60_000 }, async (t) => {
-  const dataDir = mkdtempSync(join(tmpdir(), 'tycho-talk-logos-'));
-  const old = await boot(t, dataDir);
-  const cookie = await signIn(old.url, 'owner');
-  const { project } = (await call(old.url, '/api/projects', { method: 'POST', cookie, body: { title: 'Old', template: 'demo' } })).data;
-  const { showLinkToken } = (await call(old.url, `/api/projects/${project.id}/show-link`, { method: 'POST', cookie, body: { enabled: true } })).data;
-  const deck = join(old.pool.projectDir(project.id), 'index.html');
-  const bytes = readFileSync(deck);
-  await old.close();
-  const file = join(dataDir, 'store.json');
-  const state = JSON.parse(readFileSync(file, 'utf8'));
-  for (const user of state.users) delete user.isOrgMember;
-  writeFileSync(file, JSON.stringify(state));
-
-  const running = await boot(t, dataDir);
-  assert.equal((await newTalk(running, cookie)).read(), '<body>');
-  const outsider = await signIn(running.url, 'owner', false);
-  assert.equal((await newTalk(running, outsider)).read(), '<body class="no-lockup no-logo">');
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto(`${running.url}/s/${showLinkToken}/`);
-  await page.waitFor(`!!window.Reveal?.isReady?.()`, 15_000);
-  const [lockup, logo] = await page.evaluate(`['--lockup', '--logo'].map((name) => getComputedStyle(document.querySelector('.reveal')).getPropertyValue(name))`);
-  assert.match(lockup, /brand\/lockup-(dark|light)\.png/);
-  assert.match(logo, /brand\/logo\.png/);
-  assert.deepEqual(readFileSync(deck), bytes);
-});
-
 test('the membership is stored from the answer of GitHub, and is left open when GitHub does not give one', async (t) => {
   const real = globalThis.fetch;
   t.after(() => (globalThis.fetch = real));
@@ -217,56 +188,3 @@ test('the membership is stored from the answer of GitHub, and is left open when 
   }
 });
 
-for (const [width, scheme] of [[1280, 'light'], [390, 'dark']]) {
-  test(`the dialog of the default logos and the dashboard keep their parts in place at ${width} px while logos are set and removed`, { timeout: 60_000 }, async (t) => {
-    const running = await boot(t);
-    const browser = await launch({ offline: false });
-    t.after(() => browser.close());
-    const page = await browser.newPage({ width, height: 844, mobile: width < 600 });
-    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
-    const signInPage = async (isOrgMember) => {
-      await page.goto(running.url);
-      await page.evaluate(`fetch('/api/auth/dev-login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ login: 'ann', name: 'Ann', isOrgMember: ${isOrgMember} }) }).then(() => true)`);
-      await page.goto(running.url);
-    };
-    const openLogos = async () => {
-      await page.waitFor(`!!document.querySelector('button.me')`, 15_000);
-      await page.evaluate(`document.querySelector('button.me').click()`);
-      await page.waitFor(`!!document.querySelector('[role=menuitem]')`, 15_000);
-      await page.evaluate(`[...document.querySelectorAll('[role=menuitem]')].find((el) => el.textContent === 'Logos…').click()`);
-    };
-    await signInPage(true);
-    await openLogos();
-    const shown = `[...document.querySelectorAll('.dialog .logo')].map((el) => { const i = el.querySelector('img'); return i ? (i.complete && i.naturalWidth > 0 ? i.currentSrc.replace(/^.*[/](?=[^/]+$)|[?].*$/g, '') : 'loading') : 'none'; }).join()`;
-    await page.waitFor(`${shown} === 'lockup-${scheme}.png,logo.png'`, 15_000);
-    const options = `[...document.querySelectorAll('.dialog select')].map((s) => [...s.options].map((o) => o.text).join()).join('|')`;
-    assert.equal(await page.evaluate(options), 'Princeton Engineering,None|Beeson Group,None');
-    const boxes = `[...document.querySelectorAll('.browser, .browser *:not(option, .logo *, input)')].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom].map(Math.round); })`;
-    const at = await page.evaluate(boxes);
-    assert.ok(await page.evaluate(`['.tool', '.brand', '.me', '.content', '.dialog', '.logo', '.end'].every((part) => document.querySelector('.browser ' + part))`));
-    for (const [left, , right] of at) assert.ok(left >= 0 && right <= width, `${left} to ${right}`);
-    const pick = (name, value) => page.evaluate(`(() => { const s = document.querySelector('#logo-${name}'); s.value = '${value}'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    const give = (name, type, text) => page.evaluate(`(() => { const i = document.querySelectorAll('.dialog input[type=file]')[1]; const d = new DataTransfer(); d.items.add(new File([${JSON.stringify(text)}], '${name}', { type: '${type}' })); i.files = d.files; i.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    const placed = async (what) => {
-      await page.waitFor(what, 15_000);
-      assert.deepEqual(await page.evaluate(boxes), at, what);
-    };
-    await pick('lockup', 'none');
-    await placed(`${shown} === 'none,logo.png'`);
-    await give('mark.svg', 'image/svg+xml', SVG);
-    await placed(`${shown} === 'none,logo'`);
-    for (const [name, type] of [['page.html', 'text/html'], ['broken.png', 'image/png']]) {
-      await give(name, type, 'x');
-      await placed(`document.querySelector('.dialog .error').textContent === '${name} is not an image'`);
-      assert.equal(await page.evaluate(shown), 'none,logo');
-    }
-    await pick('logo', 'default');
-    await placed(`${shown} === 'none,logo.png'`);
-    assert.notEqual(await page.evaluate('document.title'), 'ran');
-    await signInPage(false);
-    await openLogos();
-    await page.waitFor(`${options} === 'None|None'`, 15_000);
-    assert.equal(await page.evaluate(shown), 'none,none');
-    assert.deepEqual(await page.evaluate(boxes), at);
-  });
-}

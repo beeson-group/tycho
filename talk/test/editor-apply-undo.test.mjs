@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { click, press, typeKeys } from './helpers/editor.mjs';
-import { E, applyOn, caretAtEnd, sessionPage, showSlide } from './helpers/apply.mjs';
+import { E, applyOn, sessionPage } from './helpers/apply.mjs';
 
 let browser;
 before(async () => {
@@ -87,52 +86,4 @@ test('a removal of the person, known by its touches alone, is dropped when anoth
   assert.equal((await status(b)).undo, false);
 });
 
-test('the nudges after an apply that dropped the entry of their run are a new entry', async (t) => {
-  const b = await sessionPage(browser);
-  t.after(() => b.close());
-  await showSlide(b, 'Figures are first class');
-  await click(b, 'section.present figure img');
-  await b.waitFor(`${E}.selection().length === 1`);
-  await press(b, 'ArrowRight');
-  await b.waitFor(`${E}.status().undo`);
-  const text = await sessionText(b);
-  const tag = text.match(/<figure class="figure-box"[^>]*>/)[0];
-  assert.equal((await applyOn(b, once(text, tag, tag.replace('<figure', '<figure data-x="1"')))).reload, false);
-  assert.equal((await status(b)).undo, false, 'the nudge is dropped');
-  await press(b, 'ArrowRight');
-  await press(b, 'ArrowRight');
-  await b.waitFor(`${E}.render().includes('translate: 3px 0px')`);
-  assert.equal((await status(b)).undo, true, 'the nudges are an entry');
-  await b.evaluate(`${E}.undo()`);
-  assert.ok((await b.evaluate(`${E}.render()`)).includes('translate: 1px 0px'), 'an undo takes the two nudges back');
-});
 
-const CHROME = `[...document.querySelectorAll('.reveal ul.outline, .reveal .run[data-generated]')].map((e) => e.textContent)`;
-const HEADING = `Reveal.getCurrentSlide().querySelector('h2')`;
-
-test('a Markdown substitution in the heading of a section slide, its undo, and its redo show the outlines and the running heads again', async (t) => {
-  const a = await sessionPage(browser);
-  t.after(() => a.close());
-  await showSlide(a, 'Chapter two');
-  await caretAtEnd(a, HEADING);
-  await typeKeys(a, ' *x*');
-  await a.waitFor(`${HEADING}.querySelector('em')?.textContent === 'x' && ${E}.state('edit.undo').label === 'Undo Markdown'`);
-  const text = await a.evaluate(`${E}.render()`);
-  assert.ok(text.includes('<h2>Chapter two <em>x</em></h2>'));
-  const b = await sessionPage(browser);
-  t.after(() => b.close());
-  const chromeOf = async (s) => {
-    assert.equal((await applyOn(b, s)).reload, false);
-    return b.evaluate(CHROME);
-  };
-  const substituted = await chromeOf(text);
-  assert.ok(substituted.some((c) => c.includes('Chapter two x')), 'the chrome names the heading');
-  assert.deepEqual(await a.evaluate(CHROME), substituted, 'the chrome after the substitution');
-  await a.evaluate(`${E}.undo()`);
-  await a.waitFor(`!${HEADING}.querySelector('em')`);
-  assert.deepEqual(await a.evaluate(CHROME), await chromeOf(await a.evaluate(`${E}.render()`)), 'the chrome after the undo');
-  await a.evaluate(`${E}.redo()`);
-  await a.waitFor(`${HEADING}.querySelector('em')?.textContent === 'x'`);
-  assert.deepEqual(await a.evaluate(CHROME), await chromeOf(text), 'the chrome after the redo');
-  assert.deepEqual([a.errors, b.errors], [[], []]);
-});

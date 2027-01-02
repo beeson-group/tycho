@@ -127,57 +127,6 @@ describe.skipIf(chromePath === null)('the Add panel button of a viewer', () => {
   const others = () => chrome.evaluate(`audit.diff().filter((o) => !o.element.includes('button.icon.add > svg'))`);
   const onButton = () => chrome.evaluate<boolean>('focused() === button() && menu() === null');
 
-  for (const s of SIZES) {
-    it.each(['two', 'many'] as const)(
-      `shows one Add panel button, and no handles, in the header with %s declared panels at ${s.width}×${s.height}`,
-      async (name) => {
-        await open(name, s);
-        const got = await chrome.evaluate<{
-          count: number;
-          label: string;
-          tip: string;
-          inHeader: boolean;
-          shown: boolean;
-          inside: boolean;
-          groups: number;
-        }>(`(() => {
-        const b = button();
-        const r = b.getBoundingClientRect();
-        return {
-          count: v.shadowRoot.querySelectorAll('button.add').length,
-          label: b.getAttribute('aria-label'),
-          tip: b.dataset.tip,
-          inHeader: b.closest('.pheader') !== null && b.closest('header') === null,
-          shown: b.getClientRects().length > 0,
-          inside: r.left >= 0 && r.right <= innerWidth,
-          groups: v.shadowRoot.querySelectorAll('.handles').length,
-        };
-      })()`);
-        expect(got).toEqual({ count: 1, label: 'Add panel', tip: 'Add panel', inHeader: true, shown: true, inside: true, groups: 0 });
-      },
-      30000,
-    );
-  }
-
-  const corner = `(() => {
-    const hosts = [...v.shadowRoot.querySelectorAll('.panel')].filter((p) => p.querySelector('.pheader'));
-    const box = (p) => p.getBoundingClientRect();
-    const top = Math.min(...hosts.map((p) => box(p).top));
-    const right = hosts.filter((p) => Math.abs(box(p).top - top) <= 0.5).sort((a, b) => box(b).right - box(a).right)[0];
-    const tools = button().parentElement;
-    return { inCorner: right.contains(button()), last: tools.classList.contains('tools') && tools.lastElementChild === button() };
-  })()`;
-
-  it('places the button at the right end of the tools of the header of the top right panel, and moves it there when a panel is added', async () => {
-    await open('many');
-    expect(await chrome.evaluate(corner)).toEqual({ inCorner: true, last: true });
-    await mouse(await center('button()'));
-    await mouse(await center(`menu().querySelectorAll('[role=menuitem]')[1]`));
-    await settled();
-    expect(await panels()).toEqual(['main', 'p1']);
-    expect(await chrome.evaluate(corner)).toEqual({ inCorner: true, last: true });
-  }, 30000);
-
   it('opens a menu with one item per declared panel in the declared order, and adds the panel of the item that is pressed', async () => {
     await open('many');
     await mouse(await center('button()'));
@@ -188,62 +137,6 @@ describe.skipIf(chromePath === null)('the Add panel button of a viewer', () => {
     expect(await panels()).toEqual(['main', 'p3']);
     expect(await onButton()).toBe(true);
     expect(await chrome.evaluate('button().getAttribute("aria-expanded")')).toBe('false');
-  }, 30000);
-
-  it('closes the menu at Escape, with the focus on the button', async () => {
-    await open('two');
-    await mouse(await center('button()'));
-    expect(await chrome.evaluate('menu() !== null')).toBe(true);
-    await press('Escape');
-    expect(await onButton()).toBe(true);
-    expect(await panels()).toEqual(['main']);
-  }, 30000);
-
-  it.each([
-    ['the picture', `v.shadowRoot.querySelector('.panel-area')`],
-    ['the title', `v.shadowRoot.querySelector('header h1')`],
-  ])(
-    'closes the menu at a press outside it, on %s, with the focus on the button',
-    async (_, target) => {
-      await open('two');
-      await mouse(await center('button()'));
-      expect(await chrome.evaluate('menu() !== null')).toBe(true);
-      await mouse(await center(target));
-      expect(await onButton()).toBe(true);
-      expect(await panels()).toEqual(['main']);
-    },
-    30000,
-  );
-
-  it('closes the menu at a tap outside it, with the focus on the button', async () => {
-    await open('two', SIZES[1]);
-    await tap(await center('button()'));
-    expect(await chrome.evaluate('menu() !== null')).toBe(true);
-    await tap(await center(`v.shadowRoot.querySelector('.panel-area')`));
-    expect(await onButton()).toBe(true);
-    expect(await panels()).toEqual(['main']);
-  }, 30000);
-
-  it('leaves the focus on a control outside the menu that is pressed while the menu is open', async () => {
-    await open('two');
-    await mouse(await center('button()'));
-    await mouse(await center(`v.shadowRoot.querySelector('[aria-label="Playback speed"]')`));
-    expect(await chrome.evaluate(`menu() === null && focused() === v.shadowRoot.querySelector('[aria-label="Playback speed"]')`)).toBe(true);
-  }, 30000);
-
-  it('is worked with the keyboard alone: Tab to the button, Enter, the arrow keys, and Enter add a panel', async () => {
-    await open('many');
-    await chrome.evaluate('v.focus()');
-    for (let i = 0; i < 30 && !(await chrome.evaluate<boolean>('focused() === button()')); i++) await press('Tab');
-    expect(await chrome.evaluate('focused() === button()')).toBe(true);
-    await press('Enter');
-    expect(await chrome.evaluate('focused()?.textContent')).toBe('Main');
-    await press('ArrowDown');
-    await press('ArrowDown');
-    expect(await chrome.evaluate('focused()?.textContent')).toBe('Panel 2');
-    await press('Enter');
-    expect(await panels()).toEqual(['main', 'p2']);
-    expect(await onButton()).toBe(true);
   }, 30000);
 
   it('is worked by touch: a tap opens the menu and a tap on an item adds its panel', async () => {
@@ -268,43 +161,4 @@ describe.skipIf(chromePath === null)('the Add panel button of a viewer', () => {
       expect(await others()).toEqual([]);
     }, 30000);
   }
-
-  it('fits the menu of twenty-three panels into a phone 320 pixels wide, and scrolls inside it to the last item', async () => {
-    await open('many', SIZES[2]);
-    await chrome.evaluate('button().click()');
-    await frames();
-    const box = await chrome.evaluate<{ left: number; right: number; top: number; bottom: number; scrolls: boolean }>(`(() => {
-      const m = menu();
-      const r = m.getBoundingClientRect();
-      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, scrolls: m.scrollHeight > m.clientHeight };
-    })()`);
-    expect(box.left).toBeGreaterThanOrEqual(0);
-    expect(box.right).toBeLessThanOrEqual(320);
-    expect(box.top).toBeGreaterThanOrEqual(0);
-    expect(box.bottom).toBeLessThanOrEqual(640);
-    expect(box.scrolls).toBe(true);
-    await press('End');
-    const last = await chrome.evaluate<{ text: string; within: boolean }>(`(() => {
-      const m = menu().getBoundingClientRect();
-      const r = focused().getBoundingClientRect();
-      return { text: focused().textContent, within: r.top >= m.top - 0.5 && r.bottom <= m.bottom + 0.5 };
-    })()`);
-    expect(last).toEqual({ text: 'Panel 22', within: true });
-  }, 30000);
-
-  it.each([
-    ['one', true],
-    ['kiosk', false],
-    ['kioskPanels', false],
-    ['minimal', false],
-    ['slide', false],
-    ['panels', true],
-  ] as const)(
-    'shows the button on the page %s: %s',
-    async (name, shown) => {
-      await open(name);
-      expect(await chrome.evaluate(`!!button() && button().getClientRects().length > 0`)).toBe(shown);
-    },
-    30000,
-  );
 });

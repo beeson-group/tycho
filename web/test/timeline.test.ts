@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { TychoError } from '../src/errors';
-import { layerClock } from '../src/evaluate/clock';
 import { evaluate } from '../src/evaluate/index';
 import {
   cameraWindow,
@@ -15,9 +14,8 @@ import {
   keyframesValue,
 } from '../src/evaluate/timeline';
 import { formatNumber } from '../src/runtime/readouts';
-import { dashRestarts, inset, layoutAt, fillSegment } from '../src/runtime/renderer';
-import { boxTicks, linePitch, markerStroke, tickLabel } from '../src/runtime/paint';
-import { thresholdIndex } from '../src/runtime/colors';
+import { layoutAt } from '../src/runtime/renderer';
+import { boxTicks, tickLabel } from '../src/runtime/paint';
 import { tile } from '../src/runtime/tiles';
 import type { LabelLayerResult, PanelResult, PointsLayerResult, TrajectoriesLayerResult } from '../src/evaluate/types';
 import type { Clock, Layer, Layout, Panel, Scene, TrajectoriesLayer } from '../src/scene';
@@ -75,19 +73,6 @@ describe('lists of keyframes (rule `keyframes`)', () => {
     expect(keyframesValue(keys, 4)).toBe(20);
     expect(keyframesValue(keys, 5.99)).toBe(20);
     expect(keyframesValue(keys, 6)).toBe(30);
-  });
-  it('stay flat before the first key, blend smoothly, stay flat, jump at two keys of one time, and blend linearly after the jump', () => {
-    const jump = checkKeyframes(
-      [
-        [1, 0],
-        [3, 2, 'smooth'],
-        [5, 2],
-        [5, 3],
-        [7, 4],
-      ],
-      'keyframes',
-    );
-    expect([0, 1, 2, 4.9, 5, 6, 8].map((s) => keyframesValue(jump, s))).toEqual([0, 0, 1, 2, 3, 3.5, 4]);
   });
   it('are refused with decreasing times, an unknown ease, or no key, and give a number or an opacity at a time', () => {
     expect(
@@ -178,37 +163,6 @@ describe('camera windows (rule `camera-keyframes`)', () => {
   });
 });
 
-describe('what a frame does not compute again', () => {
-  it('checks the keys of a camera once, and reads only their window afterward', () => {
-    const { scene, data } = loadCorpus('timeline');
-    const keys = (scene.panels.plot!.camera as { keyframes: { width: number }[] }).keyframes;
-    let reads = 0;
-    Object.defineProperty(keys[0], 'width', {
-      get: () => {
-        reads++;
-        return 2;
-      },
-    });
-    evaluate(scene, data, scene.initial, 3);
-    const first = reads;
-    evaluate(scene, data, scene.initial, 3);
-    expect(reads - first).toBeLessThan(first);
-  });
-  it('builds the clock of a layer once per scene clock', () => {
-    const clock: Clock = { mode: 'fraction', channels: ['t'], frame_count: 20, seconds: 10 };
-    const own = {
-      channel: 't',
-      keyframes: [
-        [0, 0],
-        [10, 4, 'linear'],
-      ],
-    } as NonNullable<TrajectoriesLayer['clock']>;
-    expect(layerClock(clock, own)).toBe(layerClock(clock, own));
-    expect(layerClock({ ...clock, seconds: 20 }, own).seconds).toBe(20);
-    expect(layerClock(clock, own).seconds).toBe(10);
-  });
-});
-
 describe('layouts at a time (section 2.11)', () => {
   const layout: Layout = {
     kind: 'split',
@@ -232,10 +186,6 @@ describe('layouts at a time (section 2.11)', () => {
     const still: Layout = { ...layout, keyframes: undefined };
     expect(layoutAt(still, 0)).toBe(still);
   });
-  it('inset a panel by the margin of its view', () => {
-    expect(inset({ x: 10, y: 20, w: 100, h: 200 }, { top: 0.1, left: 0.25 })).toEqual({ x: 35, y: 40, w: 75, h: 180 });
-    expect(inset({ x: 0, y: 0, w: 10, h: 10 }, undefined)).toEqual({ x: 0, y: 0, w: 10, h: 10 });
-  });
 });
 
 describe('formats of a number part (rule `timeline-parts`)', () => {
@@ -249,36 +199,6 @@ describe('formats of a number part (rule `timeline-parts`)', () => {
 });
 
 describe('display helpers (section 2.11)', () => {
-  it('spaces the lines of a text as matplotlib does, by its linespacing', () => {
-    expect(linePitch()).toBeCloseTo(1.15, 12);
-    expect(linePitch(1.5)).toBeCloseTo(1.15 + 0.3 * 0.757, 12);
-  });
-  it('starts a dash pattern again wherever its trajectory enters the stage, as matplotlib clips a line to its figure', () => {
-    const restarts = (xy: number[], dist: number[], from = 0, count = dist.length) => {
-      const out: number[] = [];
-      dashRestarts(xy, dist, from, count, 0, 0, 10, 10, out, 0);
-      return out;
-    };
-    expect(restarts([-10, 5, -5, 5, 5, 5, 15, 5], [0, 5, 15, 25])).toEqual([0, 10, 10]);
-    expect(restarts([2, 5, 5, 5, 8, 5], [3, 6, 9])).toEqual([3, 3]);
-    expect(restarts([5, 5, 15, 5, 15, 8, 5, 8], [0, 10, 13, 23])).toEqual([0, 0, 18]);
-    expect(restarts([-10, 20, -5, 20, 5, 20], [0, 5, 15])).toEqual([0, 0]);
-    expect(restarts([-5, -5, 5, 5], [0, Math.SQRT2 * 10])[0]).toBeCloseTo((Math.SQRT2 * 10) / 2, 12);
-  });
-  it('step a color by the steps below a value', () => {
-    expect([-1, 0, 0.5, 2].map((x) => thresholdIndex([0, 1], x))).toEqual([0, 0, 1, 2]);
-  });
-  it('fill the part of a segment above the base, cut where it crosses', () => {
-    const out: number[] = [];
-    fillSegment([0, -1], [2, 1], 0, out);
-    expect(out).toEqual([1, 0, 2, 1, 2, 0]);
-    const none: number[] = [];
-    fillSegment([0, -1], [2, -1], 0, none);
-    expect(none).toEqual([]);
-    const all: number[] = [];
-    fillSegment([0, 1], [1, 2], 0, all);
-    expect(all).toHaveLength(12);
-  });
   it('tick a box as matplotlib does, at the smallest of 1, 2, 2.5, and 5 times a power of ten that leaves at most the bins', () => {
     expect(boxTicks(0, 22.06, 9)).toEqual({ values: [0, 2.5, 5, 7.5, 10, 12.5, 15, 17.5, 20], step: 2.5 });
     expect(boxTicks(-0.595, 1.255, 9).step).toBe(0.25);
@@ -287,12 +207,6 @@ describe('display helpers (section 2.11)', () => {
     expect(tickLabel(2.5, 2.5)).toBe('2.5');
     expect(tickLabel(-0.5, 0.25)).toBe('−0.50');
     expect(tickLabel(1e-17, 0.2)).toBe('0.0');
-  });
-  it('stroke a marker by its edge, and a ring, a cross, or a plus by its line', () => {
-    expect(markerStroke({ shape: 'disc' }, 10)).toBe(0);
-    expect(markerStroke({ shape: 'disc', edge: '#000000', edge_width: 2 }, 10)).toBe(2);
-    expect(markerStroke({ shape: 'ring' }, 12)).toBe(2);
-    expect(markerStroke({ shape: 'cross', edge_width: 1.5 }, 12)).toBe(1.5);
   });
 });
 

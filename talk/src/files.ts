@@ -6,6 +6,8 @@ declare global {
 
 const HOME = typeof document === 'undefined' ? '' : ((document.currentScript as HTMLScriptElement | null)?.src ?? '');
 
+export const inTheApp = /\/@[^/]+\/theme\//.test(HOME);
+
 export const exported = (): boolean => typeof window !== 'undefined' && !!window.beesonFiles;
 
 const LARGE = 8 * 1024 * 1024;

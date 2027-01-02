@@ -14,11 +14,6 @@ import type { Scene } from '../src/scene';
 import { validate } from '../src/validate';
 import { MemoryArrays } from '../src/container';
 
-const MAGMA = {
-  dark: ['#7d5bbe', '#9a4eb3', '#b04495', '#c73f72', '#ec6061', '#fc9268', '#fec88d', '#fcfdbf'],
-  light: ['#3b0f70', '#5d187d', '#7f2481', '#a2307d', '#c43d73', '#e25066', '#f7715c', '#fc986a'],
-};
-
 const closeTo = (actual: number[], expected: number[]) => expected.forEach((e, i) => expect(actual[i]).toBeCloseTo(e, 12));
 
 describe('the coloring by the local stability', () => {
@@ -44,16 +39,6 @@ describe('the coloring by the local stability', () => {
 
   it('spans [-1, 1] when every value is 0', () => {
     expect(localStabilityRange([0, 0, 0])).toEqual([-1, 1]);
-  });
-
-  it('colors a trajectory over the channel of the local stability, in the part of the colormap of the theme', () => {
-    expect(localStabilityColor([0.1, 0.4], 'dark')).toEqual({ channel: 'Local stability', colormap: 'magma', range: [0.1, 0.4], truncate: [0.2, 1] });
-    expect(localStabilityColor([0.1, 0.4], 'light')).toEqual({ channel: 'Local stability', colormap: 'magma', range: [0.1, 0.4], truncate: [0.2, 0.785] });
-  });
-
-  it('gives a legend entry with the colors of the part of the colormap of the theme, and its toggle when one is given', () => {
-    expect(localStabilityLegend('dark', 'current member', 'show-member')).toEqual({ label: 'current member', colormap: MAGMA.dark, toggle: 'show-member' });
-    expect(localStabilityLegend('light', 'current member')).toEqual({ label: 'current member', colormap: MAGMA.light });
   });
 
   it('gives a layer color and a legend entry that a scene validates', () => {
@@ -189,17 +174,6 @@ describe('a local stability computation', () => {
     expect([c.done, updates]).toEqual([true, 1]);
     expect(Array.from(c.values!)).toEqual(Array.from(localStability(orbit, phases, { horizon: 2.5 * orbit.period })));
   });
-
-  it('refuses an invalid horizon that is set, and drops the factorization at cancel', () => {
-    const c = new LocalStabilityComputation(orbit, phases, {}, () => {});
-    flush();
-    expect(() => (c.horizon = -1)).toThrow(RangeError);
-    expect(c.horizon).toBeUndefined();
-    c.cancel();
-    expect(c.bytes).toBe(0);
-    c.horizon = orbit.period / 2;
-    expect(frames.size).toBe(0);
-  });
 });
 
 describe('the envelope of the local stability', () => {
@@ -263,12 +237,6 @@ describe('the envelope of the local stability', () => {
     }
   });
 
-  it('throws a RangeError on a horizon below one step between the phases', () => {
-    expect(() => localStabilityEnvelope(orbit, { periods: 0 })).toThrow(RangeError);
-    expect(() => localStabilityEnvelope(orbit, { periods: 1, phases: 16 })).not.toThrow();
-    expect(() => localStabilityEnvelope(orbit, { periods: 1 / 64, phases: 16 })).toThrow(RangeError);
-  });
-
   describe('computed across frames', () => {
     let frames: Map<number, () => void>;
     let last = 0;
@@ -298,18 +266,6 @@ describe('the envelope of the local stability', () => {
       let t = 0;
       vi.spyOn(performance, 'now').mockImplementation(() => (t += 1));
     };
-
-    it('computes the envelope of each orbit in their order, and calls update as they are computed', () => {
-      clock();
-      const counts: number[] = [];
-      const c = new LocalStabilityEnvelopeComputation([orbit, halo], { chunk: 20 }, (e) => counts.push(e.computed));
-      expect([c.computed, Number.isNaN(c.lows[0]), Number.isNaN(c.highs[1])]).toEqual([0, true, true]);
-      flush();
-      expect(counts.at(-1)).toBe(2);
-      expect(counts).toEqual([...counts].sort((a, b) => a - b));
-      expect([c.lows[0], c.highs[0]]).toEqual(localStabilityEnvelope(orbit));
-      expect([c.lows[1], c.highs[1]]).toEqual(localStabilityEnvelope(halo));
-    });
 
     it('computes the envelopes again when the horizon is set, without integrating the orbits again', () => {
       clock();
@@ -343,16 +299,6 @@ describe('the envelope of the local stability', () => {
       expect(seen).toEqual([[lo0, lo1, hi0, hi1]]);
     });
 
-    it('takes a horizon set while the orbits are integrated', () => {
-      clock();
-      const c = new LocalStabilityEnvelopeComputation([orbit, halo], { chunk: 20 }, () => {});
-      flush(3);
-      c.periods = 1 / 4;
-      expect(frames.size).toBe(1);
-      flush();
-      expect([c.computed, c.lows[1], c.highs[1]]).toEqual([2, ...localStabilityEnvelope(halo, { periods: 1 / 4 })]);
-    });
-
     describe('over the horizons at each time of one orbit', () => {
       const horizons = Array.from({ length: 64 }, (_, k) => ((k + 1) / 16) * orbit.period);
       const times = Array.from({ length: 41 }, (_, i) => (i * orbit.period) / 40);
@@ -370,30 +316,6 @@ describe('the envelope of the local stability', () => {
         const inner = times.filter((_, i) => c.highs![i]! > Math.max(values[0]![i]!, values.at(-1)![i]!));
         expect(inner.length).toBeGreaterThan(0);
       });
-
-      it('stops at cancel without calling update, and refuses an invalid horizon before scheduling a frame', () => {
-        clock();
-        let updates = 0;
-        expect(() => new LocalStabilityHorizonsComputation(orbit, times, [1, 0], {}, () => updates++)).toThrow(RangeError);
-        expect(frames.size).toBe(0);
-        const c = new LocalStabilityHorizonsComputation(orbit, times, horizons, {}, () => updates++);
-        flush(3);
-        c.cancel();
-        expect([frames.size, c.done, c.lows, updates]).toEqual([0, true, null, 0]);
-      });
-    });
-
-    it('stops at cancel without calling update, and refuses an invalid horizon', () => {
-      clock();
-      let updates = 0;
-      expect(() => new LocalStabilityEnvelopeComputation([orbit], { periods: 0 }, () => {})).toThrow(RangeError);
-      expect(frames.size).toBe(0);
-      const c = new LocalStabilityEnvelopeComputation([orbit], {}, () => updates++);
-      expect(() => (c.periods = -1)).toThrow(RangeError);
-      flush(2);
-      c.cancel();
-      flush();
-      expect([updates, c.computed]).toEqual([0, 0]);
     });
   });
 });

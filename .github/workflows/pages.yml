@@ -42,16 +42,12 @@ jobs:
           echo "pages=$pages" >> "$GITHUB_OUTPUT"
 
   pages:
-    name: Test the pages of tycho.observer, ${{ matrix.part }} of 2
+    name: Test the pages of tycho.observer
     needs: [changes]
     if: needs.changes.outputs.pages == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -66,13 +62,12 @@ jobs:
           enable-cache: false
       - name: Download each input of tycho.observer from its GitHub Release, check its SHA-256, and build tycho.observer
         run: uv run python observer/build.py --fetch
-      - run: npm --prefix web run test:observer -- --shard=${{ matrix.part }}/2
+      - run: npm --prefix web run test:observer
       - name: The Solar system ephemeris page stays under its limits on bytes and matches its counts of draw calls
-        if: matrix.part == 2
         run: node web/scripts/record.mjs
       - name: Find whether the push changes the release of the catalog or the rule of a candidate
         id: release
-        if: matrix.part == 2 && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           BEFORE: ${{ github.event.before }}
         run: |
@@ -83,10 +78,10 @@ jobs:
             echo changed=true >> "$GITHUB_OUTPUT"
           fi
       - name: No member of the release of the catalog, mirrored branches included, is a candidate
-        if: matrix.part == 2 && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || steps.release.outputs.changed == 'true')
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || steps.release.outputs.changed == 'true')
         run: node observer/catalog/scan.mjs
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
-        if: matrix.part == 2 && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: observer/_build
 

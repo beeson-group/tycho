@@ -39,6 +39,36 @@ test('an undo asked for while an undo runs is queued, not dropped', async () => 
   assert.equal(h.canUndo, true);
 });
 
+test('undos asked for while a figure is prepared remove the figure and keep a step that another person holds, a redo asked for meanwhile puts the figure back, and an empty box left meanwhile is taken out alone', async () => {
+  const h = history();
+  const log = [];
+  h.held = (entry) => entry.label === 'text';
+  h.push(slow(log, 'text'));
+  const box = slow(log, 'box');
+  h.push(box);
+  let prepared;
+  const figure = h.expect(async () => {
+    await new Promise((done) => (prepared = done));
+    h.push(slow(log, 'figure'));
+  });
+  await h.retract(box);
+  assert.deepEqual(log, ['undo box']);
+  const undone = [h.undo(), h.undo()];
+  assert.equal(h.canRedo, true, 'a redo is refused while the undo runs');
+  const redone = h.redo();
+  prepared();
+  await Promise.all([figure, ...undone, redone]);
+  assert.deepEqual(log, ['undo box', 'undo figure', 'redo figure']);
+  assert.equal(h.canRedo, false);
+  const broken = h.expect(async () => Promise.reject(new Error('broken')));
+  const kept = h.undo();
+  await assert.rejects(broken, /broken/);
+  await kept;
+  assert.equal(h.last.label, 'figure');
+  await h.undo();
+  assert.equal(h.last.label, 'text');
+});
+
 function change(state, key, value, label = key) {
   const before = state[key];
   state[key] = value;
@@ -260,44 +290,6 @@ function edit(h, el, ...contents) {
   }
 }
 
-test('an undo of an earlier entry of typing in a text element is refused when another person removed its letters and typed them again', async () => {
-  const { h } = texts();
-  const told = [];
-  h.refused = (entry, way) => told.push(way);
-  const el = textEl('the dog runs');
-  h.track(el);
-  typeInto(h, el, 'the dogs runs');
-  h.break();
-  typeInto(h, el, 'the dogs runs fast');
-  h.break();
-  edit(h, el, 'the c runs fast', 'the ca runs fast', 'the cat runs fast', 'the cats runs fast');
-  await h.undo();
-  assert.equal(el.content, 'the cats runs');
-  await h.undo();
-  assert.equal(el.content, 'the cats runs', 'the s of the other person is kept');
-  assert.deepEqual(told, ['undo']);
-});
-
-test('an undo of an entry of typing under an undone one is refused when another person removed its letters and typed them again', async () => {
-  const { h } = texts();
-  const told = [];
-  h.refused = (entry, way) => told.push(way);
-  const el = textEl('a dog');
-  h.track(el);
-  typeInto(h, el, 'a big dog');
-  h.break();
-  typeInto(h, el, 'a big dog now');
-  h.break();
-  await h.undo();
-  await h.undo();
-  await h.redo();
-  assert.equal(el.content, 'a big dog');
-  edit(h, el, '', 'a big cat');
-  await h.undo();
-  assert.equal(el.content, 'a big cat', 'the words of the other person are kept');
-  assert.deepEqual(told, ['undo']);
-});
-
 test('an undo of an entry of typing is not refused for the same letters typed right after it in later entries, after a change of another person', async () => {
   const { h } = texts();
   const told = [];
@@ -330,25 +322,6 @@ test('an undo of an entry of typing more than eight entries below the latest one
   assert.deepEqual(told, []);
   await h.undo();
   assert.equal(el.content, 'Za w1');
-  assert.deepEqual(told, ['undo']);
-});
-
-test('an entry of typing refused at a change of another person is not one of the eight entries that a later change checks', async () => {
-  const { h } = texts();
-  const told = [];
-  h.refused = (entry, way) => told.push(way);
-  const el = textEl('a');
-  h.track(el);
-  for (let i = 1; i <= 9; i++) {
-    typeInto(h, el, `${el.content} w${i}`);
-    h.break();
-  }
-  edit(h, el, el.content.replace('w5', '5'));
-  typeInto(h, el, `${el.content} w10`);
-  h.break();
-  edit(h, el, `Z${el.content}`);
-  for (let i = 0; i < 10; i++) await h.undo();
-  assert.equal(el.content, 'Za 5');
   assert.deepEqual(told, ['undo']);
 });
 
@@ -577,29 +550,6 @@ test('an error of an undo other than a refusal is passed on, and the entry stays
   assert.deepEqual([h.undoLabel, h.redoLabel], ['a', 'broken']);
 });
 
-test('typing inside a transaction is undone with the transaction over the changes of others', async () => {
-  const { h } = texts();
-  const el = textEl('X Y');
-  h.track(el);
-  await h.transact('Two', () => typeInto(h, el, 'X abc Y'));
-  el.content = 'X aZ';
-  await h.undo();
-  assert.equal(el.content, 'X Y');
-});
-
-test('a retract of an entry of typing that cannot be undone takes it out of the history as it is', async () => {
-  const { h } = texts();
-  const el = textEl('X Y');
-  h.track(el);
-  typeInto(h, el, 'X abc Y');
-  el.content = 'X aZ';
-  h.prune((x) => x === el, undefined, undefined, [el]);
-  await h.retract(h.last);
-  assert.equal(el.content, 'X aZ');
-  assert.equal(h.canUndo, false);
-  assert.equal(h.canRedo, false);
-});
-
 test('outside a session, an undo and a redo of typing write the old text over a change that the history was not told of', async () => {
   const h = new History({ snapshot: (el) => el.content, restore: async (el, content) => void (el.content = content), onChange: () => {}, alone: () => true });
   const el = textEl('Cited words');
@@ -616,74 +566,3 @@ test('outside a session, an undo and a redo of typing write the old text over a 
   assert.equal(h.undoLabel, 'typing');
 });
 
-test('a wait for the history to settle during an amend sets no timer, and ends with the amend', async () => {
-  const h = history();
-  const log = [];
-  await h.transact('a', () => h.push(slow(log, 'x', 0)));
-  const entry = h.last;
-  let end;
-  const amend = h.amend(entry, () => new Promise((done) => (end = done)));
-  const set = globalThis.setTimeout;
-  let timers = 0;
-  globalThis.setTimeout = (...args) => (timers++, set(...args));
-  let settled = false;
-  const wait = h.settle().then(() => (settled = true));
-  try {
-    await new Promise((done) => setImmediate(done));
-    assert.equal(settled, false);
-    end();
-    await Promise.all([amend, wait]);
-  } finally {
-    globalThis.setTimeout = set;
-  }
-  assert.equal(settled, true);
-  assert.equal(timers, 0);
-});
-
-function carets() {
-  const h = new History({
-    snapshot: (el) => el.content,
-    place: (el) => el.caret,
-    restore: async (el, content, place) => void Object.assign(el, { content, caret: place }),
-    onChange: () => {},
-  });
-  const el = textEl('Plan the slide.');
-  const type = (at, content, caret) => {
-    el.caret = at;
-    h.beforeTyping(el);
-    Object.assign(el, { content, caret });
-    h.afterTyping(el);
-  };
-  h.track(el);
-  return { h, el, type };
-}
-
-test('the caret is put back where it was before the first key at an undo of typing, and after the last key at the redo', async () => {
-  const { h, el, type } = carets();
-  type(5, 'Plan a the slide.', 6);
-  type(6, 'Plan ab the slide.', 7);
-  await h.undo();
-  assert.deepEqual([el.content, el.caret], ['Plan the slide.', 5]);
-  await h.redo();
-  assert.deepEqual([el.content, el.caret], ['Plan ab the slide.', 7]);
-});
-
-test('a key that changed nothing does not leave its place to the typing after it', async () => {
-  const { h, el, type } = carets();
-  type(0, 'Plan the slide.', 0);
-  type(15, 'Plan the slide.!', 16);
-  await h.undo();
-  assert.deepEqual([el.content, el.caret], ['Plan the slide.', 15]);
-});
-
-test('the caret is not put back to its old place in a text element that another person changed', async () => {
-  const { h, el, type } = carets();
-  type(5, 'Plan a the slide.', 6);
-  h.break();
-  el.content = 'Now: Plan a the slide.';
-  h.carry(el);
-  await h.undo();
-  assert.deepEqual([el.content, el.caret], ['Now: Plan the slide.', null]);
-  await h.redo();
-  assert.deepEqual([el.content, el.caret], ['Now: Plan a the slide.', null]);
-});

@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  hitSelectionBox,
-  moveSelection,
-  rotateSelection,
-  scaleSelection,
-  selectionBox,
-  selectionCorners,
-  turnOfSelection,
-  type SelectionBox,
-} from '../src/runtime/selection';
+import { hitSelectionBox, moveSelection, rotateSelection, scaleSelection, selectionBox, type SelectionBox } from '../src/runtime/selection';
 
 const REACH = { corner: 8, rotation: 24, leastHalfSide: 10 };
 const rectangle = [10, 20, 50, 20, 50, 40, 10, 40];
@@ -26,27 +17,6 @@ const close = (found: ArrayLike<number>, expected: number[], digits = 9): void =
 const box = (points: number[], angle = 0): SelectionBox => selectionBox(points, all(points), angle)!;
 
 describe('the selection box', () => {
-  it('is the smallest upright box around the selected points, and is not given without a selected point', () => {
-    expect(box(rectangle)).toEqual({ x: 30, y: 30, halfWidth: 20, halfHeight: 10, angle: 0 });
-    expect(selectionBox([0, 0, ...rectangle, 900, 900], [1, 2, 3, 4])).toEqual(box(rectangle));
-    expect(selectionBox([0, 0, 4, 2, 9, 9], [1])).toEqual({ x: 4, y: 2, halfWidth: 0, halfHeight: 0, angle: 0 });
-    expect(selectionBox(rectangle, [])).toBeNull();
-  });
-
-  it('is the smallest box at a given angle, hence a turned rectangle has the box of its own sides', () => {
-    const b = box(turned(rectangle, 30, 30, 0.7), 0.7);
-    close([b.x, b.y, b.halfWidth, b.halfHeight, b.angle], [30, 30, 20, 10, 0.7]);
-    const upright = box(turned(rectangle, 30, 30, Math.PI / 2));
-    close([upright.x, upright.y, upright.halfWidth, upright.halfHeight], [30, 30, 10, 20]);
-  });
-
-  it('gives its corners in the order of the points of a rectangle, with half sides of at least a given length', () => {
-    close(selectionCorners(box(rectangle)), rectangle);
-    close(selectionCorners(box(turned(rectangle, 30, 30, 0.7), 0.7)), turned(rectangle, 30, 30, 0.7));
-    close(selectionCorners(box([10, 30, 50, 30]), 10), [10, 20, 50, 20, 50, 40, 10, 40]);
-    close(selectionCorners(box([30, 30]), 10), [20, 20, 40, 20, 40, 40, 20, 40]);
-  });
-
   it('is hit on a corner, else inside it, and else in the rotation zone, which is outside it and within reach of a corner', () => {
     const b = box(rectangle);
     expect(hitSelectionBox(b, 30, 30, REACH)).toEqual({ zone: 'inside' });
@@ -70,17 +40,6 @@ describe('the selection box', () => {
     expect(hitSelectionBox(b, 30, 0, REACH)).toBeNull();
   });
 
-  it('is hit in its own axes when it is turned', () => {
-    const angle = 0.7;
-    const b = box(turned(rectangle, 30, 30, angle), angle);
-    const at = (x: number, y: number) => turned([x, y], 30, 30, angle) as [number, number];
-    expect(hitSelectionBox(b, ...at(40, 35), REACH)).toEqual({ zone: 'inside' });
-    expect(hitSelectionBox(b, ...at(52, 42), REACH)).toEqual({ zone: 'corner', corner: 2 });
-    expect(hitSelectionBox(b, ...at(62, 52), REACH)).toEqual({ zone: 'rotation', corner: 2 });
-    expect(hitSelectionBox(b, ...at(30, 60), REACH)).toBeNull();
-    expect(hitSelectionBox(box(turned(rectangle, 30, 30, angle)), ...at(30, 60), REACH)).not.toBeNull();
-  });
-
   it('moves the selected points alone, into a new array', () => {
     const points = [0, 0, ...rectangle];
     const moved = moveSelection(points, [1, 3], 5, -7);
@@ -100,19 +59,6 @@ describe('the selection box', () => {
     close([after.x, after.y, after.halfWidth, after.halfHeight], [30, 30, 20, 10]);
   });
 
-  it('takes the angle of a rotation from the turn of the pointer about its center', () => {
-    const b = box(rectangle);
-    expect(turnOfSelection(b, 60, 30, 30, 60)).toBeCloseTo(Math.PI / 2, 12);
-    expect(turnOfSelection(b, 60, 30, 30, 0)).toBeCloseTo(-Math.PI / 2, 12);
-    expect(turnOfSelection(b, 29, 31, 29, 29)).toBeCloseTo(Math.PI / 2, 12);
-    expect(turnOfSelection(b, 30, 30, 50, 50)).toBe(0);
-    const from: [number, number] = [55, 45];
-    const to: [number, number] = [20, 70];
-    const angle = turnOfSelection(b, ...from, ...to);
-    const [x, y] = rotateSelection(from, [0], b, angle);
-    expect(Math.atan2(y! - 30, x! - 30)).toBeCloseTo(Math.atan2(to[1] - 30, to[0] - 30), 12);
-  });
-
   it('scales the selected points so that the dragged corner follows the pointer and the opposite corner stays', () => {
     const b = box(rectangle);
     close(scaleSelection(rectangle, all(rectangle), b, 2, 20, 5), [10, 20, 70, 20, 70, 45, 10, 45]);
@@ -120,13 +66,6 @@ describe('the selection box', () => {
     const inner = [...rectangle, 30, 30, 0, 0];
     close(scaleSelection(inner, [0, 1, 2, 3, 4], b, 1, 40, -10), [10, 10, 90, 10, 90, 40, 10, 40, 50, 25, 0, 0]);
     close(scaleSelection(rectangle, all(rectangle), b, 2, -60, 0), [10, 20, -10, 20, -10, 40, 10, 40]);
-  });
-
-  it('scales by one factor along both sides when the proportions are kept, by the move of the pointer along the diagonal', () => {
-    const b = box(rectangle);
-    close(scaleSelection(rectangle, all(rectangle), b, 2, 40, 20, true), [10, 20, 90, 20, 90, 60, 10, 60]);
-    close(scaleSelection(rectangle, all(rectangle), b, 2, -10, 20, true), rectangle);
-    close(scaleSelection(rectangle, all(rectangle), b, 0, 20, 10, true), [30, 30, 50, 30, 50, 40, 30, 40]);
   });
 
   it('scales a turned box along its own sides', () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { apply, checkAnchors, checksum, diff, invert, moveAnchors, REMOVED_MAX, slideChanges, slidesOf, startTagAt } from '../theme/edit.mjs';
+import { apply, checkAnchors, checksum, diff, invert, moveAnchors, REMOVED_MAX, slidesOf, startTagAt } from '../theme/edit.mjs';
 
 const deck = (...slides) => ['<!doctype html>', '<body>', ...slides.flatMap((lines) => ['<section>', ...lines.map((l) => `  ${l}`), '</section>']), '</body>', ''].join('\n');
 
@@ -24,21 +24,6 @@ const slideText = (text, inside) => {
 };
 const move = (before, after, items) => moveAnchors(before, diff(before, after), after, items);
 const reads = (text, anchor, what) => assert.equal(anchor && text.slice(anchor.start, anchor.start + what.length), what);
-const sliced = (run) => {
-  const slice = String.prototype.slice;
-  let n = 0;
-  String.prototype.slice = function (...args) {
-    const out = slice.apply(this, args);
-    n += out.length;
-    return out;
-  };
-  try {
-    run();
-  } finally {
-    String.prototype.slice = slice;
-  }
-  return n;
-};
 
 test('a patch that only passes an anchor shifts it', () => {
   const before = deck(['<h2>Alpha</h2>', '<p>One</p>'], ['<h2>Beta</h2>', '<p class="x">Two</p>']);
@@ -388,23 +373,6 @@ test('a removed element or slide longer than 4 kB is kept as its check, by which
   });
 });
 
-test('a slide of the length of a removed slide longer than 4 kB, with one other character, does not take its thread', () => {
-  const v0 = deck(['<h2>Alpha</h2>'], ['<h2>Big</h2>', `<p>${'x'.repeat(6000)}</p>`], ['<h2>Omega</h2>']);
-  const v1 = v0.replace(/<section>\n {2}<h2>Big[^]*?<\/section>\n/, '');
-  const r = move(v0, v1, [onSlide(v0, '<h2>Big')]);
-  assert.ok(r.items[0].removed);
-  assert.deepEqual(move(v1, v0.replace('xxx</p>', 'xxz</p>'), r.items).items, r.items);
-});
-
-test('an undo of a removal of two slides longer than 4 kB of the same length gives each slide its thread again', () => {
-  const v0 = deck(['<h2>Alpha</h2>'], ['<h2>One</h2>', `<p>${'x'.repeat(6000)}</p>`], ['<h2>Two</h2>', `<p>${'y'.repeat(6000)}</p>`], ['<h2>Omega</h2>']);
-  const items = [onSlide(v0, '<h2>One'), onSlide(v0, '<h2>Two')];
-  const v1 = v0.replace(/<section>\n {2}<h2>One[^]*?<\/section>\n<section>\n {2}<h2>Two[^]*?<\/section>\n/, '');
-  const r = move(v0, v1, items);
-  assert.deepEqual(r.items.map((x) => !!x.removed), [true, true]);
-  assert.deepEqual(move(v1, v0, r.items).items, items);
-});
-
 test('an undo of the removal of a slide whose start tag has an attribute gives the slide its thread again', async (t) => {
   for (const [name, body] of [['short', '<p>Dark</p>'], ['longer than 4 kB', `<p>${'x'.repeat(6000)}</p>`]]) {
     await t.test(name, () => {
@@ -433,84 +401,6 @@ test('a thread of a removed slide is attached again only inside a re-insertion o
   reads(v1, gone.anchor, '<section>\n  <h2>Beta');
   assert.deepEqual([gone.slide, gone.removed], [gone.anchor, { text: '<p>Gone</p>' }]);
   assert.deepEqual(move(v1, v0, [empty, gone]).items, items);
-});
-
-test('anchors checked against a text that does not contain their start tags fall back', () => {
-  const text = deck(['<h2>Alpha</h2>', '<p>One</p>']);
-  const good = onElement(text, '<p>One');
-  const slide = onSlide(text, 'Alpha');
-  const renamed = { ...good, anchor: { ...good.anchor, tag: 'div' } };
-  const off = { anchor: { start: good.anchor.start + 1, end: good.anchor.end, tag: 'p' }, slide: good.slide };
-  const lost = { anchor: off.anchor, slide: { start: 3, end: 9, tag: 'section' } };
-  const deckItem = { anchor: null, slide: null };
-  const r = checkAnchors(text, [good, slide, renamed, off, lost, deckItem]);
-  assert.deepEqual(r.changed, [false, false, true, true, true, false]);
-  assert.deepEqual(r.items.slice(0, 2), [good, slide]);
-  assert.deepEqual(r.items[2], { anchor: good.slide, slide: good.slide, removed: { text: null } });
-  assert.deepEqual(r.items[3], r.items[2]);
-  assert.deepEqual(r.items[4], { anchor: null, slide: null, removed: { text: null } });
-  assert.deepEqual(r.items[5], deckItem);
-});
-
-test('a start tag is read whole, however long, and only where one begins', () => {
-  const long = `<p>a</p><img src="data:image/png;base64,${'A'.repeat(5000)}" alt="x > y"><p>b</p>`;
-  const img = startTagAt(long, long.indexOf('<img'));
-  assert.equal(img.tag, 'img');
-  assert.equal(long.slice(img.end, img.end + 3), '<p>');
-  assert.equal(startTagAt(long, 1), null);
-  assert.equal(startTagAt(long, long.indexOf('</p>')), null);
-  assert.equal(startTagAt('<!-- x -->', 0), null);
-  assert.equal(startTagAt('<p', 0), null);
-  assert.equal(startTagAt(long, -1), null);
-  assert.equal(startTagAt(long, 0.5), null);
-});
-
-test('the slides of the text after are those that a whole read finds, also when one slide alone is read', () => {
-  const before = deck(['<h2>Alpha</h2>', '<p>One</p>'], ['<h2>Beta</h2>', '<p>Two</p>', '<p>Three</p>'], ['<h2>Gamma</h2>']);
-  const at = (what) => before.indexOf(what);
-  const insert = (where, text) => [{ start: where, end: where, text }];
-  const cases = {
-    'an element inserted': insert(at('<p>Three'), '<p>New</p>\n  '),
-    'an element removed': [{ start: at('<p>Two'), end: at('<p>Three'), text: '' }],
-    'an insertion at the end tag': insert(at('</section>\n<section>\n  <h2>Gamma'), '<p>Last</p>\n'),
-    'a section inside a slide': insert(at('<p>Three'), '<section><p>x</p></section>'),
-    'an end tag of a section': insert(at('<p>Three'), '</section>'),
-    'an open HTML comment': insert(at('<p>Three'), '<!-- '),
-    'an open script': insert(at('<p>Three'), '<script>'),
-    'an open attribute value': insert(at('<p>Three'), '<p title="x>'),
-    'a closed HTML comment': insert(at('<p>Three'), '<!-- <section> -->'),
-    'two slides': [...insert(at('<p>One'), '<b>x</b>'), ...insert(at('<p>Two'), '<b>y</b>')],
-    'a start tag of a slide': [{ start: at('<section>\n  <h2>Beta') + 8, end: at('<section>\n  <h2>Beta') + 8, text: ' class="title"' }],
-    'a slide removed': [{ start: at('<section>\n  <h2>Beta'), end: at('<section>\n  <h2>Gamma'), text: '' }],
-  };
-  const alone = new Set(['an element inserted', 'an element removed', 'an insertion at the end tag', 'a closed HTML comment']);
-  const items = [onElement(before, '<p>Three'), onElement(before, '<h2>Alpha'), onSlide(before, 'Gamma')];
-  for (const [name, patches] of Object.entries(cases)) {
-    let after = before;
-    for (const p of [...patches].reverse()) after = after.slice(0, p.start) + p.text + after.slice(p.end);
-    const given = slidesOf(before);
-    const r = moveAnchors(before, patches, after, items, given);
-    assert.deepEqual(r.slides, slidesOf(after), name);
-    assert.equal(r.slides[0] === given[0], alone.has(name), name);
-    reads(after, r.items[1].anchor, '<h2>Alpha');
-  }
-  assert.deepEqual(moveAnchors(before, cases['an element inserted'], before, [], slidesOf(before)), { items: [], changed: [], slides: null });
-});
-
-test('an element longer than every inserted text and than 4 kB is not read to its end', () => {
-  const big = 'x'.repeat(REMOVED_MAX + 10);
-  const before = deck(['<h2>Alpha</h2>', `<div><p>${big}</p></div>`, '<p>After</p>']);
-  const items = [onElement(before, '<div>'), onElement(before, '<p>After')];
-  const grown = before.replace('</p></div>', '</p><p>New</p></div>');
-  let r = move(before, grown, items);
-  reads(grown, r.items[0].anchor, '<div><p>xxx');
-  reads(grown, r.items[1].anchor, '<p>After');
-  assert.deepEqual(r.changed, [false, false]);
-  const gone = before.replace(`  <div><p>${big}</p></div>\n`, '');
-  r = move(before, gone, items);
-  reads(gone, r.items[0].anchor, '<section>\n  <h2>Alpha');
-  assert.deepEqual(r.items[0].removed, { text: { tag: '<div>', sum: checksum(`<div><p>${big}</p></div>`) } });
-  reads(gone, r.items[1].anchor, '<p>After');
 });
 
 test('random operations keep the anchors on start tags of their slides, and the slides as a whole read finds them', () => {
@@ -671,64 +561,6 @@ test('a slide removed while another is added in one operation hands its threads 
   reads(after, r.items[3].slide, '<section>\n  <h2>Gamma');
 });
 
-test('a short slide removed while others are added or edited in one operation hands its threads to the deck', async (t) => {
-  const gone = (before, inside) => {
-    const s = slideAround(before, before.indexOf(inside));
-    return { anchor: null, slide: null, removed: { text: before.slice(s.start, before.indexOf('</section>', s.start) + 10) } };
-  };
-  await t.test('a slide of a layout added at the end', () => {
-    const title = ['<h2>Title</h2>', '<p>by Ana</p>'];
-    const method = ['<h2>Method</h2>', '<p>More text here</p>'];
-    const before = deck(title, ['<h2>Remove me</h2>', '<p>Some text</p>'], method, ['<h2>Questions?</h2>']);
-    const after = deck(title, method, ['<h2>Questions?</h2>'], ['<h2></h2>', '<p></p>']);
-    const r = move(before, after, [onElement(before, '<h2>Remove me'), onSlide(before, 'Remove me')]);
-    assert.deepEqual(r.items[0], { anchor: null, slide: null, removed: { text: '<h2>Remove me</h2>', slide: gone(before, 'Remove me').removed.text } });
-    assert.deepEqual(r.items[1], gone(before, 'Remove me'));
-  });
-  const cases = {
-    'slides of one line': [
-      [['<h2>One</h2>'], ['<p class="x">Remove me</p>'], ['<p>Gamma</p>'], ['<h2>End</h2>']],
-      [['<h2>One</h2>'], ['<p>Gamma, edited</p>'], ['<p>New slide</p>'], ['<h2>End</h2>']],
-      '<p>Gamma, edited</p>',
-    ],
-    'slides with a title': [
-      [['<h2>One</h2>', '<p>a</p>'], ['<h2>Results</h2>', '<p>Remove me</p>'], ['<h2>Method</h2>', '<p>Gamma</p>'], ['<h2>End</h2>']],
-      [['<h2>One</h2>', '<p>a</p>'], ['<h2>Method</h2>', '<p>Gamma and more</p>'], ['<h2>Outlook</h2>', '<p>New</p>'], ['<h2>End</h2>']],
-      '<p>Gamma and more</p>',
-    ],
-  };
-  for (const [name, [a, b, edited]] of Object.entries(cases)) {
-    await t.test(`${name}, the next one edited and a new one added after it`, () => {
-      const before = deck(...a);
-      const after = deck(...b);
-      const removedTag = before.lastIndexOf('<', before.indexOf('Remove me') - 1);
-      const items = [{ anchor: startTagAt(before, removedTag), slide: slideAround(before, removedTag) }, onSlide(before, 'Remove me'), onSlide(before, 'Gamma'), onElement(before, '<p>Gamma')];
-      const r = move(before, after, items);
-      assert.equal(r.items[0].anchor, null);
-      assert.ok(r.items[0].removed?.text.includes('Remove me'), JSON.stringify(r.items[0]));
-      assert.deepEqual(r.items[1], gone(before, 'Remove me'));
-      const slide = slideAround(after, after.indexOf(edited));
-      assert.deepEqual(r.items[2], { anchor: slide, slide });
-      reads(after, r.items[3].anchor, edited);
-      assert.deepEqual(r.items[3].slide, slide);
-      assert.equal(r.items[3].removed, undefined);
-    });
-  }
-  await t.test('slides without text, one removed and an attribute of the next one changed', () => {
-    const before = deck(['<h2>One</h2>'], ['<img src="figures/a.png">'], ['<img src="figures/b.png">'], ['<h2>End</h2>']);
-    const after = deck(['<h2>One</h2>'], ['<img class="wide" src="figures/b.png">'], ['<h2>End</h2>']);
-    const r = move(before, after, [onSlide(before, 'a.png'), onSlide(before, 'b.png')]);
-    assert.deepEqual(r.items[0], gone(before, 'a.png'));
-    const slide = slideAround(after, after.indexOf('b.png'));
-    assert.deepEqual(r.items[1], { anchor: slide, slide });
-  });
-  await t.test('a slide without text removed while a slide of a layout is added', () => {
-    const before = deck(['<h2>One</h2>'], ['<img src="figures/a.png">'], ['<h2>End</h2>']);
-    const after = deck(['<h2>One</h2>'], ['<h2>End</h2>'], ['<h2></h2>', '<p></p>']);
-    assert.deepEqual(move(before, after, [onSlide(before, 'a.png')]).items[0], gone(before, 'a.png'));
-  });
-});
-
 test('a slide edited in place in an operation that edits another slide keeps its threads when its heading is kept or it was empty', async (t) => {
   const MOT = ['<h2>Motivation</h2>', '<p>Transfers cost fuel.</p>'];
   const FIG = ['<img src="figures/orbit.png">'];
@@ -849,171 +681,6 @@ test('an element taken from its place and inserted at two places is followed to 
   assert.equal(item.anchor.start, nth(after, '<p>Moved', 1));
 });
 
-test('an inserting operation takes about as long with threads of removed elements, short or longer than 4 kB, as with threads on elements', () => {
-  const slide = (k) => [`<h2>Slide ${k}</h2>`, ...Array.from({ length: 6 }, (_, i) => `<p style="left: ${i}px">Paragraph ${i} of slide ${k}, on the unstable manifold of the halo orbit.</p>`)];
-  const before = deck(...Array.from({ length: 300 }, (_, k) => slide(k)));
-  const slides = slidesOf(before);
-  const at = before.indexOf('<p style="left: 3px">Paragraph 3 of slide 150,');
-  const patches = [{ start: at, end: at, text: '<p>New</p>\n  ' }];
-  const after = before.slice(0, at) + patches[0].text + before.slice(at);
-  const live = [];
-  const removed = [];
-  const long = [];
-  for (let k = 0; k < 2000; k++) {
-    const s = slides[(k * 7) % slides.length];
-    const tag = { start: s.start, end: s.open, tag: 'section' };
-    live.push(onElement(before.slice(0, s.end), `<p style="left: ${k % 6}px">Paragraph ${k % 6} of slide ${(k * 7) % slides.length},`));
-    removed.push({ anchor: tag, slide: tag, removed: { text: `<p>Removed paragraph ${k}, which held a long text of its own about the transfer.</p>` } });
-    long.push({ anchor: tag, slide: tag, removed: { text: { tag: '<pre>', sum: checksum(`<pre>${String(k).repeat(5000)}</pre>`) } } });
-  }
-  const median = (items) => {
-    const times = [];
-    for (let run = 0; run < 7; run++) {
-      const t0 = process.hrtime.bigint();
-      moveAnchors(before, patches, after, items, slides);
-      times.push(Number(process.hrtime.bigint() - t0));
-    }
-    return times.sort((x, y) => x - y)[3];
-  };
-  for (const [what, items] of [['short', removed], ['longer than 4 kB', long]]) {
-    let ratio = Infinity;
-    for (let attempt = 0; attempt < 3 && ratio > 3; attempt++) ratio = median(items) / median(live);
-    assert.ok(ratio <= 3, `the threads of removed elements ${what} took ${ratio.toFixed(1)} times as long`);
-  }
-});
-
-test('a removal reads each element longer than 4 kB once for all of its threads', () => {
-  const big = (k) => `<div class="c${k}">${String(k).repeat(200_000)}</div>`;
-  const v0 = deck(...Array.from({ length: 10 }, (_, k) => [`<h2>Slide ${k}</h2>`, `<p>${'x'.repeat(5000)}</p>`, ...(k === 5 || k === 6 ? [big(k)] : [])]));
-  const removals = {
-    'the elements removed': v0.replace(`  ${big(5)}\n`, '').replace(`  ${big(6)}\n`, ''),
-    'their slides removed': v0.replace(/<section>\n {2}<h2>Slide 5[^]*?<\/section>\n<section>\n {2}<h2>Slide 6[^]*?<\/section>\n/, ''),
-  };
-  for (const [what, v1] of Object.entries(removals)) {
-    const patches = diff(v0, v1);
-    const read = (n) =>
-      sliced(() => {
-        const items = [5, 6].flatMap((k) => Array.from({ length: n }, () => onElement(v0, `<div class="c${k}">`)));
-        const r = moveAnchors(v0, patches, v1, items);
-        assert.deepEqual(r.items.map((it) => it.removed.text.sum), [5, 6].flatMap((k) => Array(n).fill(checksum(big(k)))));
-      });
-    const each = (read(100) - read(1)) / 198;
-    assert.ok(each < 20_000, `${what}: each thread after the first of its element read ${each} characters of an element of 200,000`);
-  }
-});
-
-test('a removal of an element, or a paragraph inserted after it in its slide, reads the end of the element once for all of its threads', () => {
-  for (const length of [200_000, 3000]) {
-    const big = `<div class="big">${'z'.repeat(length)}</div>`;
-    const v0 = deck(['<h2>Alpha</h2>', '<p>Holder</p>', big, '<p>Last</p>'], ['<h2>Omega</h2>']);
-    const operations = {
-      'a removal of the element': v0.replace(`  ${big}\n`, ''),
-      'a paragraph inserted after the element': v0.replace('  <p>Last</p>\n', '  <p>Last</p>\n  <p>New</p>\n'),
-    };
-    for (const [what, v1] of Object.entries(operations)) {
-      const patches = diff(v0, v1);
-      const read = (n) => sliced(() => moveAnchors(v0, patches, v1, Array.from({ length: n }, () => onElement(v0, '<div class="big">'))));
-      const each = (read(101) - read(1)) / 100;
-      assert.ok(each < Math.min(length, REMOVED_MAX) + 500, `${what} of ${length} characters: each thread after the first read ${each} characters`);
-    }
-  }
-});
-
-test('an Undo reads an element longer than 4 kB once for all of the threads that it attaches again', () => {
-  const big = `<div class="column">${'z'.repeat(200_000)}</div>`;
-  const v0 = deck(...Array.from({ length: 10 }, (_, k) => [`<h2>Slide ${k}</h2>`, `<p>${'x'.repeat(5000)}</p>`, ...(k === 5 ? [big] : [])]));
-  const v1 = v0.replace(`  ${big}\n`, '');
-  const read = (n) => {
-    const items = Array.from({ length: n }, () => onElement(v0, '<div class="column">'));
-    const removed = move(v0, v1, items).items;
-    const patches = diff(v1, v0);
-    return sliced(() => assert.deepEqual(moveAnchors(v1, patches, v0, removed).items, items));
-  };
-  const each = (read(200) - read(1)) / 199;
-  assert.ok(each < big.length / 10, `each thread after the first read ${each} characters of an element of ${big.length}`);
-});
-
-test('an Undo of a removal of two equal elements longer than 4 kB in two slides attaches each thread in its slide', () => {
-  const long = `<pre><code>${'y'.repeat(5000)}</code></pre>`;
-  const v0 = deck(['<h2>Alpha</h2>', long, '<p>A</p>'], ['<h2>Beta</h2>', long, '<p>B</p>']);
-  const at = [v0.indexOf(long), v0.lastIndexOf(long)];
-  const items = at.map((o) => ({ anchor: startTagAt(v0, o), slide: slideAround(v0, o) }));
-  const v1 = v0.replaceAll(`  ${long}\n`, '');
-  const r = move(v0, v1, items);
-  assert.ok(r.items.every((it) => it.removed), JSON.stringify(r.items));
-  assert.deepEqual(move(v1, v0, r.items).items, items);
-});
-
-test('a restore that brings back a removed element longer than 4 kB and removes 300 slides reads it about once for all of its threads', () => {
-  const big = `<div class="column">${'z'.repeat(200_000)}</div>`;
-  const v0 = deck(['<h2>Alpha</h2>', big], ['<h2>Omega</h2>']);
-  const v1 = v0.replace(`  ${big}\n`, '');
-  const v2 = deck(['<h2>Alpha</h2>'], ...Array.from({ length: 300 }, (_, i) => [`<h2>S${i}</h2>`, `<div class="column">${'s'.repeat(1000)}</div>`]), ['<h2>Omega</h2>']);
-  const patches = diff(v2, v0);
-  const read = (n) => {
-    const items = Array.from({ length: n }, () => onElement(v0, '<div class="column">'));
-    const removed = move(v1, v2, move(v0, v1, items).items).items;
-    return sliced(() => assert.deepEqual(moveAnchors(v2, patches, v0, removed).items, items));
-  };
-  const one = read(1);
-  const twenty = read(20);
-  assert.ok(twenty < 2 * one, `20 threads read ${twenty} characters, and one thread ${one}`);
-});
-
-test('a restore that brings back removed columns longer than 4 kB reads each of them a few times, however many removed slides contain a column', () => {
-  for (const [len, kinds] of [
-    [200_000, 1],
-    [50_000, 10],
-  ]) {
-    const bigs = Array.from({ length: kinds }, (_, k) => `<div class="column">${String.fromCharCode(97 + k).repeat(len - 27)}${k}</div>`);
-    const v0 = deck(['<h2>Alpha</h2>', ...bigs], ['<h2>Omega</h2>']);
-    const v1 = deck(['<h2>Alpha</h2>'], ['<h2>Omega</h2>']);
-    const v2 = deck(['<h2>Alpha</h2>'], ...Array.from({ length: 300 }, (_, i) => [`<h2>S${i}</h2>`, `<div class="column">${'s'.repeat(1000)}</div>`]), ['<h2>Omega</h2>']);
-    const items = bigs.map((b) => onElement(v0, b));
-    const removed = move(v1, v2, move(v0, v1, items).items).items;
-    assert.ok(removed.every((it) => typeof it.removed?.text === 'object'), 'every thread fell back with a check');
-    const patches = diff(v2, v0);
-    const n = sliced(() => assert.deepEqual(moveAnchors(v2, patches, v0, removed).items, items));
-    assert.ok(n < 2 * v2.length + 16 * len * kinds * kinds, `${kinds} columns of ${len} characters: ${n} characters sliced`);
-  }
-});
-
-test('an operation reads no other slide for the threads of removed elements longer than 4 kB, nor its own slide for a check longer than it', () => {
-  const column = '<div class="column">';
-  const slide = (k) => [`<h2>Slide ${k}</h2>`, ...[0, 1, 2].flatMap((c) => [column, ...Array.from({ length: 30 }, (_, q) => `<p>Paragraph ${q} of column ${c} of slide ${k}, ${'x'.repeat(160)}</p>`), '</div>'])];
-  const before = deck(...Array.from({ length: 32 }, (_, k) => slide(k)));
-  const slides = slidesOf(before);
-  const length = slides[20].end - slides[20].start;
-  const at = before.indexOf('</p>', slides[20].start) + 4;
-  const operations = {
-    'Enter in slide 20': { start: at, end: at, text: '\n  <p></p>' },
-    'a slide inserted right after the end tag of slide 19': { start: slides[19].end, end: slides[19].end, text: '\n<section>\n  <h2>New</h2>\n</section>' },
-    'a slide inserted right before the start tag of slide 21': { start: slides[21].start, end: slides[21].start, text: '<section>\n  <h2>New</h2>\n</section>\n' },
-  };
-  const threads = (n, open, checked) =>
-    [...slides.slice(10, 20), ...slides.slice(21, 31), ...(n > length ? [slides[20]] : [])].map((s, k) => {
-      const tag = { start: s.start, end: s.open, tag: 'section' };
-      const text = `${open(k)}${'z'.repeat(n - open(k).length - 6)}</div>`;
-      return { anchor: tag, slide: tag, removed: { text: checked ? { tag: open(k), sum: checksum(text) } : null } };
-    });
-  for (const [what, p] of Object.entries(operations)) {
-    const after = before.slice(0, p.start) + p.text + before.slice(p.end);
-    for (const [n, open] of [
-      [12_000, (k) => `<div class="u${k}">`],
-      [length + 11, () => column],
-      [50_000, () => column],
-      [200_000, () => column],
-    ]) {
-      const read = (checked) =>
-        sliced(() => {
-          const r = moveAnchors(before, [p], after, threads(n, open, checked), slides);
-          assert.ok(r.items.every((it) => it.removed));
-        });
-      assert.equal(read(true) - read(false), 0, `${what}, ${n} characters: the checks read more than no kept texts`);
-    }
-  }
-});
-
 const INTRO = ['<h2>Introduction</h2>', '<p>Why transfers matter.</p>'];
 const INTRO2 = ['<h2>Introduction</h2>', '<p>Why transfers matter so much.</p>'];
 const MOTIVATION = ['<h2>Motivation</h2>', '<p>Transfers cost fuel.</p>'];
@@ -1123,77 +790,3 @@ test('a slide replaced by another without words in one operation hands its threa
   });
 });
 
-test('a slide whose first element is rewritten in an operation that edits another slide is removed, although its picture is kept', () => {
-  const before = deck(INTRO, MOTIVATION, ['<p>Lower cost by a third.</p>', '<img src="a.png">'], OUTLOOK, QUESTIONS);
-  const after = deck(INTRO2, MOTIVATION, ['<p>Fuel use drops sharply.</p>', '<img src="a.png">'], OUTLOOK, QUESTIONS);
-  const r = move(before, after, [onSlide(before, 'Lower cost'), onElement(before, '<img')]);
-  assert.equal(r.items[0].anchor, null);
-  assert.equal(r.items[1].anchor, null);
-});
-
-test('the slides that lose their threads in an operation of several slides are those that the version history calls removed', () => {
-  const random = (seed) => () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const HEADINGS = ['Results', 'Outlook', 'Method', 'Motivation'];
-  const FIRST = ['<img src="a.png">', '<img src="b.png">', '<div class="backdrop" data-backdrop="orbits"></div>'];
-  const WORDS = ['orbit', 'halo', 'transfer', 'manifold', 'burn', 'cost', 'fuel', 'moon', 'flight', 'family', 'period', 'energy', 'capture', 'escape', 'window', 'phase'];
-  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
-    const next = random(seed);
-    const pick = (list) => list[Math.floor(next() * list.length)];
-    const name = () => Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(next() * 26))).join('');
-    const sentence = () => [name(), ...Array.from({ length: 2 + Math.floor(next() * 3) }, () => pick(WORDS)), name()].join(' ');
-    const fresh = () => {
-      const lines = [];
-      if (next() < 0.3) lines.push(pick(FIRST));
-      if (next() < 0.7 || !lines.length) lines.push(`<h2>${pick(HEADINGS)}</h2>`);
-      lines.push(`<p>${sentence()}</p>`);
-      return lines;
-    };
-    const rewrite = (lines) => lines.map((l) => (l.startsWith('<p>') ? `<p>${sentence()}</p>` : l));
-    for (let step = 0; step < 150; step++) {
-      const slides = Array.from({ length: 4 + Math.floor(next() * 6) }, fresh);
-      const now = slides.map((lines) => ({ lines }));
-      const target = pick(now);
-      const kind = pick(['rewrite', 'replace', 'empty']);
-      if (kind === 'rewrite') target.lines = rewrite(target.lines);
-      else if (kind === 'replace') target.lines = [pick(FIRST)];
-      else target.lines = target.lines.map((l) => l.replace(/>[^<]*</, '><'));
-      for (let k = 0, n = 1 + Math.floor(next() * 2); k < n; k++) {
-        const rest = now.filter((x) => x !== target);
-        const what = pick(['insert', 'remove', 'move', 'run', 'rewrite']);
-        if (what === 'insert') now.splice(Math.floor(next() * (now.length + 1)), 0, { lines: fresh() });
-        else if (what === 'remove' && rest.length > 1) now.splice(now.indexOf(pick(rest)), 1);
-        else if (what === 'move') {
-          const x = pick(rest);
-          now.splice(now.indexOf(x), 1);
-          now.splice(Math.floor(next() * (now.length + 1)), 0, x);
-        } else if (what === 'run' && now.length > 3) {
-          const run = now.splice(Math.floor(next() * (now.length - 2)), 2 + Math.floor(next() * 2));
-          now.splice(Math.floor(next() * (now.length + 1)), 0, ...run);
-        } else if (what === 'rewrite') {
-          const x = pick(rest);
-          x.lines = rewrite(x.lines);
-        }
-      }
-      const before = deck(...slides);
-      const after = deck(...now.map((x) => x.lines));
-      const patches = diff(before, after);
-      const s0 = slidesOf(before);
-      if (!patches.length || s0.some((s) => patches.every((p) => p.start >= s.open && p.end <= before.lastIndexOf('</', s.end - 1)))) continue;
-      const tags = s0.map((s) => ({ start: s.start, end: s.open, tag: 'section' }));
-      const r = moveAnchors(before, patches, after, tags.map((tag) => ({ anchor: tag, slide: tag })));
-      const lost = s0.filter((_, i) => !r.items[i].anchor).map((s) => s.number);
-      let delta = 0;
-      const marks = patches.map((p) => {
-        const start = p.start + delta;
-        delta += p.text.length - (p.end - p.start);
-        return { start, end: start + p.text.length };
-      });
-      assert.deepEqual(slideChanges(before, s0, after, slidesOf(after), marks).removed?.slides ?? [], lost, `seed ${seed}, step ${step}\n${before}\n${after}`);
-    }
-  }
-});

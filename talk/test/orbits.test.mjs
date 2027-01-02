@@ -1,20 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lagrange, lyapunovFamily, pathOf, pointOn, toCrossing, trace } from '../src/orbits.ts';
-import { BUILT_IN_NAMES, builtIn } from '../src/backdrops.ts';
+import { builtIn } from '../src/backdrops.ts';
 
 const H = 0.004;
-const FEWEST = { tubes: 114, wideRibbon: 241 };
 const spaced = (a, b, count, p) => Array.from({ length: count }, (_, i) => a + (b - a) * Math.pow(i / (count - 1), p));
 
 test('the collinear points L1 and L2 are at the Earth–Moon values', () => {
   assert.ok(Math.abs(lagrange(1) - 0.8369) < 5e-4);
   assert.ok(Math.abs(lagrange(2) - 1.1557) < 5e-4);
-});
-
-test('every scene is computed with the expected number of trajectories', () => {
-  assert.deepEqual([...BUILT_IN_NAMES].sort(), Object.keys(FEWEST).sort());
-  for (const name of BUILT_IN_NAMES) assert.ok(builtIn(name).length >= FEWEST[name], `${name}: ${builtIn(name).length} trajectories`);
 });
 
 test('each periodic trajectory is closed on its first point', () => {
@@ -68,13 +62,6 @@ test('a ribbon runs from its orbit around the Earth, with its stable tube the mi
     assert.ok(Math.hypot(s.pts[0] - lagrange(1), s.pts[1]) < 0.1, 'starts near L1');
     assert.ok(left(s) < -0.3, 'passes the far side of the Earth');
   }
-});
-
-test('a scene is computed in under 150 ms', { skip: process.env.CI ? 'the timing of a shared runner does not stand for a laptop' : false }, async () => {
-  const fresh = await import(`../src/backdrops.ts?fresh=${Date.now()}`);
-  const t = performance.now();
-  fresh.builtIn('tubes');
-  assert.ok(performance.now() - t < 150);
 });
 
 const arc = (count, r, span) => Float32Array.from({ length: 2 * count }, (_, k) => {

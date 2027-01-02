@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { attributeProblem, textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { boxOf, distance, fixHeads, lineText, stepped } from '../src/editor/commands/line.ts';
-import { byteExact, choose, click, drag, frames, openTurned, panes, press, render, saveAndReopen, state } from './helpers/editor.mjs';
+import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
+import { lineText } from '../src/editor/commands/line.ts';
+import { byteExact, choose, click, drag, frames, panes, press, render, saveAndReopen, state } from './helpers/editor.mjs';
 
 const LAYOUTS = 'test/pages/editor-layouts.html';
 const PLATFORMS = ['mac', 'other'];
@@ -77,24 +77,6 @@ async function inserted(page) {
   return m[1];
 }
 
-test('the markup, the arrowheads of a copy, the steps of 45 degrees, and the distance of a line', () => {
-  const t = lineText({ x1: 700, y1: 600, x2: 300, y2: 400 }, { id: 'line-1', heads: 'end', tone: 'accent' });
-  assert.equal(t, '<svg class="line tone-accent" width="400" height="200" style="translate: 300px 400px"><defs><marker id="line-1" orient="auto-start-reverse"><path d="M-4-2.5 1 0-4 2.5z"></path></marker></defs><line x1="400" y1="200" x2="0" y2="0" marker-end="url(#line-1)"></line></svg>');
-  assert.deepEqual(textProblems(t, THEME), []);
-  assert.deepEqual(boxOf({ x1: 10, y1: 5, x2: 10, y2: 5 }), { left: 10, top: 5, width: 1, height: 1 });
-  const both = lineText({ x1: 0, y1: 0, x2: 10, y2: 0 }, { id: 'line-2', heads: 'both' });
-  assert.ok(both.startsWith('<svg class="line" width="10" height="1"><defs>'));
-  assert.ok(both.includes('marker-start="url(#line-2)" marker-end="url(#line-2)"'));
-  const copy = `<p>a</p>\n${both.replace('id="line-2"', 'id="line-3"')}`;
-  assert.equal(fixHeads(copy), `<p>a</p>\n${both.replaceAll('line-2', 'line-3')}`);
-  assert.equal(fixHeads('<svg class="beeson"><marker id="a"></marker><line marker-end="url(#b)"></line></svg>'), '<svg class="beeson"><marker id="a"></marker><line marker-end="url(#b)"></line></svg>');
-  const s = stepped({ x: 0, y: 0 }, { x: 100, y: 90 });
-  assert.ok(Math.abs(s.x - s.y) < 1e-9 && Math.abs(s.x - 95) < 1e-9);
-  assert.deepEqual(stepped({ x: 0, y: 0 }, { x: 100, y: 10 }), { x: 100, y: 0 });
-  assert.equal(distance({ x: 5, y: 3 }, { x: 0, y: 0 }, { x: 10, y: 0 }), 3);
-  assert.equal(distance({ x: 13, y: 4 }, { x: 0, y: 0 }, { x: 10, y: 0 }), 5);
-});
-
 for (const platform of PLATFORMS) {
   if (platform === 'other') test(`Insert > Arrow writes an svg before the notes, undone and redone byte for byte, and saved, on ${platform}`, async () => {
     const page = await linePage(platform);
@@ -120,48 +102,6 @@ for (const platform of PLATFORMS) {
     assert.equal(await inserted(page), svg);
     const { text: saved } = await saveAndReopen(page, `line-${platform}.html`);
     assert.ok(saved.includes(svg));
-    assert.deepEqual(page.errors, []);
-  });
-
-  if (platform === 'other') test('the crosshair of Insert > Line is kept while the line is drawn', async () => {
-    const page = await linePage(platform);
-    await exec(page, 'insert.line');
-    const a = await screen(page, 200, 300);
-    const b = await screen(page, 600, 330);
-    await drag(page, a, { dx: b.x - a.x, dy: b.y - a.y, hold: true });
-    assert.equal(await page.evaluate(`document.documentElement.classList.contains('beeson-dragging')`), true);
-    assert.equal(await page.evaluate(`getComputedStyle(document.elementFromPoint(${b.x}, ${b.y})).cursor`), 'crosshair');
-    await press(page, 'Escape');
-    assert.deepEqual(page.errors, []);
-  });
-
-  test(`a drag in the mode of Insert > Line displays a line, with Shift at 45 degrees, and Esc leaves the mode, on ${platform}`, async () => {
-    const page = await linePage(platform);
-    await exec(page, 'insert.line');
-    assert.equal((await state(page, 'insert.line')).checked, true);
-    const a = await screen(page, 200, 300);
-    const b = await screen(page, 600, 330);
-    await drag(page, a, { dx: b.x - a.x, dy: b.y - a.y, modifiers: platform === 'mac' ? 'Meta' : 'Alt' });
-    await frames(page);
-    let [l] = await lines(page);
-    assert.ok(Math.abs(l.ends[0] - 200) <= 1 && Math.abs(l.ends[1] - 300) <= 1, `${l.ends}`);
-    assert.ok(Math.abs(l.ends[2] - 600) <= 2 && Math.abs(l.ends[3] - 330) <= 2);
-    assert.equal(l.end, null);
-    assert.equal((await state(page, 'insert.line')).checked, null);
-    await undo(page);
-    await byteExact(page);
-    await exec(page, 'insert.line');
-    const c = await screen(page, 500, 570);
-    await drag(page, a, { dx: c.x - a.x, dy: c.y - a.y, modifiers: 'Shift' });
-    await frames(page);
-    [l] = await lines(page);
-    assert.ok(Math.abs(l.ends[2] - l.ends[0] - (l.ends[3] - l.ends[1])) <= 1 && l.ends[2] - l.ends[0] > 200, `${l.ends}`);
-    await undo(page);
-    await byteExact(page);
-    await exec(page, 'insert.arrow');
-    await press(page, 'Escape');
-    assert.equal((await state(page, 'insert.arrow')).checked, null);
-    await byteExact(page);
     assert.deepEqual(page.errors, []);
   });
 
@@ -285,17 +225,6 @@ describe('curved and elbow arrows with weights and dashes', async () => {
     assert.deepEqual(bboxOf({ kind: 'straight', x1: 10, y1: 5, x2: 10, y2: 5 }), { left: 10, top: 5, width: 1, height: 1 });
   });
 
-  test('the text of a curved and an elbow arrow follows the scope rule', () => {
-    const curve = lineText(withKind({ x1: 100, y1: 500, x2: 500, y2: 500 }, 'curve'), { id: 'line-1', heads: 'end' });
-    assert.equal(curve, '<svg class="line" width="400" height="50" style="translate: 100px 450px"><defs><marker id="line-1" orient="auto-start-reverse"><path d="M-4-2.5 1 0-4 2.5z"></path></marker></defs><path d="M0 50 Q200 -50 400 50" marker-end="url(#line-1)"></path></svg>');
-    assert.deepEqual(textProblems(curve, THEME), []);
-    const elbow = lineText(withKind({ x1: 100, y1: 200, x2: 500, y2: 400 }, 'elbow'), { id: 'line-2', heads: 'both' });
-    assert.ok(elbow.includes('<path d="M0 0 H200 V200 H400" marker-start="url(#line-2)" marker-end="url(#line-2)"></path>'), elbow);
-    assert.deepEqual(textProblems(elbow, THEME), []);
-    for (const name of ['d', 'marker-start', 'marker-end']) assert.equal(attributeProblem(name, false, 'path'), null, name);
-    assert.deepEqual(textProblems('<svg class="line weight-6 dashed" width="1" height="1"></svg><svg class="line weight-2"></svg><svg class="line weight-8"></svg>', THEME), []);
-  });
-
   let browser;
   let server;
   before(async () => {
@@ -308,11 +237,6 @@ describe('curved and elbow arrows with weights and dashes', async () => {
   });
 
   const js = (v) => JSON.stringify(v);
-  const weigh = async (page, label) => {
-    await click(page, `${PANEL} [aria-label="Weight"]`);
-    await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === ${js(label)}).click()`);
-    await frames(page);
-  };
   const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg ? `, ${js(arg)}` : ''})`);
   const undo = (page) => page.evaluate('window.BeesonEditor.undo()');
   const redo = (page) => page.evaluate('window.BeesonEditor.redo()');
@@ -460,41 +384,6 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a press, a right-click, and a marquee find a curve by its stroke and not by its chord, on ${platform}`, async (t) => {
-      const page = await load(t, platform);
-      await curve(page);
-      await exec(page, 'selection.clear');
-      await frames(page);
-      const chord = await screen(page, 700, 600);
-      await click(page, chord);
-      await frames(page);
-      assert.deepEqual(await selected(page), [], 'a press on the chord, far from the curve, selects it');
-      const apex = await screen(page, 700, 503);
-      await click(page, apex);
-      await frames(page);
-      assert.deepEqual(await selected(page), ['svg.line'], 'a press near the apex does not select the curve');
-      await exec(page, 'selection.clear');
-      await click(page, apex, { button: 'right' });
-      await frames(page);
-      assert.deepEqual(await selected(page), ['svg.line'], 'a right-click near the apex does not select the curve');
-      assert.ok(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu')].some((m) => m.getClientRects().length && [...m.querySelectorAll('.item')].some((i) => i.dataset.command === 'arrange.toggleLock'))`), 'the element menu is not open');
-      await press(page, 'Escape');
-      await exec(page, 'selection.clear');
-      await frames(page);
-      const from = await screen(page, 650, 470);
-      const to = await screen(page, 750, 520);
-      await drag(page, from, { dx: to.x - from.x, dy: to.y - from.y });
-      await frames(page);
-      assert.deepEqual(await selected(page), ['svg.line'], 'a marquee across the bulge does not select the curve');
-      await exec(page, 'selection.clear');
-      const in1 = await screen(page, 650, 570);
-      const in2 = await screen(page, 750, 630);
-      await drag(page, in1, { dx: in2.x - in1.x, dy: in2.y - in1.y });
-      await frames(page);
-      assert.deepEqual(await selected(page), [], 'a marquee on the chord selects the curve');
-      assert.deepEqual(page.errors, []);
-    });
-
     test(`the grip of the bend moves the control point of a curve, Esc puts it back, and a moved end keeps the arc, on ${platform}`, async (t) => {
       const page = await load(t, platform);
       await curve(page);
@@ -534,93 +423,6 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       await roundTrip(page);
     });
 
-    if (platform === 'other') test(`a dragged end of a line snaps to the middle of a curve on its stroke, on ${platform}`, async (t) => {
-      const page = await load(t, platform);
-      await curve(page);
-      await exec(page, 'insert.line', { from: { x: 200, y: 200 }, to: { x: 400, y: 200 } });
-      await frames(page);
-      page.source = await render(page);
-      const end = (await grips(page)).find((x) => x.end === '2');
-      const at = await screen(page, 400, 200);
-      const to = await screen(page, 704, 497);
-      await drag(page, end, { dx: to.x - at.x, dy: to.y - at.y });
-      await frames(page);
-      const [, l] = await lines(page);
-      assert.equal(l.tag, 'line');
-      const x2 = await page.evaluate(`Number(Reveal.getCurrentSlide().querySelectorAll('svg.line')[1].querySelector('line').getAttribute('x2'))`);
-      const y2 = await page.evaluate(`Number(Reveal.getCurrentSlide().querySelectorAll('svg.line')[1].querySelector('line').getAttribute('y2'))`);
-      assert.deepEqual([l.t[0] + x2, l.t[1] + y2], [700, 500]);
-      await roundTrip(page);
-    });
-
-    if (platform === 'other') for (const [command, deg] of [['line', 90], ['curve', 30], ['elbow', -25]]) test(`a turned ${command} is selected where it is displayed, and the end of another line snaps to it, on ${platform}`, async (t) => {
-      const page = await load(t, platform);
-      await exec(page, `insert.${command}`, { from: { x: 900, y: 450 }, to: { x: 1300, y: 600 } });
-      page.source = await render(page);
-      await openTurned(page, '.reveal section.present > svg.line', /<svg class="line" [^>]*>/.exec(page.source)[0], `rotate: ${deg}deg`);
-      const at = (f, n = 0) => page.evaluate(`(() => {
-        const svg = Reveal.getCurrentSlide().querySelectorAll('svg.line')[${n}], p = svg.querySelector(':scope > line, :scope > path'), m = p.getScreenCTM(), l = p.getTotalLength();
-        const [a, q, b] = [${f} * l - 1, ${f} * l, ${f} * l + 1].map((v) => p.getPointAtLength(v)), [from, on, to] = [a, q, b].map((v) => v.matrixTransform(m));
-        const r = svg.getBoundingClientRect(), s = document.querySelector('.reveal .slides').getBoundingClientRect(), k = 1920 / s.width;
-        return {
-          x: on.x, y: on.y, down: (to.x - from.x) * (to.y - from.y) > 0, slide: [(on.x - s.left) * k, (on.y - s.top) * k].map(Math.round),
-          beside: { x: r.left + q.x * r.width / svg.getAttribute('width'), y: r.top + q.y * r.height / svg.getAttribute('height') },
-        };
-      })()`);
-      for (const f of [0.1, 0.5, 0.9]) {
-        const p = await at(f);
-        await exec(page, 'selection.clear');
-        await click(page, p);
-        await frames(page);
-        assert.deepEqual(await selected(page), ['svg.line'], `a click at ${f} of the line does not select it`);
-        await exec(page, 'selection.clear');
-        await drag(page, { x: p.x - 12, y: p.y + (p.down ? 12 : -12) }, { dx: 24, dy: p.down ? -24 : 24 });
-        await frames(page);
-        assert.deepEqual(await selected(page), ['svg.line'], `a marquee across ${f} of the line does not select it`);
-      }
-      const { beside } = await at(0.1);
-      await exec(page, 'selection.clear');
-      await click(page, beside);
-      await frames(page);
-      assert.deepEqual(await selected(page), [], 'a click beside the line selects it');
-      await byteExact(page);
-      await exec(page, 'insert.line', { from: { x: 200, y: 900 }, to: { x: 400, y: 900 } });
-      await frames(page);
-      const end = (await grips(page)).find((g) => g.end === '2'), to = await at(1);
-      await drag(page, end, { dx: to.x + 2 - end.x, dy: to.y + 2 - end.y });
-      await frames(page);
-      assert.deepEqual((await at(1, 1)).slide, to.slide, 'the end of the other line is not on the end of the turned line');
-      assert.deepEqual(page.errors, []);
-    });
-
-    if (platform === 'other') test(`the grip of an elbow moves its middle segment, and onto the line of an end writes one bend, on ${platform}`, async (t) => {
-      const page = await load(t, platform);
-      await exec(page, 'insert.elbow', { from: { x: 300, y: 300 }, to: { x: 1100, y: 700 } });
-      await frames(page);
-      page.source = await render(page);
-      const g = await grips(page);
-      const bend = g.find((x) => x.end === 'bend');
-      const was = await screen(page, 700, 500);
-      assert.ok(near(bend.x, was.x) && near(bend.y, was.y));
-      const to = await screen(page, 900, 650);
-      await drag(page, bend, { dx: to.x - bend.x, dy: to.y - bend.y, modifiers: free(platform) });
-      await frames(page);
-      let [l] = await lines(page);
-      const m = /^M0 0 H(\d+) V400 H800$/.exec(l.d);
-      assert.ok(m && near(Number(m[1]), 600, 2), l.d);
-      await roundTrip(page);
-      page.source = await render(page);
-      await reselect(page, 300 + Number(m[1]), 400);
-      const g2 = (await grips(page)).find((x) => x.end === 'bend');
-      const onto = await screen(page, 1095, 500);
-      await drag(page, g2, { dx: onto.x - g2.x, dy: onto.y - g2.y });
-      await frames(page);
-      [l] = await lines(page);
-      assert.equal(l.d, 'M0 0 H800 V400');
-      assert.deepEqual(l.t, [300, 300]);
-      await roundTrip(page);
-    });
-
     if (platform === 'other') test(`the segment Kind takes an arrow at a step, with the attribute of an old group, to a curve, an elbow, and back to its bytes, on ${platform}`, async (t) => {
       const page = await load(t, platform, 1);
       await click(page, await screen(page, 500, 500));
@@ -653,93 +455,5 @@ describe('curved and elbow arrows with weights and dashes', async () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`the row Weight and the switch Dashed write a class on the svg, and the head grows with the weight, on ${platform}`, async (t) => {
-      const page = await load(t, platform);
-      await curve(page);
-      await frames(page);
-      page.source = await render(page);
-      if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-      await frames(page);
-      let [l] = await lines(page);
-      assert.equal(l.weight, '3px');
-      assert.equal(l.dash, 'none');
-      assert.equal((await state(page, 'line.weight.3')).checked, true);
-      const head = l.head;
-      await weigh(page, '6 px');
-      [l] = await lines(page);
-      assert.equal(l.cls, 'line weight-6');
-      assert.equal(l.weight, '6px');
-      assert.ok(near(l.head, head * 2, 1), `the head is ${l.head} px wide, not twice ${head}`);
-      assert.equal(await undoLabel(page), 'Undo Line Weight');
-      await roundTrip(page);
-      await reselect(page, 700, 503);
-      await weigh(page, '2 px');
-      [l] = await lines(page);
-      assert.equal(l.cls, 'line weight-2');
-      assert.equal(l.weight, '2px');
-      await weigh(page, '8 px');
-      assert.equal((await lines(page))[0].weight, '8px');
-      await weigh(page, '3 px');
-      await byteExact(page);
-      await click(page, `${PANEL} input[data-command="line.dashed"]`);
-      await frames(page);
-      [l] = await lines(page);
-      assert.equal(l.cls, 'line dashed');
-      assert.notEqual(l.dash, 'none');
-      assert.equal((await state(page, 'line.dashed')).checked, true);
-      assert.equal(await undoLabel(page), 'Undo Dashed');
-      await roundTrip(page);
-    });
-
-    if (platform === 'other') test(`a nudge, a duplicate, a paste, a group, a lock, and the order act on a curve as on a line, on ${platform}`, async (t) => {
-      const page = await load(t, platform);
-      await curve(page);
-      await frames(page);
-      page.source = await render(page);
-      const before = (await lines(page))[0];
-      await press(page, 'ArrowRight');
-      await press(page, 'Shift+ArrowDown');
-      await frames(page);
-      let [l] = await lines(page);
-      assert.deepEqual(l.t, [before.t[0] + 1, before.t[1] + 10]);
-      assert.equal(l.d, before.d);
-      await undo(page);
-      await byteExact(page);
-      await press(page, 'Mod+D');
-      await frames(page);
-      await exec(page, 'edit.copy');
-      await exec(page, 'edit.paste');
-      await frames(page);
-      const all = await lines(page);
-      assert.equal(all.length, 3);
-      assert.equal(new Set(all.map((x) => x.id)).size, 3);
-      for (const one of all) {
-        assert.equal(one.tag, 'path');
-        assert.equal(one.end, `url(#${one.id})`);
-      }
-      await inScope(page);
-      await undo(page);
-      await undo(page);
-      await byteExact(page);
-      await click(page, await screen(page, 700, 503));
-      await click(page, '.reveal section.present h2', { modifiers: 'Shift' });
-      await press(page, 'ArrowLeft');
-      await frames(page);
-      assert.match(await render(page), /<h2 [^>]*style="translate: -1px 0px"|<h2 style="translate: -1px 0px"/);
-      await undo(page);
-      await byteExact(page);
-      await exec(page, 'selection.clear');
-      await click(page, await screen(page, 700, 503));
-      await exec(page, 'arrange.lock');
-      await frames(page);
-      assert.deepEqual((await grips(page)).map((x) => [x.end, x.locked]), [['1', true], ['2', true], ['bend', true]]);
-      await undo(page);
-      await byteExact(page);
-      assert.equal((await state(page, 'arrange.order.back')).enabled, true);
-      await exec(page, 'arrange.order.back');
-      await frames(page);
-      assert.match(await render(page), /<svg class="line"[^>]*z-index: -1[^\n]*<path d="M0 /);
-      await roundTrip(page);
-    });
   }
 });

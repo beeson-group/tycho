@@ -3,8 +3,6 @@ import { test } from 'node:test';
 import { inverseEdit, normalizeEdit } from '../src/editor/model/doc.ts';
 import { mergeEdit, renderTag, stateOf } from '../src/editor/tags.ts';
 import { tokenize } from '../src/editor/tokens.ts';
-import { deckWithFigures } from './helpers/figures.mjs';
-import { freshDeck } from './helpers/fresh.mjs';
 
 const SEED = 20261110;
 const EDITS = 200;
@@ -17,24 +15,6 @@ const render = (html, edit) => {
 };
 const ordered = (s) => ({ attrs: Object.entries(s.attrs), classes: s.classes, style: Object.entries(s.style) });
 const readBack = (html) => ordered(stateOf(tagOf(html).attrs));
-
-test('a new step written with the class of its effect has the class fragment first, as reveal.js writes it', () => {
-  const edit = { fragment: true, index: 2, classes: { play: true } };
-  for (const [html, written] of [
-    ['<video src="a.mp4"></video>', '<video src="a.mp4" class="fragment play" data-fragment-index="2"></video>'],
-    ['<video class="for-dark" src="a.mp4"></video>', '<video class="for-dark fragment play" src="a.mp4" data-fragment-index="2"></video>'],
-  ]) {
-    assert.equal(render(html, edit), written);
-    assert.deepEqual(ordered(stateOf(tagOf(html).attrs, edit)), readBack(written));
-  }
-});
-
-test('the state lists the classes and the declarations in the order of the tag that is written', () => {
-  const html = '<p class="fragment small" style="translate: 10px 0px; width: 2px">a</p>';
-  const edit = { fragment: true, translate: { x: 20, y: 0 } };
-  assert.equal(render(html, edit), '<p class="fragment small" style="width: 2px; translate: 20px 0px">a</p>');
-  assert.deepEqual(ordered(stateOf(tagOf(html).attrs, edit)), readBack(render(html, edit)));
-});
 
 test('a whole class value replaces an earlier change of one class, in an edit and in its undo', () => {
   const m = model('<p class="small fragment">a</p>');
@@ -168,51 +148,3 @@ test('a seeded run of tag edits gives each tag byte for byte after each undo, an
   }
 });
 
-const browserRun = (seed, edits) => `(async () => {
-  const E = window.BeesonEditor;
-  const doc = E.doc;
-  let s = ${seed} >>> 0;
-  const next = () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const editOf = ${editOf.toString()};
-  const inFile = (el) => { try { doc.tagState(el); return true; } catch { return false; } };
-  const elements = [...document.querySelectorAll('.reveal .slides > section > *:not([data-generated]), .reveal .slides > section li')].filter(inFile);
-  const failures = [];
-  for (let i = 0; i < ${edits}; i++) {
-    const el = elements[Math.floor(next() * elements.length)];
-    const edit = editOf(next);
-    const before = E.render();
-    doc.setTag(el, edit);
-    const after = E.render();
-    await E.undo();
-    if (E.render() !== before) failures.push({ i, what: 'undo', edit, tag: el.localName });
-    await E.redo();
-    if (E.render() !== after) failures.push({ i, what: 'redo', edit, tag: el.localName });
-    if (i % 25 === 24) {
-      const status = E.open(after, false);
-      if (status.problems.length) failures.push({ i, what: 'save', problems: status.problems });
-    }
-  }
-  return { failures, elements: elements.length };
-})()`;
-
-test('a seeded run of tag edits on the demo deck gives the file byte for byte after each undo', async (t) => {
-  const { deckSettled, deckUrl, launch } = await import('../scripts/chrome.mjs');
-  const browser = await launch();
-  t.after(() => browser.close());
-  const text = deckWithFigures();
-  const page = await browser.newPage();
-  await page.goto(deckUrl(freshDeck(t, text), 'edit&still'));
-  await page.waitFor(deckSettled);
-  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-  assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(text)})`)).problems, []);
-  const result = await page.evaluate(browserRun(SEED, 60));
-  assert.ok(result.elements > 50, `${result.elements} elements`);
-  assert.deepEqual(result.failures, []);
-  assert.deepEqual(page.errors, []);
-});

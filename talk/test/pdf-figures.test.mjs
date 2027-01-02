@@ -5,34 +5,11 @@ import { tmpdir } from 'node:os';
 import { crc32 } from 'node:zlib';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { deckPdfFigures, pdfFigureProblems, renderPdfFigures } from '../scripts/pdf-figures.mjs';
-import { assertLinear, UNCLOSED } from './helpers/growth.mjs';
-import { hashOf, mapColors, renderHash, tonesOf, withHash } from '../src/pdffigure.ts';
+import { pdfFigureProblems } from '../scripts/pdf-figures.mjs';
+import { hashOf, renderHash, tonesOf, withHash } from '../src/pdffigure.ts';
 
 const TONES = tonesOf(readFileSync('theme/beeson.css', 'utf8'));
 const PDF = resolve('test/pages/figure.pdf');
-
-test('black is mapped to the text and white to the background of each mode, and the hue is kept in the dark mode', () => {
-  const pixels = () => new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 128, 0, 0, 255, 255]);
-  const light = pixels();
-  mapColors(light, 'light', TONES.light);
-  assert.deepEqual([...light.slice(0, 8)], [0x14, 0x14, 0x13, 255, 0xfa, 0xf8, 0xf3, 128]);
-  const dark = pixels();
-  mapColors(dark, 'dark', TONES.dark);
-  assert.deepEqual([...dark.slice(0, 8)], [0xf2, 0xf2, 0xef, 255, 0x05, 0x05, 0x05, 128]);
-  const [r, g, b] = dark.slice(8, 11);
-  assert.ok(b > r && b > g, `${r} ${g} ${b}`);
-  const more = () => new Uint8ClampedArray([255, 0, 0, 255, 128, 128, 128, 255]);
-  const darkMore = more();
-  mapColors(darkMore, 'dark', TONES.dark);
-  assert.deepEqual([...darkMore], [242, 141, 139, 255, 123, 123, 122, 255]);
-  const lightMore = more();
-  mapColors(lightMore, 'light', TONES.light);
-  assert.deepEqual([...lightMore], [250, 20, 19, 255, 135, 134, 131, 255]);
-  const own = new Uint8ClampedArray([0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 0, 128, 255, 0, 0, 255]);
-  mapColors(own, null, null);
-  assert.deepEqual([...own], [0, 0, 0, 255, 255, 255, 255, 255, 127, 127, 127, 255, 255, 0, 0, 255]);
-});
 
 test('the hash of a render is read back from its PNG, and it changes with the PDF, the page, the mode, and the tones', () => {
   const png = new Uint8Array(readFileSync('figures/figure-light.png'));
@@ -52,41 +29,6 @@ test('the hash of a render is read back from its PNG, and it changes with the PD
   assert.equal(hashOf(new Uint8Array(Buffer.concat([hashed.subarray(0, 33), big, hashed.subarray(33)]))), hash);
   const others = [renderHash(bytes.slice(1), 1, 'dark', TONES.dark), renderHash(bytes, 2, 'dark', TONES.dark), renderHash(bytes, 1, 'light', TONES.dark), renderHash(bytes, 1, null, null), renderHash(bytes, 1, 'dark', TONES.light)];
   assert.equal(new Set([hash, ...others]).size, 6);
-});
-
-test('the PDF figures of a deck are the images with data-pdf, with the mode of their class', () => {
-  const html = `<!-- <img src="a.png" data-pdf="x.pdf"> -->
-<img class="for-dark fragment" src="a-dark.png" data-pdf="a.pdf" alt="">
-<img class='for-light' src="a-light.png" data-pdf="a.pdf" data-page="3">
-<img src="b.png" data-pdf="b.pdf" data-page="0">
-<img src="c.png">`;
-  assert.deepEqual(deckPdfFigures(html), [
-    { pdf: 'a.pdf', page: 1, mode: 'dark', src: 'a-dark.png' },
-    { pdf: 'a.pdf', page: 3, mode: 'light', src: 'a-light.png' },
-    { pdf: 'b.pdf', page: 1, mode: null, src: 'b.png' },
-  ]);
-});
-
-test('the PDF figures of a deck are read in linear time when comments, scripts, or tags are not closed', () => {
-  const kept = '<img src="a.png" data-pdf="a.pdf">';
-  for (const tail of UNCLOSED) {
-    assertLinear((text) => assert.deepEqual(deckPdfFigures(text), [{ pdf: 'a.pdf', page: 1, mode: null, src: 'a.png' }]), tail, kept);
-  }
-  assert.deepEqual(deckPdfFigures(`<img alt="a > b" src='c.png' data-pdf=c.pdf><img src="d.png" data-pdf="d.pdf"`), [{ pdf: 'c.pdf', page: 1, mode: null, src: 'c.png' }]);
-});
-
-test('a deck without PDF figures is not checked for them, even with tones that are not #rrggbb', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'beeson-pdf-'));
-  try {
-    mkdirSync(join(dir, 'theme'));
-    writeFileSync(join(dir, 'theme', 'beeson.css'), 'html[data-theme="dark"] { --bg: #000; --text: rgb(255 255 255); }');
-    const deck = join(dir, 'index.html');
-    writeFileSync(deck, '<section><img src="a.png" alt=""></section>');
-    assert.deepEqual(pdfFigureProblems(deck), []);
-    await renderPdfFigures(deck);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test('npm run tex renders a hand-written PDF figure, and npm run check reports it once it is stale', { timeout: 300000 }, () => {

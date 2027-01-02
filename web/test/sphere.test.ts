@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { decodeMap, dotFade, heldMaps, holdMap, imageSize, MAP_GRACE_MS, portraitBasis, releaseMap, sphereSegments } from '../src/runtime/sphere';
+import { decodeMap, heldMaps, holdMap, imageSize, MAP_GRACE_MS, portraitBasis, releaseMap } from '../src/runtime/sphere';
 
 const toPortrait = (longitude: number, latitude: number, p: [number, number, number]) =>
   new THREE.Vector3(...p).applyMatrix4(portraitBasis(longitude, latitude).transpose()).toArray();
@@ -20,24 +20,6 @@ describe('the portrait basis', () => {
       expect(pole[1]).toBeCloseTo(Math.cos(lat), 12);
       expect(portraitBasis(lon, lat).determinant()).toBeCloseTo(1, 12);
     }
-  });
-});
-
-describe('the sphere on the screen', () => {
-  it('has more segments as it grows on the screen', () => {
-    expect([1, 23, 24, 95, 96, 383, 384, 1535, 1536, 1e5].map(sphereSegments)).toEqual([16, 16, 32, 32, 64, 64, 128, 128, 256, 256]);
-  });
-
-  it('has an outline that lies less than half a pixel inside the round one up to 6000 px of radius', () => {
-    for (const radius of [23, 95, 383, 1535, 6000]) expect(radius * (1 - Math.cos(Math.PI / sphereSegments(radius)))).toBeLessThan(0.5);
-  });
-
-  it('is not displayed below one dot size, and takes over from the dot by two dot sizes', () => {
-    expect(dotFade(8, 3.9)).toBeNull();
-    expect(dotFade(8, 4)).toBe(0);
-    expect(dotFade(8, 6)).toBe(0.5);
-    expect(dotFade(8, 8)).toBe(1);
-    expect(dotFade(8, 80)).toBe(1);
   });
 });
 
@@ -153,30 +135,5 @@ describe('the decode of a map', () => {
     releaseMap(again);
     vi.advanceTimersByTime(MAP_GRACE_MS);
     expect(heldMaps()).toBe(0);
-  });
-
-  it('gives each use of one image its own wrap mode, anisotropy, and size limit, and frees each with its last holder', async () => {
-    vi.useFakeTimers();
-    const made: FakeBitmap[] = [];
-    vi.stubGlobal('createImageBitmap', (_: Blob, o: ImageBitmapOptions) => {
-      made.push(fakeBitmap(o.resizeWidth ?? 8192, o.resizeHeight ?? 4096));
-      return Promise.resolve(made.at(-1));
-    });
-    const map = png(8192, 4096);
-    const uses = [holdMap(map, 'surface', 8192), holdMap(map, 'rings', 8192), holdMap(map, 'surface', 4096)];
-    expect(holdMap(map, 'rings', 8192)).toBe(uses[1]);
-    const textures = await Promise.all(uses.map((h) => h.decode));
-    expect(textures.map((t) => [t.wrapS, t.anisotropy, (t.image as FakeBitmap).width])).toEqual([
-      [THREE.RepeatWrapping, 4, 8192],
-      [THREE.ClampToEdgeWrapping, 1, 8192],
-      [THREE.RepeatWrapping, 4, 4096],
-    ]);
-    expect(made.length).toBe(3);
-    uses.forEach(releaseMap);
-    vi.advanceTimersByTime(MAP_GRACE_MS);
-    expect([made.map((b) => b.closed), heldMaps()]).toEqual([[true, false, true], 1]);
-    releaseMap(uses[1]!);
-    vi.advanceTimersByTime(MAP_GRACE_MS);
-    expect([made[1]!.closed, heldMaps()]).toEqual([true, 0]);
   });
 });

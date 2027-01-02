@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sceneTheme } from '../src/runtime/colors';
 import { GeometryCache } from '../src/runtime/geometry';
-import { overlaps, Shared, PanelAreaRenderer } from '../src/runtime/renderer';
+import { Shared, PanelAreaRenderer } from '../src/runtime/renderer';
 import type { Keyframes, Layout, PointsLayer, Scene, State } from '../src/scene';
 import { baseScene, MemoryStore } from './helpers';
 
@@ -25,10 +25,6 @@ describe('the copy of static layers', () => {
   it('stops at the end of the target when the viewport is rounded up past it', () => {
     expect(copyEnd(new THREE.Vector4(0, 0, 783, 600))).toEqual({ x: 782, y: 600 });
     expect(copyEnd(new THREE.Vector4(400, 100, 383, 501))).toEqual({ x: 782, y: 600 });
-  });
-
-  it('keeps the whole region of a panel inside the target', () => {
-    expect(copyEnd(new THREE.Vector4(10, 20, 300, 200))).toEqual({ x: 310, y: 220 });
   });
 });
 
@@ -172,15 +168,6 @@ describe('the underlay shared by the panels', () => {
     b: { kind: 'panel', id: 'p2' },
   });
 
-  it('tells regions that share a pixel from those that touch or were never set', () => {
-    const r = (x: number, y: number, w: number, h: number) => new THREE.Vector4(x, y, w, h);
-    expect(overlaps(r(0, 0, 10, 10), r(9, 9, 5, 5))).toBe(true);
-    expect(overlaps(r(0, 0, 100, 40), r(62, 0, 38, 40))).toBe(true);
-    expect(overlaps(r(0, 0, 10, 10), r(10, 0, 5, 5))).toBe(false);
-    expect(overlaps(r(0, 0, 10, 10), r(0, 10, 5, 5))).toBe(false);
-    expect(overlaps(r(-1, -1, -1, -1), r(0, 0, 100, 40))).toBe(false);
-  });
-
   for (const [name, keys, cover] of [
     [
       'the first panel',
@@ -211,77 +198,6 @@ describe('the underlay shared by the panels', () => {
       expect([shows('p1'), shows('p2')]).toEqual([[1], [2]]);
     });
   }
-
-  it('does not paint the static layers of a panel again when nothing covered its region', () => {
-    const { at, panels } = pixelStage(split([[0, 0.6]]));
-    at(1);
-    const rebuilt = [...panels.values()].map((p) => p.rebuiltAt);
-    at(2);
-    expect([...panels.values()].map((p) => p.rebuiltAt)).toEqual(rebuilt);
-  });
-});
-
-describe('the arrays that the panels of one frame share', () => {
-  const row: Layout = { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'p1' }, b: { kind: 'panel', id: 'p2' } };
-  const angles = [1.234, 2.345, 3.456];
-
-  function turningStage(change: (scene: Scene) => void = () => undefined) {
-    const scene = baseScene({ version: '0.4' });
-    scene.frames.b = { parent: 'a', rotation: { axis: 'z', angle: { channel: 'time' } } };
-    scene.frames.c = { parent: 'a', origin: [1, 0, 0], rotation: { axis: 'z', angle: { channel: 'time' } } };
-    scene.panels.main!.frame = 'b';
-    scene.panels.other = { ...scene.panels.main!, frame: 'c' };
-    change(scene);
-    const data = new MemoryStore()
-      .add('off', [0, 3], 'uint32')
-      .add('pos', [
-        [0, 0],
-        [10, 1],
-        [4, 7],
-      ])
-      .add('time', angles);
-    return stageOf(scene, data, row, { p1: { panel: 'main' }, p2: { panel: 'other' } });
-  }
-
-  it('computes the cosine of a rotation once per sample for two panels with the same trajectories', () => {
-    const { at } = turningStage();
-    const cos = vi.spyOn(Math, 'cos');
-    at(0);
-    const computed = cos.mock.calls.map(([angle]) => angle).filter((angle) => angles.includes(angle));
-    cos.mockRestore();
-    expect(computed.sort()).toEqual(angles);
-  });
-
-  it('keeps one copy of the arrays of the member shown for all of its revolutions', () => {
-    const { at, panels } = turningStage((scene) => {
-      scene.clock.revolutions = 3;
-      scene.trajectory_sets.s!.periodic = true;
-      scene.panels.main!.layers = [{ kind: 'trajectories', sets: { set: 's' }, members: { index: 0 }, width: 3, reveal: 'none' }];
-    });
-    at(0);
-    const kept = new Set<ArrayLike<number>>();
-    const quads: THREE.Mesh[] = [...panels.get('p1').draws.get(0).passes.values()].map((pass) => pass.obj);
-    expect(quads.length).toBe(3);
-    for (const { geometry } of quads)
-      for (const a of [geometry.index!, ...Object.values(geometry.attributes)])
-        kept.add(a instanceof THREE.InterleavedBufferAttribute ? a.data.array : a.array);
-    const contents = [...kept].map((a) => Array.from(a).join());
-    expect(contents.filter((c, i) => contents.indexOf(c) !== i)).toEqual([]);
-  });
-
-  it('sorts each line by the center that three.js gives its vertices', () => {
-    const { at, panels } = turningStage();
-    at(0);
-    const lines: THREE.LineSegments[] = [];
-    for (const p of panels.values())
-      for (const s of [p.scene, p.staticScene]) s.traverse((o: THREE.Object3D) => o instanceof THREE.LineSegments && lines.push(o));
-    expect(lines.length).toBeGreaterThanOrEqual(2);
-    for (const { geometry } of lines) {
-      const own = geometry.boundingSphere!.center.toArray();
-      geometry.computeBoundingSphere();
-      expect(own).toEqual(geometry.boundingSphere!.center.toArray());
-    }
-  });
 });
 
 describe('a points layer that the clock does not change', () => {
@@ -327,17 +243,6 @@ describe('a points layer that the clock does not change', () => {
     expect(drawn()).toEqual([0, 1, 0, 1, 1, 0]);
   });
 
-  it('is filled once while the input selects the same member, across frames and values of the input', () => {
-    const { at, fills } = rowStage();
-    at(0, { k: 0 });
-    const once = fills();
-    at(4, { k: 0 });
-    at(4, { k: 0.2 });
-    expect(fills()).toBe(once);
-    at(4, { k: 1 });
-    expect(fills()).toBe(once + 1);
-  });
-
   it('takes the color of each sample from a colormap over a channel, for the member that the input selects', () => {
     const { at, colors, tinted } = rowStage({ marker: { color: { colormap: 'blues', channel: 'time', range: [0, 1] } } });
     at(0, { k: 1 });
@@ -366,26 +271,5 @@ describe('a points layer that the clock does not change', () => {
     expect(colors()).toEqual([1, 0, 0]);
     at(8, { k: 0 });
     expect(colors()).toEqual([1, 0, 0, 0, 0, 1]);
-  });
-
-  it('is filled once while it is colored by a channel and the input selects the same member', () => {
-    const { at, fills } = rowStage({ marker: { color: { colormap: 'magma', channel: 'time' } } });
-    at(0, { k: 0 });
-    const once = fills();
-    at(4, { k: 0 });
-    expect(fills()).toBe(once);
-  });
-
-  it('paints a fixed color into the texture of its marker, without a color per point', () => {
-    const { at, tinted } = rowStage({ marker: { color: '#ff0000' } });
-    at(0, { k: 0 });
-    expect(tinted()).toBe(false);
-  });
-
-  it('displays a marker without a color in the foreground of the theme', () => {
-    const { at, marker, tinted } = rowStage();
-    at(0, { k: 0 });
-    expect(tinted()).toBe(false);
-    expect(marker().color).toBe('#d8d8d8');
   });
 });

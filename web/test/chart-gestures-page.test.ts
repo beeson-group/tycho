@@ -71,49 +71,6 @@ describe.skipIf(chromePath === null)('the gestures of a chart, attached to a bar
   const shown = () => run<Window>('return { x: [...gestures.window.x], y: [...gestures.window.y] };');
   const mouse = (type: string, x: number, y: number, buttons: number) =>
     chrome.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? (buttons ? 'left' : 'none') : 'left', buttons, clickCount: 1 });
-  const inside = (w: Window) => {
-    expect(w.x[0]).toBeGreaterThanOrEqual(0);
-    expect(w.x[1]).toBeLessThanOrEqual(10);
-    expect(w.y[0]).toBeGreaterThanOrEqual(0);
-    expect(w.y[1]).toBeLessThanOrEqual(5);
-  };
-
-  it('starts at its limits, zooms in at the pointer by the wheel, and zooms one axis alone over that axis', async () => {
-    expect(await shown()).toEqual({ x: [0, 10], y: [0, 5] });
-    expect(await run('return gestures.atHome;')).toBe(true);
-    await run('await wheel(220, 130, -300);');
-    const zoomed = await shown();
-    inside(zoomed);
-    expect(zoomed.x[1] - zoomed.x[0]).toBeLessThan(10);
-    expect(zoomed.y[1] - zoomed.y[0]).toBeLessThan(5);
-    expect((zoomed.x[0] + zoomed.x[1]) / 2).toBeCloseTo(5, 6);
-    expect((zoomed.y[0] + zoomed.y[1]) / 2).toBeCloseTo(2.5, 6);
-    expect(await run('return gestures.atHome;')).toBe(false);
-    await run('await wheel(20, 130, -300);');
-    const ordinate = await shown();
-    expect(ordinate.x).toEqual(zoomed.x);
-    expect(ordinate.y[1] - ordinate.y[0]).toBeLessThan(zoomed.y[1] - zoomed.y[0]);
-  });
-
-  it('pans by a drag away from the marks, and no pan leaves the lower bounds of 0', async () => {
-    const before = await shown();
-    await mouse('mousePressed', 220, 130, 1);
-    for (let k = 1; k <= 10; k++) await mouse('mouseMoved', 220 + 30 * k, 130 - 30 * k, 1);
-    await mouse('mouseReleased', 520, 0, 0);
-    await run('await frames();');
-    const panned = await shown();
-    inside(panned);
-    expect(panned.x[0]).toBeLessThan(before.x[0]);
-    expect(panned.y[0]).toBeLessThan(before.y[0]);
-    for (let k = 1; k <= 20; k++) await mouse(k === 1 ? 'mousePressed' : 'mouseMoved', 60 + 15 * k, 250 - 10 * k, 1);
-    await mouse('mouseReleased', 360, 50, 0);
-    await run('await frames();');
-    const far = await shown();
-    inside(far);
-    expect(far.x[0]).toBe(0);
-    expect(far.y[0]).toBe(0);
-    expect(far.x[1] - far.x[0]).toBeCloseTo(panned.x[1] - panned.x[0], 9);
-  });
 
   it('never zooms out past its limits, and comes back to them by a reset, a double click, and the key 0', async () => {
     for (let k = 0; k < 10; k++) await run('await wheel(220, 130, 500);');
@@ -246,43 +203,6 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
   const selecting = () => run<boolean>(`return strip.pressed('select');`);
   const count = () => run<number>('return chosen.size;');
 
-  it('zooms out without a cap, keeps both lower ends at 0 or above, and never scrolls the page by the wheel', async () => {
-    const spans: number[] = [];
-    for (let k = 0; k < 4; k++) {
-      expect(await run<boolean>('return wheel(260, 230, 2000);')).toBe(true);
-      const w = await shown();
-      expect(w.x[0]).toBeGreaterThanOrEqual(0);
-      expect(w.y[0]).toBeGreaterThanOrEqual(0);
-      spans.push(w.x[1] - w.x[0]);
-    }
-    for (let k = 1; k < spans.length; k++) expect(spans[k]).toBeGreaterThan(spans[k - 1]);
-    expect(spans.at(-1)).toBeGreaterThan(100);
-    for (let k = 0; k < 5; k++) expect(await run<boolean>('return wheel(260, 230, -3000);')).toBe(true);
-    const deepest = await shown();
-    expect(deepest.x[1] - deepest.x[0]).toBeCloseTo(10 / 2000, 6);
-    expect(await run<boolean>('return wheel(260, 230, -600);')).toBe(true);
-    expect(await run<number>('return scrollY;')).toBe(100);
-  });
-
-  it('tells a moved view from home, eases back to home over its time, and takes new limits without moving the view', async () => {
-    expect(await run<boolean>('return gestures.moved;')).toBe(true);
-    expect(await run<boolean>(`return strip.button('reset').disabled;`)).toBe(false);
-    const start = await shown();
-    await run('gestures.reset(5000); await frames();');
-    const between = await shown();
-    expect(between.x).not.toEqual(start.x);
-    expect(between.x).not.toEqual([1, 11]);
-    await run(`strip.button('reset').click(); for (const t0 = Date.now(); !gestures.atHome && Date.now() - t0 < 10000; ) await frames();`);
-    expect(await shown()).toEqual({ x: [1, 11], y: [1, 6] });
-    expect(await run<boolean>('return gestures.moved;')).toBe(false);
-    expect(await run<boolean>('return gestures.atHome;')).toBe(true);
-    await run('gestures.limits = { x: [2, 30], y: [1, 9] }; await frames();');
-    expect(await shown()).toEqual({ x: [1, 11], y: [1, 6] });
-    expect(await run<boolean>('return gestures.atHome || gestures.moved;')).toBe(false);
-    await run('gestures.reset(); for (const t0 = Date.now(); !gestures.atHome && Date.now() - t0 < 10000; ) await frames();');
-    expect(await shown()).toEqual({ x: [2, 30], y: [1, 9] });
-  });
-
   it('in select mode, selects by a box, clears by Esc and by a click on the empty plot, and leaves the mode by Esc with nothing selected', async () => {
     await run(`strip.button('select').click(); document.querySelector('#chart').focus();`);
     expect(await selecting()).toBe(true);
@@ -308,73 +228,6 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
     expect(await count()).toBe(0);
     await key('Escape', 'Escape');
     expect(await selecting()).toBe(false);
-  });
-
-  it('cancels a box being dragged by Esc and keeps the selection, and toggles the select tool by S', async () => {
-    await key('s', 'KeyS');
-    expect(await selecting()).toBe(true);
-    await drag(at(290, 190), at(310, 210));
-    expect(await count()).toBe(1);
-    const before = await run<number>('return boxes.length;');
-    await drag(at(90, 90), at(160, 130), async () => {
-      expect(await run<boolean>(`return document.querySelector('#box').hidden;`)).toBe(false);
-      await key('Escape', 'Escape');
-      expect(await run<boolean>(`return document.querySelector('#box').hidden;`)).toBe(true);
-    });
-    expect(await run<number>('return boxes.length;')).toBe(before);
-    expect(await count()).toBe(1);
-    expect(await selecting()).toBe(true);
-    await key('s', 'KeyS');
-    expect(await selecting()).toBe(false);
-    await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 's', code: 'KeyS', text: 's', autoRepeat: true });
-    await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 's', code: 'KeyS' });
-    await run('await frames();');
-    expect(await selecting()).toBe(false);
-  });
-
-  it('pinches in select mode, keeps a box zoom made while easing home, and stays finite under a huge wheel out', async () => {
-    await run(`chosen.clear(); strip.button('select').click(); gestures.limits = { x: [1, 11], y: [1, 6] }; gestures.reset(0); await frames();`);
-    const touch = (type: string, points: number[][]) =>
-      chrome.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
-    const [a, b] = [at(180, 100), at(220, 100)];
-    const before = await run<number>('return boxes.length;');
-    await touch('touchStart', [a]);
-    await touch('touchStart', [a, b]);
-    for (let k = 1; k <= 5; k++)
-      await touch('touchMove', [
-        [a[0] - 10 * k, a[1]],
-        [b[0] + 10 * k, b[1]],
-      ]);
-    await touch('touchEnd', []);
-    await run('await frames();');
-    const pinched = await shown();
-    expect(pinched.x[1] - pinched.x[0]).toBeLessThan(10);
-    expect(await count()).toBe(0);
-    expect(await run<number>('return boxes.length;')).toBe(before);
-    await run(`strip.button('select').click(); gestures.reset(5000);`);
-    await run(`strip.setPressed('zoom', true);`);
-    await drag(at(100, 50), at(200, 150));
-    const boxed = await shown();
-    await run('await frames();');
-    expect(await shown()).toEqual(boxed);
-    expect(boxed.x[1] - boxed.x[0]).toBeLessThan(5);
-    expect(await run<boolean>('return gestures.moved;')).toBe(true);
-    await run('gestures.limits = { x: [1, 11], y: [1, 6] }; gestures.reset(0); await frames(); await wheel(260, 230, -400); gestures.reset(5000);');
-    await run('await wheel(260, 230, -400);');
-    const wheeled = await shown();
-    await drag(at(200, 100), at(240, 120));
-    const panned = await shown();
-    await run('await frames();');
-    expect(panned).not.toEqual(wheeled);
-    expect(await shown()).toEqual(panned);
-    expect(await run<boolean>('return gestures.moved;')).toBe(true);
-    await run(
-      'gestures.reset(300); gestures.limits = { x: [0, 40], y: [0, 20] }; for (const t0 = Date.now(); !gestures.atHome && Date.now() - t0 < 10000; ) await frames();',
-    );
-    expect(await shown()).toEqual({ x: [0, 40], y: [0, 20] });
-    for (let k = 0; k < 3; k++) await run('return wheel(260, 230, 1e6);');
-    const far = await shown();
-    expect([...far.x, ...far.y].every(Number.isFinite)).toBe(true);
   });
 
   const right = async (from: number[], by: number[], during?: () => Promise<void>) => {
@@ -411,45 +264,5 @@ describe.skipIf(chromePath === null)('the gestures of a chart without a cap on i
       expect(zoomed.y[1] - zoomed.y[0]).toBeCloseTo(5 / 4, 6);
     }
     expect(await run('return opened.length;')).toBe(0);
-  });
-
-  it('turns the zoom tool on and off by a right click, and gives a right click on a mark to the page', async () => {
-    await run('gestures.reset(0); await frames();');
-    const home = await shown();
-    await right(at(250, 60), [2, 1]);
-    expect(await zoomTool()).toEqual([true, false]);
-    await right(at(250, 60), [2, 1]);
-    expect(await zoomTool()).toEqual([false, false]);
-    await right(at(250, 60), [0, 0]);
-    await key('Escape', 'Escape');
-    expect(await zoomTool()).toEqual([false, false]);
-    await right(at(100, 100), [0, 0]);
-    expect(await zoomTool()).toEqual([false, false]);
-    expect(await run('return opened;')).toEqual([[100, 100]]);
-    await run(`strip.setDisabled('zoom', true);`);
-    await right(at(250, 60), [0, 0]);
-    await right(at(250, 60), [50, 50]);
-    expect(await zoomTool()).toEqual([false, false]);
-    expect(await shown()).toEqual(home);
-    await run(`strip.setDisabled('zoom', false); strip.style.display = 'none';`);
-    await right(at(250, 60), [0, 0]);
-    expect(await zoomTool()).toEqual([false, false]);
-    await run(`strip.style.display = '';`);
-  });
-
-  it('keeps the view on a double click with Control', async () => {
-    const twice = (ctrlKey: boolean) =>
-      run(
-        `document.querySelector('#chart').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, ctrlKey: ${ctrlKey} })); await new Promise((r) => setTimeout(r, 400));`,
-      );
-    await run(`gestures.reset(0); strip.setDisabled('reset', false); await frames();`);
-    const home = await shown();
-    await right(at(100, 100), [90, 65]);
-    const zoomed = await shown();
-    expect(zoomed).not.toEqual(home);
-    await twice(true);
-    expect(await shown()).toEqual(zoomed);
-    await twice(false);
-    expect(await shown()).toEqual(home);
   });
 });

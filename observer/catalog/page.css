@@ -389,13 +389,16 @@ button[name='play'] .i {
 #filters header,
 #about header {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 10px;
   min-height: var(--control);
 }
 
 .count {
-  margin-left: auto;
+  flex: 1;
+  min-width: 0;
+  text-align: right;
   color: var(--dim);
   white-space: nowrap;
 }

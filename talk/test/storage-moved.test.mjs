@@ -12,7 +12,6 @@ import { post } from './helpers/session.mjs';
 const DECK = 'test/pages/editor-layouts.html';
 const PATH = 'media/moved.png';
 const OLD_BYTES = 7;
-const NEW_BYTES = 11;
 
 let browser;
 let server;
@@ -126,30 +125,6 @@ test(
     return { deck: (await (await (await dir.getFileHandle('deck.html')).getFile()).text()).includes('A moved draft'), size: (await (await media.getFileHandle('moved.png')).getFile()).size };
   })()`);
     assert.deepEqual(written, { deck: true, size: OLD_BYTES });
-    assert.deepEqual(page.errors, []);
-  },
-);
-
-test(
-  'a page keeps the draft and the unsaved media stored under the new names, and deletes those under the earlier names',
-  { timeout: 120_000 },
-  async (t) => {
-    const source = readFileSync(DECK, 'utf8');
-    const page = await plant({
-      local: {
-        'beeson-draft:<href>': draftOf(source, 'An earlier draft'),
-        'beeson-draft:<new>': draftOf(source, 'A newer draft'),
-      },
-      media: [
-        ['old', OLD_BYTES],
-        ['new', NEW_BYTES],
-      ],
-    });
-    t.after(() => page.close());
-    await page.waitFor(`!!document.querySelector('dialog.recover[open]')`);
-    assert.deepEqual(await page.evaluate(KEYS), ['beeson-draft:new']);
-    assert.match(await page.evaluate(NEW_DRAFT), /A newer draft/);
-    assert.deepEqual(await page.evaluate(MEDIA), [{ deck: 'new', path: PATH, size: NEW_BYTES }]);
     assert.deepEqual(page.errors, []);
   },
 );

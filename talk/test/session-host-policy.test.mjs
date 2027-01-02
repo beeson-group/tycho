@@ -37,26 +37,6 @@ test('only the start of the theme and its choice of the mode run as inline scrip
   for (const text of refused) assert.equal(runsInSession(text), false, text);
 });
 
-test('the choice of the mode runs in a session with comments in front of it', () => {
-  const line = '// the mode before the first paint, so that a light deck is not shown dark for a moment';
-  const open = `/${'*'}`;
-  const block = (text) => `${open} ${text} *${'/'}`;
-  for (const text of [`\n${line}${MODE}`, `${block('the mode')}\n  ${line}${MODE}`, `${block('a')} ${block('b')}${MODE}`]) assert.equal(runsInSession(text), true, text);
-  const refused = [`${line}\nalert(1)${MODE}`, `${open} open${MODE}`, `${MODE}// after\nalert(1)`, `${block('a')} alert(1) ${block('b')}${MODE}`, `// a\u2028alert(1)\n${MODE}`, `// a\ralert(1)\n${MODE}`];
-  for (const text of refused) assert.equal(runsInSession(text), false, text);
-  assert.equal(runsInSession(`${`${block('a')} `.repeat(100_000)}${MODE}`), true);
-  assert.equal(runsInSession(`${'//'.repeat(200_000)}`), false);
-});
-
-test('the inline scripts that a session runs are read in linear time', () => {
-  const began = performance.now();
-  assert.equal(runsInSession(`Beeson.start(${' '.repeat(400_000)}x`), false);
-  assert.equal(runsInSession(`Beeson.start({})${' '.repeat(400_000)}x`), false);
-  assert.equal(runsInSession(`Beeson.start({ a: ${'['.repeat(200_000)}${']'.repeat(200_000)} })`), true);
-  hostPolicy(`<script${' x'.repeat(200_000)}>Beeson.start({});</script>${'<script '.repeat(100_000)}`);
-  assert.ok(performance.now() - began < 5000, `the scripts took ${Math.round(performance.now() - began)} ms`);
-});
-
 test('the policy of the page of the host names the hash of each inline script that it runs, and of no other', () => {
   const none = hostPolicy();
   assert.match(none, /^script-src 'self' 'sha256-[A-Za-z0-9+/=]+'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'$/);

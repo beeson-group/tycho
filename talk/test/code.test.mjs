@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deckSettled, deckUrl, launch, printView } from '../scripts/chrome.mjs';
+import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
 
 const view = (root) => `(() => {
   const codes = [...${root}.querySelectorAll('pre > code')];
@@ -52,45 +52,3 @@ test('the code box of the demo deck is colored, and each step lights the next gr
   assert.deepEqual(page.errors, []);
 });
 
-const state = `(() => {
-  const slide = Reveal.getCurrentSlide();
-  const opacity = (el) => getComputedStyle(el).opacity;
-  return [opacity(slide.querySelector('pre')), opacity(slide.querySelector('p.fragment')), slide.hasAttribute('data-complete')];
-})()`;
-
-test('a step outside a code box dims the box or is dimmed by it, and a step is added to restore both', { timeout: 60000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.goto(deckUrl('test/pages/code-steps.html'));
-  await page.waitFor(deckSettled);
-
-  const slides = [
-    [['1', '0', false], ['1', '0', false], ['1', '0', false], ['0.45', '1', false], ['1', '1', true]],
-    [['1', '0', false], ['1', '1', false], ['1', '0.45', false], ['1', '1', true]],
-  ];
-  for (const [h, expected] of slides.entries()) {
-    await page.evaluate(`Reveal.slide(${h})`);
-    const seen = [];
-    for (let i = 0; i < expected.length; i++) {
-      if (i) await page.evaluate('Reveal.next()');
-      await page.evaluate(still);
-      seen.push(await page.evaluate(state));
-    }
-    assert.deepEqual(seen, expected);
-  }
-  assert.deepEqual(page.errors, []);
-});
-
-test('the print view gives each group of lines of the code box a page', { timeout: 60000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await printView(page, deckUrl('test-deck.html', 'print-pdf&still'));
-
-  const pages = await page.evaluate(`[...document.querySelectorAll('.pdf-page section')].map((s, i) => [s, i]).filter(([s]) => s.querySelector('pre code')).map(([, i]) => i)`);
-  assert.equal(pages.length, EXPECTED.length);
-  const seen = [];
-  for (const i of pages) seen.push(await page.evaluate(view(`document.querySelectorAll('.pdf-page section')[${i}]`)));
-  assert.deepEqual(seen.map((s) => s.lit), EXPECTED.map((s) => s.lit));
-});

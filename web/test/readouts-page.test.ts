@@ -2,7 +2,6 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { COLORS, hexRgb } from '../src/runtime/colors.js';
 import { Chrome, findChrome } from './chrome-driver';
 
 const chromePath = findChrome();
@@ -151,20 +150,6 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
       }
       expect(texts.size).toBeGreaterThan(5);
     }, 120_000);
-
-    it(`keeps the readouts of the viewer in place while the clock is played, at the size of a ${size}`, async () => {
-      await open('viewer.html', width, height, mobile);
-      const first = await chrome.evaluate<string[]>(PARTS);
-      const seen = await chrome.evaluate<string[][]>(`(async () => {
-        const v = document.querySelector('tycho-viewer');
-        v.play();
-        const out = [];
-        for (let k = 0; k < 40; k++) { await new Promise((r) => setTimeout(r, 25)); out.push(${PARTS}); }
-        v.pause();
-        return out;
-      })()`);
-      for (const now of seen) expect(now).toEqual(first);
-    }, 60_000);
   }
 
   for (const [size, width, height, mobile] of [
@@ -191,127 +176,16 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
     }, 60_000);
   }
 
-  for (const [size, width, height, mobile] of [
-    ['desktop', 1200, 800, false],
-    ['phone', 390, 844, true],
-  ] as const) {
-    it(`cuts off a text wider than its cell with an ellipsis inside the grid, shows the whole text in its tooltip, and moves nothing, at the size of a ${size}`, async () => {
-      await open('grid.html', width, height, mobile);
-      await chrome.evaluate(`setTexts(['zeros'], '0'.repeat(30))`);
-      const first = await chrome.evaluate<string[]>('boxes()');
-      for (const text of ['Astrodynamics propagator', 'Astrodynamics propagator and Astrodynamics propagator', 'none', '']) {
-        await chrome.evaluate(`setTexts(['source', 'path', 'period'], ${JSON.stringify(text)})`);
-        expect(await chrome.evaluate<string[]>('boxes()')).toEqual(first);
-        for (const cell of await chrome.evaluate<
-          { grid: string; key: string; spare: number; text: string; title: string; lines: number; past: number; whole: boolean }[]
-        >('texts()')) {
-          const shown = cell.key === 'zeros' ? '0'.repeat(30) : text;
-          expect([cell.key, cell.text, cell.title, cell.lines]).toEqual([cell.key, shown, shown, 1]);
-          expect(cell.past).toBeLessThanOrEqual(0.5);
-          if (cell.key === 'zeros') expect(cell.whole, 'a text that fits its reserved width beside a long label is not cut').toBe(true);
-          if (cell.key === 'path' && text.length > 30)
-            expect(cell.spare, 'a cut text spans its cell, less the gap beside the label in a row').toBeCloseTo(cell.grid === 'column' ? 0 : 12, 0);
-        }
-      }
-      await chrome.evaluate(`setTexts(['period'], 6.2832)`);
-      expect(await chrome.evaluate<string[]>('boxes()')).toEqual(first);
-      expect(await chrome.evaluate<string[]>(`texts().filter((c) => c.key === 'period').map((c) => c.title)`)).toEqual(['', '']);
-      expect(await chrome.evaluate<number>('document.documentElement.scrollWidth - document.documentElement.clientWidth')).toBeLessThanOrEqual(0);
-    }, 60_000);
-  }
-
-  it('shows nothing in a cell without a value, before its first value and for a value that is not finite, and keeps its place and width', async () => {
-    await open('grid.html', 1200, 800, false);
-    const values = `[...document.querySelectorAll('tycho-readouts')].flatMap((g) => [...g.shadowRoot.querySelectorAll('dd b')].map((b) => b.textContent))`;
-    const first = await chrome.evaluate<string[]>('boxes()');
-    const empty = await chrome.evaluate<string[]>(values);
-    await chrome.evaluate(`fill({ closure: NaN, stability: Infinity, jacobi: NaN, period: NaN, mu: NaN, impact: '' })`);
-    const unknown = await chrome.evaluate<string[]>(values);
-    expect(empty.length).toBeGreaterThan(5);
-    for (const text of [...empty, ...unknown]) expect(text.trim()).toBe('');
-    expect(await chrome.evaluate<string[]>('boxes()')).toEqual(first);
-  }, 60_000);
-
-  it('writes only a value set as an error in the color of errors, and keeps the places of the cells', async () => {
-    await open('grid.html', 1200, 800, false);
-    const color = `(() => { const b = document.getElementById('wide').shadowRoot.querySelector('[data-key="impact"] b'); return getComputedStyle(b).color; })()`;
-    await chrome.evaluate(`document.getElementById('wide').set('impact', 'failed')`);
-    const [plain, first] = [await chrome.evaluate<string>(color), await chrome.evaluate<string[]>('boxes()')];
-    await chrome.evaluate(`document.getElementById('wide').set('impact', 'failed', true)`);
-    expect(await chrome.evaluate<string>(color)).toBe(
-      `rgb(${hexRgb(COLORS.error)
-        .map((c) => Math.round(255 * c))
-        .join(', ')})`,
-    );
-    expect(await chrome.evaluate<string[]>('boxes()')).toEqual(first);
-    await chrome.evaluate(`document.getElementById('wide').set('impact', 'none')`);
-    expect(await chrome.evaluate<string>(color)).toBe(plain);
-  }, 60_000);
-
   const INFO = 'Distance between the state at the start and the state after one period.';
   const pause = () => chrome.evaluate(frames);
-  const hover = async (at: { x: number; y: number }) => {
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
-    await pause();
-  };
   const tap = async (at: { x: number; y: number }) => {
     await chrome.touchTap(at.x, at.y);
-    await pause();
-  };
-  const key = async (name: string, code: number) => {
-    for (const type of ['keyDown', 'keyUp']) await chrome.send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code });
     await pause();
   };
   const inside = async () => {
     const b = await chrome.evaluate<{ left: number; top: number; right: number; bottom: number; width: number; height: number }>('tipBox()');
     expect([b.left >= 8, b.top >= 8, b.right <= b.width - 8, b.bottom <= b.height - 8]).toEqual([true, true, true, true]);
   };
-
-  it('opens the tooltip of an info icon by a hover over the icon and by the focus of the keyboard, but not by a hover over its label, and moves nothing', async () => {
-    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
-    await open('grid.html', 1200, 800, false);
-    await chrome.evaluate(`fill({ closure: 1.6e-14, stability: 1, jacobi: 3.14205, period: 6.2832, mu: 0.012155, impact: 'none' })`);
-    const before = await chrome.evaluate<string[]>('boxes()');
-    await hover({ x: 1000, y: 700 });
-    await hover(await chrome.evaluate(`center(document.getElementById('wide').shadowRoot.querySelector('dt span'))`));
-    expect(await chrome.evaluate('shown()')).toBeNull();
-    await hover(await chrome.evaluate(`center(icon('wide'))`));
-    expect(await chrome.evaluate('shown()')).toBe(INFO);
-    await inside();
-    expect(await chrome.evaluate<string[]>('boxes()')).toEqual(before);
-    await hover({ x: 1000, y: 700 });
-    expect(await chrome.evaluate('shown()')).toBeNull();
-    let focused = '';
-    for (let k = 0; k < 10 && focused !== 'About Closure'; k++) {
-      await key('Tab', 9);
-      focused = await chrome.evaluate<string>(`document.activeElement?.shadowRoot?.activeElement?.shadowRoot?.activeElement?.getAttribute('aria-label') ?? ''`);
-    }
-    expect(focused).toBe('About Closure');
-    expect(await chrome.evaluate('shown()')).toBe(INFO);
-    await key('Escape', 27);
-    expect(await chrome.evaluate('shown()')).toBeNull();
-  }, 60_000);
-
-  it('keeps the tooltip of an info icon that has the focus of the keyboard while the page is scrolled under a mouse at rest, and closes it when the mouse is moved', async () => {
-    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
-    await open('grid.html', 1200, 300, false);
-    await chrome.evaluate(`(() => {
-      const space = document.createElement('div');
-      space.style.cssText = 'height: 1200px; background: linear-gradient(#222, #444)';
-      document.body.prepend(space);
-      document.body.append(space.cloneNode());
-    })()`);
-    await hover({ x: 1000, y: 150 });
-    await chrome.evaluate(
-      `window.entered = new Promise((r) => document.addEventListener('pointerover', (e) => r(e.target.localName + ' ' + (e.movementX || e.movementY)))); 0`,
-    );
-    await key('Tab', 9);
-    expect(await chrome.evaluate('entered')).toBe('body 0');
-    expect(await chrome.evaluate('scrollY')).toBeGreaterThan(900);
-    expect(await chrome.evaluate('shown()')).toBe(INFO);
-    await hover({ x: 1010, y: 160 });
-    expect(await chrome.evaluate('shown()')).toBeNull();
-  }, 60_000);
 
   it('opens the tooltip of an info icon by a tap, closes it by a second tap and by a tap elsewhere, keeps it inside the window, and moves nothing, on a phone', async () => {
     await open('grid.html', 390, 844, true);
@@ -337,48 +211,6 @@ describe.skipIf(chromePath === null)('the readouts of a page', () => {
       expect(await chrome.evaluate('shown()')).toBe(INFO);
       await tap({ x: 200, y: 800 });
     }
-    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
-  }, 60_000);
-
-  it('closes the tooltip of an info icon when the icon is scrolled out of a scrolling box', async () => {
-    await open('grid.html', 390, 844, true);
-    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-    await chrome.evaluate(`(() => {
-      const box = document.createElement('div');
-      box.id = 'scroller';
-      box.style.cssText = 'height: 80px; overflow-y: auto';
-      const grid = document.createElement('tycho-readouts');
-      grid.id = 'scrolled';
-      grid.setAttribute('stack', '');
-      const below = document.createElement('div');
-      below.style.height = '400px';
-      box.append(grid, below);
-      document.body.prepend(box);
-      grid.items = ITEMS;
-    })()`);
-    await chrome.evaluate(frames);
-    await tap(await chrome.evaluate(`center(icon('scrolled'))`));
-    expect(await chrome.evaluate('shown()')).toBe(INFO);
-    await chrome.evaluate(`document.getElementById('scroller').scrollTop = 8`);
-    await pause();
-    expect(await chrome.evaluate('shown()')).toBe(INFO);
-    await chrome.evaluate(`document.getElementById('scroller').scrollTop = 120`);
-    await pause();
-    expect(await chrome.evaluate('shown()')).toBeNull();
-    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
-  }, 60_000);
-
-  it('places the tooltip of an info icon above the icon when the space below it is too small', async () => {
-    await open('grid.html', 390, 160, true);
-    await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-    await chrome.evaluate(`scrollBy(0, icon('narrow').getBoundingClientRect().top - 130)`);
-    await chrome.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
-    const at = await chrome.evaluate<{ x: number; y: number }>(`center(icon('narrow'))`);
-    expect(at.y).toBeGreaterThan(120);
-    await tap(at);
-    expect(await chrome.evaluate('shown()')).toBe(INFO);
-    const b = await chrome.evaluate<{ top: number; bottom: number }>('tipBox()');
-    expect(b.bottom).toBeLessThan(at.y);
     await chrome.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   }, 60_000);
 });

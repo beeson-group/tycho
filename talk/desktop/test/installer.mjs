@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -41,6 +41,20 @@ function run([file, size, x, y, to]) {
   const color = bits.colorAtXY(Number(x), Number(y));
   return JSON.stringify(['redComponent', 'greenComponent', 'blueComponent', 'alphaComponent'].map((part) => Math.round(255 * ObjC.unwrap(color[part]))));
 }`;
+const FIND_BACKGROUND = `ObjC.import('Foundation');
+ObjC.bindFunction('CFURLCreateBookmarkDataFromAliasRecord', ['id', ['id', 'id']]);
+function run([settings]) {
+  const bytes = $.NSData.alloc.initWithBase64EncodedStringOptions(settings, 0);
+  const alias = $.NSPropertyListSerialization.propertyListWithDataOptionsFormatError(bytes, 0, null, null).objectForKey('backgroundImageAlias');
+  const bookmark = $.CFURLCreateBookmarkDataFromAliasRecord($(), alias);
+  const withoutWindow = $.NSURLBookmarkResolutionWithoutUI | $.NSURLBookmarkResolutionWithoutMounting;
+  return $.NSURL.URLByResolvingBookmarkDataOptionsRelativeToURLBookmarkDataIsStaleError(bookmark, withoutWindow, $(), null, null).path.js;
+}`;
+function backgroundIn(layout) {
+  const at = layout.indexOf('icvpblob') + 'icvpblob'.length;
+  const settings = layout.subarray(at + 4, at + 4 + layout.readUInt32BE(at));
+  return read('/usr/bin/osascript', '-l', 'JavaScript', '-e', FIND_BACKGROUND, settings.toString('base64'));
+}
 function imagesIn(file) {
   const ico = readFileSync(file);
   return Array.from({ length: ico.readUInt16LE(4) }, (_, i) => {
@@ -84,6 +98,7 @@ describe('on macOS', { skip: process.platform !== 'darwin' }, () => {
       assert.equal(readlinkSync(join(volume, 'Applications')), '/Applications');
       const layout = readFileSync(join(volume, '.DS_Store'));
       for (const file of ['Applications', `${NAME}.app`]) assert.ok(layout.includes(Buffer.concat([Buffer.from(file, 'utf16le').swap16(), Buffer.from('Iloc')])), file);
+      assert.equal(backgroundIn(layout), join(realpathSync.native(volume), '.background.tiff'));
       checkApp(join(volume, `${NAME}.app`));
     } finally {
       read('/usr/bin/hdiutil', 'detach', volume, '-force');

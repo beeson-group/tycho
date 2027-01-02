@@ -592,7 +592,7 @@ describe('a plot handled as an opaque figure', () => {
   const redo = (page) => page.evaluate('Promise.resolve(window.BeesonEditor.redo()).then(() => true)');
   const title = (page) => page.evaluate(`document.querySelector('.beeson-edit-menubar .state, .beeson-edit-header .state')?.textContent ?? null`);
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const menuLabels = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].filter((i) => i.getClientRects().length).map((i) => i.querySelector('.label')?.firstChild?.textContent ?? '')`);
+  const menuLabels = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].filter((i) => i.getClientRects().length).map((i) => i.querySelector('.label')?.lastChild?.textContent ?? '')`);
   const selected = (page, sel) => page.evaluate(`window.BeesonEditor.selection().map((e) => e.matches(${js(sel)}))`);
   let saves = 0;
 

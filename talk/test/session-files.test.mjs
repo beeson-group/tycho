@@ -16,13 +16,13 @@ const TREE = '.beeson-file-tree';
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20" width="40" height="20"><rect width="40" height="20" fill="teal"/></svg>';
 const row = (path) => `${TREE} .row[data-path="${path}"]`;
 const has = (selector) => `!!document.querySelector(${JSON.stringify(selector)})`;
-const SWITCH = (label) => `[...document.querySelectorAll('.beeson-session-switch button')].find((b) => b.textContent === '${label}')`;
+const FILES_ICON = `document.querySelector('.beeson-edit-bottom .dock.left')`;
 const PATHS = `[...document.querySelectorAll('${TREE} .row')].map((r) => r.dataset.path)`;
 const MENU = `[...document.querySelectorAll('.beeson-edit-menu [role=menuitem]')].map((b) => b.textContent.trim())`;
 const ON_SLIDES = `[...document.querySelectorAll('.reveal .slides img')].map((img) => img.getAttribute('src').split('?')[0])`;
 const NOTE = `document.querySelector('${TREE} .note')?.textContent`;
 const THUMB_IS_TEAL = `(() => { const pic = document.querySelector('.beeson-edit-nav .row .pic:not([data-due])'), image = pic?.shadowRoot.querySelector('.beeson-picture'); if (!image) return false; const pen = Object.assign(document.createElement('canvas'), { width: image.naturalWidth, height: image.naturalHeight }).getContext('2d'); pen.drawImage(image, 0, 0); const { data } = pen.getImageData(0, 0, image.naturalWidth, image.naturalHeight); return data.some((v, i) => i % 4 === 0 && v < 4 && Math.abs(data[i + 1] - 128) < 4 && Math.abs(data[i + 2] - 128) < 4); })()`;
-const PLACES = `['.beeson-edit-nav', '.beeson-session-switch', '.beeson-edit-canvas', '.reveal .slides', '.beeson-edit-bottom'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, r.x, r.y, r.width, r.height].join(' '); })`;
+const PLACES = `['.beeson-edit-titlebar', '.beeson-edit-bottom', '.beeson-edit-bottom .dock.left', '.beeson-edit-bottom .count', '.beeson-edit-bottom .dock.right'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, r.x, r.y, r.width, r.height].join(' '); })`;
 
 async function served(t, options) {
   const server = await talk(t, options);
@@ -39,7 +39,7 @@ async function served(t, options) {
 }
 
 async function showFiles(page) {
-  await page.evaluate(`${SWITCH('Files')}.click()`);
+  await page.evaluate(`${FILES_ICON}.click()`);
   await page.waitFor(has(row('index.html')), 10_000);
 }
 
@@ -80,8 +80,8 @@ test('the host manages the files of the talk in the editor, and the deck and the
   assert.deepEqual(await page.evaluate(PLACES), before);
   assert.deepEqual(await page.evaluate(PATHS), ['figures', 'videos', 'tikz', 'data', 'src', 'index.html', 'preamble.tex']);
   assert.deepEqual(
-    await page.evaluate(`(() => { const n = document.querySelector('.beeson-edit-nav'); const a = n.getBoundingClientRect(); const s = document.querySelector('.beeson-session-switch').getBoundingClientRect(); const r = document.querySelector('${TREE}').getBoundingClientRect(); return [r.x - a.x - n.clientLeft, r.y - s.bottom, r.width - n.clientWidth, r.bottom - a.bottom].map(Math.round); })()`),
-    [0, 0, 0, 0],
+    await page.evaluate(`(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(); const r = box('${TREE}'), slide = box('.reveal .slides'); return [r.x, r.y - box('.beeson-edit-titlebar').bottom, r.bottom - box('.beeson-edit-bottom').top, box('.beeson-edit-canvas').x - box('.beeson-edit-files').right].map(Math.round).concat(slide.left >= r.right); })()`),
+    [0, 0, 0, 0, true],
   );
 
   await click(page, row('figures'));
@@ -170,7 +170,7 @@ test('the host manages the files of the talk in the editor, and the deck and the
     assert.ok(contrast(ink, ground) >= 4.5, `the error note in the ${value} theme`);
   }
 
-  await page.evaluate(`${SWITCH('Slides')}.click()`);
+  await page.evaluate(`${FILES_ICON}.click()`);
   await page.waitFor(`!${has(TREE)}`, 5000);
   assert.deepEqual(await page.evaluate(PLACES), before);
   clean(page);

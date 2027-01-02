@@ -193,15 +193,15 @@ test('the copy of a slide that was never shown, beside its hovered row, displays
   assert.equal((await page.evaluate(state(at.last))).sized, false, 'the backdrop of the last slide is drawn on its slide, and the case is not checked');
   const cut = await page.evaluate(`(() => {
     const list = document.querySelector('.beeson-edit-nav .rows');
-    const edge = list.getBoundingClientRect().bottom;
+    const edge = list.getBoundingClientRect().right;
     const frame = [...list.querySelectorAll('.row .frame')].at(-1);
-    list.scrollTop = list.scrollHeight;
+    list.scrollLeft = list.scrollWidth;
     const r = frame.getBoundingClientRect();
-    list.scrollTop -= edge - (r.top + r.height / 2);
+    list.scrollLeft -= edge - (r.left + r.width / 2);
     const now = frame.getBoundingClientRect();
-    return now.top < edge - 20 && now.bottom > edge ? { x: now.left + now.width / 2, y: (now.top + edge) / 2 } : null;
+    return now.left < edge - 20 && now.right > edge ? { x: (now.left + edge) / 2, y: now.top + now.height / 2 } : null;
   })()`);
-  assert.ok(cut, 'the thumbnail of the last slide is not cut by the lower edge of the list');
+  assert.ok(cut, 'the thumbnail of the last slide is not cut by the right edge of the list');
   const ink = `${INK}(document.querySelector('.beeson-edit-peek:not([hidden]) .backdrop canvas.orbits-base'))`;
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 600 });
   await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cut.x, y: cut.y });

@@ -78,8 +78,8 @@ test('at 200 percent the slide is 3840 px wide, and the wheel scrolls it down an
 
 test('a pinch of the trackpad zooms the canvas about the pointer', async (t) => {
   const page = await open(t, 'mac');
-  await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
   await figureSlide(page);
+  await setZoom(page, 1);
   const img = await rectOf(page, FIG);
   const at = { x: img.left + img.width / 3, y: img.top + img.height / 3 };
   const under = () => page.evaluate(`window.BeesonEditorShell.stage.toSlide(${JSON.stringify(at)})`);
@@ -406,7 +406,6 @@ describe('the lag of a pinch', () => {
     scroll: [s.el.scrollLeft, s.el.scrollTop],
     slide: box(document.querySelector('.reveal .slides')),
     frames: shown('.beeson-overlay *'),
-    percent: document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent,
   };
 })()`;
 
@@ -420,8 +419,8 @@ describe('the lag of a pinch', () => {
       await frames(page);
       const got = await page.evaluate(STATE);
       assert.equal(await page.evaluate('Reveal.getScale()'), got.zoom);
-      assert.deepEqual({ zoom: got.zoom, scroll: got.scroll, slide: got.slide, percent: got.percent }, {
-        zoom: 1.88, scroll: [1281, 601], slide: '-1048.8 -487.7 3609.6 2030.4', percent: '188%',
+      assert.deepEqual({ zoom: got.zoom, scroll: got.scroll, slide: got.slide }, {
+        zoom: 1.88, scroll: [1187, 651], slide: '-1154.8 -566.7 3609.6 2030.4',
       });
       assert.ok(got.frames.length > 0, 'the selection is not framed');
       within(measured);

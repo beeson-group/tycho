@@ -447,12 +447,12 @@ test('an undo of typing in the speaker notes that cannot be undone says why at t
 
 const BOXES = `(() => {
   const box = (n) => { const r = n?.getBoundingClientRect(); return r && { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
-  return { bubble: box(document.querySelector('.beeson-bubble')), more: box([...document.querySelectorAll('.more-groups')].find((b) => b.getClientRects().length)), title: box(document.querySelector('.beeson-edit-titlebar')) };
+  return { bubble: box(document.querySelector('.beeson-bubble')), tools: box(document.querySelector('.beeson-edit-bottom')), title: box(document.querySelector('.beeson-edit-titlebar')) };
 })()`;
 const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 for (const [width, height] of [[390, 844], [320, 568]]) {
-  test(`on a phone ${width} px wide, the bubble of an undo of typing in hidden speaker notes that is refused leaves More and the title bar free`, { timeout: 330_000 }, async (t) => {
+  test(`on a phone ${width} px wide, the bubble of an undo of typing in hidden speaker notes that is refused leaves the status bar and the title bar free`, { timeout: 330_000 }, async (t) => {
     const { server, pages } = await session(t, ['Ana', 'Ben'], { edits: [['  <p>Second slide</p>', `  <p>Second slide</p>\n  ${ASIDE}`]], pages: [{ width, height, mobile: true }] });
     const [ana, ben] = pages;
     for (const page of pages) {
@@ -471,13 +471,12 @@ for (const [width, height] of [[390, 844], [320, 568]]) {
     await front(ana);
     await ana.evaluate(`${C}.app.commands.run('view.notes')`);
     await ana.waitFor(`${NOTES}.getClientRects().length === 0`);
-    await tap(ana, '.more-groups');
     const undo = `([...document.querySelectorAll('[data-command="edit.undo"]')].find((b) => b.getClientRects().length))`;
     await ana.waitFor(`!!${undo}`);
     await tap(ana, undo);
     await ana.waitFor(`!!document.querySelector('.beeson-bubble')`);
     const boxes = await ana.evaluate(BOXES);
-    assert.ok(!overlap(boxes.bubble, boxes.more), `the bubble leaves More free: ${JSON.stringify(boxes)}`);
+    assert.ok(!overlap(boxes.bubble, boxes.tools), `the bubble leaves the status bar free: ${JSON.stringify(boxes)}`);
     assert.ok(!overlap(boxes.bubble, boxes.title), `the bubble leaves the title bar free: ${JSON.stringify(boxes)}`);
     assert.equal(aside(await converge(server, pages)), ASIDE.replace('x<', 'x foobar<'));
     assert.deepEqual([ana.errors, ben.errors], [[], []]);

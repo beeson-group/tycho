@@ -16,7 +16,7 @@ const VERSION = '?version=';
 const NAME = '/current/name';
 const ROWS = `document.querySelectorAll('${PANE} .timeline [data-key]').length`;
 const changes = (n) => `document.querySelectorAll('${PANE} .change').length === ${n}`;
-const CLOCK = `document.querySelector('.beeson-session-clock')`;
+const TOGGLE = `window.BeesonEditor.exec('file.history').then(() => true)`;
 
 async function start(t, size) {
   const server = await talk(t, { env: HELD });
@@ -51,7 +51,7 @@ for (const [where, size] of [['at desktop width', { width: 1280, height: 800 }],
     await hold(HISTORY);
     await hold(VERSION);
     await page.evaluate(WATCH_PLACES);
-    await tapOn(page, CLOCK);
+    await page.evaluate(TOGGLE);
     await page.waitFor(SHOWN);
     await release(HISTORY);
     await settled();
@@ -65,14 +65,14 @@ for (const [where, size] of [['at desktop width', { width: 1280, height: 800 }],
 
   test(`${where}, no row of the panel is moved when the current changes arrive before the versions`, { timeout: 180_000 }, async (t) => {
     const { page, write, hold, release, settled } = await start(t, size);
-    await tapOn(page, CLOCK);
+    await page.evaluate(TOGGLE);
     await page.waitFor(`${SHOWN} && ${ROWS} === 2`);
-    await tapOn(page, CLOCK);
+    await page.evaluate(TOGGLE);
     await page.waitFor(`!(${SHOWN})`);
     await write('First slide', 'First slide changed');
     await hold(HISTORY);
     await page.evaluate(WATCH_PLACES);
-    await tapOn(page, CLOCK);
+    await page.evaluate(TOGGLE);
     await page.waitFor(`${changes(1)} && ${ROWS} === 2`);
     await settled();
     await release(HISTORY);
@@ -84,7 +84,7 @@ for (const [where, size] of [['at desktop width', { width: 1280, height: 800 }],
   test(`${where}, a new version and the changes that it ends are displayed in one step`, { timeout: 180_000 }, async (t) => {
     const { page, write, hold, release, settled, join } = await start(t, size);
     await write('First slide', 'First slide changed');
-    await tapOn(page, CLOCK);
+    await page.evaluate(TOGGLE);
     await page.waitFor(`${SHOWN} && ${changes(1)} && ${ROWS} === 2`);
     const bo = await join('Bo');
     const steps = `[...window.__places.values()].map((tops) => tops.length)`;

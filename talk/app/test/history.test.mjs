@@ -24,7 +24,7 @@ test('the clock beside the speech bubble opens History in the right column, with
     await until(`!!${BADGE}`);
     assert.equal(await run(`!!document.querySelector('.beeson-session-state')`), false, 'the cloud is still in the title bar');
     assert.equal(await run(`${CLOCK}.nextElementSibling === document.querySelector('.beeson-session-comments')`), true, 'the clock is not beside the speech bubble');
-    const TITLE_BAR = ['.beeson-edit-titlebar button', '.beeson-edit-toolbar button', '.beeson-edit-nav'];
+    const TITLE_BAR = ['.beeson-edit-titlebar button', '.beeson-edit-bottom button', '.beeson-edit-nav'];
     const before = await run(PLACES, TITLE_BAR);
     await run(`${CLOCK}.click()`);
     await until(`!document.querySelector('.panel.history').hidden && !!${LOGO}`);
@@ -32,7 +32,7 @@ test('the clock beside the speech bubble opens History in the right column, with
     assert.equal(await run(`${CLOCK}.getAttribute('aria-pressed')`), 'true');
     assert.equal(await run(`(() => { const r = ${BADGE}.getBoundingClientRect(); return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('.beeson-edit-inspector'); })()`), mobile, `the badge of the comment and the panel at ${width} px`);
     assert.deepEqual(await run(PLACES, TITLE_BAR), before, `a part of the page was moved at ${width} px`);
-    assert.equal(await run(`(() => { const t = document.querySelector('.title:has(.beeson-session-github)').getBoundingClientRect(), l = ${LOGO}.getBoundingClientRect(); return l.right <= t.right && t.right - l.right < 16; })()`), true, 'the GitHub logo is not at the right of the title');
+    assert.equal(await run(`(() => { const t = document.querySelector('.title:has(.beeson-session-github) .close').getBoundingClientRect(), l = ${LOGO}.getBoundingClientRect(); return l.right <= t.left && t.left - l.right < 16; })()`), true, 'the GitHub logo is not beside the Close button of the title');
     await run(`document.querySelector('.beeson-session-comments').click()`);
     await until(`!document.querySelector('.panel.comments').hidden`);
     assert.deepEqual(await run(`[...document.querySelectorAll('.beeson-edit-inspector :is(.tabs button, .title h2)')].filter((e) => e.getClientRects().length).map((e) => e.textContent)`), ['Comments']);

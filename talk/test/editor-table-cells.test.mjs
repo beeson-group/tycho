@@ -343,7 +343,8 @@ describe('popovers and cell frames', () => {
       const page = await load(t, platform);
       await exec(page, 'slide.new.content');
       await frames(page);
-      await click(page, '.beeson-edit-top [data-command="insert.table"]');
+      await openBarMenu(page, 'Insert');
+      await click(page, '.beeson-edit-menu:not(.main) .item[data-command="insert.table"]');
       await page.waitFor(`!!document.querySelector('dialog.beeson-table-picker[open]')`);
       const { x, y } = middle(await rectOf(page, '.beeson-table-picker .grid > :nth-child(24)'));
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
@@ -359,7 +360,8 @@ describe('popovers and cell frames', () => {
       const shape = await page.evaluate(`[...document.querySelector('.reveal section.present table').rows].map((tr) => tr.cells.length)`);
       assert.deepEqual(shape, Array(9).fill(4), 'the table is not inserted with every row');
       await roundTrip(page, 2);
-      await click(page, '.beeson-edit-top [data-command="insert.table"]');
+      await openBarMenu(page, 'Insert');
+      await click(page, '.beeson-edit-menu:not(.main) .item[data-command="insert.table"]');
       await page.waitFor(`!!document.querySelector('dialog.beeson-table-picker[open]')`);
       await clickText(page, '.beeson-table-picker .more');
       await page.waitFor(`!!document.querySelector('dialog.beeson-table-size[open]')`);

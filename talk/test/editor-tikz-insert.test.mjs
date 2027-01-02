@@ -35,27 +35,18 @@ async function row(page, text) {
   await wait(page);
 }
 
-test('Insert > TikZ Figure is a submenu after Video… and in the list of the Media button, and tells how to start the edit command without a session', { timeout: 120000 }, async (t) => {
+test('Insert > TikZ Figure is a submenu after Media, and tells how to start the edit command without a session', { timeout: 120000 }, async (t) => {
   const page = await editorPage(browser, { deck: 'test/pages/tikz.html', clear: true, page: { width: 1440, height: 900 } });
   t.after(() => page.close());
   await openBarMenu(page, 'Insert');
   await wait(page);
   const items = await labels(page);
-  const video = items.findIndex((l) => l.startsWith('Video…'));
-  assert.ok(video >= 0, items.join(' | '));
-  assert.ok(items[video + 1].startsWith('TikZ Figure'), items.join(' | '));
+  const media = items.findIndex((l) => l.startsWith('Media'));
+  assert.ok(media >= 0, items.join(' | '));
+  assert.ok(items[media + 1].startsWith('TikZ Figure'), items.join(' | '));
   await row(page, 'TikZ Figure');
   assert.deepEqual((await labels(page)).map((l) => l.replace(/\s+/g, ' ')), ['From Data…', 'From File…', 'Blank']);
-  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await wait(page);
-
-  await click(page, await center(page, '[aria-label="Media options"]'));
-  await wait(page);
-  const media = await labels(page);
-  assert.equal(media.filter((l) => l.startsWith('TikZ Figure')).length, 1, media.join(' | '));
-  assert.ok(!media.some((l) => l === 'Blank'), media.join(' | '));
-  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await page.evaluate('window.BeesonEditorShell.closeMenus()');
   await wait(page);
 
   const text = await page.evaluate(`${E}.render()`);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { click, clickText, editorPage, press, render, typeKeys } from './helpers/editor.mjs';
+import { click, clickText, editorPage, press, render, typeKeys, pickMenu } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-formula-source.html';
 const TEX = String.raw`\(\theta + \omega\)`;
@@ -46,11 +46,11 @@ test('a click on an inline formula shows its TeX selected in the text', async (t
   assert.equal(line(await render(page)), LINE);
 });
 
-test('Delete of the toolbar after a click on an inline formula takes off the formula alone', async (t) => {
+test('Edit > Delete after a click on an inline formula takes off the formula alone', async (t) => {
   const page = await load(t);
   await click(page, await formulaAt(page));
   await page.waitFor(`${shown} && getSelection().toString() === ${js(TEX)}`);
-  await click(page, '.beeson-edit-top [data-command="element.delete"]');
+  await pickMenu(page, ['Edit'], 'element.delete');
   await page.waitFor(`!${P}.textContent.includes('theta') && !${P}.querySelector('mjx-container')`);
   const saved = line(await render(page));
   assert.match(saved, /^<p style="width: 900px">The angle \s?is the argument<\/p>$/, `the paragraph is saved as ${saved}`);

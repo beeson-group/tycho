@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, frames, press, saveAndReopen, type, undo } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, press, saveAndReopen, type, undo, openBarMenu } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-r32-3.html';
 const PLATFORMS = ['mac', 'other'];
@@ -79,11 +79,11 @@ for (const platform of PLATFORMS) {
     assert.ok(bar.includes('Slide Sorter') && bar.includes('Zoom In'), 'the menus of the menu bar are not read');
     assert.deepEqual(named(bar), [], 'in the menu bar');
 
-    await click(page, '.beeson-edit-split:has(> [data-command="toolbar.view"]) .more');
+    await openBarMenu(page, 'View');
     await frames(page);
     const view = await shownLabels(page);
-    assert.ok(view.includes('Slide Sorter'), 'the View menu of the toolbar is not open');
-    assert.deepEqual(named(view), [], 'in the View menu of the toolbar');
+    assert.ok(view.includes('Slide Sorter'), 'the View menu is not open');
+    assert.deepEqual(named(view), [], 'in the View menu');
 
     for (const kind of ['canvas', 'element', 'text', 'slide', 'navigator']) {
       await page.evaluate('window.BeesonEditorShell.closeMenus()');

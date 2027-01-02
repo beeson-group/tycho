@@ -386,7 +386,7 @@ test('the mode button and the one of the status bar show the same phase of the M
 test('the Moon of the status bar turns with each switch above the circle, in its own ink, and moves no other part', { timeout: 120000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
-  for (const size of [{ width: 1280, height: 800 }, { width: 390, height: 844, mobile: true }]) {
+  for (const size of [{ width: 1280, height: 800 }, { width: 760, height: 800 }]) {
     const page = await editorPage(browser, { query: 'edit', page: size });
     const turns = (covered) => page.evaluate(`(async () => {
       const root = document.documentElement;

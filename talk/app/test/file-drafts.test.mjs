@@ -12,8 +12,9 @@ after(() => browser.close());
 
 const TIME = { timeout: 120_000 };
 const FILE = 'preamble.tex';
-const SWITCH = `[...document.querySelectorAll('.beeson-session-switch:not([hidden]) button')].find((b) => b.textContent === 'Files')`;
-const BACK = `document.querySelector('.beeson-session-back')`;
+const FILES_ICON = `document.querySelector('.beeson-edit-bottom .dock.left:not(.waiting)')`;
+const MENU = `document.querySelector('.beeson-edit-menubar button')`;
+const BACK = `[...document.querySelectorAll('.beeson-edit-menu .item')].find((b) => b.textContent.startsWith('All Talks'))`;
 const ROW = `document.querySelector('.beeson-file-tree .row[data-path="${FILE}"]')`;
 const TEXT = `document.querySelector('.file-view .cm-content')`;
 const NOTE = `document.querySelector('.file-view .note')`;
@@ -44,6 +45,7 @@ async function twoTalks(t, { mobile = false } = {}) {
     }
   })().catch(() => {});
   const home = async () => {
+    await at.run(`${MENU}.click()`);
     await at.until(`!!${BACK}`);
     await at.run(`${BACK}.click()`);
   };
@@ -52,8 +54,8 @@ async function twoTalks(t, { mobile = false } = {}) {
     await page.evaluate(`${TILE(title)}.click()`);
   };
   const openFile = async () => {
-    await at.until(`!!${SWITCH}`, 30_000);
-    await at.run(`${SWITCH}.click()`);
+    await at.until(`!!${FILES_ICON}`, 30_000);
+    await at.run(`${FILES_ICON}.getAttribute("aria-expanded") === "true" || ${FILES_ICON}.click()`);
     await page.waitFor(`!!${ROW}`);
     await page.evaluate(`${ROW}.click()`);
     await page.waitFor(`!!${TEXT}`);

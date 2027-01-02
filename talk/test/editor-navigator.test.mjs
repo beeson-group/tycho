@@ -82,7 +82,7 @@ const PICTURES = `(() => {
   const slides = [...document.querySelectorAll('.reveal:not(.beeson-peek) .slides > section')];
   return [...document.querySelectorAll('.beeson-edit-nav .row .pic')].map((h, i) => {
     const r = h.getBoundingClientRect();
-    const shown = r.width > 0 && r.bottom > box.top && r.top < box.bottom;
+    const shown = r.width > 0 && r.right > box.left && r.left < box.right;
     const head = (s) => s?.querySelector('h1, h2')?.textContent.replace(/\\s+/g, ' ').trim() ?? '';
     const section = h.shadowRoot?.querySelector('.beeson-thumb .slides > section');
     return { slide: i + 1, shown, heading: head(slides[i]), drawn: section ? head(section) : null };
@@ -128,7 +128,7 @@ const DRAWN_BEFORE_BLANK = `(() => {
     if (!rows) return;
     const list = boxOf(rows);
     const pics = [...document.querySelectorAll('.beeson-edit-nav .row .pic')];
-    const inView = (pic) => { const r = boxOf(pic); return r.height > 0 && r.bottom > list.top && r.top < list.bottom; };
+    const inView = (pic) => { const r = boxOf(pic); return r.height > 0 && r.right > list.left && r.left < list.right; };
     const blank = pics.filter((pic) => inView(pic) && !pic.shadowRoot?.querySelector('.beeson-thumb')).map((pic) => pics.indexOf(pic) + 1);
     for (const { target } of records) {
       const slide = pics.indexOf(target) + 1;
@@ -141,7 +141,7 @@ const DRAWN_BEFORE_BLANK = `(() => {
 })()`;
 
 test('at the load of the deck on a late slide, the blank thumbnails in view are drawn before any thumbnail out of view and before any second drawing', async (t) => {
-  const page = await browser.newPage({ width: 1600, height: 1000 });
+  const page = await browser.newPage({ width: 1000, height: 800 });
   t.after(() => page.close().catch(() => {}));
   for (const source of [LIVE_THUMBS, LATE_OBSERVERS]) await page.send('Page.addScriptToEvaluateOnNewDocument', { source });
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source: DRAWN_BEFORE_BLANK });
@@ -296,7 +296,7 @@ const shellBoxes = (page) => page.evaluate(`(() => {
     const r = el.getBoundingClientRect();
     return r.width && r.height ? { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width } : null;
   };
-  return { nav: box('body > .beeson-edit-nav'), canvas: box('.beeson-edit-canvas'), inspector: box('body > .beeson-edit-inspector'), slide: box('.reveal:not(.beeson-peek) .slides > section.present'), format: box('.beeson-edit-header [data-command="shell.format"]') };
+  return { nav: box('body > .beeson-edit-nav'), canvas: box('.beeson-edit-canvas'), inspector: box('body > .beeson-edit-inspector'), slide: box('.reveal:not(.beeson-peek) .slides > section.present'), format: box('.beeson-edit-bottom .dock.right') };
 })()`);
 
 async function resize(page, width, height = 800) {
@@ -308,7 +308,7 @@ async function resize(page, width, height = 800) {
 function docked(b, what) {
   assert.ok(b.canvas && b.slide, `the canvas or the slide is not shown ${what}`);
   if (b.inspector) assert.ok(b.inspector.left >= b.canvas.right - 1, `the inspector at ${Math.round(b.inspector.left)} px is drawn over the canvas, which ends at ${Math.round(b.canvas.right)} px, ${what}`);
-  if (b.nav) assert.ok(b.nav.right <= b.canvas.left + 1, `the navigator is drawn over the canvas ${what}`);
+  if (b.nav) assert.ok(b.nav.top >= b.canvas.bottom - 1, `the navigator is drawn over the canvas ${what}`);
   const s = b.slide;
   const right = Math.min(b.canvas.right, b.inspector?.left ?? Infinity);
   assert.ok(s.left >= b.canvas.left - 1 && s.right <= right + 1 && s.top >= b.canvas.top - 1 && s.bottom <= b.canvas.bottom + 1, `the slide at ${js(s)} is not shown whole on the canvas at ${js(b.canvas)} ${what}`);
@@ -322,7 +322,7 @@ const pressFormat = async (page) => {
 };
 
 for (const platform of ['other']) {
-  test(`the inspector is docked beside the whole slide at 1440, 1024, 900, and 760 px, and the navigator is hidden only while both do not fit (${platform})`, async (t) => {
+  test(`the inspector is docked beside the whole slide at 1440, 1024, 900, and 760 px, with the whole navigator below the slide (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 2, width: 1440, height: 800 });
     if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
     for (const width of [1440, 1024, 900, 760]) {
@@ -330,14 +330,12 @@ for (const platform of ['other']) {
       const open = await shellBoxes(page);
       assert.ok(open.inspector, `the inspector is not shown at ${width} px`);
       docked(open, `at ${width} px with the inspector open`);
-      if (width >= 1024) assert.ok(open.nav && Math.abs(open.nav.width - 200) <= 1, `the navigator is narrowed at ${width} px`);
-      else if (open.nav) assert.ok(open.nav.width < 200, `the navigator keeps its width of 200 px at ${width} px`);
-      if (width === 760) assert.equal(open.nav, null, 'the navigator is shown with the inspector at 760 px, where the slide does not fit between them');
+      assert.ok(open.nav && open.nav.left <= 1 && open.nav.right >= open.canvas.right - 1, `the navigator is not below the whole canvas at ${width} px`);
       await pressFormat(page);
       const closed = await shellBoxes(page);
       assert.equal(closed.inspector, null, `the Format button does not close the inspector at ${width} px`);
       docked(closed, `at ${width} px with the inspector closed`);
-      assert.ok(closed.nav, `the navigator is not shown again when the inspector is closed at ${width} px`);
+      assert.ok(closed.nav, `the navigator is hidden with the inspector at ${width} px`);
       assert.ok(closed.canvas.width > open.canvas.width + 100, `the canvas does not take the place of the inspector at ${width} px`);
       await pressFormat(page);
       assert.ok((await shellBoxes(page)).inspector, `the Format button does not open the inspector at ${width} px`);
@@ -345,7 +343,7 @@ for (const platform of ['other']) {
     await resize(page, 1440);
     const wide = await shellBoxes(page);
     docked(wide, 'at 1440 px after 760 px');
-    assert.ok(wide.nav && Math.abs(wide.nav.width - 200) <= 1, 'the navigator is not shown again at its width when the window is wide again');
+    assert.ok(wide.nav, 'the navigator is hidden when the window is wide again');
     assert.equal((await state(page, 'view.navigator'))?.checked ?? true, true);
     assert.deepEqual(page.errors, []);
   });

@@ -105,7 +105,7 @@ describe('keys listed in context menus and the sheet', () => {
 
   const ROWS = `[...([...document.querySelectorAll('.beeson-edit-menu:not(.main)')].at(-1)?.querySelectorAll('.item') ?? [])].map((el) => ({
   command: el.dataset.command ?? null,
-  label: el.querySelector('.label')?.firstChild?.textContent ?? '',
+  label: el.querySelector('.label')?.lastChild?.textContent ?? '',
   keys: el.querySelector('.keys')?.textContent ?? '',
 }))`;
 
@@ -349,7 +349,7 @@ describe('keys listed in context menus and the sheet', () => {
 
   const layoutRow = (page) => page.evaluate(`(() => {
   const menu = [...document.querySelectorAll('.beeson-edit-menu:not(.main)')].at(-1);
-  const el = menu && [...menu.querySelectorAll('.item')].find((i) => i.querySelector('.label')?.firstChild?.textContent === 'Layout');
+  const el = menu && [...menu.querySelectorAll('.item')].find((i) => i.querySelector('.label')?.lastChild?.textContent === 'Layout');
   if (!el) return null;
   const r = el.getBoundingClientRect();
   return { command: el.dataset.command ?? null, submenu: el.getAttribute('aria-haspopup') === 'menu', left: r.left, right: r.right, top: r.top, bottom: r.bottom, x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -412,35 +412,18 @@ describe('keys listed in context menus and the sheet', () => {
 })()`);
 
   for (const platform of ['other']) {
-    test(`the canvas is at least half of a window of 1440, 1024, 900, and 760 px (${platform})`, async (t) => {
-      const narrow = [];
+    test(`the canvas is at least half of a window of 1440, 1024, 900, and 760 px beside the inspector (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2, size: { width: 1440, height: 800 } });
       for (const width of [1440, 1024, 900, 760]) {
         await page.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
         await settle(page);
         const b = await shellBoxes(page);
         assert.ok(b.inspector, `the Format tab is not shown at ${width} px`);
-        if (b.canvas.width < width / 2) {
-          narrow.push(`the canvas is ${Math.round(b.canvas.width)} px wide in a window of ${width} px, beside a navigator of ${Math.round(b.nav?.width ?? 0)} px`);
-          continue;
-        }
+        assert.ok(b.canvas.width >= width / 2, `the canvas is ${Math.round(b.canvas.width)} px wide in a window of ${width} px`);
         assert.ok(b.inspector.left >= b.canvas.right - 1, `the inspector is drawn over the canvas at ${width} px`);
-        if (width >= 1024) assert.ok(Math.abs(b.nav.width - 200) <= 1, `the navigator is changed at ${width} px`);
-        if (width === 760) {
-          assert.equal(b.nav, null, 'the navigator is shown beside the inspector at 760 px');
-          assert.ok(b.format, 'the Format button is not in the toolbar at 760 px');
-          await clickText(page, { x: (b.format.left + b.format.right) / 2, y: (b.format.top + b.format.bottom) / 2 });
-          await settle(page);
-          const closed = await shellBoxes(page);
-          assert.equal(closed.inspector, null, 'the Format button does not close the inspector');
-          assert.ok(closed.nav && Math.abs(closed.nav.width - 140) <= 1, 'the navigator is not shown at its smallest width once the inspector is closed');
-          await clickText(page, { x: (b.format.left + b.format.right) / 2, y: (b.format.top + b.format.bottom) / 2 });
-          await settle(page);
-          assert.ok((await shellBoxes(page)).inspector, 'the Format button does not open the inspector');
-        }
+        assert.ok(b.nav && Math.abs(b.nav.width - b.canvas.width) <= 1, `the filmstrip is not as wide as the canvas at ${width} px`);
       }
       assert.deepEqual(page.errors, []);
-      assert.deepEqual(narrow, []);
     });
   }
 });
@@ -494,7 +477,7 @@ describe('the key of each menu item runs it', () => {
   }
 
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.firstChild?.textContent === l)`;
+  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.lastChild?.textContent === l)`;
   const closeMenus = async (page) => { await page.evaluate('window.BeesonEditorShell?.closeMenus?.(); true'); await settle(page); };
 
   async function openBar(page, bar) {
@@ -758,12 +741,11 @@ describe('the key of each menu item runs it', () => {
         await closeMenus(page);
         return out;
       };
+      assert.deepEqual(await checks(), { navigator: 'true', drawn: true });
+      await choose(page, 'View', 'Navigator');
       assert.deepEqual(await checks(), { navigator: 'false', drawn: false });
       await choose(page, 'View', 'Navigator');
       assert.deepEqual(await checks(), { navigator: 'true', drawn: true });
-      assert.equal(await page.evaluate(`!!document.querySelector('.beeson-edit-inspector')?.getClientRects().length`), false, 'the navigator is shown in place of the inspector');
-      await choose(page, 'View', 'Navigator');
-      assert.deepEqual(await checks(), { navigator: 'false', drawn: false });
       assert.equal(await render(page), page.source);
       assert.deepEqual(page.errors, []);
     });

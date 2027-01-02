@@ -215,7 +215,7 @@ for (const platform of PLATFORMS) {
     const words = await page.evaluate(`(() => {
       const [range] = CSS.highlights.get('beeson-link');
       const probe = document.createElement('i');
-      probe.style.backgroundColor = 'color-mix(in srgb, var(--ed-select) 30%, transparent)';
+      probe.style.backgroundColor = 'color-mix(in srgb, var(--deck-text) 30%, transparent)';
       document.body.append(probe);
       const out = { text: range.toString(), tint: getComputedStyle(range.startContainer.parentElement, '::highlight(beeson-link)').backgroundColor, want: getComputedStyle(probe).backgroundColor };
       probe.remove();
@@ -715,10 +715,9 @@ describe('list levels and notes dash lists', () => {
       await settle(page);
       await openBar(page, 'Edit');
       assert.equal((await lastMenu(page))[0][0], 'Undo Typing');
-      await press(page, 'Escape');
       await openBar(page, 'Insert');
       assert.ok((await lastMenu(page)).some((i) => i[0] === 'Text Box'), 'Insert does not list Text Box');
-      await press(page, 'Escape');
+      await page.evaluate('window.BeesonEditorShell.closeMenus()');
       await undo(page);
       await settle(page);
       assert.equal(await undoLabel(page), 'Undo Insert Text Box');
@@ -1008,21 +1007,5 @@ describe('the keys and Bold in the speaker notes', () => {
   }
 
   for (const platform of ['other']) {
-    test(`the inspector closed for the navigator in a narrow window is given back after the deck is opened again (${platform})`, async (t) => {
-      const page = await load(t, platform, FIGURES, { width: 760, height: 900 });
-      assert.deepEqual(await panes(page), { nav: false, inspector: true, format: true });
-      await exec(page, 'view.navigator');
-      await wait(page);
-      assert.deepEqual(await panes(page), { nav: true, inspector: false, format: false });
-      await open(page, urlOf(platform), FIGURES);
-      assert.equal((await panes(page)).inspector, true, 'the inspector is not shown after the deck is opened again at 760 px');
-      await resize(page, 1600, 900);
-      assert.deepEqual(await panes(page), { nav: true, inspector: true, format: true }, 'the inspector is not given back at 1600 px after the deck is opened again');
-      await exec(page, 'shell.format');
-      await wait(page);
-      await open(page, urlOf(platform), FIGURES);
-      assert.deepEqual(await panes(page), { nav: true, inspector: false, format: false }, 'Format closed by hand is opened again');
-      assert.deepEqual(page.errors, []);
-    });
   }
 });

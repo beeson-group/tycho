@@ -16,19 +16,17 @@ const SIZES = { desktop: { width: 1440, height: 900 }, phone: { width: 390, heig
 
 const RECORDER = `if (window === top) {
   const frames = (window.__frames = []);
-  const APP = { '.titlebar .back img': () => 'back', '.titlebar strong': () => 'title' };
+  const APP = { '.titlebar .back': () => 'main menu', '.titlebar strong': () => 'title', '.beeson-file-tree': () => 'file tree' };
   const DECK = {
-    '.beeson-session-back .logo': () => 'back',
     '.beeson-edit-titlebar .file': () => 'title',
     '.beeson-edit-titlebar .file:empty + .state': () => 'state without a title',
-    '.beeson-edit-menubar [role=menuitem]': (el) => 'menu ' + el.textContent,
-    '.beeson-edit-titlebar .right > *': (el) => 'title bar, ' + el.className.replace('beeson-session-', '').split(' ')[0],
+    '.beeson-edit-menubar button': () => 'main menu',
+    '.beeson-edit-titlebar .right > button, .beeson-edit-titlebar .people > *': (el) => 'title bar, ' + el.className.replace('beeson-session-', '').split(' ')[0],
     '.beeson-edit-top': () => 'toolbar',
-    '.beeson-edit-top .tb': (el) => 'toolbar, ' + (el.dataset.command ?? 'more'),
-    '.beeson-edit-nav': () => 'thumbnail column',
+    '.beeson-edit-top button': (el) => 'toolbar, ' + el.getAttribute('aria-label'),
+    '.beeson-edit-nav': () => 'filmstrip',
     '.beeson-edit-nav .row:first-of-type .frame': () => 'first thumbnail',
-    '.beeson-edit-nav .foot button': () => 'add slide',
-    '.beeson-session-switch button': (el) => el.textContent,
+    '.beeson-edit-nav [data-command="slide.gallery"]': () => 'add slide',
     '.reveal:not(.beeson-peek)': () => 'slide',
     '.reveal:not(.beeson-peek) .slides > .present': () => 'slide content',
     '.reveal:not(.beeson-peek) .slide-number': () => 'slide number',
@@ -154,8 +152,8 @@ function offlineUrl() {
 
 const [steadyUrl, broken] = await appUrls();
 const PLACES = { 'the app': steadyUrl, 'the offline editor': offlineUrl(), 'the edit command': sessionUrl((await talk({ after: (fn) => undo.push(fn) })).edit) };
-const ALWAYS = ['menu File', 'toolbar', 'slide', 'status row'];
-const DESKTOP = [...ALWAYS, 'title', 'thumbnail column', 'first thumbnail', 'inspector'];
+const ALWAYS = ['main menu', 'toolbar', 'slide', 'filmstrip', 'status row'];
+const DESKTOP = [...ALWAYS, 'title', 'first thumbnail', 'inspector'];
 
 async function opened(size, url, expected, remembered, script) {
   const page = await browser.newPage(SIZES[size]);
@@ -177,9 +175,9 @@ for (const [where, url] of Object.entries(PLACES)) {
   }
 }
 
-test('no part moves while a talk is opened with a wide thumbnail column and the inspector closed', { timeout: 120_000 }, async () => {
-  const last = await opened('desktop', PLACES['the app'], [...ALWAYS, 'title', 'Slides', 'Files', 'first thumbnail'], { 'beeson-nav-w': '300', 'beeson-inspector': '0' });
-  assert.deepEqual([last['thumbnail column'][2], last.inspector], [300, undefined]);
+test('no part moves while a talk is opened with a wide File Tree and the inspector closed', { timeout: 120_000 }, async () => {
+  const last = await opened('desktop', PLACES['the app'], [...ALWAYS, 'title', 'file tree', 'first thumbnail'], { 'beeson-files': '1', 'beeson-files-w': '300', 'beeson-inspector': '0' });
+  assert.deepEqual([last['file tree'][2], last.filmstrip[0], last.inspector], [299, 300, undefined]);
 });
 
 test('no part moves while a talk is opened with the Comments tab open on a phone', { timeout: 120_000 }, async () => {
@@ -229,7 +227,7 @@ test('the editor starts when the places of its parts cannot be loaded', { timeou
     await page.waitFor(USABLE, 60_000);
     assert.equal(await page.evaluate('typeof window.BeesonPlaces'), 'undefined');
     assert.deepEqual(page.errors.filter((e) => !e.includes('editor-places.js')), []);
-    assert.deepEqual(await page.evaluate(`(({ x, y }) => [x, y])(document.querySelector('.reveal').getBoundingClientRect())`), [234, 228]);
+    assert.deepEqual(await page.evaluate(`(({ x, y }) => [x, y])(document.querySelector('.reveal').getBoundingClientRect())`), [32, 96.5]);
   } finally {
     await page.close();
   }

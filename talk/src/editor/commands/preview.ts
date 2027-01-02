@@ -163,7 +163,7 @@ export function install(app: App): void {
   const menu = (order: number) => ({ bar: 'Play', group: 'preview', order });
   c.define({
     id: 'preview.slide',
-    label: 'Play Slide',
+    label: () => (playing() ? 'Stop' : 'Play Slide'),
     menu: menu(25),
     enabled: (a) => playing() || !!traceable(a) || playable(a),
     run: (a) => (playing() ? halt(a) : start(a, ['backdrop', 'steps'])),

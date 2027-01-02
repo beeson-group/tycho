@@ -194,7 +194,7 @@ test('in the offline editor, the File Tree shows figures/logos/, and a logo repl
   const has = (path) => `!!document.querySelector(${js(row(path))})`;
   await page.waitFor(`${lockup}.includes('figures/logos/mark.svg')`);
   const first = await page.evaluate(lockup);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-session-switch button')].find((b) => b.textContent === 'Files').click()`);
+  await page.evaluate(`document.querySelector('.beeson-edit-bottom .dock.left').click()`);
   for (const path of ['figures', 'figures/logos']) {
     await page.waitFor(has(path), 10_000);
     await click(page, row(path));

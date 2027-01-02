@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { deckSettled, launch, printView } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, press, render, saveAndReopen, state, type, openBarMenu } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, press, render, saveAndReopen, state, type, openBarMenu, openMainMenu, typeKeys } from './helpers/editor.mjs';
 
 describe('clipboard commands and keys in the menus', () => {
   const PLATFORMS = ['mac', 'other'];
@@ -159,40 +159,32 @@ describe('clipboard commands and keys in the menus', () => {
 })()`);
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`the insert group of the toolbar is Table, Text, Formula, Shape, Media, and QR Code, with labels while they fit (${platform})`, async (t) => {
-      for (const [width, labels] of [[1600, true], [1140, true]]) {
+    if (platform === 'other') test(`the toolbar has Undo, Redo, Text, Formula, QR Code, and Insert, in the header row (${platform})`, async (t) => {
+      for (const width of [1600, 1140, 800]) {
         const page = await load(t, platform, { size: { width, height: 800 } });
-        const group = await insertGroup(page);
-        assert.deepEqual(group.map((b) => [b.id, b.text, b.split]), [
-          ['insert.table', 'Table', false],
-          ['insert.text', 'Text', false],
-          ['insert.formula', 'Formula', false],
-          ['insert.shape.rounded', 'Shape', true],
-          ['insert.image', 'Media', true],
-          ['insert.qr', 'QR Code', false],
-        ], `${width}: the insert group`);
-        assert.ok(group.every((b) => b.label === labels), `${width}: the labels`);
-        assert.equal(await page.evaluate(`!!document.querySelector('.beeson-edit-top .more-groups')`), false, `${width}: the menu More`);
-        const top = await page.evaluate(`(() => { const t = document.querySelector('.beeson-edit-top'); return { scroll: t.scrollWidth - t.clientWidth, h: t.getBoundingClientRect().height }; })()`);
-        assert.ok(top.scroll <= 0, `${width}: the toolbar overflows by ${top.scroll} px`);
-        assert.equal(top.h, 52);
+        const bar = await page.evaluate(`(() => {
+          const row = document.querySelector('.beeson-edit-titlebar');
+          const buttons = [...row.querySelectorAll('.beeson-edit-top button')];
+          return { names: buttons.map((b) => b.getAttribute('aria-label')), over: row.scrollWidth - row.clientWidth, height: row.getBoundingClientRect().height, tops: new Set(buttons.map((b) => b.getBoundingClientRect().top)).size };
+        })()`);
+        assert.deepEqual(bar, { names: ['Undo', 'Redo', 'Text', 'Formula', 'QR Code', 'Insert'], over: 0, height: 52, tops: 1 }, `${width}`);
         assert.deepEqual(page.errors, []);
         await page.close();
       }
     });
 
-    if (platform === 'other') test(`the arrow of Media lists the inserts of a picture without QR Code, whose button inserts one that is undone byte for byte (${platform})`, async (t) => {
+    if (platform === 'other') test(`Insert > Media lists the pictures and the videos, and the button QR Code inserts a code that is undone byte for byte (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS });
       await page.evaluate(`Reveal.slide(${MATH})`);
       await sleep(200);
-      assert.equal(await page.evaluate(`document.querySelector('[data-command="insert.image"]').title`), 'Image…');
-      await click(page, await center(page, '.beeson-edit-split:has([data-command="insert.image"]) .more'));
+      await click(page, '.beeson-edit-top button.insert');
       await sleep(100);
-      const rows = await menuRows(page);
-      assert.deepEqual(rows.map((r) => r.label), ['Image…', 'Video…', 'TikZ Figure', 'Backdrop…', 'Choose File…']);
-      assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-menu:not(.main) .rule').length`), 1, 'Choose File… is not set apart by a rule');
-      assert.ok((await barMenu(page, 'Insert')).some((r) => r.id === 'insert.qr' && r.label === 'QR Code'), 'QR Code is not in the menu Insert');
-      await press(page, 'Escape');
+      assert.ok((await menuRows(page)).some((r) => r.id === 'insert.qr' && r.label === 'QR Code'), 'QR Code is not in the menu Insert');
+      await click(page, await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === 'Media').getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; })()`));
+      await sleep(100);
+      const media = await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')].at(-1).querySelectorAll('.item .label')].map((l) => l.textContent)`);
+      assert.deepEqual(media, ['Image…', 'Video…', 'Backdrop…', 'Choose File…']);
+      await page.evaluate('window.BeesonEditorShell.closeMenus()');
       await click(page, await center(page, '.beeson-edit-top [data-command="insert.qr"]'));
       await sleep(300);
       const edited = await render(page);
@@ -208,26 +200,18 @@ describe('clipboard commands and keys in the menus', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`Shape displays a rounded rectangle from its main part and an arrow from its list, and is pressed while one is displayed (${platform})`, async (t) => {
+    if (platform === 'other') test(`an arrow of Insert > Shape is drawn by a drag, undone, and saved (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: LAYOUTS });
       await page.evaluate(`Reveal.slide(${MATH})`);
       await sleep(200);
-      const shape = '.beeson-edit-top [data-command="insert.shape.rounded"]';
-      const pressed = () => page.evaluate(`document.querySelector('${shape}').getAttribute('aria-pressed')`);
-      await clickText(page, await center(page, shape));
-      await sleep(50);
-      assert.equal((await state(page, 'insert.shape.rounded')).checked, true, 'the main part of Shape does not draw a rounded rectangle');
-      assert.equal(await pressed(), 'true');
-      await press(page, 'Escape');
-      await sleep(50);
-      assert.notEqual(await pressed(), 'true', 'Shape is still pressed');
-      await click(page, await center(page, '.beeson-edit-split:has([data-command="insert.shape.rounded"]) .more'));
+      await openBarMenu(page, 'Insert');
+      await click(page, await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.querySelector('.label').textContent === 'Shape').getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; })()`));
       await sleep(100);
-      assert.deepEqual((await menuRows(page)).map((r) => r.label), ['Rounded Rectangle', 'Rectangle', 'Ellipse', 'Triangle', 'Block Arrow', 'Double Block Arrow', 'Brace', 'Plus', 'Equals', 'Line', 'Arrow', 'Curved Arrow', 'Elbow Arrow']);
+      const shapes = await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')].at(-1).querySelectorAll('.item .label')].map((l) => l.textContent)`);
+      assert.deepEqual(shapes, ['Rounded Rectangle', 'Rectangle', 'Ellipse', 'Triangle', 'Block Arrow', 'Double Block Arrow', 'Brace', 'Plus', 'Equals', 'Line', 'Arrow', 'Curved Arrow', 'Elbow Arrow']);
       await click(page, await center(page, '.beeson-edit-menu:not(.main) .item[data-command="insert.arrow"]'));
       await sleep(50);
       assert.equal((await state(page, 'insert.arrow')).checked, true);
-      assert.equal(await pressed(), 'true', 'Shape is not pressed while an arrow is drawn');
       const a = await screen(page, 200, 300);
       const b = await screen(page, 600, 330);
       const bits = platform === 'mac' ? 4 : 1;
@@ -239,7 +223,7 @@ describe('clipboard commands and keys in the menus', () => {
       const edited = await render(page);
       assert.ok(edited.includes('<svg class="line'), 'the drag did not draw an arrow');
       assert.ok(edited.includes('marker-end'), 'the line drawn is not an arrow');
-      assert.notEqual(await pressed(), 'true', 'Shape is still pressed');
+      assert.notEqual((await state(page, 'insert.arrow')).checked, true, 'Arrow is still on');
       await page.evaluate('window.BeesonEditor.undo()');
       await sleep(150);
       assert.equal(await render(page), page.source);
@@ -1154,10 +1138,18 @@ describe('Save as Picture… and Spelling', () => {
   submenu: i.getAttribute('aria-haspopup') === 'menu',
   hi: i.classList.contains('hi'),
 })))`);
+  const mainRows = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu.main')].map((m) => [...m.querySelectorAll('.item')].map((i) => ({
+  label: i.querySelector('.label')?.firstChild?.textContent ?? '',
+  path: i.querySelector('.label .path')?.textContent ?? '',
+  keys: i.querySelector('.keys')?.textContent ?? '',
+  dimmed: i.getAttribute('aria-disabled') === 'true',
+  submenu: i.getAttribute('aria-haspopup') === 'menu',
+  hi: i.classList.contains('hi'),
+})))`);
   const labels = (list) => list.map((r) => r.label);
 
   const itemAt = (page, label) => page.evaluate(`(() => {
-  const item = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].filter((i) => i.querySelector('.label')?.firstChild?.textContent === ${js(label)}).at(-1);
+  const item = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].filter((i) => i.querySelector('.label')?.lastChild?.textContent === ${js(label)}).at(-1);
   if (!item) return null;
   const r = item.getBoundingClientRect();
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
@@ -1192,9 +1184,8 @@ describe('Save as Picture… and Spelling', () => {
 })()`);
 
   async function search(page, text) {
-    await press(page, 'Escape');
-    await openBar(page, 'Help');
-    await type(page, text);
+    await openMainMenu(page);
+    await typeKeys(page, text);
   }
 
   const empty = (page) => page.evaluate(`(() => { const r = document.querySelector('.reveal section.present').getBoundingClientRect(); return { x: r.left + 20, y: r.bottom - 20 }; })()`);
@@ -1325,11 +1316,11 @@ describe('Save as Picture… and Spelling', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`the search field of the Help menu lists the commands with their path and keys, Return runs one, and Esc closes the menu (${platform})`, async (t) => {
+    if (platform === 'other') test(`a character typed in the menu goes to its search field, which lists the commands with their path and keys, Return runs one, and Esc closes the menu (${platform})`, async (t) => {
       const page = await load(t, platform);
-      await openBar(page, 'Help');
-      assert.equal(await page.evaluate(`document.activeElement.matches('.beeson-edit-menu:not(.main) .search input')`), true);
-      assert.deepEqual(labels((await rows(page))[0]), ['Keyboard Shortcuts']);
+      await openMainMenu(page);
+      assert.equal(await page.evaluate(`document.activeElement.matches('.search input')`), false);
+      assert.deepEqual(labels((await mainRows(page))[0]), ['File', 'Edit', 'Insert', 'Slide', 'Format', 'Arrange', 'View', 'Play', 'Help']);
 
       await press(page, 'g');
       assert.equal(await page.evaluate(`document.activeElement.value`), 'g');
@@ -1337,7 +1328,7 @@ describe('Save as Picture… and Spelling', () => {
       assert.equal(await page.evaluate(`document.activeElement.value`), '');
 
       await type(page, 'save as');
-      let found = (await rows(page))[0];
+      let found = (await mainRows(page))[0];
       const saveAs = found.find((r) => r.label === 'Save As…');
       assert.ok(saveAs, 'Save As… is not found');
       assert.equal(saveAs.path, 'File');
@@ -1345,24 +1336,24 @@ describe('Save as Picture… and Spelling', () => {
       assert.ok(found[0].hi);
 
       await search(page, 'match style');
-      found = (await rows(page))[0];
+      found = (await mainRows(page))[0];
       const match = found.find((r) => r.label === 'Paste and Match Style');
       assert.equal(match?.path, 'Edit');
       assert.equal(match.keys, mac ? '⌥⇧⌘V' : '');
 
       await search(page, 'zzzq');
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-menu:not(.main) .results .note')?.textContent`), 'The search does not match any menu item');
+      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-menu .results .note')?.textContent`), 'The search does not match any menu item');
 
       await search(page, 'spelling');
-      found = (await rows(page))[0];
+      found = (await mainRows(page))[0];
       assert.equal(found[0].label, 'Check Spelling While Typing');
       assert.equal(found[0].path, 'Edit');
       assert.ok(found[0].hi);
       await press(page, 'ArrowDown');
-      assert.ok(!(await rows(page))[0][0].hi);
+      assert.ok(!(await mainRows(page))[0][0].hi);
       await press(page, 'ArrowUp');
-      assert.ok((await rows(page))[0][0].hi);
-      assert.equal(await page.evaluate(`document.activeElement.getAttribute('aria-activedescendant') === document.querySelector('.beeson-edit-menu:not(.main) .item.hi').id`), true);
+      assert.ok((await mainRows(page))[0][0].hi);
+      assert.equal(await page.evaluate(`document.activeElement.getAttribute('aria-activedescendant') === document.querySelector('.beeson-edit-menu .item.hi').id`), true);
       await press(page, 'Enter');
       await frames(page);
       assert.equal(await menus(page), 0);
@@ -1371,15 +1362,17 @@ describe('Save as Picture… and Spelling', () => {
       await press(page, 'Enter');
       assert.equal((await state(page, 'edit.spelling')).checked, true);
 
-      await openBar(page, 'Help');
-      await type(page, 'keyboard');
+      await openMainMenu(page);
+      await press(page, 'k');
+      await type(page, 'eyboard');
       await press(page, 'Enter');
       await page.waitFor(`!!document.querySelector('dialog.beeson-edit-keys[open]')`, 3000);
       await press(page, 'Escape');
       await frames(page);
 
-      await openBar(page, 'Help');
-      await type(page, 'grid');
+      await openMainMenu(page);
+      await press(page, 'g');
+      await type(page, 'rid');
       await press(page, 'Escape');
       await frames(page);
       assert.equal(await menus(page), 0);

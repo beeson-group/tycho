@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, loads, ONLINE, open, ops, sessionUrl, show, SIGTERM_TELLS_THE_PAGES, STATE, talk, TALK } from './helpers/client.mjs';
-import { click, clickText, drag, PICTURED, press, type, typeKeys } from './helpers/editor.mjs';
+import { click, clickText, drag, PICTURED, pickMenu, press, type, typeKeys } from './helpers/editor.mjs';
 import { until } from './helpers/session.mjs';
 import { cleanPersonName, nameKey } from '../src/session/protocol.ts';
 
@@ -450,20 +450,17 @@ test('a lone surrogate typed into the deck is written as U+FFFD, on the page and
   clean(page);
 });
 
-test('the clock is in view on a phone of 390 px and takes a tap, and the buttons of the dialogs are 32 px high', { timeout: 120_000 }, async (t) => {
+test('on a phone of 390 px History is in the File menu, and the buttons of the dialogs are 32 px high', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
   const phone = { width: 390, height: 844, mobile: true };
   const page = await open(browser, sessionUrl(server.edit), phone);
-  const box = await page.evaluate(`(() => {
-    const b = document.querySelector('.beeson-session-clock');
-    const r = b.getBoundingClientRect();
-    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    const after = getComputedStyle(b, '::after');
-    return { inside: r.left >= 0 && r.right <= innerWidth, hit: b.contains(hit), height: r.height - parseFloat(after.top) - parseFloat(after.bottom), label: b.getAttribute('aria-label') };
-  })()`);
-  assert.deepEqual(box, { inside: true, hit: true, height: 32, label: 'History' });
+  assert.equal(await page.evaluate(`document.querySelector('.beeson-session-clock').getClientRects().length`), 0);
+  await pickMenu(page, ['File'], 'file.history');
+  await page.waitFor(`!!document.querySelector('.panel.history:not([hidden])')`);
+  await page.evaluate(`window.BeesonEditor.exec('file.history')`);
+  await page.waitFor(`!document.querySelector('.panel.history:not([hidden])')`);
 
   const open_ = `document.querySelector('dialog.beeson-edit-dialog[open]')`;
   const heights = (p) => p.evaluate(`[...${open_}.querySelectorAll('.row button')].map((b) => b.offsetHeight)`);
@@ -487,16 +484,15 @@ test('the clock is in view on a phone of 390 px and takes a tap, and the buttons
   clean(page);
 });
 
-test('the save state is written once in the title bar, in the title while it has room', { timeout: 120_000 }, async (t) => {
+test('the save state is written once in the title bar, and is only read out on a phone', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
   const drawn = `[...document.querySelectorAll('.beeson-edit-titlebar *')].filter((el) => !el.children.length && el.getClientRects().length && /^Saved/.test(el.textContent)).map((el) => el.className)`;
   const wide = await open(browser, sessionUrl(server.edit), { width: 1440, height: 900 });
   assert.deepEqual(await wide.evaluate(drawn), ['state']);
-  assert.deepEqual(await wide.evaluate(`(document.querySelector('.beeson-edit-titlebar .doc').classList.add('tight'), ${drawn})`), []);
   const phone = await open(browser, sessionUrl(server.edit), { width: 390, height: 844, mobile: true, name: 'Ben' });
-  assert.deepEqual(await phone.evaluate(drawn), []);
+  assert.ok(await phone.evaluate(`document.querySelector('.beeson-edit-titlebar .state').getBoundingClientRect().width`) <= 1);
   clean(wide);
   clean(phone);
 });

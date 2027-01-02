@@ -79,7 +79,7 @@ describe('the close and keys of Slide Sorter', () => {
     assert.equal((await state(page, 'view.lightTable')).checked, false, how);
     assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.beeson-edit-sorter')).display`), 'none', how);
     assert.deepEqual(await hit(page, '.beeson-edit-nav'), { sorter: false, inside: true }, how);
-    assert.deepEqual(await hit(page, '.beeson-edit-canvas'), { sorter: false, inside: true }, how);
+    assert.deepEqual(await hit(page, '.reveal:not(.beeson-peek)'), { sorter: false, inside: true }, how);
   }
 
   for (const platform of ['other']) {
@@ -614,7 +614,7 @@ describe('Slide Sorter sections and the Add Slide popover', () => {
 
     test(`the Add Slide popover displays its tiles 120 px wide in three columns, as in Keynote (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: DECK, n: 4 });
-      await click(page, '.beeson-edit-top [data-command="slide.gallery"]');
+      await click(page, '.beeson-edit-nav .foot [data-command="slide.gallery"]');
       await frames(page);
       const tiles = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-gallery .tile')].map((t) => { const r = t.getBoundingClientRect(), p = t.querySelector('.pic').getBoundingClientRect(); return { layout: t.dataset.layout, left: Math.round(r.left), top: Math.round(r.top), width: r.width, pic: p.width, ratio: p.width / p.height }; })`);
       assert.equal(tiles.length, 9);

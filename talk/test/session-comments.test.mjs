@@ -562,7 +562,7 @@ test('the panels of the inspector and the keys of the pane, text that looks like
     await front(a);
     assert.deepEqual(await a.evaluate(TABS), ['Format', 'Steps']);
     await click(a, '.reveal .slides > section:nth-child(1)');
-    for (const [n, tab] of [[4, 'Comments'], [1, 'Format'], [2, 'Steps'], [4, 'Comments'], [4, null]]) {
+    for (const [n, tab] of [[4, 'Comments'], [1, 'Format'], [2, 'Steps'], [4, 'Comments'], [4, 'Steps']]) {
       await press(a, TAB_KEY(n));
       await sees(a, TAB, tab, `the tab after ${TAB_KEY(n)}`);
     }

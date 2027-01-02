@@ -7,7 +7,7 @@ import { center, click, drag, frames } from './helpers/editor.mjs';
 import { styledIn } from './helpers/trace.mjs';
 
 const FIGURE = '.reveal section.present figure.figure-box img.for-dark';
-const EDGE = '.beeson-edit-nav-edge';
+const EDGE = '.beeson-edit-edge.right';
 const DIVIDER = '.beeson-edit-resize';
 
 let browser;
@@ -44,7 +44,7 @@ const cursorAt = (page, { x, y }) => page.evaluate(`getComputedStyle(document.el
 const DRAGS = [
   { name: 'a figure', at: FIGURE, cursor: 'move', ready: (page) => click(page, FIGURE) },
   { name: 'a grip of a figure', at: '.beeson-grip[data-handle="se"]', cursor: 'nwse-resize', ready: (page) => click(page, FIGURE) },
-  { name: 'the edge of the navigator', at: EDGE, cursor: 'ew-resize', moves: true },
+  { name: 'the edge of the inspector', at: EDGE, cursor: 'ew-resize', moves: true },
   { name: 'the divider of the notes', at: DIVIDER, cursor: 'row-resize', moves: true, ready: (page) => page.evaluate(`window.BeesonEditor.exec('view.notes')`) },
 ];
 
@@ -87,11 +87,11 @@ test('a drag with the copy key shows the cursor of a copy, and a drag without it
   assert.deepEqual(page.errors, []);
 });
 
-test('a double click on the edge of the navigator gives its first width again', async (t) => {
+test('a double click on the edge of the inspector gives its first width again', async (t) => {
   const page = await open(t);
-  const width = () => page.evaluate(`document.querySelector('.beeson-edit-nav').getBoundingClientRect().width`);
+  const width = () => page.evaluate(`document.querySelector('.beeson-edit-inspector').getBoundingClientRect().width`);
   const first = await width();
-  await drag(page, EDGE, { dx: 60 });
+  await drag(page, EDGE, { dx: -60 });
   await frames(page);
   assert.equal(await width(), first + 60);
   await click(page, EDGE, { count: 2 });
@@ -120,7 +120,7 @@ test('the wheel scrolls a zoomed slide during a drag, with the pointer over the 
   assert.deepEqual(page.errors, []);
 });
 
-for (const [name, at, command] of [['the edge of the navigator', EDGE], ['the divider of the notes', DIVIDER, 'view.notes']]) {
+for (const [name, at, command] of [['the edge of the inspector', EDGE], ['the divider of the notes', DIVIDER, 'view.notes']]) {
   test(`a touch that the browser cancels ends the drag of ${name}`, async (t) => {
     const page = await open(t);
     if (command) await page.evaluate(`window.BeesonEditor.exec('${command}')`);

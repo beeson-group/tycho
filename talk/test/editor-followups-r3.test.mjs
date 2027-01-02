@@ -239,9 +239,9 @@ for (const platform of ['other']) {
     const data = { items: [], files: [IMAGE], dragOperationsMask: 1 };
     await page.send('Input.dispatchDragEvent', { type: 'dragEnter', x: at.x, y: at.y, data });
     await page.send('Input.dispatchDragEvent', { type: 'dragOver', x: at.x, y: at.y, data });
-    const line = await page.evaluate(`(() => { const d = document.querySelector('.beeson-edit-nav .drop'); if (d.hidden) return null; const rows = [...document.querySelectorAll('.beeson-edit-nav .row')].map((r) => r.getBoundingClientRect()); const y = d.getBoundingClientRect().top; return { y, after2: rows[2].bottom, before3: rows[3].top }; })()`);
+    const line = await page.evaluate(`(() => { const d = document.querySelector('.beeson-edit-nav .drop'); if (d.hidden) return null; const rows = [...document.querySelectorAll('.beeson-edit-nav .row')].map((r) => r.getBoundingClientRect()); const x = d.getBoundingClientRect().left; return { x, after2: rows[2].right, before3: rows[3].left }; })()`);
     assert.ok(line, 'the line of the drop is not shown');
-    assert.ok(line.y >= line.after2 - 4 && line.y <= line.before3 + 4, JSON.stringify(line));
+    assert.ok(line.x >= line.after2 - 4 && line.x <= line.before3 + 4, JSON.stringify(line));
     await page.send('Input.dispatchDragEvent', { type: 'drop', x: at.x, y: at.y, data });
     await waitText(page, 'figures/figure-light-2.png');
     await frames(page);

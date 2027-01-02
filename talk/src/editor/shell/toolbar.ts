@@ -13,15 +13,15 @@ const CSS = `
 .beeson-edit-top button .arrow { display: flex; }
 .beeson-edit-top button[aria-expanded="true"] .arrow svg { transform: rotate(90deg); }
 .beeson-edit-top button.insert { padding: 0 9px; }
-.beeson-edit-titlebar button.present { height: 32px; margin-left: 4px; padding: 0 12px 0 10px; background: var(--ed-ink); color: var(--ed-on-ink); font-weight: 600; }
-.beeson-edit-titlebar button.present:not(:disabled):is(:hover, [aria-pressed="true"]) { background: color-mix(in srgb, var(--ed-ink) 85%, var(--ed-panel)); }
-.beeson-edit-titlebar button.present:disabled { opacity: 0.4; }
+.beeson-edit-titlebar button.primary { height: 32px; margin-left: 4px; padding: 0 12px 0 10px; background: var(--ed-ink); color: var(--ed-on-ink); font-weight: 600; }
+.beeson-edit-titlebar button.primary:not(:disabled):is(:hover, [aria-pressed="true"]) { background: color-mix(in srgb, var(--ed-ink) 85%, var(--ed-panel)); }
+.beeson-edit-titlebar button.primary:disabled { opacity: 0.4; }
 @media (max-width: 819.98px) {
-  .beeson-edit-titlebar button.present { min-width: 34px; padding: 0; }
-  .beeson-edit-titlebar button.present .label, .beeson-edit-titlebar .beeson-edit-top button.insert .label { display: none; }
+  .beeson-edit-titlebar button.primary { min-width: 34px; padding: 0; }
+  .beeson-edit-titlebar button.primary .label, .beeson-edit-titlebar .beeson-edit-top button.insert .label { display: none; }
 }
 @media ${PHONE} {
-  .beeson-edit-titlebar button.present { min-width: 40px; height: 40px; margin: 0; background: transparent; color: inherit; }
+  .beeson-edit-titlebar button.primary { min-width: 40px; height: 40px; margin: 0; background: transparent; color: inherit; }
   .beeson-edit-bottom .beeson-edit-top { flex: 1; justify-content: center; }
   .beeson-edit-bottom .beeson-edit-top .group, .beeson-edit-bottom .beeson-edit-top { gap: 4px; }
   .beeson-edit-bottom .beeson-edit-top .group + .group::before, .beeson-edit-bottom .beeson-edit-top button.direct { display: none; }
@@ -75,7 +75,7 @@ export function install(app: App): void {
     if (group === 'present') {
       for (const c of commands) {
         const b = button(c, true);
-        b.classList.add('present');
+        b.classList.add('primary');
         document.querySelector('.beeson-edit-titlebar .right')!.append(b);
       }
       continue;

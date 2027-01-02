@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
-import { byteExact, captured, choose, click, clickText, editorPage, frames, LAYOUT, openFormula, panes, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys, undo } from './helpers/editor.mjs';
+import { byteExact, captured, choose, click, clickText, editorPage, frames, LAYOUT, openFormula, panes, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys, undo, pickMenu } from './helpers/editor.mjs';
 import { substitution } from '../src/editor/text/substitute.ts';
 import { besidePlace } from '../src/editor/ui/dialog.ts';
 
@@ -1016,18 +1016,13 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
   const zoomOf = (page) => page.evaluate('window.BeesonEditorShell.stage.zoom');
 
   for (const platform of ['other']) {
-    test(`the zoom popup of the toolbar lists Fit Slide, Actual Size, and the levels (${platform})`, async (t) => {
+    test(`View > Zoom lists Fit Slide, Actual Size, and the levels, and sets the zoom (${platform})`, async (t) => {
       const page = await open(platform);
       t.after(() => page.close?.());
       await show(page, EQUATIONS);
-      await click(page, '.beeson-edit-top [data-command="toolbar.zoom"]');
-      await settle(page);
-      const popup = await menuLabels(page);
-      await press(page, 'Escape');
-      assert.deepEqual(popup.map((i) => i.label).filter((l) => /%$/.test(l)), ['25%', '33%', '50%', '67%', '75%', '100%', '125%', '150%', '200%', '300%', '400%']);
-      assert.deepEqual(popup.map((i) => i.label).filter((l) => !/%$/.test(l)), ['Fit Slide', 'Actual Size']);
-      await click(page, '.beeson-edit-top [data-command="toolbar.zoom"]');
-      await pick(page, 'Actual Size');
+      const listed = await page.evaluate(`window.BeesonEditorShell.menuItems('View', 'Zoom').filter((i) => i.command).map((i) => i.label ?? window.BeesonEditor.state(i.command).label)`);
+      assert.deepEqual(listed, ['Fit Slide', 'Actual Size', 'Zoom In', 'Zoom Out', '25%', '33%', '50%', '67%', '75%', '100%', '125%', '150%', '200%', '300%', '400%']);
+      await pickMenu(page, ['View', 'Zoom'], 'zoom.actual');
       await settle(page);
       assert.equal(await zoomOf(page), 1);
       await page.evaluate('window.BeesonEditorShell.stage.setZoom(3)');
@@ -1123,7 +1118,7 @@ describe('popovers, zoom levels, and the poster frame slider', () => {
       const page = await open(platform);
       t.after(() => page.close?.());
       await show(page, EQUATIONS);
-      await click(page, '.beeson-edit-top [data-command="insert.table"]');
+      await pickMenu(page, ['Insert'], 'insert.table');
       await page.waitFor(`!!document.querySelector('dialog.beeson-table-picker[open]')`);
       assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-table-picker .grid > div').length`), 80);
       const { x, y } = middle(await boxOf(page, '.beeson-table-picker .grid > :last-child'));

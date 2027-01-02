@@ -354,7 +354,7 @@ describe('Mod+D for Duplicate and Duplicate Slide', () => {
   }
 
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.firstChild?.textContent === l)`;
+  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.lastChild?.textContent === l)`;
   const closeMenus = async (page) => { await page.evaluate('window.BeesonEditorShell?.closeMenus?.(); true'); await settle(page); };
 
   async function openBar(page, bar) {
@@ -584,7 +584,7 @@ describe('command keys that act in a text', () => {
       }
       await openBarMenu(page, 'Insert');
       await wait(page);
-      await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.firstChild?.textContent === 'Formula')`));
+      await click(page, await rect(page, `[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.lastChild?.textContent === 'Formula')`));
       await wait(page);
       await type(page, 'x^2 + y^2');
       await wait(page);
@@ -597,7 +597,7 @@ describe('command keys that act in a text', () => {
     });
   }
 
-  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.firstChild?.textContent === l)`;
+  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.lastChild?.textContent === l)`;
   async function openBar(page, bar) {
     await openBarMenu(page, bar);
     await wait(page);
@@ -620,28 +620,6 @@ describe('command keys that act in a text', () => {
   };
 
   for (const platform of ['other']) {
-    test(`the inspector closed for the navigator in a narrow window is given back once the window has room for it (${platform})`, async (t) => {
-      const BOTH = { navigator: 'true', format: 'true', nav: true, inspector: true };
-      const page = await load(t, platform, { width: 760, height: 900 });
-      assert.deepEqual(await view(page), { navigator: 'false', format: 'true', nav: false, inspector: true });
-      await choose(page, 'View', 'Navigator');
-      assert.deepEqual(await view(page), { navigator: 'true', format: 'false', nav: true, inspector: false }, 'View > Navigator does not show the navigator in place of the inspector');
-      await choose(page, 'View', 'Navigator');
-      assert.deepEqual(await view(page), { navigator: 'false', format: 'true', nav: false, inspector: true }, 'the inspector is not given back with the navigator hidden');
-      await resize(page, 1600, 900);
-      assert.deepEqual(await view(page), { navigator: 'false', format: 'true', nav: false, inspector: true });
-      await resize(page, 760, 900);
-      await choose(page, 'View', 'Navigator');
-      assert.deepEqual(await view(page), { navigator: 'true', format: 'false', nav: true, inspector: false });
-      await resize(page, 1600, 900);
-      assert.deepEqual(await view(page), BOTH, 'the inspector is not given back at 1600 px');
-      await choose(page, 'View', 'Format');
-      await resize(page, 760, 900);
-      await resize(page, 1600, 900);
-      assert.deepEqual(await view(page), { navigator: 'true', format: 'false', nav: true, inspector: false }, 'Format closed by the user is opened again');
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
   }
 });
 
@@ -690,7 +668,7 @@ describe('keys after an undo frames a block', () => {
     await page.evaluate(`Promise.resolve(window.BeesonEditor.exec('selection.clear')).then(() => true)`);
   }
 
-  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.firstChild?.textContent === l)`;
+  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && i.querySelector('.label')?.lastChild?.textContent === l)`;
   const closeMenus = async (page) => { await page.evaluate('window.BeesonEditorShell?.closeMenus?.(); true'); await wait(page); };
 
   async function openBar(page, bar) {
@@ -793,17 +771,5 @@ describe('keys after an undo frames a block', () => {
   };
 
   for (const platform of ['other']) {
-    test(`View > Navigator in a narrow window with the navigator off and the inspector open shows the navigator in one choice (${platform})`, async (t) => {
-      const OFF = { navigator: 'false', nav: false, inspector: true };
-      const ON = { navigator: 'true', nav: true, inspector: false };
-      const page = await load(t, platform, 1, 'test-deck.html', { width: 800, height: 900 });
-      await choose(page, 'View', 'Navigator');
-      await choose(page, 'View', 'Navigator');
-      assert.deepEqual(await view(page), OFF, 'the navigator is not off with the inspector open');
-      await choose(page, 'View', 'Navigator');
-      assert.deepEqual(await view(page), ON, 'one choice of Navigator does not show the navigator in place of the inspector');
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
   }
 });

@@ -2,6 +2,7 @@ import type { App } from '../app.ts';
 import { COPIED_TEX } from '../math.ts';
 import { isRuntimeClass } from '../render.ts';
 import { completeRange, showRange } from '../shown-steps.ts';
+import { phone } from '../ui/dom.ts';
 import type { Placed } from '../../trajectories.ts';
 import { whenLoaded } from '../../viewers.ts';
 import { picturesOf, releaseFiles, watchActions, whenAtRest } from './picture.ts';
@@ -987,7 +988,7 @@ export class Thumbs extends Pictures {
     const urgent = waiting.map(([slide]) => slide).filter((slide) => this.urgent(slide) || this.expected(slide));
     if (urgent.length) return { slides: urgent, rank: urgent.some((slide) => this.turn(slide) < 2) ? 3 : 2 };
     const current = this.app.current();
-    const rendered = (host: HTMLElement) => this.listShown && !this.folded.has(host);
+    const rendered = (host: HTMLElement) => !phone() && this.listShown && !this.folded.has(host);
     const early = (slide: Element) => this.wanted.has(slide) && !(slide === current && this.drawings.has(slide)) && (this.deckShown ??= this.app.slides().checkVisibility());
     const due = waiting.filter(([slide, host]) => host.hasAttribute('data-away') && (rendered(host) || early(slide)));
     return { slides: due.map(([slide]) => slide), rank: due.some(([, host]) => rendered(host)) ? 1 : 0 };

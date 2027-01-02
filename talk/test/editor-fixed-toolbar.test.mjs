@@ -31,7 +31,6 @@ test('the toolbar, a hidden toolbar, and the Object List that an earlier version
   t.after(() => browser.close());
   const plain = await editorPage(browser, { page: { width: 1440, height: 800 } });
   const expected = await placesAt(plain);
-  assert.deepEqual(WIDTHS.map((width) => expected[width].some((b) => b.startsWith('More '))), [false, true, true, true]);
   await plain.evaluate(`(() => {
     localStorage.setItem('beeson-edit-toolbar:' + ${PAGE_KEY}, JSON.stringify({ items: ['toolbar.zoom', 'separator', 'find.open', 'space', 'edit.redo'], show: 'text' }));
     localStorage.setItem('beeson-toolbar-hidden', '1');
@@ -50,7 +49,7 @@ test('the toolbar has a button for each of its commands, and the same buttons in
   await page.evaluate(`window.BeesonEditorShell.define({ id: 'test.app', label: 'App', run: (a) => { window.app = a; } })`);
   await page.evaluate(`window.BeesonEditor.exec('test.app').then(() => true)`);
   const defined = await page.evaluate(`window.app.commands.forToolbar().flatMap((g) => g.commands.filter((c) => !c.toolbar.split || g.commands.find((d) => d.toolbar.split === c.toolbar.split) === c)).map((c) => c.id)`);
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top [data-command]')].map((b) => b.dataset.command)`), defined, 'a command of the toolbar is defined after the toolbar, hence its button is missing');
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-titlebar [data-command]')].map((b) => b.dataset.command)`), defined, 'a command of the toolbar is defined after the toolbar, hence its button is missing');
   const first = await buttons(page);
   await page.evaluate(`document.querySelectorAll('.beeson-edit-top button').forEach((b) => (b.kept = true))`);
   const kept = async (why) => {

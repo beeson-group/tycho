@@ -75,7 +75,8 @@ describe('rows of a new table', () => {
       const rows = count(page.source, /<tr>/g);
       await click(page, '.reveal section.present ul > li:last-child');
       await press(page, 'Escape');
-      await click(page, '.beeson-edit-top [data-command="insert.table"]');
+      await openBarMenu(page, 'Insert');
+      await click(page, '.beeson-edit-menu:not(.main) .item[data-command="insert.table"]');
       await page.waitFor(`!!document.querySelector('dialog.beeson-table-picker[open]')`);
       const cell = await rect(page, '.beeson-table-picker .grid > :nth-child(23)');
       await click(page, cell);

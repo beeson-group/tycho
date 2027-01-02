@@ -716,9 +716,9 @@ describe('the width written by a grip is displayed', () => {
       for (const bar of ['File', 'Edit', 'Insert', 'Format', 'Arrange', 'Slide', 'View', 'Help']) {
         await openBar(page, bar);
         for (const item of await shownItems(page)) menus.set(item.id, { ...item, bar });
-        await press(page, 'Escape');
         await frames(page);
       }
+      await page.evaluate('window.BeesonEditorShell.closeMenus()');
       const sheet = await sheetRows(page);
       let compared = 0;
       for (const item of menus.values()) {
@@ -740,7 +740,7 @@ describe('the width written by a grip is displayed', () => {
       await press(page, 'Escape');
       assert.ok(context.some((i) => i.id === 'arrange.order.front'), 'the context menu of an image does not have Bring to Front');
       for (const item of context) if (menus.get(item.id)) assert.equal(item.keys, menus.get(item.id).keys, `${item.label} in the context menu`);
-      const tips = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top [data-command][title]')].map((b) => ({ id: b.dataset.command, title: b.title }))`);
+      const tips = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-titlebar [data-command][title]')].map((b) => ({ id: b.dataset.command, title: b.title }))`);
       let tipped = 0;
       for (const tip of tips) {
         const keys = menus.get(tip.id)?.keys;
@@ -940,8 +940,7 @@ describe('locked figure menus, code line steps, and readouts', () => {
     const c = document.querySelector('.beeson-edit-canvas');
     const r = c.getBoundingClientRect();
     const s = document.querySelector('.reveal:not(.beeson-peek)').getBoundingClientRect();
-    const zoom = document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent;
-    return { cell: { x: r.left + c.clientLeft, y: r.top + c.clientTop, w: c.clientWidth, h: c.clientHeight }, slide: { x: s.left, y: s.top, w: s.width, h: s.height }, scale: Reveal.getScale(), zoom };
+    return { cell: { x: r.left + c.clientLeft, y: r.top + c.clientTop, w: c.clientWidth, h: c.clientHeight }, slide: { x: s.left, y: s.top, w: s.width, h: s.height }, scale: Reveal.getScale() };
   })()`);
 
   for (const platform of ['other']) {
@@ -955,7 +954,6 @@ describe('locked figure menus, code line steps, and readouts', () => {
         const best = (m) => Math.floor(Math.min((f.cell.w - 2 * m) / 1920, (f.cell.h - 2 * m) / 1080) * 100 + 1e-6) / 100;
         if (f.cell.w < 400) assert.equal(f.scale, best(8), js(f));
         else assert.ok(f.scale >= best(32), js(f));
-        assert.equal(f.zoom, `${Math.round(f.scale * 100)}%`);
         assert.deepEqual(page.errors, []);
       });
     }

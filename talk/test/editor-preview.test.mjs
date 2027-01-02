@@ -3,15 +3,14 @@ import { readFileSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { click, clickText, frames, press, render, state } from './helpers/editor.mjs';
+import { click, clickText, frames, openBarMenu, pickMenu, press, render, state } from './helpers/editor.mjs';
 import { DRAWN, shapePath } from '../src/shapes.ts';
 import { GLYPHS, ICON_LINE_WIDTH } from '../../web/src/runtime/icons.ts';
 
 const FROM_STEP = 'preview.steps from a step';
 
-describe('the Preview button of the toolbar', () => {
+describe('the previews of the Play menu', () => {
   const DECK = 'test/pages/editor-r22-2.html';
-  const MAIN = '.beeson-edit-top [data-command="preview.slide"]';
   const LAYER = '.beeson-edit-play';
   const BOTH = 0, BACKDROP = 1, STEPS = 2, NEITHER = 3, STEPPED = 4, CUED = 5;
 
@@ -35,12 +34,7 @@ describe('the Preview button of the toolbar', () => {
   const rafs = (page) => page.evaluate('Beeson.backdrops.filter((b) => b.raf).length');
   const layer = (page) => page.evaluate(`!!document.querySelector('${LAYER}')`);
   const centerOf = (page, selector) => page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const face = (page) => page.evaluate(`(() => {
-  const b = document.querySelector('${MAIN}');
-  return { label: b.querySelector('.label').textContent, d: [...b.querySelectorAll('svg path')].map((p) => p.getAttribute('d')), pressed: b.getAttribute('aria-pressed') === 'true' };
-})()`);
-  const PLAY = GLYPHS.play.filled;
-  const PAUSE = GLYPHS.pause.filled;
+  const entry = async (page) => (await state(page, 'preview.slide')).label;
 
   async function previewPage(platform, n, { motion = false, step = 1000 } = {}) {
     await last?.close().catch(() => {});
@@ -58,21 +52,11 @@ describe('the Preview button of the toolbar', () => {
     return page;
   }
 
-  async function splitMenu(page, command) {
-    await click(page, await page.evaluate(`(() => { const r = document.querySelector('.beeson-edit-top [data-command="${command}"]').parentElement.querySelector('.more').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
-    await frames(page);
-    return page.evaluate(`[...document.querySelector('.beeson-edit-menu').children].map((i) => i.matches('.rule') ? '-' : i.querySelector('.label')?.textContent.trim() + (i.getAttribute('aria-disabled') === 'true' ? ' (dimmed)' : ''))`);
-  }
-
   async function menuOf(page, name) {
-    await clickText(page, await page.evaluate(`(() => {
-    const t = [...document.querySelectorAll('.beeson-edit-header [aria-haspopup="menu"]')].find((b) => b.textContent === ${JSON.stringify(name)});
-    const r = t.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
+    await openBarMenu(page, name);
     await frames(page);
-    const items = await page.evaluate(`[...document.querySelector('.beeson-edit-menu').children].map((i) => i.matches('.rule') ? '-' : i.querySelector('.label')?.textContent.trim())`);
-    await press(page, 'Escape');
+    const items = await page.evaluate(`[...document.querySelector('.beeson-edit-menu:not(.main)').children].map((i) => i.matches('.rule') ? '-' : i.querySelector('.label')?.textContent.trim())`);
+    await page.evaluate('window.BeesonEditorShell.closeMenus()');
     return items;
   }
 
@@ -98,33 +82,24 @@ describe('the Preview button of the toolbar', () => {
 })()`;
 
   for (const platform of ['other']) {
-    test(`Preview is a split button before Present with the icon play, and its menu and the Play menu list its commands (${platform})`, async () => {
+    test(`the Play menu lists the commands of a preview (${platform})`, async () => {
       const page = await previewPage(platform, BOTH);
-      const ids = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top .tb[data-command]')].map((b) => b.dataset.command)`);
-      assert.equal(ids[ids.indexOf('file.present') - 1], 'preview.slide', 'Preview is not directly before Present');
-      const f = await face(page);
-      assert.equal(f.label, 'Preview');
-      assert.deepEqual(f.d, PLAY);
-      assert.equal(f.pressed, false);
-      assert.equal(await page.evaluate(`!!document.querySelector('${MAIN}').parentElement.matches('.beeson-edit-split')`), true, 'Preview is not a split button');
-      assert.deepEqual(await splitMenu(page, 'preview.slide'), ['Play Slide', 'Trace Backdrop', 'Play Steps', '-', 'Select Backdrop', 'Backdrop… (dimmed)']);
-      await press(page, 'Escape');
       const play = await menuOf(page, 'Play');
       const at = play.indexOf('Play Slide');
       assert.ok(at > play.indexOf('Present') && at < play.indexOf('Rehearse Timings'), `the Play menu is ${play.join(', ')}`);
       assert.deepEqual(play.slice(at - 1, at + 4), ['-', 'Play Slide', 'Trace Backdrop', 'Play Steps', '-']);
-      assert.ok(!play.includes('Select Backdrop') && !play.includes('Backdrop…'));
+      assert.ok((await menuOf(page, 'Edit')).includes('Select Backdrop'));
     });
 
     if (platform === 'other') test(`the entries of Preview are dimmed by what the slide has (${platform})`, async () => {
       const page = await previewPage(platform, BOTH);
-      const IDS = ['preview.slide', 'preview.backdrop', 'preview.steps', 'preview.selectBackdrop', 'preview.addBackdrop'];
+      const IDS = ['preview.slide', 'preview.backdrop', 'preview.steps', 'preview.selectBackdrop'];
       const expected = {
-        [BOTH]: [true, true, true, true, false],
-        [BACKDROP]: [true, true, false, true, false],
-        [STEPS]: [true, false, true, false, true],
-        [NEITHER]: [false, false, false, false, true],
-        [STEPPED]: [true, true, true, true, false],
+        [BOTH]: [true, true, true, true],
+        [BACKDROP]: [true, true, false, true],
+        [STEPS]: [true, false, true, false],
+        [NEITHER]: [false, false, false, false],
+        [STEPPED]: [true, true, true, true],
       };
       for (const [n, want] of Object.entries(expected)) {
         await page.evaluate(`Reveal.slide(${n})`);
@@ -135,7 +110,6 @@ describe('the Preview button of the toolbar', () => {
       }
       await page.evaluate(`Reveal.slide(${NEITHER})`);
       await frames(page);
-      assert.equal(await page.evaluate(`document.querySelector('${MAIN}').disabled`), true, 'the main part of Preview is not dimmed on a slide without a backdrop and a step');
     });
 
     if (platform === 'other') test(`Trace Backdrop traces the backdrop once on the canvas without selecting it, and leaves the file, the history, and the selection (${platform})`, async () => {
@@ -144,12 +118,12 @@ describe('the Preview button of the toolbar', () => {
       await frames(page);
       assert.ok((await rafs(page)) > 0, 'the backdrop is not traced');
       assert.equal(await layer(page), false, 'a trace is drawn on a layer');
-      assert.equal((await face(page)).pressed, true);
+      assert.equal(await entry(page), 'Stop');
       await unchanged(page);
       await page.waitFor(`Beeson.backdrops.every((b) => !b.raf)`, 4000);
       await wait(page, 200);
-      assert.equal((await face(page)).pressed, false, 'Preview is pressed after the trace');
-      assert.equal((await face(page)).label, 'Preview');
+      assert.equal(await entry(page), 'Play Slide', 'Preview is pressed after the trace');
+      assert.equal(await entry(page), 'Play Slide');
       await unchanged(page);
     });
 
@@ -195,25 +169,25 @@ describe('the Preview button of the toolbar', () => {
       await unchanged(page);
     });
 
-    if (platform === 'other') test(`Play Slide traces the backdrop and then plays the steps, and Preview reads Stop with the icon pause while it plays (${platform})`, async () => {
+    if (platform === 'other') test(`Play Slide traces the backdrop and then plays the steps, and its entry reads Stop while it plays (${platform})`, async () => {
       const page = await previewPage(platform, BOTH, { motion: true, step: 250 });
       await clickText(page, await centerOf(page, 'section.present h2'));
       await press(page, 'Escape');
       const selection = await selected(page);
       assert.deepEqual(selection, ['h2']);
       await page.evaluate(SAMPLE);
-      await clickText(page, await centerOf(page, MAIN));
+      await pickMenu(page, ['Play'], 'preview.slide');
       await frames(page);
       assert.ok((await rafs(page)) > 0, 'the backdrop is not traced first');
       assert.equal(await layer(page), false, 'the steps are played before the trace ends');
-      assert.deepEqual(await face(page), { label: 'Stop', d: PAUSE, pressed: true });
+      assert.deepEqual(await entry(page), 'Stop');
       await page.waitFor(`!!document.querySelector('${LAYER}')`, 4000);
       assert.equal(await rafs(page), 0, 'the trace runs during the steps');
-      assert.deepEqual(await face(page), { label: 'Stop', d: PAUSE, pressed: true });
+      assert.deepEqual(await entry(page), 'Stop');
       await page.waitFor(`window.__samples.at(-1) === 'none' && window.__samples.length > 1`, 4000);
       assert.deepEqual(await page.evaluate('window.__samples'), ['none', 'off off on', 'on off on', 'dim on on', 'on on on', 'none']);
       await frames(page);
-      assert.deepEqual(await face(page), { label: 'Preview', d: PLAY, pressed: false });
+      assert.deepEqual(await entry(page), 'Play Slide');
       await unchanged(page, selection);
     });
 
@@ -225,7 +199,7 @@ describe('the Preview button of the toolbar', () => {
       await page.waitFor(`Beeson.backdrops.every((b) => !b.raf)`, 4000);
       await wait(page, 200);
       assert.equal(await layer(page), false, 'steps are played on a slide without a step');
-      assert.equal((await face(page)).pressed, false);
+      assert.equal(await entry(page), 'Play Slide');
       await page.evaluate(`Reveal.slide(${STEPS})`);
       await frames(page);
       await exec(page, 'preview.slide');
@@ -246,10 +220,10 @@ describe('the Preview button of the toolbar', () => {
         await frames(page);
         assert.equal(await layer(page), false, `${how} does not stop the steps`);
         assert.equal(await rafs(page), 0, `${how} does not stop the trace`);
-        assert.deepEqual(await face(page), { label: 'Preview', d: PLAY, pressed: false }, `Preview after ${how}`);
+        assert.deepEqual(await entry(page), 'Play Slide', `Preview after ${how}`);
       };
       await playing('the click on Stop');
-      await clickText(page, await centerOf(page, MAIN));
+      await pickMenu(page, ['Play'], 'preview.slide');
       await stopped('a click on Stop');
       await unchanged(page);
       await playing('Esc');
@@ -279,17 +253,16 @@ describe('the Preview button of the toolbar', () => {
       assert.notEqual(await render(page), page.source);
     });
 
-    test(`Select Backdrop selects the backdrop and shows the Backdrop pane, and Backdrop… opens the gallery (${platform})`, async () => {
+    test(`Select Backdrop selects the backdrop and shows the Backdrop pane, and Insert > Media > Backdrop… opens the gallery (${platform})`, async () => {
       const page = await previewPage(platform, BACKDROP);
-      await splitMenu(page, 'preview.slide');
-      await click(page, await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.textContent.includes('Select Backdrop')).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+      await pickMenu(page, ['Edit'], 'preview.selectBackdrop');
       await frames(page);
       assert.deepEqual(await selected(page), ['backdrop']);
       assert.equal((await state(page, 'shell.format')).checked, true, 'the inspector is not shown');
       assert.equal(await page.evaluate(`!!document.querySelector('#beeson-edit-panel-format:not([hidden]) [data-pane="backdrop"], #beeson-edit-panel-format:not([hidden]) .pane-backdrop')`), true, 'the Backdrop pane is not shown');
       await page.evaluate(`Reveal.slide(${STEPS})`);
       await frames(page);
-      await exec(page, 'preview.addBackdrop');
+      await exec(page, 'insert.backdrop');
       await frames(page);
       assert.equal(await page.evaluate(`!!document.querySelector('.beeson-backdrop-gallery')`), true, 'the gallery is not open');
       assert.equal(await render(page), page.source);
@@ -297,10 +270,12 @@ describe('the Preview button of the toolbar', () => {
 
     test(`each entry of the Shape menu has the icon of what it displays, displayed from the geometry of src/shapes.ts (${platform})`, async () => {
       const page = await previewPage(platform, NEITHER);
-      const command = await page.evaluate(`document.querySelector('.beeson-edit-top [data-command^="insert.shape."]').dataset.command`);
-      const labels = (await splitMenu(page, command)).filter((l) => l !== '-');
+      await openBarMenu(page, 'Insert');
+      await clickText(page, await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').lastChild.textContent.trim() === 'Shape').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+      await page.waitFor(`document.querySelectorAll('.beeson-edit-menu').length === 3`);
+      const labels = await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')].at(-1).querySelectorAll('.item')].map((i) => i.querySelector('.label').lastChild.textContent.trim())`);
       assert.deepEqual(labels, ['Rounded Rectangle', 'Rectangle', 'Ellipse', 'Triangle', 'Block Arrow', 'Double Block Arrow', 'Brace', 'Plus', 'Equals', 'Line', 'Arrow', 'Curved Arrow', 'Elbow Arrow']);
-      const icons = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].map((i) => {
+      const icons = await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')].at(-1).querySelectorAll('.item')].map((i) => {
       const svg = i.querySelector('.label svg.beeson-icon');
       return svg && { command: i.dataset.command, view: svg.getAttribute('viewBox'), d: [...svg.querySelectorAll('path')].map((p) => p.getAttribute('d')), html: svg.innerHTML };
     })`);
@@ -312,15 +287,12 @@ describe('the Preview button of the toolbar', () => {
         const [x, y] = i.view.split(' ').map(Number);
         assert.deepEqual(i.d, [shapePath(kind, 24 + 2 * x, 24 + 2 * y, ICON_LINE_WIDTH)], `the icon of ${kind}`);
       }
-      assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')][3].textContent`), 'Triangle');
     });
   }
 });
 
 describe('a preview runs until the backdrop is traced', () => {
   const DECK = 'test/pages/editor-r26-1.html';
-  const MAIN = '.beeson-edit-top [data-command="preview.slide"]';
-  const VIEW = '.beeson-edit-top [data-command="toolbar.view"]';
   const LAYER = '.beeson-edit-play';
   const STAGGER = 0, STEPPED = 1, LOOP = 2, HIDDEN = 3, STEPS = 4;
 
@@ -341,7 +313,7 @@ describe('a preview runs until the backdrop is traced', () => {
   const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((el) => el.matches('.backdrop') ? 'backdrop' : el.localName)`);
   const rafs = (page) => page.evaluate('Beeson.backdrops.filter((b) => b.raf).length');
   const layer = (page) => page.evaluate(`!!document.querySelector('${LAYER}')`);
-  const pressed = (page) => page.evaluate(`document.querySelector('${MAIN}').getAttribute('aria-pressed') === 'true'`);
+  const pressed = (page) => page.evaluate(`window.BeesonEditor.state('preview.slide').label === 'Stop'`);
   const centerOf = (page, selector) => page.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   const mouse = (page, type, x, y, extra = {}) => page.send('Input.dispatchMouseEvent', { type, x, y, ...extra });
 
@@ -388,7 +360,7 @@ describe('a preview runs until the backdrop is traced', () => {
         w.end = t;
         w.whole = b.trajectories.every((s, i) => b.idx[i] === s.times.length - 1);
       }
-      if (document.querySelector('${MAIN}').getAttribute('aria-pressed') === 'true') seen = true;
+      if (window.BeesonEditor.state('preview.slide').label === 'Stop') seen = true;
       else if (seen && w.released === null) w.released = t;
       if (w.released === null) requestAnimationFrame(tick);
     };
@@ -478,16 +450,11 @@ describe('a preview runs until the backdrop is traced', () => {
       await frames(page);
       assert.equal((await state(page, 'view.lightTable')).checked, true);
       for (const id of ['preview.slide', 'preview.backdrop', 'preview.steps']) assert.equal((await state(page, id)).enabled, false, `${id} in Slide Sorter`);
-      assert.equal(await page.evaluate(`document.querySelector('${MAIN}').disabled`), true, 'the main part of Preview is not dimmed');
-      await clickText(page, await page.evaluate(`(() => {
-      const t = [...document.querySelectorAll('.beeson-edit-header [aria-haspopup="menu"]')].find((b) => b.textContent === 'Play');
-      const r = t.getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-    })()`));
+      await openBarMenu(page, 'Play');
       await frames(page);
       const dim = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].filter((i) => ['Play Slide', 'Trace Backdrop', 'Play Steps'].includes(i.querySelector('.label')?.textContent.trim())).map((i) => i.getAttribute('aria-disabled'))`);
       assert.deepEqual(dim, ['true', 'true', 'true'], 'an entry of the Play menu is not dimmed');
-      await press(page, 'Escape');
+      await page.evaluate('window.BeesonEditorShell.closeMenus()');
       await exec(page, 'view.lightTable');
       await frames(page);
       for (const id of ['preview.steps', 'preview.backdrop', 'preview.slide']) {
@@ -505,7 +472,7 @@ describe('a preview runs until the backdrop is traced', () => {
       }
     });
 
-    test(`the layer of Play Steps follows the slide through a zoom, a pinch, a scroll, and the View button (${platform})`, async () => {
+    test(`the layer of Play Steps follows the slide through a zoom, a pinch, a scroll, and the View menu (${platform})`, async () => {
       const page = await previewPage(platform, STEPS, { step: 20000 });
       await exec(page, 'preview.steps');
       await frames(page);
@@ -541,8 +508,9 @@ describe('a preview runs until the backdrop is traced', () => {
       await follows('a scroll');
       await exec(page, 'zoom.fit');
       await follows('zoom.fit');
-      await clickText(page, await centerOf(page, VIEW));
-      await follows('a click on the View button');
+      await openBarMenu(page, 'View');
+      await follows('a click on the View menu');
+      await page.evaluate('window.BeesonEditorShell.closeMenus()');
       await press(page, 'Escape');
       await frames(page);
       assert.equal(await layer(page), false);
@@ -598,7 +566,6 @@ describe('a preview runs until the backdrop is traced', () => {
 
 describe('no selection frame displayed during a preview', () => {
   const DECK = 'test/pages/editor-r32-3.html';
-  const MAIN = '.beeson-edit-top [data-command="preview.slide"]';
   const PREVIEWS = ['preview.backdrop', 'preview.slide', 'preview.steps', FROM_STEP, 'slide.previewTransition'];
 
   let browser;
@@ -687,7 +654,7 @@ describe('no selection frame displayed during a preview', () => {
   };
 
   const playingOf = (id) => (id === FROM_STEP ? `document.documentElement.classList.contains('beeson-previewing')`
-    : id.startsWith('preview.') ? `document.querySelector('${MAIN}').getAttribute('aria-pressed') === 'true'` : `!!document.querySelector('.beeson-edit-preview')`);
+    : id.startsWith('preview.') ? `window.BeesonEditor.state('preview.slide').label === 'Stop'` : `!!document.querySelector('.beeson-edit-preview')`);
 
   async function start(page, id) {
     await page.evaluate(`(() => { void window.BeesonEditor.exec(${id === FROM_STEP ? `'preview.steps', { step: 0 }` : JSON.stringify(id)}); return true; })()`);
@@ -753,19 +720,19 @@ describe('no selection frame displayed during a preview', () => {
       const before = await select(page, 'caret');
       await start(page, 'preview.slide');
       assert.deepEqual((await measure(page)).drawn, {}, 'drawn during Play Slide');
-      await clickText(page, MAIN);
+      await pickMenu(page, ['Play'], 'preview.slide');
       await frames(page);
       assert.equal(await page.evaluate(playingOf('preview.slide')), false, 'Stop does not stop Play Slide');
       assert.deepEqual(await measure(page), before, 'the caret after Stop');
     });
 
-    test(`a preview started with the Preview button or the Play button of the Steps pane hides the caret and gives it back at Esc (${platform})`, async () => {
+    test(`a preview started with the Play menu or the Play button of the Steps pane hides the caret and gives it back at Esc (${platform})`, async () => {
       const page = await previewPage(platform);
       if (!(await page.evaluate(`window.BeesonEditor.state('view.steps').checked`))) await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
-      for (const [button, id] of [[MAIN, 'preview.slide'], ['.beeson-edit-side button.play', FROM_STEP]]) {
+      for (const [pick, id] of [[() => pickMenu(page, ['Play'], 'preview.slide'), 'preview.slide'], [() => clickText(page, '.beeson-edit-side button.play'), FROM_STEP]]) {
         const before = await select(page, 'caret');
         assert.equal(before.drawn.caret, 1);
-        await clickText(page, button);
+        await pick();
         await page.waitFor(playingOf(id), 3000);
         await frames(page);
         assert.deepEqual((await measure(page)).drawn, {}, `drawn during ${id}`);
@@ -856,7 +823,6 @@ describe('no selection frame displayed during a preview', () => {
 describe('table bars and zoom keys during a preview', () => {
   const DECK = 'test/pages/editor-r32-4.html';
   const PLATFORMS = ['mac', 'other'];
-  const MAIN = '.beeson-edit-top [data-command="preview.slide"]';
   const PREVIEWS = ['preview.backdrop', 'preview.slide', 'preview.steps', FROM_STEP, 'slide.previewTransition'];
 
   let browser;
@@ -936,7 +902,7 @@ describe('table bars and zoom keys during a preview', () => {
   };
 
   const playingOf = (id) => (id === FROM_STEP ? `document.documentElement.classList.contains('beeson-previewing')`
-    : id.startsWith('preview.') ? `document.querySelector('${MAIN}').getAttribute('aria-pressed') === 'true'` : `!!document.querySelector('.beeson-edit-preview')`);
+    : id.startsWith('preview.') ? `window.BeesonEditor.state('preview.slide').label === 'Stop'` : `!!document.querySelector('.beeson-edit-preview')`);
 
   async function start(page, id) {
     await page.evaluate(`(() => { void window.BeesonEditor.exec(${id === FROM_STEP ? `'preview.steps', { step: 0 }` : JSON.stringify(id)}); return true; })()`);
@@ -992,7 +958,7 @@ describe('table bars and zoom keys during a preview', () => {
         await frames(page);
         await clickText(page, 'section.present h2');
         await press(page, 'End');
-        await clickText(page, MAIN);
+        await pickMenu(page, ['Play'], 'preview.slide');
         await page.waitFor(playingOf('preview.slide'), 3000);
         await frames(page);
         assert.equal(await page.evaluate('document.activeElement.localName'), 'h2', 'the caret is not kept in the heading');

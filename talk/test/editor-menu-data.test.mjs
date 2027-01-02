@@ -117,7 +117,7 @@ describe('the menu bar as data', () => {
   });
 
   test('a page whose host has the menu bar does not show its own, and the other parts of the title row stay in place', async (t) => {
-    const places = (page) => page.evaluate(`['.beeson-edit-titlebar', '.beeson-edit-titlebar .right', '.beeson-edit-titlebar .autosave', '.beeson-edit-top', '.beeson-edit-nav', '.reveal', '.beeson-edit-inspector'].map((s) => {
+    const places = (page) => page.evaluate(`['.beeson-edit-titlebar', '.beeson-edit-titlebar .right', '.beeson-edit-top', '.beeson-edit-nav', '.reveal', '.beeson-edit-inspector'].map((s) => {
       const r = document.querySelector(s).getBoundingClientRect();
       return [s, r.left, r.top, r.width, r.height];
     })`);
@@ -126,7 +126,7 @@ describe('the menu bar as data', () => {
     assert.equal(await other.evaluate(`document.querySelectorAll('.beeson-edit-menubar').length`), 0);
     assert.deepEqual(await places(other), await places(own));
     await press(other, 'F6');
-    assert.equal(await other.evaluate(`!!document.activeElement.closest('.beeson-edit-nav, .beeson-edit-side, .beeson-edit-inspector')`), true);
+    assert.equal(await other.evaluate(`!!document.activeElement.closest('.beeson-edit-nav, .beeson-edit-inspector')`), true);
     assert.deepEqual(other.errors, []);
   });
 
@@ -228,7 +228,7 @@ describe('the menu bar as data', () => {
     await agreed(page, 'a click in the Navigator');
     await click(page, '.beeson-edit-inspector [role=tab]:nth-child(2)');
     await agreed(page, 'a tab of the Format column');
-    await click(page, '.beeson-edit-titlebar .autosave');
+    await run('file.autosave');
     await agreed(page, 'Autosave');
     assert.deepEqual(page.errors, []);
   });

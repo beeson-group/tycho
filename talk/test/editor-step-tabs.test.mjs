@@ -72,7 +72,7 @@ test('a slide whose steps are cut into ranges has tabs beside it, and no second 
   await page.evaluate(`${tab('Up to step 2')}.click()`);
   assert.deepEqual(await tabs(page), ['*Up to step 2', 'From step 3']);
 
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].at(-1).focus()`);
+  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].filter((b) => b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden').at(-1).focus()`);
   await press(page, 'Tab');
   await press(page, 'Tab');
   assert.equal(await page.evaluate(`document.activeElement === ${tab('From step 3')}`), true);
@@ -86,7 +86,7 @@ test('a slide whose steps are cut into ranges has tabs beside it, and no second 
 
   const first = `JSON.stringify(document.querySelector('.beeson-step-tabs button').getBoundingClientRect())`;
   const before = await page.evaluate(first);
-  await page.evaluate(`window.BeesonEditor.exec('zoom.in')`);
+  await page.evaluate(`window.BeesonEditor.exec('zoom.out')`);
   await page.waitFor(`${first} !== ${JSON.stringify(before)}`);
   await assertPlaced(page);
 

@@ -47,7 +47,7 @@ test('a deck without ?edit does not load the editor, with ?edit it does on file:
   const status = await page.evaluate('window.BeesonEditor.status()');
   assert.equal(status.supported, true);
   assert.equal(status.state, 'waiting');
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top button')].filter((b) => !b.hidden).map((b) => b.textContent.replace(/^\\d+%/, '%'))`), ['View', '', '%Zoom', 'Undo', 'Redo', 'Delete', 'Add Slide', 'Table', 'Text', 'Formula', 'Shape', '', 'Media', '', 'QR Code', 'Preview', '', 'Present', 'Save', 'Format', 'Steps']);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-titlebar button')].filter((b) => !b.hidden).map((b) => b.getAttribute('aria-label'))`), ['Menu', 'Undo', 'Redo', 'Text', 'Formula', 'QR Code', 'Insert', 'Present']);
   assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-dialog').hidden`), false);
   assert.match(await page.evaluate(`document.querySelector('.beeson-edit-dialog p').textContent`), /test-deck\.html in \//);
   assert.deepEqual(page.errors, []);
@@ -244,7 +244,7 @@ test('the notes are laid in a pane under the slide, and Present opens the deck w
   assert.ok(Math.abs(boxes.top - boxes.paneTop) < 2 && boxes.slideBottom <= boxes.top, `the notes start at ${boxes.top}, the pane at ${boxes.paneTop}, and the slide ends at ${boxes.slideBottom}`);
   assert.ok(boxes.bottom <= boxes.height - 27, `the notes end at ${boxes.bottom} in a window of ${boxes.height}`);
   assert.equal(boxes.focused, true);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top button')].find((b) => b.textContent === 'Present').click()`);
+  await page.evaluate(`document.querySelector('.beeson-edit-titlebar [data-command="file.present"]').click()`);
   await untilAcrossNavigation(page, `!!document.querySelector('.beeson-edit-show iframe')?.src`);
   const opened = await page.evaluate(`document.querySelector('.beeson-edit-show iframe').src`);
   assert.ok(!/[?&]edit(?:[=&]|$)/.test(opened) && /test-deck\.html\?still(?:&|$)/.test(opened), opened);
@@ -476,14 +476,14 @@ test('one history undoes and redoes the typing, a formula, a step, and a move, w
   await page.evaluate('window.BeesonEditor.redo()');
   assert.equal(await translate(), '60px 40px');
   assert.notEqual(await render(), deckText);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top button')].find((b) => b.textContent === 'Undo').click()`);
+  await page.evaluate(`document.querySelector('.beeson-edit-titlebar [data-command="edit.undo"]').click()`);
   await sleep(100);
   assert.equal(await render(), deckText);
-  assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top button')].find((b) => b.textContent === 'Undo').disabled`), true);
+  assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-titlebar [data-command="edit.undo"]').disabled`), true);
   assert.deepEqual(page.errors, []);
 });
 
-test('the list of the slides at the left jumps to a slide, and G jumps to a slide by its number', async (t) => {
+test('the list of the slides below the slide jumps to a slide, and G jumps to a slide by its number', async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await editorPage(browser);
@@ -494,16 +494,16 @@ test('the list of the slides at the left jumps to a slide, and G jumps to a slid
   assert.deepEqual(first[0], ['1', 'Presenting in HTML', 'title', 'true']);
   assert.deepEqual(first[1].slice(0, 3), ['2', 'Chapter one', 'section']);
   assert.ok(first.every((r) => r[1].length > 0));
-  const box = () => page.evaluate(`(() => { const nav = document.querySelector('.beeson-edit-nav'); const n = nav.getBoundingClientRect(); const s = document.querySelector('.reveal .slides').getBoundingClientRect(); const c = window.BeesonEditorShell.stage.viewport; return { display: getComputedStyle(nav).display, navRight: n.right, slideLeft: s.left, slideRight: s.right, cellLeft: c.left, cellRight: c.right }; })()`);
+  const box = () => page.evaluate(`(() => { const nav = document.querySelector('.beeson-edit-nav'); const n = nav.getBoundingClientRect(); const s = document.querySelector('.reveal .slides').getBoundingClientRect(); const c = window.BeesonEditorShell.stage.viewport; return { display: getComputedStyle(nav).display, navTop: n.top, slideBottom: s.bottom, slideLeft: s.left, slideRight: s.right, cellLeft: c.left, cellRight: c.right }; })()`);
   let b = await box();
   assert.equal(b.display, 'flex');
-  assert.ok(b.slideLeft >= b.navRight && b.slideRight <= 1920, JSON.stringify(b));
+  assert.ok(b.slideBottom <= b.navTop, JSON.stringify(b));
   await page.evaluate(`document.querySelectorAll('.beeson-edit-nav .row')[4].click()`);
   assert.equal(await page.evaluate('Reveal.getIndices().h'), 4);
   assert.equal((await rows())[4][3], 'true');
   assert.equal((await rows())[0][3], 'false');
   await page.evaluate(`document.querySelectorAll('.beeson-edit-nav .row')[4].focus()`);
-  await trusted(page, 'ArrowDown');
+  await trusted(page, 'ArrowRight');
   assert.equal(await page.evaluate('Reveal.getIndices().h'), 5);
   assert.equal(await page.evaluate(`document.activeElement === document.querySelectorAll('.beeson-edit-nav .row')[5]`), true);
   await page.evaluate(`(() => { const h = document.querySelector('.reveal section.present h2'); h.firstChild.data = 'Renamed'; h.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -555,7 +555,7 @@ test('Save as writes a chosen file, autosave saves after a pause, and unsaved ed
   let s = await status();
   assert.equal(s.file, 'saved-as.html');
   assert.match(s.message, /^Saved 1 edit to saved-as\.html at \d/);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-header button')].find((b) => b.textContent === 'Autosave').click()`);
+  await page.evaluate(`window.BeesonEditor.exec('file.autosave')`);
   s = await status();
   assert.equal(s.autosave, true);
   await type('Saved as', 'Autosaved');
@@ -845,11 +845,11 @@ test('the toggles, the state, the notes, and the formula dialog carry their stat
   t.after(() => browser.close());
   const page = await editorPage(browser);
   assert.deepEqual((await page.evaluate(openDeck)).problems, []);
-  const pressed = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-header button, .beeson-edit-bottom button')].filter((b) => b.hasAttribute('aria-pressed')).map((b) => [b.textContent, b.getAttribute('aria-pressed')])`);
-  assert.deepEqual(await pressed(), [['Autosave', 'false'], ['View', 'true'], ['Format', 'true'], ['Steps', 'false'], ['Notes', 'false']]);
+  const pressed = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-header button, .beeson-edit-bottom button')].filter((b) => b.hasAttribute('aria-pressed')).map((b) => [b.getAttribute('aria-label') ?? b.textContent, b.getAttribute('aria-pressed')])`);
+  assert.deepEqual(await pressed(), [['Notes', 'false']]);
   await page.evaluate(`[...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === 'Notes').click()`);
   await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
-  assert.deepEqual(await pressed(), [['Autosave', 'false'], ['View', 'true'], ['Format', 'false'], ['Steps', 'true'], ['Notes', 'true']]);
+  assert.deepEqual(await pressed(), [['Notes', 'true']]);
   assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-header .state').getAttribute('aria-live')`), 'polite');
   assert.equal(await page.evaluate(`document.querySelector('.reveal section.present > aside.notes').getAttribute('aria-label')`), 'Speaker notes');
   const strip = await page.evaluate(`(() => { const s = document.querySelector('.beeson-edit-resize'); s.focus(); return { role: s.getAttribute('role'), label: s.getAttribute('aria-label'), now: s.getAttribute('aria-valuenow'), focused: document.activeElement === s }; })()`);
@@ -904,7 +904,7 @@ test('a toolbar button pressed by keyboard keeps the focus, and Tab is kept insi
   const page = await editorPage(browser);
   assert.deepEqual((await page.evaluate(openDeck)).problems, []);
   const focus = await page.evaluate(`(() => {
-    const b = [...document.querySelectorAll('.beeson-edit-header button')].find((b) => b.textContent === 'Autosave');
+    const b = [...document.querySelectorAll('.beeson-edit-bottom button')].find((b) => b.textContent === 'Notes');
     b.focus();
     b.click();
     const keyboard = document.activeElement === b;
@@ -955,11 +955,10 @@ test('an undo back to the saved text leaves the deck clean, and Present with uns
   await page.evaluate('window.BeesonEditor.undo()');
   let s = await status();
   assert.deepEqual({ dirty: s.dirty, draft: s.draft, undo: s.undo }, { dirty: false, draft: false, undo: false });
-  assert.equal(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top button')].find((b) => b.textContent === 'Save').classList.contains('on')`), false);
   await page.evaluate(`window.written = null;
     const handle = { name: 'test-deck.html', getFile: async () => new File([window.written ?? ${JSON.stringify(deckText)}], 'test-deck.html'), createWritable: async () => ({ write: async (text) => { window.written = text; }, close: async () => {} }) };
     window.showSaveFilePicker = async () => handle;`);
-  const present = () => page.evaluate(`[...document.querySelectorAll('.beeson-edit-top button')].find((b) => b.textContent === 'Present').click()`);
+  const present = () => page.evaluate(`document.querySelector('.beeson-edit-titlebar [data-command="file.present"]').click()`);
   const choose = (text) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-dialog.ask button')].find((b) => b.textContent === ${JSON.stringify(text)}).click()`);
   const shown = `!!document.querySelector('.beeson-edit-show')`;
   const endShow = async () => {
@@ -1215,10 +1214,10 @@ test('a row of the slide list rested on shows a preview of its slide, which is h
       const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
       for (let i = 3; i < data.length; i += 4) if (data[i]) { painted = true; break; }
     }
-    return { shown: !p.hidden && getComputedStyle(p).display !== 'none', width: box.width, right: box.left >= list.right, hidden: p.getAttribute('aria-hidden'), focusable: p.querySelectorAll('[tabindex], [contenteditable]').length, title: clone?.querySelector('h2')?.textContent ?? null, painted, fragments: [...(clone?.querySelectorAll('.fragment') ?? [])].every((f) => getComputedStyle(f).opacity === '1') };
+    return { shown: !p.hidden && getComputedStyle(p).display !== 'none', width: box.width, above: box.bottom <= list.top, hidden: p.getAttribute('aria-hidden'), focusable: p.querySelectorAll('[tabindex], [contenteditable]').length, title: clone?.querySelector('h2')?.textContent ?? null, painted, fragments: [...(clone?.querySelectorAll('.fragment') ?? [])].every((f) => getComputedStyle(f).opacity === '1') };
   })()`);
   const row = (type) => page.evaluate(`document.querySelectorAll('.beeson-edit-nav .row')[${at}].dispatchEvent(new PointerEvent('${type}', { bubbles: false, pointerId: 1 }))`);
-  await page.evaluate(`(() => { const list = document.querySelector('.beeson-edit-nav .rows'); const f = document.querySelectorAll('.beeson-edit-nav .row')[${at}].querySelector('.frame').getBoundingClientRect(); list.scrollTop += f.top + f.height / 2 - list.getBoundingClientRect().top; })()`);
+  await page.evaluate(`(() => { const list = document.querySelector('.beeson-edit-nav .rows'); const f = document.querySelectorAll('.beeson-edit-nav .row')[${at}].querySelector('.frame').getBoundingClientRect(); list.scrollLeft += f.left + f.width / 2 - list.getBoundingClientRect().left; })()`);
   const rested = await page.evaluate(`new Promise((done) => {
     const p = document.querySelector('.beeson-edit-peek');
     const entered = performance.now();
@@ -1234,7 +1233,7 @@ test('a row of the slide list rested on shows a preview of its slide, which is h
   const title = await page.evaluate(`document.querySelectorAll('.reveal .slides > section')[${at}].querySelector('h2').textContent`);
   assert.equal(shown.shown, true);
   assert.ok(Math.abs(shown.width - 320) < 2, `the preview is ${shown.width} px wide`);
-  assert.equal(shown.right, true);
+  assert.equal(shown.above, true);
   assert.equal(shown.hidden, 'true');
   assert.equal(shown.focusable, 0);
   assert.equal(shown.title, title);

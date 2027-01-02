@@ -14,13 +14,14 @@ after(() => browser?.close());
 
 const PARTS = `(() => {
   const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
-  const selector = '.beeson-edit-titlebar .file, button, [role=tab], [role=menuitem], input, select, .beeson-handle, .beeson-grip, .beeson-edit-nav .row, .reveal:not(.beeson-peek)';
+  const selector = '.beeson-edit-titlebar .file, button, [role=tab], [role=menuitem], input, select, .beeson-handle, .beeson-grip, .beeson-edit-nav .row';
   return [...document.querySelectorAll(selector)].filter((el) => !el.closest('.beeson-edit-note') && shown(el)).map((el) => {
     const r = el.getBoundingClientRect();
-    return { name: (el.getAttribute('aria-label') || el.textContent || el.className).trim().slice(0, 40), tab: el.matches('[role=tab], .beeson-edit-top .tb, .beeson-edit-inspector button'), box: [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * 10) / 10) };
+    return { name: (el.getAttribute('aria-label') || el.textContent || el.className).trim().slice(0, 40), tab: el.matches('[role=tab], .beeson-edit-top button, .beeson-edit-inspector button'), box: [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v * 10) / 10) };
   });
 })()`;
 const NOTE = `(() => { const n = document.querySelector('.beeson-edit-note'); if (!n || n.hidden) return null; const r = n.getBoundingClientRect(); return { text: n.textContent, box: [r.left, r.top, r.right, r.bottom] }; })()`;
+const COVERED = `(() => { const slide = document.querySelector('.reveal:not(.beeson-peek)').getBoundingClientRect(); return Math.max(0, slide.bottom - document.querySelector('.beeson-edit-note').getBoundingClientRect().top) / slide.height; })()`;
 const meets = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
 for (const [name, width, height] of [
@@ -29,7 +30,7 @@ for (const [name, width, height] of [
 ]) {
   for (const theme of ['light', 'dark']) {
     test(
-      `the status note at the ${name} width in the ${theme} theme covers no control, and the other parts stay in place when it is shown`,
+      `the status note at the ${name} width in the ${theme} theme covers no control and little of the slide, and the other parts stay in place when it is shown`,
       { timeout: 120000 },
       async (t) => {
         const page = await editorPage(browser, {
@@ -59,6 +60,7 @@ for (const [name, width, height] of [
           'no tab was found',
         );
         for (const part of shown) assert.ok(!meets(note.box, part.box), `the note at ${note.box} covers ${part.name} at ${part.box}`);
+        assert.ok((await page.evaluate(COVERED)) < 0.15, 'the note covers more than the lower edge of the slide');
         await click(page, '.beeson-edit-note button.close');
         await frames(page);
         assert.equal(await page.evaluate(NOTE), null, '× closes the note');

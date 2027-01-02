@@ -33,7 +33,7 @@ describe('Edit > Undo with a typed value', () => {
   const fieldValue = (page, id) => page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value ?? null`);
   const title = (page) => page.evaluate(`document.querySelector('.beeson-edit-menubar .state, .beeson-edit-header .state')?.textContent ?? null`);
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && (i.querySelector('.label')?.firstChild?.textContent ?? '') === l)`;
+  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && (i.querySelector('.label')?.lastChild?.textContent ?? '') === l)`;
 
   async function load(t, platform, { deck = DECK, slide = FIGURES } = {}) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -235,7 +235,7 @@ describe('Redo with a value typed into a field', () => {
   const fieldValue = (page, id) => page.evaluate(`document.querySelector('#beeson-edit-num-${id}')?.value ?? null`);
   const title = (page) => page.evaluate(`document.querySelector('.beeson-edit-menubar .state, .beeson-edit-header .state')?.textContent ?? null`);
   const rect = (page, expr) => page.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && (i.querySelector('.label')?.firstChild?.textContent ?? '') === l)`;
+  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && (i.querySelector('.label')?.lastChild?.textContent ?? '') === l)`;
 
   async function load(t, platform, { deck = DECK, slide = FIGURES } = {}) {
     const page = await browser.newPage({ width: 1600, height: 1000 });
@@ -445,7 +445,7 @@ describe('redo, cut, and Mod+D in text and fields', () => {
   const FIGURES = 4;
   const IMG = `${SLIDE} figure.figure-box img.for-dark`;
   const focused = (page) => page.evaluate(`(() => { const a = document.activeElement; return a ? a.localName + (a.id ? '#' + a.id : '') : null; })()`);
-  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && (i.querySelector('.label')?.firstChild?.textContent ?? '').startsWith(l))`;
+  const findItem = `(l) => [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.getClientRects().length && (i.querySelector('.label')?.lastChild?.textContent ?? '').startsWith(l))`;
 
   async function choose(page, bar, label) {
     await openBarMenu(page, bar);

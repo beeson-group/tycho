@@ -153,7 +153,7 @@ const navRows = (page) =>
   page.evaluate(`[...document.querySelectorAll('.beeson-edit-nav .row')].map((r) => ({
     no: r.querySelector('.no').textContent,
     skip: r.classList.contains('skip'),
-    height: Math.round(r.getBoundingClientRect().height),
+    width: Math.round(r.getBoundingClientRect().width),
     pic: getComputedStyle(r.querySelector('.pic')).display !== 'none',
   }))`);
 const count = (page) => page.evaluate(`(() => { const e = document.querySelector('.beeson-edit-bottom .count'); return e.getAttribute('aria-label') ?? e.textContent; })()`);
@@ -175,12 +175,12 @@ for (const platform of PLATFORMS) {
     await sleep(100);
     const hidden = await render(page);
     const list = await navRows(page);
-    assert.deepEqual(list[3], { no: '', skip: true, height: list[3].height, pic: false });
-    assert.ok(list[3].height <= 14, `the bar of the skipped slide is ${list[3].height} px high`);
+    assert.deepEqual(list[3], { no: '', skip: true, width: list[3].width, pic: false });
+    assert.ok(list[3].width <= 24, `the bar of the skipped slide is ${list[3].width} px wide`);
     assert.deepEqual(list.map((r) => r.no), Array.from({ length: total }, (_, i) => (i === 3 ? '' : String(i < 3 ? i + 1 : i))));
     await page.evaluate('Reveal.slide(0)');
     await frames(page);
-    const bar = await page.evaluate(`(() => { const r = document.querySelectorAll('.beeson-edit-nav .row')[3]; r.scrollIntoView({ block: 'center' }); const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+    const bar = await page.evaluate(`(() => { const r = document.querySelectorAll('.beeson-edit-nav .row')[3]; r.scrollIntoView({ inline: 'center' }); const b = r.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
     await click(page, bar);
     await frames(page);
     assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-nav .row')[3].getAttribute('aria-selected')`), 'true');
@@ -232,27 +232,23 @@ const rectOf = (page, selector) =>
   page.evaluate(`(() => { const b = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect(); return b ? { left: b.left, right: b.right, top: b.top, bottom: b.bottom } : null; })()`);
 
 for (const platform of ['other']) {
-  test(`the Add Slide chooser opens as a popover under the button that opened it (${platform})`, async (t) => {
+  test(`the Add Slide chooser opens as a popover over the + button of the navigator (${platform})`, async (t) => {
     const page = await load(t, platform, { n: 3 });
-    const button = '.beeson-edit-top [data-command="slide.gallery"]';
-    await click(page, button);
+    const plus = '.beeson-edit-nav [data-command="slide.gallery"]';
+    await page.evaluate(`document.querySelector('${plus}').scrollIntoView()`);
     await frames(page);
-    const b = await rectOf(page, button);
-    let g = await rectOf(page, '.beeson-edit-gallery');
-    assert.ok(g, 'the chooser is not open');
-    assert.ok(g.top >= b.bottom && g.top - b.bottom <= 12, `the chooser is ${g.top - b.bottom} px under the Add Slide button`);
-    assert.ok(g.left <= (b.left + b.right) / 2 && g.right >= b.left, 'the chooser is not under the Add Slide button');
-    await press(page, 'Escape');
-    await frames(page);
-    assert.equal(await rectOf(page, '.beeson-edit-gallery'), null);
-    const plus = '.beeson-edit-nav .foot [data-command="slide.gallery"]';
     await click(page, plus);
     await frames(page);
     const p = await rectOf(page, plus);
-    g = await rectOf(page, '.beeson-edit-gallery');
+    const g = await rectOf(page, '.beeson-edit-gallery');
     assert.ok(g, 'the + button of the navigator does not open the chooser');
     assert.ok(g.bottom <= p.top && p.top - g.bottom <= 12, `the chooser is ${p.top - g.bottom} px over the + button`);
     assert.ok(g.left <= p.right && g.right >= p.left, 'the chooser is not over the + button');
+    await press(page, 'Escape');
+    await frames(page);
+    assert.equal(await rectOf(page, '.beeson-edit-gallery'), null);
+    await click(page, plus);
+    await frames(page);
     await click(page, '.beeson-edit-gallery .tile[data-layout="content"]');
     await sleep(150);
     assert.equal(await count(page), `Slide 5 of ${(await navRows(page)).length}`);
@@ -359,47 +355,6 @@ for (const platform of ['other']) {
   });
 }
 
-const navGeometry = (page) =>
-  page.evaluate(`(() => {
-    const nav = document.querySelector('.beeson-edit-nav').getBoundingClientRect();
-    const pic = document.querySelector('.beeson-edit-nav .row .pic').getBoundingClientRect();
-    const edge = document.querySelector('.beeson-edit-nav-edge');
-    const e = edge.getBoundingClientRect();
-    return { nav: Math.round(nav.width), pic: Math.round(pic.width), edge: { x: e.left + e.width / 2, y: e.top + e.height / 2 }, cursor: getComputedStyle(edge).cursor };
-  })()`);
-
-for (const platform of ['other']) {
-  test(`the navigator is widened by a drag of its resizer, kept, and reset by a double-click (${platform})`, async (t) => {
-    const page = await load(t, platform, { n: 3 });
-    const start = await navGeometry(page);
-    assert.equal(start.nav, 200);
-    assert.equal(start.cursor, 'ew-resize');
-    await drag(page, start.edge, { dx: 100 });
-    await sleep(150);
-    const wide = await navGeometry(page);
-    assert.equal(wide.nav, 300);
-    assert.ok(wide.pic > start.pic + 80, `the thumbnail is ${wide.pic} px wide after the drag, and was ${start.pic} px`);
-    await drag(page, wide.edge, { dx: 400 });
-    await sleep(100);
-    assert.equal((await navGeometry(page)).nav, 360);
-    await drag(page, (await navGeometry(page)).edge, { dx: -400 });
-    await sleep(100);
-    assert.equal((await navGeometry(page)).nav, 140);
-    await drag(page, (await navGeometry(page)).edge, { dx: 160 });
-    await sleep(100);
-    await page.close();
-    const again = await load(t, platform, { n: 3, keep: true });
-    const kept = await navGeometry(again);
-    assert.equal(kept.nav, 300);
-    await click(again, kept.edge, { count: 2 });
-    await sleep(150);
-    assert.equal((await navGeometry(again)).nav, 200);
-    assert.equal(await again.evaluate(`localStorage.getItem('beeson-nav-w')`), '200');
-    assert.equal(await render(again), again.source);
-    assert.deepEqual(again.errors, []);
-  });
-}
-
 const keySheet = (page) =>
   page.evaluate(`(() => {
     const d = document.querySelector('dialog.beeson-edit-keys');
@@ -471,48 +426,6 @@ const pickItem = (page, label) =>
   page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu [role^="menuitem"]')].find((m) => (m.querySelector('.label')?.textContent ?? '') === ${JSON.stringify(label)}).click()`);
 
 for (const platform of PLATFORMS) {
-  if (platform === 'other') test(`the View and Zoom popups are at the left of the toolbar, which fits in 1280 px (${platform})`, async (t) => {
-    const page = await load(t, platform, { n: 3, size: { width: 1280, height: 800 } });
-    const bar = await page.evaluate(`(() => {
-      const top = document.querySelector('.beeson-edit-top');
-      const buttons = [...top.querySelectorAll('.tb')].filter((b) => b.getClientRects().length);
-      return { ids: buttons.map((b) => b.dataset.command), fits: top.scrollWidth <= top.clientWidth, rows: new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().top))).size, labels: buttons.every((b) => getComputedStyle(b.querySelector('.label')).display !== 'none') };
-    })()`);
-    assert.deepEqual(bar.ids.slice(0, 3), ['toolbar.view', 'toolbar.zoom', 'edit.undo']);
-    assert.equal(bar.fits, true, 'the toolbar is wider than 1280 px');
-    assert.equal(bar.rows, 1);
-    assert.equal(bar.labels, true);
-    const view = '.beeson-edit-split:has(> [data-command="toolbar.view"])';
-    await click(page, `${view} .more`);
-    await frames(page);
-    const b = await rectOf(page, view);
-    const m = await rectOf(page, '.beeson-edit-menu');
-    assert.ok(m && m.top >= b.bottom - 1 && m.top - b.bottom < 12 && Math.abs(m.left - b.left) < 12, `the View menu is at ${JSON.stringify(m)} under ${JSON.stringify(b)}`);
-    const items = await openMenuItems(page);
-    assert.deepEqual(items.map((i) => i.label), ['Slide Sorter']);
-    await press(page, 'Escape');
-    await frames(page);
-    const zoom = '.beeson-edit-top [data-command="toolbar.zoom"]';
-    const face = () => page.evaluate(`document.querySelector('${zoom} .readout').textContent`);
-    assert.match(await face(), /^\d+%$/);
-    await click(page, zoom);
-    await frames(page);
-    const levels = (await openMenuItems(page)).map((i) => i.label);
-    assert.deepEqual(levels, ['Fit Slide', 'Actual Size', '25%', '33%', '50%', '67%', '75%', '100%', '125%', '150%', '200%', '300%', '400%']);
-    await pickItem(page, '200%');
-    await frames(page);
-    assert.equal(await page.evaluate('window.BeesonEditorShell.stage.zoom'), 2);
-    assert.equal(await face(), '200%');
-    await click(page, zoom);
-    await frames(page);
-    assert.equal((await openMenuItems(page)).find((i) => i.label === '200%').checked, true);
-    await pickItem(page, 'Fit Slide');
-    await frames(page);
-    assert.equal(await page.evaluate('window.BeesonEditorShell.stage.zoom'), null);
-    assert.match(await face(), /^\d+%$/);
-    assert.equal(await render(page), page.source);
-    assert.deepEqual(page.errors, []);
-  });
 }
 
 const edges = (page, x, y) =>

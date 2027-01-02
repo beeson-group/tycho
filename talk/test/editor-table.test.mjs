@@ -6,7 +6,7 @@ import { columnName, emptyRows, grow, isNumeric, layoutCells, numericColumns, pa
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, cellRange, center, click, clickText, drag, editorPage, frames, panes, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, cellRange, center, click, clickText, drag, editorPage, frames, panes, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys, pickMenu } from './helpers/editor.mjs';
 
 const LAYOUTS_DECK = 'test/pages/editor-layouts.html';
 const TABLES_DECK = 'test/pages/editor-tables.html';
@@ -200,7 +200,7 @@ for (const platform of ['mac', 'other']) {
     const page = await open(platform);
     t.after(() => page.close?.());
     await show(page, EQUATIONS);
-    await click(page, '.beeson-edit-top [data-command="insert.table"]');
+    await pickMenu(page, ['Insert'], 'insert.table');
     await page.waitFor(`!!document.querySelector('dialog.beeson-table-picker[open]')`);
     assert.equal(await page.evaluate('document.activeElement.className'), 'grid');
     const cell = await at(page, 'dialog.beeson-table-picker .grid > :nth-child(23)');
@@ -1639,36 +1639,20 @@ describe('a table selected as an object', () => {
     });
   }
 
-  const INSERTS = `Object.fromEntries([...document.querySelectorAll('.beeson-edit-top button[data-command^="insert."]')]
-  .filter((b) => b.getClientRects().length > 0).map((b) => [b.dataset.command, !b.disabled]))`;
-  const TABLE_BUTTON = '.beeson-edit-top button[data-command="insert.table"]';
   const PICKER = `!!document.querySelector('dialog.beeson-table-picker[open]')`;
-  const pressed = (page) => page.evaluate(`(() => { const b = document.querySelector(${js(TABLE_BUTTON)}); return { pressed: b.getAttribute('aria-pressed'), expanded: b.getAttribute('aria-expanded') }; })()`);
 
   for (const [platform, mode] of [['other', 'light']]) {
-    test(`the Table button is shown pressed under its open grid, and the other insert buttons stay enabled (${platform})`, async (t) => {
+    test(`the grid of Insert > Table is closed by Esc and by a click on Text, which inserts a text box (${platform})`, async (t) => {
       const page = await load(t, platform, { deck: 'test-deck.html', n: 6, mode });
-      const was = await page.evaluate(INSERTS);
-      assert.ok(Object.values(was).filter(Boolean).length >= 4, `the insert buttons are not enabled before the grid opens: ${js(was)}`);
-      await click(page, TABLE_BUTTON);
+      await pickMenu(page, ['Insert'], 'insert.table');
       await page.waitFor(PICKER);
-      await frames(page);
-      assert.deepEqual(await page.evaluate(INSERTS), was, 'an insert button is disabled while the grid of the Table button is open');
-      assert.deepEqual(await pressed(page), { pressed: 'true', expanded: 'true' }, 'the Table button is not drawn pressed under its open grid');
-
       await press(page, 'Escape');
       await frames(page);
       assert.equal(await page.evaluate(PICKER), false, 'Esc does not close the grid');
-      assert.deepEqual(await pressed(page), { pressed: null, expanded: 'false' }, 'the Table button is still pressed after the grid is closed');
-
-      await click(page, TABLE_BUTTON);
-      await page.waitFor(PICKER);
-      await click(page, TABLE_BUTTON);
-      await frames(page);
-      assert.equal(await page.evaluate(PICKER), false, 'a click on the pressed Table button does not close its grid');
-      await click(page, TABLE_BUTTON);
+      await pickMenu(page, ['Insert'], 'insert.table');
       await page.waitFor(PICKER);
       await frames(page);
+      assert.equal((await state(page, 'insert.text')).enabled, true, 'Text is disabled while the grid is open');
       await click(page, '.beeson-edit-top button[data-command="insert.text"]');
       await frames(page);
       assert.equal(await page.evaluate(PICKER), false, 'a click on Text does not close the grid');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
-import { byteExact, center, click, clickText, drag, frames, places, press, render, saveAndReopen, state, type, openBarMenu } from './helpers/editor.mjs';
+import { byteExact, center, click, clickText, drag, frames, places, press, render, saveAndReopen, state, type, openBarMenu, pickMenu } from './helpers/editor.mjs';
 import { js } from './helpers/steps.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { GLYPHS } from '../src/files/glyphs.ts';
@@ -89,8 +89,8 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
 
   test('the Formula button displays the TeX icon of the File Tree, in the size and the color of the icon beside it', async (t) => {
     const page = await load(t, 'other');
-    const icons = await page.evaluate(`['Formula', 'Text'].map((label) => {
-      const button = [...document.querySelectorAll('.beeson-edit-top .tb')].find((b) => b.textContent.trim() === label);
+    const icons = await page.evaluate(`['insert.formula', 'insert.text'].map((id) => {
+      const button = document.querySelector('.beeson-edit-top [data-command="' + id + '"]');
       const svg = button.querySelector('svg');
       const box = svg.getBoundingClientRect();
       const paths = [...svg.querySelectorAll('path')];
@@ -120,7 +120,7 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   async function menuKeys(page, title) {
     await openBarMenu(page, title);
     const items = await page.evaluate(`Object.fromEntries([...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].map((i) => [i.querySelector('.label')?.textContent, i.querySelector('.keys, .key, kbd')?.textContent ?? '']))`);
-    await press(page, 'Escape');
+    await page.evaluate('window.BeesonEditorShell.closeMenus()');
     return items;
   }
 
@@ -251,23 +251,17 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     });
   }
 
-  async function clickItem(page, label) {
-    const at = await page.evaluate(`(() => { const i = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.querySelector('.label')?.textContent === ${js(label)}); if (!i) return null; const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    assert.ok(at, `the open menu does not have ${label}`);
-    await clickText(page, at);
-  }
-  const percentText = (page) => page.evaluate(`document.querySelector('.beeson-edit-top [data-command="toolbar.zoom"] .readout').textContent`);
   for (const platform of ['other']) {
-    test(`the Zoom popup shows and sets the percentage (${platform})`, async (t) => {
+    test(`View > Zoom sets the percentage and has a check at it (${platform})`, async (t) => {
       const page = await load(t, platform);
-      const fitted = await page.evaluate('Math.round(window.BeesonEditorShell.stage.fitScale() * 100)');
-      assert.equal(await percentText(page), `${fitted}%`, 'the face does not show the fitted percentage');
-      await click(page, '.beeson-edit-top [data-command="toolbar.zoom"]');
-      const items = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].map((i) => [i.querySelector('.label').textContent, i.getAttribute('aria-checked')])`);
-      assert.deepEqual(items[0], ['Fit Slide', 'true']);
-      await clickItem(page, '200%');
+      assert.equal(await checked(page, 'zoom.fit'), true);
+      const zoom = () => page.evaluate('window.BeesonEditorShell.stage.zoom');
+      assert.equal(await zoom(), null);
+      await pickMenu(page, ['View', 'Zoom'], 'zoom.to.200');
       await frames(page);
-      assert.equal(await percentText(page), '200%');
+      assert.equal(await zoom(), 2);
+      assert.equal(await checked(page, 'zoom.to.200'), true);
+      assert.equal(await checked(page, 'zoom.fit'), false);
       assert.deepEqual(page.errors, []);
     });
   }
@@ -282,15 +276,15 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   }
 
   for (const platform of ['other']) {
-    test(`the resize cursor stays while the edge of the navigator is dragged past its limit (${platform})`, async (t) => {
+    test(`the resize cursor stays while the edge of the inspector is dragged past its limit (${platform})`, async (t) => {
       const page = await load(t, platform);
-      const from = await center(page, '.beeson-edit-nav-edge');
-      await drag(page, from, { dx: 500, hold: true });
-      const at = { x: from.x + 500, y: from.y };
+      const from = await center(page, '.beeson-edit-edge.right');
+      await drag(page, from, { dx: -500, hold: true });
+      const at = { x: from.x - 500, y: from.y };
       const cursor = await page.evaluate(`getComputedStyle(document.elementFromPoint(${at.x}, ${at.y})).cursor`);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
       assert.equal(cursor, 'ew-resize', 'the cursor past the limit');
-      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-nav').getBoundingClientRect().width`), 360);
+      assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-inspector').getBoundingClientRect().width`), 560);
       assert.equal(await page.evaluate(`getComputedStyle(document.body).cursor`), 'auto', 'the cursor is kept after the drag');
     });
   }
@@ -336,27 +330,21 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   }
   const stateOf = (page, id) => page.evaluate(`window.BeesonEditor.state(${js(id)})`);
   for (const platform of ['other']) {
-    test(`in a window 760 px wide the slide is whole at Fit beside the inspector, and the navigator is still on and shown when asked for (${platform})`, async (t) => {
+    test(`in a window 760 px wide the slide is whole at Fit above the navigator and beside the inspector (${platform})`, async (t) => {
       const page = await load(t, platform, { width: 760 });
       if (!(await stateOf(page, 'shell.format')).checked) await run(page, 'shell.format');
       await frames(page);
       let b = await page.evaluate(SHELL);
-      assert.ok(b.inspector && !b.nav, `the inspector and the navigator at 760 px: ${js(b)}`);
+      assert.ok(b.inspector && b.nav, `the inspector and the navigator at 760 px: ${js(b)}`);
       assert.equal(await page.evaluate('window.BeesonEditorShell.stage.zoom'), null, 'the zoom is not Fit');
       whole(b, 'at 760 px');
-      assert.equal((await stateOf(page, 'view.navigator')).checked, false, 'View > Navigator reads as on while the navigator is hidden');
-      await resizeTo(page, 1440);
-      assert.ok((await page.evaluate(SHELL)).nav, 'the navigator is not shown again at 1440 px');
       assert.equal((await stateOf(page, 'view.navigator')).checked, true);
-      await resizeTo(page, 760);
       await run(page, 'view.navigator');
       await frames(page);
       b = await page.evaluate(SHELL);
-      assert.ok(b.nav, 'View > Navigator does not show the navigator at 760 px');
-      assert.equal(b.inspector, null, 'the inspector is not closed for the navigator');
-      assert.equal((await stateOf(page, 'view.navigator')).checked, true);
-      whole(b, 'with the navigator at 760 px');
-      await run(page, 'view.navigator');
+      assert.equal(b.nav, null);
+      assert.ok(b.inspector, 'the inspector is closed with the navigator');
+      whole(b, 'without the navigator at 760 px');
       await resizeTo(page, 1440);
       assert.equal((await page.evaluate(SHELL)).nav, null, 'the navigator is shown though it was hidden');
       assert.equal((await stateOf(page, 'view.navigator')).checked, false);
@@ -387,12 +375,11 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
   }
 });
 
-describe('the cuts and the View button', () => {
+describe('the cuts', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const PLATFORMS = ['mac', 'other'];
   const SECTIONS = [...readFileSync(LAYOUTS, 'utf8').matchAll(/<section[\s\S]*?<\/section>/g)].map((m) => m[0]);
   const MATH = SECTIONS.findIndex((s) => s.includes('<h2>Math, an ordered list, and a zone</h2>'));
-  const VIEW = '.beeson-edit-top [data-command="toolbar.view"]';
 
   let browser;
   let server;
@@ -433,7 +420,7 @@ describe('the cuts and the View button', () => {
     await openBarMenu(page, title);
     await frames(page);
     const labels = (await menuItems(page)).map((i) => i.label);
-    await press(page, 'Escape');
+    await page.evaluate('window.BeesonEditorShell.closeMenus()');
     await frames(page);
     return labels;
   }
@@ -454,50 +441,5 @@ describe('the cuts and the View button', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a click on the View button shows and hides the navigator, and its arrow lists Slide Sorter with its check (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: MATH });
-      const split = await page.evaluate(`(() => { const b = document.querySelector(${js(VIEW)}); const s = b.closest('.beeson-edit-split'); return s ? { arrow: !!s.querySelector('.more'), first: s.closest('.beeson-edit-top').querySelector('.tb') === b, popup: b.getAttribute('aria-haspopup') } : null; })()`);
-      assert.deepEqual(split, { arrow: true, first: true, popup: null });
-      const pressed = () => page.evaluate(`document.querySelector(${js(VIEW)}).getAttribute('aria-pressed')`);
-      assert.equal(await pressed(), 'true');
-      assert.equal((await state(page, 'view.navigator')).checked, true);
-      await click(page, VIEW);
-      await frames(page);
-      assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-menu:not(.main)').length`), 0, 'a menu was opened');
-      assert.equal((await state(page, 'view.navigator')).checked, false);
-      assert.equal(await box(page, '.beeson-edit-nav'), null);
-      assert.equal(await pressed(), 'false');
-      await click(page, VIEW);
-      await frames(page);
-      assert.equal((await state(page, 'view.navigator')).checked, true);
-      assert.ok(await box(page, '.beeson-edit-nav'));
-      assert.equal(await pressed(), 'true');
-      await page.evaluate(`document.querySelector(${js(VIEW)}).focus()`);
-      await press(page, 'Space');
-      await frames(page);
-      assert.equal((await state(page, 'view.navigator')).checked, false);
-      await click(page, VIEW);
-      await frames(page);
-
-      const arrow = '.beeson-edit-split:has(> [data-command="toolbar.view"]) .more';
-      await click(page, arrow);
-      await frames(page);
-      assert.equal((await state(page, 'view.navigator')).checked, true, 'the arrow toggled the navigator');
-      assert.deepEqual(await menuItems(page), [{ label: 'Slide Sorter', checked: false }]);
-      await pick(page, 'Slide Sorter');
-      await frames(page);
-      assert.equal((await state(page, 'view.lightTable')).checked, true);
-      assert.ok(await box(page, '.beeson-edit-sorter'));
-      await click(page, arrow);
-      await frames(page);
-      assert.deepEqual(await menuItems(page), [{ label: 'Slide Sorter', checked: true }]);
-      await press(page, 'Escape');
-      await frames(page);
-      const view = await barMenu(page, 'View');
-      for (const label of ['Navigator', 'Slide Sorter', 'Steps', 'Notes']) assert.ok(view.includes(label), `the View menu has no ${label}: ${js(view)}`);
-      for (const label of ['Outline', 'Light Table', 'Check Accessibility', 'Show Guides']) assert.ok(!view.includes(label), `the View menu has ${label}`);
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
   }
 });

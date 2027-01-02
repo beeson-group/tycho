@@ -4,7 +4,7 @@ import { launch } from '../scripts/chrome.mjs';
 import { center, click, editorPage, render, undo } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-r20-2.html';
-const PARTS = `['.beeson-edit-nav', '.beeson-edit-top', '.beeson-edit-menubar']`;
+const PARTS = `['.beeson-edit-nav', '.beeson-edit-top']`;
 const SHAPES = '.reveal .slides section.present .shape';
 const FRAMES = '.beeson-overlay > .beeson-frame.selected';
 

@@ -1,7 +1,7 @@
 import type { App, Platform } from '../app.ts';
 import { keysOf, type Command, type Context } from '../commands.ts';
 import { display } from '../keymap.ts';
-import { injectStyle, make, phone, touchOnly } from './dom.ts';
+import { injectStyle, make, phone } from './dom.ts';
 import { icon, itemIcon } from './icons.ts';
 
 export type MenuItem =
@@ -254,8 +254,7 @@ class Menu {
     layer().append(this.el);
     this.place();
     if (options.owner) options.owner.setAttribute('aria-expanded', 'true');
-    if (this.search && !touchOnly()) this.search.input.focus({ preventScroll: true });
-    else if (options.keyboard) {
+    if (options.keyboard) {
       this.highlight(this.next(-1, 1));
       this.el.focus({ preventScroll: true });
     } else if (options.focus) this.el.focus({ preventScroll: true });
@@ -644,6 +643,10 @@ class Menu {
         return true;
       default:
         if (ev.key.length === 1 && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+          if (this.search) {
+            this.search.input.focus({ preventScroll: true });
+            return 'field';
+          }
           const now = performance.now();
           this.typed = now - this.typedAt < 700 ? this.typed + ev.key.toLowerCase() : ev.key.toLowerCase();
           this.typedAt = now;

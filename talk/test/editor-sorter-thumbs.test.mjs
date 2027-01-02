@@ -19,7 +19,7 @@ const SLIDES = `[...document.querySelectorAll('.reveal .slides > section')]`;
 const DRAWN = `[...document.querySelectorAll('.pic[data-drawn]')].reduce((sum, pic) => sum + Number(pic.dataset.drawn), 0)`;
 const DRAWN_SLIDES = `[...document.querySelectorAll('.beeson-edit-nav .row .pic')].flatMap((pic, i) => (pic.dataset.drawn ? [i] : []))`;
 const RESTED = `document.querySelectorAll('.beeson-edit-nav .row .pic').length === ${SLIDES}.length
-  && [...document.querySelectorAll('.beeson-edit-nav .row .pic')].every((pic) => !pic.checkVisibility() || (pic.shadowRoot?.querySelector('.beeson-thumb') && !pic.hasAttribute('data-due')))`;
+  && [...document.querySelectorAll('.beeson-edit-nav .row .pic')].every((pic) => !pic.checkVisibility() || (innerWidth < 600 && pic.hasAttribute('data-away')) || (pic.shadowRoot?.querySelector('.beeson-thumb') && !pic.hasAttribute('data-due')))`;
 const TILES = `(() => {
   const box = document.querySelector('.beeson-edit-sorter .groups').getBoundingClientRect();
   const slides = ${SLIDES};

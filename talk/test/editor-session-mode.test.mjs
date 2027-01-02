@@ -134,22 +134,21 @@ test('23: begin() clears the changes of the file from the state line, and end() 
   assert.equal(await kept(session), true, 'the page was loaded again over its edits');
 });
 
-test('24: a session hides the Autosave switch and its sentence until end()', async () => {
+test('24: a session hides Autosave of the File menu and its sentence until end()', async () => {
   const page = await editorPage(browser, { clear: true });
   try {
     if (!(await status(page)).supported) return;
     await page.evaluate(`${E}.toggleAutosave(), true`);
     await typeGo(page);
     assert.match((await status(page)).message, /autosave starts after the first save/);
-    const autosave = `document.querySelector('button.autosave')`;
-    const shown = () => page.evaluate(`${autosave}.getClientRects().length > 0`);
+    const shown = () => page.evaluate(`window.BeesonEditorShell.menuItems('File').some((i) => i.command === 'file.autosave')`);
     assert.equal(await shown(), true);
     await page.evaluate(`(${E}.session.begin(), ${E}.session.setStatus('Saved'), true)`);
     assert.match((await status(page)).message, /^Saved/);
     assert.doesNotMatch((await status(page)).message, /autosave/);
-    assert.equal(await shown(), false, 'the Autosave switch is shown in a session');
+    assert.equal(await shown(), false, 'Autosave is listed in a session');
     await page.evaluate(`${E}.session.end(), true`);
-    assert.equal(await shown(), true, 'the Autosave switch is hidden after end()');
+    assert.equal(await shown(), true, 'Autosave is not listed after end()');
     assert.match((await status(page)).message, /autosave starts after the first save/);
   } finally {
     await page.close();

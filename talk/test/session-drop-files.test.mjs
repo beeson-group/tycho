@@ -17,7 +17,7 @@ const TREE = '.beeson-file-tree';
 const SLIDE = '.reveal .slides > section.present';
 const row = (path) => `${TREE} .row[data-path="${path}"]`;
 const NOTE = `document.querySelector('${TREE} .note')?.textContent`;
-const PLACES = `['.beeson-edit-nav', '.beeson-session-switch', '.beeson-edit-canvas', '.reveal .slides', '.beeson-edit-bottom', '${TREE}', '${TREE} .tools'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, r.x, r.y, r.width, r.height].join(' '); })`;
+const PLACES = `['.beeson-edit-nav', '.beeson-edit-titlebar', '.beeson-edit-canvas', '.reveal .slides', '.beeson-edit-bottom', '${TREE}', '${TREE} .tools'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, r.x, r.y, r.width, r.height].join(' '); })`;
 
 let browser;
 before(async () => {
@@ -49,7 +49,7 @@ test('a folder dropped on the File Tree is uploaded with its subfolders into the
   const at = (path) => join(server.talk, ...path.split('/'));
   const page = await open(browser, sessionUrl(server.edit));
   await front(page);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-session-switch button')].find((b) => b.textContent === 'Files').click()`);
+  await page.evaluate(`document.querySelector('.beeson-edit-bottom .dock.left').click()`);
   await page.waitFor(`!!document.querySelector('${row('index.html')}')`, 10_000);
   const places = await page.evaluate(PLACES);
 
@@ -101,7 +101,7 @@ test('a dropped folder is replaced after one question if the File Tree has one o
   for (const path of ['runs/a.csv', 'runs/deep/c.csv', 'runs/kept.csv', 'runs/deep/kept.csv', 'plots/kept.csv', 'mixed/e.csv', 'loose.csv']) put(path, 'old');
   const page = await open(browser, sessionUrl(server.edit));
   await front(page);
-  await page.evaluate(`[...document.querySelectorAll('.beeson-session-switch button')].find((b) => b.textContent === 'Files').click()`);
+  await page.evaluate(`document.querySelector('.beeson-edit-bottom .dock.left').click()`);
   await page.waitFor(`!!document.querySelector('${row('data')}')`, 10_000);
   await click(page, row('data'));
   await page.waitFor(`!!document.querySelector('${row('data/runs')}')`, 5000);

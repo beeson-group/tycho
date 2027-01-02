@@ -377,17 +377,17 @@ for (const platform of ['other']) {
 
     const cut = await page.evaluate(`(() => {
       const list = document.querySelector('.beeson-edit-nav .rows');
-      const edge = list.getBoundingClientRect().bottom;
+      const edge = list.getBoundingClientRect().right;
       const frames = [...list.querySelectorAll('.row .frame')];
-      const below = frames.findIndex((f) => f.getBoundingClientRect().bottom > edge);
-      if (below >= 0) { const r = frames[below].getBoundingClientRect(); list.scrollTop += r.top + r.height / 2 - edge; }
-      const i = frames.findIndex((f) => { const r = f.getBoundingClientRect(); return r.top < edge - 20 && r.bottom > edge; });
+      const below = frames.findIndex((f) => f.getBoundingClientRect().right > edge);
+      if (below >= 0) { const r = frames[below].getBoundingClientRect(); list.scrollLeft += r.left + r.width / 2 - edge; }
+      const i = frames.findIndex((f) => { const r = f.getBoundingClientRect(); return r.left < edge - 20 && r.right > edge; });
       if (i < 0) return null;
       const r = frames[i].getBoundingClientRect();
-      return { x: r.left + r.width / 2, y: (r.top + edge) / 2 };
+      return { x: (r.left + edge) / 2, y: r.top + r.height / 2 };
     })()`);
-    assert.ok(cut, 'a thumbnail is not cut by the lower edge of the list');
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 600 });
+    assert.ok(cut, 'a thumbnail is not cut by the right edge of the list');
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: 400 });
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cut.x, y: cut.y });
     await sleep(700);
     assert.equal(await peekShown(page), true, 'a thumbnail cut by the edge of the list is not previewed');
@@ -431,7 +431,7 @@ for (const platform of PLATFORMS) {
       await sleep(350);
     };
     await hover('Zoom', 0);
-    assert.deepEqual(await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu:not(.main)')][1]?.querySelectorAll('.item .label') ?? []].map((l) => l.textContent)`), ['Fit Slide', 'Actual Size', 'Zoom In', 'Zoom Out']);
+    assert.deepEqual(await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu:not(.main)')][1]?.querySelectorAll('.item .label') ?? []].map((l) => l.textContent)`), ['Fit Slide', 'Actual Size', 'Zoom In', 'Zoom Out', '25%', '33%', '50%', '67%', '75%', '100%', '125%', '150%', '200%', '300%', '400%']);
     await page.evaluate('window.BeesonEditorShell.closeMenus()');
     assert.deepEqual(page.errors, []);
   });
@@ -565,7 +565,8 @@ for (const platform of ['other']) {
     assert.ok(at(qr, 'se') && at(pic, 'se'), 'the grips are not at the corners of the QR code and of the picture');
 
     const se = at(qr, 'se');
-    await drag(page, { x: se.x, y: se.y }, { dx: -60, dy: -60 });
+    const by = -84.5 * (await page.evaluate('Reveal.getScale()'));
+    await drag(page, { x: se.x, y: se.y }, { dx: by, dy: by });
     await sleep(50);
     const qrAfter = await boxOf(page, QR);
     const picAfter = await pictureOf(page, FIGURE_BOX_IMG);

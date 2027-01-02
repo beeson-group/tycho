@@ -63,22 +63,19 @@ for (const platform of ['other']) {
   });
 }
 
-test('a toolbar button takes its label and its split from the toolbar place of its command', async (t) => {
+test('a toolbar button names the edit that it undoes, and Media of the Insert button lists each kind of file', async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await editorPage(browser);
   await clickText(page, await centerOf(page, '.reveal section.present h1'));
   await page.send('Input.insertText', { text: 'x' });
   await page.waitFor(`window.BeesonEditor.state('edit.undo').label === 'Undo Typing'`);
-  const undo = await page.evaluate(`(() => { const b = document.querySelector('.beeson-edit-top [data-command="edit.undo"]'); return { text: b.textContent, title: b.title }; })()`);
-  assert.equal(undo.text, 'Undo');
-  assert.match(undo.title, /^Undo Typing/);
-  const media = await page.evaluate(`document.querySelector('.beeson-edit-top [data-command="insert.image"]').textContent`);
-  assert.equal(media, 'Media');
-  assert.equal((await page.evaluate(`window.BeesonEditor.state('insert.image')`)).label, 'Image…');
-  await click(page, await centerOf(page, '.beeson-edit-top .beeson-edit-split:has([data-command="insert.image"]) .more'));
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((l) => l.textContent)`), ['Image…', 'Video…', 'TikZ Figure', 'Backdrop…', 'Choose File…']);
-  await press(page, 'Escape');
+  assert.match(await page.evaluate(`document.querySelector('.beeson-edit-top [data-command="edit.undo"]').title`), /^Undo Typing/);
+  await click(page, await centerOf(page, '.beeson-edit-top button.insert'));
+  const media = `[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').lastChild.textContent === 'Media')`;
+  await page.evaluate(`${media}.click()`);
+  await page.waitFor(`document.querySelectorAll('.beeson-edit-menu').length === 2`);
+  assert.deepEqual(await page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')].at(-1).querySelectorAll('.item .label')].map((l) => l.textContent)`), ['Image…', 'Video…', 'Backdrop…', 'Choose File…']);
   assert.deepEqual(page.errors, []);
 });
 

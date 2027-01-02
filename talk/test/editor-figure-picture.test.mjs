@@ -745,7 +745,7 @@ describe('the caption moved with its image', () => {
     test(`Esc on a selected image selects its figure, with the pane of the figure, after a click on the inspector (${platform})`, async (t) => {
       const page = await load(t, platform, PAIR);
       const format = await page.evaluate(`(() => {
-      const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Format' && b.getBoundingClientRect().left > innerWidth * 0.75 && b.getBoundingClientRect().top > 80);
+      const b = [...document.querySelectorAll('.beeson-edit-inspector [role=tab]')].find((b) => b.textContent.trim() === 'Format');
       const r = b.getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     })()`);

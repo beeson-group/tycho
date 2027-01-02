@@ -80,7 +80,7 @@ test('the avatars of two and of six people, one person with two pages, and the i
       await ann.evaluate(frames);
       rows.push(await ann.evaluate(`document.querySelector('.beeson-edit-titlebar').offsetHeight`));
     }
-    assert.deepEqual(rows, [28, 28, 28, 28], 'the people of the session move the toolbar down');
+    assert.deepEqual(rows, [52, 52, 52, 52], 'the people of the session move the toolbar down');
     await ann.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     const ana = more[2];
     assert.deepEqual((await shown(ana, 6)).map((a) => a.text), ['AS', 'BC', 'CD', 'DE', '+1', 'AS2']);
@@ -413,12 +413,13 @@ test('on a phone of 390 px the controls of the session are in view with a hit ar
   assert.deepEqual(list.map((a) => a.text), ['BC', 'CD', '+1', 'PP']);
 
   const controls = await phone.evaluate(`[...document.querySelectorAll('.beeson-edit-titlebar .right button')].filter((b) => b.getClientRects().length).map((b) => ({ name: b.getAttribute('aria-label') ?? b.textContent, ...${HIT}(b) }))`);
-  assert.deepEqual(controls.map((c) => bare(c.name)), ['Ben Carter', 'Cleo Diaz', '1 more person', 'Pia Park, you', 'History', 'Comments', 'Share']);
+  assert.deepEqual(controls.map((c) => bare(c.name)), ['Ben Carter', 'Cleo Diaz', '1 more person', 'Pia Park, you', 'Comments', 'Present']);
   for (const c of controls) {
     assert.ok(c.inside && c.hit, `${c.name} is in view and takes a tap`);
     assert.ok(c.width >= 32 && c.height >= 32, `${c.name} has a hit area of ${c.width} by ${c.height} px`);
   }
-  const menus = await phone.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].map((b) => ({ name: b.textContent, ...${HIT}(b) }))`);
+  const menus = await phone.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar button')].map((b) => ({ name: b.getAttribute('aria-label'), ...${HIT}(b) }))`);
+  assert.equal(menus.length, 1);
   for (const m of menus) assert.ok(m.inside && m.hit, `the menu ${m.name} is in view and not covered`);
 
   await t.test('a tap and a press of 500 ms open the menu of an avatar', async () => {
@@ -447,7 +448,7 @@ test('on a phone of 390 px the controls of the session are in view with a hit ar
   };
 
   await t.test('the Share dialog fits', async () => {
-    await tap(phone, '.beeson-session-share');
+    void phone.evaluate(`window.BeesonEditor.exec('file.share').then(() => true)`);
     await phone.waitFor(`!!document.getElementById('beeson-session-relay')`);
     await fits(phone, SHARE);
     await phone.evaluate(`(${dialogButton('beeson-session-share-dialog', 'Done')}).click()`);

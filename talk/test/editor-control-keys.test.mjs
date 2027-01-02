@@ -111,8 +111,8 @@ describe('the keys after a click on a control', () => {
   }
 
   const CONTROLS = [
-    { name: 'the tab Format', find: "b.textContent.trim() === 'Format' && r.left > innerWidth * 0.7 && r.top > 80" },
-    { name: 'the tab Steps', find: "b.textContent.trim() === 'Steps' && r.left > innerWidth * 0.7 && r.top > 80" },
+    { name: 'the tab Format', find: "b.textContent.trim() === 'Format' && b.role === 'tab'" },
+    { name: 'the tab Steps', find: "b.textContent.trim() === 'Steps' && b.role === 'tab'" },
     { name: 'Arrange in the tab Format', find: "b.textContent.trim() === 'Arrange' && r.left > innerWidth * 0.7", image: true },
     { name: 'the check box Caption', find: "b.type === 'checkbox' && b.labels?.[0]?.textContent.trim() === 'Caption'", image: true },
     { name: 'the mode button', find: "b.getAttribute('aria-label') === 'Flip the mode of the slide' && r.top > innerHeight - 60", undo: true },

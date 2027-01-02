@@ -23,6 +23,7 @@ const CSS = `
 .beeson-edit-titlebar .doc { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; height: 20px; overflow: hidden; line-height: 20px; white-space: nowrap; }
 .beeson-edit-titlebar .file { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .beeson-edit-titlebar .state { flex: 1 1 ${MIN_STATE}px; min-width: ${MIN_STATE}px; overflow: hidden; text-overflow: ellipsis; color: var(--ed-muted); font-size: 12px; }
+.beeson-edit-titlebar .file:empty + .state { display: none; }
 .beeson-edit-titlebar .state.warn { color: var(--ed-guide); }
 .beeson-edit-titlebar .right { display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
 .beeson-edit-titlebar .people { display: flex; align-items: center; gap: 4px; }
@@ -31,8 +32,9 @@ const CSS = `
 @media ${PHONE} {
   .beeson-edit-titlebar { grid-template-columns: minmax(0, 1fr) max-content; column-gap: 8px; padding: 0 6px; }
   .beeson-edit-titlebar button { min-width: 40px; height: 40px; }
+  .beeson-edit-titlebar .state { position: absolute; width: 1px; min-width: 0; height: 1px; clip-path: inset(50%); }
 }
-.beeson-edit-note { grid-area: canvas; align-self: end; justify-self: center; position: relative; z-index: 56; display: flex; align-items: flex-start; max-width: min(480px, calc(100% - 16px)); max-height: 30%; margin: 0 8px 8px; box-sizing: border-box; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); color: var(--ed-guide); font: 12px/1.35 var(--ed-font); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); }
+.beeson-edit-note { grid-area: canvas; align-self: end; justify-self: center; position: relative; z-index: 56; display: flex; align-items: flex-start; max-width: min(720px, calc(100% - 16px)); max-height: 30%; margin: 0 8px 4px; box-sizing: border-box; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); color: var(--ed-guide); font: 12px/1.35 var(--ed-font); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); }
 .beeson-edit-note > span { min-width: 0; max-height: 100%; padding: 8px 0 8px 10px; box-sizing: border-box; align-self: stretch; overflow-y: auto; overflow-wrap: anywhere; }
 .beeson-edit-note button.close { flex: none; order: 1; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ed-muted); cursor: default; }
 .beeson-edit-note button.close:hover { background: var(--ed-hover); }

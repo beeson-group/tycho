@@ -65,14 +65,13 @@ test('the violet, the orange, and the weaker gray are those of the Pages, and th
   const [dark, light] = themes;
   assert.deepEqual([dark['qr-eye'], dark['text-column-subtle']], [light.violet, dark.subtle]);
   for (const css of themes) assert.deepEqual([css['trajectory-1'], css['trajectory-2']], ['var(--violet)', 'var(--accent)']);
-  const editor = { select: 'violet', guide: 'accent' };
   const places = readFileSync('src/editor/shell/places.ts', 'utf8');
   const app = readFileSync('app/web/src/styles.css', 'utf8').split('@media (prefers-color-scheme: dark)');
-  for (const [part, name] of Object.entries(editor)) {
-    for (const [mode, css] of [['DARK', dark], ['LIGHT', light]]) assert.ok(new RegExp(`TOKENS_${mode} = .*--ed-${part}: ${css[name]};`).test(places), `--ed-${part} ${mode}`);
-    assert.ok(readFileSync('src/editor/present.ts', 'utf8').includes(`--ed-${part}: ${dark[name]};`), `--ed-${part} of the presenter`);
-    assert.ok(app[0].includes(`  --${part}: ${light[name]};`) && app[1].includes(`    --${part}: ${dark[name]};`), `--${part} of the web app`);
-  }
+  const present = readFileSync('src/editor/present.ts', 'utf8');
+  for (const [mode, css] of [['DARK', dark], ['LIGHT', light]]) assert.match(places, new RegExp(`TOKENS_${mode} = .*--ed-select: var\\(--ed-ink\\);.*--ed-guide: ${css.accent};`), `the guide and the selection of ${mode}`);
+  assert.match(present, new RegExp(`--ed-guide: ${dark.accent}; --ed-select: var\\(--ed-ink\\);`), 'the guide and the selection of the presenter');
+  assert.ok(app[0].includes(`  --guide: ${light.accent};`) && app[1].includes(`    --guide: ${dark.accent};`), 'the guide of the web app');
+  assert.ok(app.some((part, i) => part.includes(`\n  --code-keyword: ${light.violet};`) && app[i + 1]?.includes(`\n    --code-keyword: ${dark.violet};`)), 'the keywords of the web app');
 });
 
 const tools = findTools();

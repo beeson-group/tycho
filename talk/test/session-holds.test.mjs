@@ -428,11 +428,11 @@ test('a drag in the navigator of a slide where a text element is locked is refus
   await front(ben);
   const [one, two] = [await row(1), await row(2)];
   await unbubble(ben);
-  await drag(ben, two, { dy: one.y - two.y - 20, steps: 12, hold: true });
+  await drag(ben, two, { dx: one.x - two.x - 20, steps: 12, hold: true });
   assert.equal(await ben.evaluate(BUBBLE), REFUSED, 'a drag of the slide of the held element is refused before its release');
   assert.equal(await ben.evaluate(`!!document.querySelector('.beeson-edit-ghost')`), false, 'a refused drag of a slide ends at its first move');
   await unbubble(ben);
-  await ben.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: two.x, y: one.y - 20, button: 'left', clickCount: 1 });
+  await ben.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: one.x - 20, y: two.y, button: 'left', clickCount: 1 });
   await frame(ben);
   assert.equal(await ben.evaluate(ORDER), 'One,Two', 'a refused drag leaves the slides in their order');
   assert.equal(await ben.evaluate(BUBBLE), null, 'the release of a refused drag is not refused again');
@@ -443,7 +443,7 @@ test('a drag in the navigator of a slide where a text element is locked is refus
     c.sendPresence = (s) => (window.__states.push(s), send(s));
     return true;
   })()`);
-  await drag(ben, one, { dy: two.y - one.y + 30, steps: 12 });
+  await drag(ben, one, { dx: two.x - one.x + 30, steps: 12 });
   await frame(ben);
   assert.equal(await ben.evaluate(ORDER), 'Two,One', 'a drag of a slide where nothing is held is taken');
   assert.equal(await ben.evaluate(BUBBLE), null, 'a drag of a slide where nothing is held');

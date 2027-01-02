@@ -22,8 +22,8 @@ const STRIP_H_LOWEST = 64;
 export const MARGIN = 32;
 export const MIN_ZOOM = 0.1;
 
-const TOKENS_LIGHT = `--ed-bg: #f7f7f8; --ed-panel: #fff; --ed-text: #1d1d1f; --ed-muted: #636368; --ed-faint: #a9a9ae; --ed-line: #e2e2e4; --ed-canvas: #ededef; --ed-select: #1d1d1f; --ed-on-select: #fff; --ed-highlight: #e2e2e5; --ed-ink: #1d1d1f; --ed-on-ink: #fff; --ed-guide: #dc4c12; --ed-error: #d70015; --ed-menu: rgba(255, 255, 255, 0.97); --ed-menu-line: rgba(0, 0, 0, 0.14); --ed-control: #fff; --ed-control-line: #c6c6ca; --ed-segment: #fff; --ed-focus: var(--ed-select); --ed-code: #7433dd; --ed-hover: rgba(0, 0, 0, 0.06); --ed-pressed: rgba(0, 0, 0, 0.11); --ed-edge: rgba(0, 0, 0, 0.16); color-scheme: light;`;
-const TOKENS_DARK = `--ed-bg: #2b2b2d; --ed-panel: #232325; --ed-text: #ececee; --ed-muted: #a6a6ab; --ed-faint: #5e5e63; --ed-line: #3b3b3e; --ed-canvas: #1a1a1c; --ed-select: #f2f2f4; --ed-on-select: #1d1d1f; --ed-highlight: #48484c; --ed-ink: #f2f2f4; --ed-on-ink: #1d1d1f; --ed-guide: #ff7a3d; --ed-error: #ff6961; --ed-menu: rgba(44, 44, 46, 0.94); --ed-menu-line: rgba(255, 255, 255, 0.12); --ed-control: #3a3a3c; --ed-control-line: #4a4a4e; --ed-segment: #636366; --ed-focus: var(--ed-select); --ed-code: #b98cff; --ed-hover: rgba(255, 255, 255, 0.07); --ed-pressed: rgba(255, 255, 255, 0.13); --ed-edge: rgba(255, 255, 255, 0.14); color-scheme: dark;`;
+const TOKENS_LIGHT = `--ed-bg: #f7f7f8; --ed-panel: #fff; --ed-text: #1d1d1f; --ed-muted: #636368; --ed-faint: #a9a9ae; --ed-line: #e2e2e4; --ed-canvas: #ededef; --ed-select: var(--ed-ink); --ed-on-select: var(--ed-on-ink); --ed-highlight: #e2e2e5; --ed-ink: #1d1d1f; --ed-on-ink: #fff; --ed-guide: #dc4c12; --ed-error: #d70015; --ed-menu: rgba(255, 255, 255, 0.97); --ed-menu-line: rgba(0, 0, 0, 0.14); --ed-control: #fff; --ed-control-line: #c6c6ca; --ed-segment: #fff; --ed-focus: var(--ed-select); --ed-code: #7433dd; --ed-hover: rgba(0, 0, 0, 0.06); --ed-pressed: rgba(0, 0, 0, 0.11); --ed-edge: rgba(0, 0, 0, 0.16); color-scheme: light;`;
+const TOKENS_DARK = `--ed-bg: #2b2b2d; --ed-panel: #232325; --ed-text: #ececee; --ed-muted: #a6a6ab; --ed-faint: #5e5e63; --ed-line: #3b3b3e; --ed-canvas: #1a1a1c; --ed-select: var(--ed-ink); --ed-on-select: var(--ed-on-ink); --ed-highlight: #48484c; --ed-ink: #f2f2f4; --ed-on-ink: #1d1d1f; --ed-guide: #ff7a3d; --ed-error: #ff6961; --ed-menu: rgba(44, 44, 46, 0.94); --ed-menu-line: rgba(255, 255, 255, 0.12); --ed-control: #3a3a3c; --ed-control-line: #4a4a4e; --ed-segment: #636366; --ed-focus: var(--ed-select); --ed-code: #b98cff; --ed-hover: rgba(255, 255, 255, 0.07); --ed-pressed: rgba(255, 255, 255, 0.13); --ed-edge: rgba(255, 255, 255, 0.14); color-scheme: dark;`;
 export const PANES = ':is(.beeson-steps, .beeson-format, .beeson-comments, .beeson-history-panel)';
 
 const SIZES = ['--ed-files-col', '--ed-insp-col', '--ed-insp-row', '--ed-notes-row', '--ed-nav-row', '--ed-top-row', '--ed-status-row'];
@@ -45,7 +45,7 @@ html.beeson-editor.beeson-notes ${SIZED} { --ed-notes-row: var(--beeson-pane, 20
   html.beeson-editor.beeson-nav ${SIZED} { --ed-nav-row: ${STRIP_H_LOW}px; }
   html.beeson-editor.beeson-files ${SIZED} { --ed-files-col: 0px; }
   html.beeson-editor${PANES} ${SIZED} { --ed-insp-col: 0px; }
-  html.beeson-editor${PANES}:not(.beeson-history) ${SIZED} { --ed-insp-row: 45%; }
+  html.beeson-editor${PANES}:not(.beeson-history, .beeson-history-panel) ${SIZED} { --ed-insp-row: 45%; }
 }
 @media (max-height: 459.98px) { html.beeson-editor.beeson-nav ${SIZED} { --ed-nav-row: ${STRIP_H_LOWEST}px; } }
 html.beeson-editor, html.beeson-editor body { background: var(--ed-canvas); }
@@ -73,7 +73,11 @@ export function keptWidth({ key, min, start, max }: PaneSize): number {
 
 export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 export const hundredth = (v: number): number => Math.floor(v * 100 + 1e-6) / 100;
-export const fitMargin = (v: Pick<Room, 'width' | 'height'>, size: Size): number => clamp(8 + (Math.min(v.width, (v.height * size.w) / size.h) - 400) / 10, 8, MARGIN);
+const TAB_ROOM = 30;
+export function fitMargin(v: Pick<Room, 'width' | 'height'>, size: Size): number {
+  const across = (v.height * size.w) / size.h;
+  return clamp(8 + (Math.min(v.width, across) - 400) / 10, across < v.width ? TAB_ROOM : 8, MARGIN);
+}
 
 export function fitScale(v: Pick<Room, 'width' | 'height'>, size: Size): number {
   const m = fitMargin(v, size);

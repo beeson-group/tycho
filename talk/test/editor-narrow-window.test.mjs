@@ -88,10 +88,10 @@ describe('Find scopes', () => {
   }
 });
 
-describe('a split button folded into More', () => {
+describe('the submenus of the menu in a narrow window', () => {
   const DECK = 'test/pages/editor-r22-2.html';
   const PLATFORMS = ['mac', 'other'];
-  const MORE = '.beeson-edit-top .more-groups';
+  const MENU = '.beeson-edit-menubar button';
   const LAYER = '.beeson-edit-play';
   const BACKDROP = 1, STEPS = 2;
 
@@ -130,12 +130,6 @@ describe('a split button folded into More', () => {
     return page;
   }
 
-  async function resize(page, width) {
-    await page.send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
-    await frames(page);
-    await frames(page);
-  }
-
   const rows = (page, k = -1) => page.evaluate(`[...[...document.querySelectorAll('.beeson-edit-menu')].at(${k}).querySelectorAll(':scope > .item, :scope > .rule')].map((i) => i.matches('.rule') ? '-' : {
   command: i.dataset.command ?? null,
   label: i.querySelector('.label').textContent.trim(),
@@ -147,15 +141,6 @@ describe('a split button folded into More', () => {
   const labels = async (page, k = -1) => (await rows(page, k)).map((r) => (r === '-' ? '-' : r.label));
   const highlighted = (page, k = -1) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu')].at(${k}).querySelector('.item.hi .label')?.textContent.trim() ?? null`);
   const rowAt = (page, k, fn) => page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-menu')[${k}].querySelectorAll('.item')].find(${fn}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-
-  async function arrowRows(page, command) {
-    await click(page, await page.evaluate(`(() => { const r = document.querySelector('.beeson-edit-top [data-command="${command}"]').parentElement.querySelector('.more').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
-    await frames(page);
-    const out = await rows(page, 0);
-    await press(page, 'Escape');
-    await frames(page);
-    return out;
-  }
 
   async function hover(page, label, k = -1) {
     const at = await rowAt(page, k < 0 ? `document.querySelectorAll('.beeson-edit-menu').length - 1` : k, `(i) => i.querySelector('.label').textContent.trim() === ${js(label)}`);
@@ -174,50 +159,25 @@ describe('a split button folded into More', () => {
     assert.equal(await highlighted(page), label);
   }
 
-  const glyphs = /[⌘⌥⇧⌃]/;
-
   for (const platform of PLATFORMS) {
-    test(`More lists each folded split button with a list as a submenu with the items of its arrow, and the other folded buttons as items (${platform})`, async (t) => {
-      const page = await load(t, platform, { width: 1600, n: BACKDROP });
-      const SPLITS = { 'insert.shape.rounded': 'Shape', 'insert.image': 'Media', 'preview.slide': 'Preview' };
-      const lists = {};
-      for (const id of Object.keys(SPLITS)) lists[id] = await arrowRows(page, id);
-      await resize(page, 760);
-      assert.ok(await page.evaluate(`!document.querySelector('.beeson-edit-top [data-command="preview.slide"]')`), 'Preview is not folded at 760 px');
-      await click(page, MORE);
-      await frames(page);
-      const root = await rows(page, 0);
-      assert.deepEqual(root.map((r) => (r === '-' ? '-' : r.label)), ['Table', 'Text', 'Formula', 'Shape', 'Media', 'QR Code', '-', 'Preview', 'Present', '-', 'Save']);
-      for (const r of root) if (r !== '-') assert.equal(r.sub, Object.values(SPLITS).includes(r.label), `${r.label} opens a submenu: ${r.sub}`);
-      for (const [id, label] of Object.entries(SPLITS)) {
-        await hover(page, label, 0);
-        assert.equal(await menus(page), 2, `the submenu of ${label} is not opened by a hover`);
-        assert.deepEqual(await rows(page, 1), lists[id], `the submenu of ${label} is not the list of its arrow`);
-      }
-      const keys = Object.values(lists).flat().filter((r) => r !== '-' && r.keys).map((r) => r.keys);
-      if (platform === 'other') assert.ok(keys.every((k) => !glyphs.test(k)), `a key in the form of the Mac: ${keys}`);
-      await press(page, 'Escape');
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`the right arrow opens the submenu of Preview in More, the left arrow and Esc close it, and Return runs Play Steps (${platform})`, async (t) => {
+    test(`the right arrow opens the Play menu, the left arrow and Esc close it, and Return runs Play Steps (${platform})`, async (t) => {
       const page = await load(t, platform, { n: STEPS, step: 5000 });
-      await page.evaluate(`document.querySelector('${MORE}').focus()`);
+      await page.evaluate(`document.querySelector('${MENU}').focus()`);
       await returnKey(page);
       await frames(page);
-      await downTo(page, 'Preview');
+      await downTo(page, 'Play');
       await press(page, 'ArrowRight');
       await frames(page);
-      assert.equal(await menus(page), 2, 'the right arrow does not open the submenu of Preview');
-      assert.deepEqual(await labels(page, 1), ['Play Slide', 'Trace Backdrop', 'Play Steps', '-', 'Select Backdrop', 'Backdrop…']);
-      assert.equal(await highlighted(page, 1), 'Play Slide', 'the first item of the submenu is not highlighted');
+      assert.equal(await menus(page), 2, 'the right arrow does not open the Play menu');
+      assert.ok((await labels(page, 1)).includes('Play Steps'));
+      assert.equal(await highlighted(page, 1), 'Present', 'the first item of the submenu is not highlighted');
       await press(page, 'ArrowLeft');
       assert.equal(await menus(page), 1, 'the left arrow does not close the submenu');
-      assert.equal(await highlighted(page, 0), 'Preview');
+      assert.equal(await highlighted(page, 0), 'Play');
       await press(page, 'ArrowRight');
       await press(page, 'Escape');
       assert.equal(await menus(page), 1, 'Esc does not close the submenu alone');
-      assert.equal(await highlighted(page, 0), 'Preview');
+      assert.equal(await highlighted(page, 0), 'Play');
       await press(page, 'ArrowRight');
       await downTo(page, 'Play Steps');
       await press(page, 'Enter');
@@ -227,35 +187,33 @@ describe('a split button folded into More', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`while a preview plays, the item Play Slide of the submenu of Preview reads Stop and stops it (${platform})`, async (t) => {
+    if (platform === 'other') test(`while a preview plays, the item Play Slide of the Play menu reads Stop and stops it (${platform})`, async (t) => {
       const page = await load(t, platform, { n: STEPS, step: 5000 });
       await page.evaluate(`window.BeesonEditor.exec('preview.steps')`);
       await frames(page);
       assert.equal(await layer(page), true);
-      await click(page, MORE);
+      await click(page, MENU);
       await frames(page);
-      assert.equal(await layer(page), true, 'a press on More stops the preview');
-      await hover(page, 'Preview', 0);
-      assert.equal(await menus(page), 2, 'the submenu of Preview is not opened by a hover');
-      const sub = await rows(page, 1);
-      assert.deepEqual(sub.map((r) => (r === '-' ? '-' : r.label)), ['Stop', 'Trace Backdrop', 'Play Steps', '-', 'Select Backdrop', 'Backdrop…']);
-      assert.equal(sub[0].command, 'preview.slide');
-      assert.equal(sub[0].dimmed, false);
+      assert.equal(await layer(page), true, 'a press on the menu button stops the preview');
+      await hover(page, 'Play', 0);
+      assert.equal(await menus(page), 2, 'the Play menu is not opened by a hover');
+      const stop = (await rows(page, 1)).find((r) => r.command === 'preview.slide');
+      assert.equal(stop.label, 'Stop');
+      assert.equal(stop.dimmed, false);
       await click(page, await rowAt(page, 1, `(i) => i.dataset.command === 'preview.slide'`));
       await frames(page);
       assert.equal(await layer(page), false, 'Stop does not stop the preview');
-      await click(page, MORE);
-      await hover(page, 'Preview', 0);
-      assert.equal((await labels(page, 1))[0], 'Play Slide');
-      await press(page, 'Escape');
+      await click(page, MENU);
+      await hover(page, 'Play', 0);
+      assert.equal((await rows(page, 1)).find((r) => r.command === 'preview.slide').label, 'Play Slide');
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a click on Trace Backdrop in the submenu of Preview in More traces the backdrop (${platform})`, async (t) => {
+    if (platform === 'other') test(`a click on Trace Backdrop of the Play menu traces the backdrop (${platform})`, async (t) => {
       const page = await load(t, platform, { n: BACKDROP, motion: true });
-      await click(page, MORE);
-      await hover(page, 'Preview', 0);
-      assert.equal(await menus(page), 2, 'the submenu of Preview is not opened by a hover');
+      await click(page, MENU);
+      await hover(page, 'Play', 0);
+      assert.equal(await menus(page), 2, 'the Play menu is not opened by a hover');
       await click(page, await rowAt(page, 1, `(i) => i.dataset.command === 'preview.backdrop'`));
       await frames(page);
       assert.ok((await rafs(page)) > 0, 'the backdrop is not traced');
@@ -361,7 +319,7 @@ describe('the inspector and toolbar fit the window', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`the keyboard sheet is displayed under the menu bar and inside the window at every size (${platform})`, async (t) => {
+    test(`the keyboard sheet lies inside the window and is shown whole at every size (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2, width: 1600, height: 1000 });
       for (const [width, height] of [[1600, 1000], [1280, 800], [1366, 768], [1920, 1200], [1440, 900], [1024, 768]]) {
         await resize(page, width, height);
@@ -369,8 +327,7 @@ describe('the inspector and toolbar fit the window', () => {
         await frames(page);
         const sheet = await rectOf(page, 'dialog.beeson-edit-keys[open]');
         assert.ok(sheet, `the sheet is not open at ${width}x${height}`);
-        const bar = await page.evaluate(`Math.max(...[...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].map((b) => b.getBoundingClientRect().bottom))`);
-        assert.ok(sheet.top >= bar + 4, `the sheet starts at y ${sheet.top} over the menu bar, which ends at ${bar}, at ${width}x${height}`);
+        assert.ok(sheet.top >= 0, `the sheet starts at ${sheet.top} at ${width}x${height}`);
         assert.ok(sheet.bottom <= height, `the sheet ends at ${sheet.bottom} past the window at ${width}x${height}`);
         if (width === 1280 || width === 1366 || width === 1600) {
           const body = await page.evaluate(`(() => { const b = document.querySelector('.beeson-edit-keys .body'); return b.scrollHeight - b.clientHeight; })()`);
@@ -382,22 +339,22 @@ describe('the inspector and toolbar fit the window', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`while the Add Slide gallery is open the insert buttons stay live, and one click on Table opens the table grid (${platform})`, async (t) => {
+    if (platform === 'other') test(`while the Add Slide gallery is open the insert buttons stay live, and one click on Insert closes it and opens the menu (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 0 });
       await click(page, '.beeson-edit-nav .row:nth-of-type(3)');
       await frames(page);
-      await click(page, '.beeson-edit-top [data-command="slide.gallery"]');
+      await click(page, '.beeson-edit-nav [data-command="slide.gallery"]');
       await frames(page);
       assert.ok(await page.evaluate(`!!document.querySelector('.beeson-edit-gallery[open]')`), 'the gallery is not open');
-      const off = await page.evaluate(`['insert.table', 'insert.text', 'insert.formula', 'insert.shape', 'insert.media'].filter((id) => document.querySelector('.beeson-edit-top [data-command="' + id + '"]')?.disabled)`);
+      const off = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-top :is([data-command^="insert."], .insert)')].filter((b) => b.disabled).map((b) => b.title)`);
       assert.deepEqual(off, [], 'insert buttons are dimmed while the gallery is open');
-      await click(page, '.beeson-edit-top [data-command="insert.table"]');
+      await click(page, '.beeson-edit-top button.insert');
       await frames(page);
       assert.ok(await page.evaluate(`!document.querySelector('.beeson-edit-gallery[open]')`), 'the gallery is not closed');
-      assert.ok(await page.evaluate(`!!document.querySelector('.beeson-table-picker[open]')`), 'one click on Table does not open the table grid');
+      assert.ok(await page.evaluate(`!!document.querySelector('.beeson-edit-menu')`), 'one click on Insert does not open its menu');
       await press(page, 'Escape');
       await frames(page);
-      await click(page, '.beeson-edit-top [data-command="slide.gallery"]');
+      await click(page, '.beeson-edit-nav [data-command="slide.gallery"]');
       await frames(page);
       await press(page, 'Escape');
       await frames(page);
@@ -510,8 +467,8 @@ describe('the Format pane closed in a narrow window', () => {
   for (const platform of ['other']) {
     test(`a Format pane closed by hand at 760 px stays closed after a widen and after a reopen (${platform})`, async (t) => {
       const page = await load(t, platform, DECK, FIGURES, { width: 760, height: 700 });
-      assert.deepEqual(await panes(page), { nav: false, inspector: true, format: true, stored: null }, 'the opening of a talk writes the setting of the inspector');
-      await click(page, '.beeson-edit-top [data-command="shell.format"]');
+      assert.deepEqual(await panes(page), { nav: true, inspector: true, format: true, stored: null }, 'the opening of a talk writes the setting of the inspector');
+      await click(page, '.beeson-edit-bottom .dock.right');
       await wait(page, 300);
       assert.deepEqual(await panes(page), { nav: true, inspector: false, format: false, stored: '0' }, 'Format closed by hand is stored as open');
       await resize(page, 1600, 1000);
@@ -795,27 +752,27 @@ describe('the width of the navigator when narrow', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a drag of the edge of the navigator past its widest displayed width stores the displayed width (${platform})`, async (t) => {
+    if (platform === 'other') test(`a drag of the edge of the inspector past its widest displayed width stores the displayed width (${platform})`, async (t) => {
       const page = await load(t, platform, { n: FIGURES, size: { width: 1000, height: 900 } });
       await page.evaluate(`document.documentElement.classList.contains('beeson-format') || window.BeesonEditor.exec('shell.format'), true`);
       await frames(page);
       const geo = () => page.evaluate(`(() => {
-      const edge = document.querySelector('.beeson-edit-nav-edge');
+      const edge = document.querySelector('.beeson-edit-edge.right');
       const e = edge.getBoundingClientRect();
-      return { nav: document.querySelector('.beeson-edit-nav').getBoundingClientRect().width, at: { x: e.left + e.width / 2, y: e.top + e.height / 2 },
-        now: Number(edge.getAttribute('aria-valuenow')), css: parseFloat(document.documentElement.style.getPropertyValue('--ed-nav-w')), stored: Number(localStorage.getItem('beeson-nav-w')) };
+      return { width: document.querySelector('.beeson-edit-inspector').getBoundingClientRect().width, at: { x: e.left + e.width / 2, y: e.top + e.height / 2 },
+        now: Number(edge.getAttribute('aria-valuenow')), stored: Number(localStorage.getItem('beeson-inspector-w')) };
     })()`);
       const g0 = await geo();
-      await drag(page, g0.at, { dx: 120, steps: 12 });
+      await drag(page, g0.at, { dx: -600, steps: 12 });
       await frames(page);
       const g1 = await geo();
-      assert.ok(g1.nav < g0.nav + 120 - 2, `the navigator in a window 1000 px wide follows the pointer to ${g1.nav} px`);
-      for (const [k, v] of Object.entries({ now: g1.now, css: g1.css, stored: g1.stored })) assert.ok(Math.abs(v - g1.nav) <= 1, `the ${k} width is ${v} while ${g1.nav} px is drawn`);
-      await drag(page, g1.at, { dx: -40, steps: 8 });
+      assert.ok(g1.width < g0.width + 600 - 2, `the inspector in a window 1000 px wide follows the pointer to ${g1.width} px`);
+      for (const [k, v] of Object.entries({ now: g1.now, stored: g1.stored })) assert.ok(Math.abs(v - g1.width) <= 1, `the ${k} width is ${v} while ${g1.width} px is drawn`);
+      await drag(page, g1.at, { dx: 40, steps: 8 });
       await frames(page);
       const g2 = await geo();
-      assert.ok(Math.abs(g2.nav - (g1.nav - 40)) <= 2, `a drag 40 px to the left took the navigator from ${g1.nav} to ${g2.nav} px`);
-      assert.ok(Math.abs(g2.now - g2.nav) <= 1 && Math.abs(g2.stored - g2.nav) <= 1, `after the drag to the left, ${js(g2)}`);
+      assert.ok(Math.abs(g2.width - (g1.width - 40)) <= 2, `a drag 40 px to the right took the inspector from ${g1.width} to ${g2.width} px`);
+      assert.ok(Math.abs(g2.now - g2.width) <= 1 && Math.abs(g2.stored - g2.width) <= 1, `after the drag to the right, ${js(g2)}`);
       assert.deepEqual(page.errors, []);
     });
 

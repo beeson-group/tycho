@@ -16,7 +16,7 @@ const BARS = {
   Edit: [
     'Undo', 'Redo', '-',
     'Cut', 'Copy', 'Paste', 'Paste and Match Style', 'Delete', '-',
-    'Duplicate', 'Select All', 'Deselect', 'Select Figure', '-',
+    'Duplicate', 'Select All', 'Deselect', 'Select Figure', 'Select Backdrop', '-',
     'Find…', 'Find Next', 'Find Previous', 'Replace…', '-',
     'Check Spelling While Typing',
     ['Substitutions', 'Smart Quotes', 'Smart Dashes', 'Smart Web and Email Links', 'Markdown Formatting', 'TeX Formulas'],
@@ -24,12 +24,11 @@ const BARS = {
   Insert: [
     'Text Box',
     ['Theorem', 'Theorem', 'Lemma', 'Proposition', 'Corollary', 'Definition', 'Example', 'Remark', 'Proof'],
-    'Formula', 'Table…', 'Inline Formula', 'Citation…', 'Stack', 'Image…', 'Video…',
+    'Formula', 'Table…', 'Inline Formula', 'Citation…', 'Stack',
+    ['Media', 'Image…', 'Video…', 'Backdrop…', '-', 'Choose File…'],
     ['TikZ Figure', 'From Data…', 'From File…', 'Blank'],
-    'QR Code', 'Backdrop…', 'Code Box', 'Footnote',
-    ['Shape', 'Rounded Rectangle', 'Rectangle', 'Ellipse', 'Triangle', 'Block Arrow', 'Double Block Arrow', 'Brace', 'Plus', 'Equals'],
-    'Line', 'Arrow', 'Curved Arrow', 'Elbow Arrow', '-',
-    'Choose File…',
+    'QR Code', 'Code Box', 'Footnote',
+    ['Shape', 'Rounded Rectangle', 'Rectangle', 'Ellipse', 'Triangle', 'Block Arrow', 'Double Block Arrow', 'Brace', 'Plus', 'Equals', '-', 'Line', 'Arrow', 'Curved Arrow', 'Elbow Arrow'],
   ],
   Slide: [
     'New Slide', 'New Section', 'Duplicate Slide', 'Delete Slide', 'Hide Slide', 'Set as Draft', '-',
@@ -69,7 +68,7 @@ const BARS = {
   View: [
     'Navigator', 'Slide Sorter', 'Format', 'Steps', 'Notes', '-',
     'Slide in Dark Mode', '-',
-    ['Zoom', 'Fit Slide', 'Actual Size', '-', 'Zoom In', 'Zoom Out'], '-',
+    ['Zoom', 'Fit Slide', 'Actual Size', '-', 'Zoom In', 'Zoom Out', '-', '25%', '33%', '50%', '67%', '75%', '100%', '125%', '150%', '200%', '300%', '400%'], '-',
     'Next Slide', 'Previous Slide', 'First Slide', 'Last Slide', 'Go to Slide…',
   ],
   Play: [
@@ -86,12 +85,12 @@ const SESSION = {
     'Save', 'Save As…', 'History', '-',
     'Logos…', '-',
     'Preamble…', 'Bibliography…', '-',
-    'Files', '-',
+    'Share…', '-',
     ['Export To', 'PDF…', 'Editable HTML…', 'PowerPoint…', 'Talk Folder…', 'Single Web Page…'], '-',
     'Print…',
   ],
   Insert: [...BARS.Insert, '-', 'Comment'],
-  View: [...BARS.View.toSpliced(BARS.View.indexOf('Notes') + 1, 0, 'Comments'), '-', 'Comment Badges'],
+  View: [...BARS.View.toSpliced(BARS.View.indexOf('Notes') + 1, 0, 'Comments').toSpliced(0, 0, 'File Tree'), '-', 'Comment Badges'],
 };
 
 const LISTED = `(() => {

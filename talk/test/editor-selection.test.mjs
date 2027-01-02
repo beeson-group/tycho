@@ -155,9 +155,8 @@ test('Return enters the text of a selected block, Tab walks the elements, and a 
   await press(page, 'Shift+Tab');
   assert.deepEqual(await framed(page, [h2, p, ul]), [h2], 'Shift+Tab does not select the element before');
   await press(page, 'Tab');
-  const autosave = await page.evaluate(`(() => { const r = [...document.querySelectorAll('.beeson-edit-header button')].find((b) => b.textContent === 'Autosave').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  await clickText(page, autosave);
-  assert.deepEqual(await framed(page, [h2, p, ul]), [p], 'a click on Autosave clears the selection');
+  await click(page, '.beeson-edit-titlebar .right');
+  assert.deepEqual(await framed(page, [h2, p, ul]), [p], 'a click on the header clears the selection');
   await press(page, 'Enter');
   assert.equal(await caretIn(page, p), true, 'Return does not put the caret into the paragraph');
   assert.deepEqual(page.errors, []);

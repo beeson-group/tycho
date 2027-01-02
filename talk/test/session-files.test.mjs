@@ -21,6 +21,7 @@ const PATHS = `[...document.querySelectorAll('${TREE} .row')].map((r) => r.datas
 const MENU = `[...document.querySelectorAll('.beeson-edit-menu [role=menuitem]')].map((b) => b.textContent.trim())`;
 const ON_SLIDES = `[...document.querySelectorAll('.reveal .slides img')].map((img) => img.getAttribute('src').split('?')[0])`;
 const NOTE = `document.querySelector('${TREE} .note')?.textContent`;
+const THUMB_IS_TEAL = `(() => { const pic = document.querySelector('.beeson-edit-nav .row .pic:not([data-due])'), image = pic?.shadowRoot.querySelector('.beeson-picture'); if (!image) return false; const pen = Object.assign(document.createElement('canvas'), { width: image.naturalWidth, height: image.naturalHeight }).getContext('2d'); pen.drawImage(image, 0, 0); const { data } = pen.getImageData(0, 0, image.naturalWidth, image.naturalHeight); return data.some((v, i) => i % 4 === 0 && v < 4 && Math.abs(data[i + 1] - 128) < 4 && Math.abs(data[i + 2] - 128) < 4); })()`;
 const PLACES = `['.beeson-edit-nav', '.beeson-session-switch', '.beeson-edit-canvas', '.reveal .slides', '.beeson-edit-bottom'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, r.x, r.y, r.width, r.height].join(' '); })`;
 
 async function served(t, options) {
@@ -251,6 +252,8 @@ test('a renamed file stays on its slide on each open page and after a reload, an
   assert.equal(await loads(other), 1);
   await page.goto(sessionUrl(server.edit));
   await page.waitFor(shown('halo'), 20_000);
+  await front(other);
+  await other.waitFor(THUMB_IS_TEAL, 20_000);
   clean(page);
   clean(other);
 });

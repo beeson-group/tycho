@@ -7,6 +7,7 @@ import { front } from './helpers/apply.mjs';
 import { C, clean, converge, sessionUrl, talk, TALK } from './helpers/client.mjs';
 import { tab } from './helpers/offline.mjs';
 import { PAGE_KEY } from './helpers/page-key.mjs';
+import { draftText } from './helpers/session-mode.mjs';
 import { post } from './helpers/session.mjs';
 
 const DECK = 'test/pages/editor-layouts.html';
@@ -60,7 +61,6 @@ const MEDIA = `new Promise((done) => {
 })`;
 
 const KEYS = `Object.keys(localStorage).filter((k) => k.startsWith('beeson-draft:')).map((k) => k.endsWith(${PAGE_KEY}) ? k.slice(0, k.indexOf(':') + 1) + 'new' : k).sort()`;
-const NEW_DRAFT = `JSON.parse(localStorage.getItem('beeson-draft:' + ${PAGE_KEY})).text`;
 
 async function plant(entries) {
   const page = await browser.newPage({ drafts: true });
@@ -102,8 +102,8 @@ test(
     });
     t.after(() => page.close());
     await page.waitFor(`!!document.querySelector('dialog.recover[open]')`);
-    assert.deepEqual(await page.evaluate(KEYS), ['beeson-draft:new']);
-    assert.match(await page.evaluate(NEW_DRAFT), /A moved draft/);
+    assert.deepEqual(await page.evaluate(KEYS), []);
+    assert.match(await page.evaluate(draftText), /A moved draft/);
     assert.deepEqual(await page.evaluate(MEDIA), [{ deck: 'new', path: PATH, size: OLD_BYTES }]);
     await page.evaluate(`(async () => {
     const root = await navigator.storage.getDirectory();
@@ -147,8 +147,8 @@ test(
     });
     t.after(() => page.close());
     await page.waitFor(`!!document.querySelector('dialog.recover[open]')`);
-    assert.deepEqual(await page.evaluate(KEYS), ['beeson-draft:new']);
-    assert.match(await page.evaluate(NEW_DRAFT), /A newer draft/);
+    assert.deepEqual(await page.evaluate(KEYS), []);
+    assert.match(await page.evaluate(draftText), /A newer draft/);
     assert.deepEqual(await page.evaluate(MEDIA), [{ deck: 'new', path: PATH, size: NEW_BYTES }]);
     assert.deepEqual(page.errors, []);
   },

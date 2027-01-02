@@ -950,9 +950,9 @@ describe('Paste and Match Style and Open Recent', () => {
       t.after(() => page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => {}));
       await page.goto(page.url);
       await page.waitFor(ready);
-      await page.waitFor('window.__held.length === 1');
-      const cleared = exec(page, 'file.recent.clear');
       await page.waitFor('window.__held.length === 2');
+      const cleared = exec(page, 'file.recent.clear');
+      await page.waitFor('window.__held.length === 3');
       await page.evaluate('(() => { const held = window.__held; window.__held = null; held.forEach((answer) => answer()); })()');
       await cleared;
       await written(page, []);

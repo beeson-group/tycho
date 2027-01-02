@@ -1,7 +1,7 @@
 import { ALL, HOST, type App } from './app.ts';
 import { drawnUnder } from './commands/order.ts';
 import { injectStyle } from './ui/dom.ts';
-import { orientedBox, scaleAt } from './canvas/hit.ts';
+import { orientedBox, scaleAt, visualRect } from './canvas/hit.ts';
 
 const FIGURE = 'img, video, canvas, iframe, tycho-viewer, .plot, .qr, .tikz, table, pre';
 
@@ -99,7 +99,8 @@ export function install(app: App): void {
           .map((f) => {
             const deg = cachedTurn(f);
             const q = deg ? (() => { const b = orientedBox(f, scaleAt(f), deg); return { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width / 2, h: b.height / 2, a: (deg * Math.PI) / 180 }; })() : null;
-            return { el: f, part: partOf(f), r: f.getBoundingClientRect(), q };
+            const { left: x, top: y, width, height } = visualRect(f);
+            return { el: f, part: partOf(f), r: new DOMRect(x, y, width, height), q };
           }).filter((f) => f.r.width > 0 && f.r.height > 0)
         : [];
       const lines = (el: Element) => {

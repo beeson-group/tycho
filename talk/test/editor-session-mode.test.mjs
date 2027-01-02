@@ -35,7 +35,7 @@ test('22: a page opened with edit and session neither offers nor keeps a draft',
     assert.equal(s.recover, false, 'the dialog of the draft is open');
     await page.evaluate(TIMERS);
     await typeGo(page);
-    await page.evaluate('window.__timers.run(), true');
+    await page.evaluate('window.__timers.run(), new Promise((done) => setTimeout(done, 200))');
     assert.equal(await page.evaluate(draftText), old, 'the draft of the earlier visit was replaced');
     s = await status(page);
     assert.equal(s.recover, false);
@@ -52,7 +52,7 @@ test('22: begin() cancels a pending draft and closes the dialog of a draft', asy
     await typeGo(page);
     await page.waitFor('window.__timers.pending() > 0');
     await page.evaluate(`${E}.session.begin(), true`);
-    await page.evaluate('window.__timers.run(), true');
+    await page.evaluate('window.__timers.run(), new Promise((done) => setTimeout(done, 200))');
     assert.equal(await page.evaluate(draftText), null, 'a draft was kept after begin()');
     assert.equal((await status(page)).draft, false);
   } finally {
@@ -63,7 +63,7 @@ test('22: begin() cancels a pending draft and closes the dialog of a draft', asy
   await earlier.close();
   const late = await editorPage(browser, { page: { drafts: true } });
   try {
-    assert.equal((await status(late)).recover, true, 'the draft is offered without a session');
+    await late.waitFor(`${E}.status().recover`);
     await late.evaluate(`${E}.session.begin(), true`);
     assert.equal((await status(late)).recover, false, 'the dialog of the draft is still open after begin()');
   } finally {
@@ -241,7 +241,7 @@ test('after end(), the editor saves, keeps drafts, and asks about unsaved change
     await page.evaluate(HELD_SAVER);
     await page.evaluate(TIMERS);
     await typeGo(page);
-    await page.evaluate('window.__timers.run(), true');
+    await page.evaluate('window.__timers.run(), new Promise((done) => setTimeout(done, 200))');
     assert.equal(await page.evaluate(draftText), null, 'a draft was kept in the session');
     await page.evaluate(`${E}.session.end(), true`);
     let s = await status(page);
@@ -250,7 +250,7 @@ test('after end(), the editor saves, keeps drafts, and asks about unsaved change
     const menu = await fileMenu(page);
     for (const id of ['file.open', 'file.revert', 'file.autosave']) assert.ok(menu[id], `the File menu leaves out ${id} after end()`);
     await page.evaluate('window.__timers.run(), true');
-    assert.ok((await page.evaluate(draftText))?.includes(' Go.'), 'a draft is not kept after end()');
+    await page.waitFor(`${draftText}.then((text) => !!text?.includes(' Go.'))`);
     void exec(page, 'file.export.pdf');
     await page.waitFor(askShown);
     await page.evaluate(`document.querySelector('dialog.beeson-edit-dialog.ask [value="cancel"], dialog.beeson-edit-dialog.ask button:last-child').click(), true`);

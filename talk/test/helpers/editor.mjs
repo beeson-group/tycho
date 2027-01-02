@@ -100,7 +100,7 @@ async function platformOf(page) {
 export async function editorPage(browser, { deck = 'test-deck.html', query = 'edit&still', text, page: options, clear = false, client } = {}) {
   const page = await browser.newPage(options);
   if (client) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: client });
-  if (clear) await page.send('Storage.clearDataForOrigin', { origin: 'file://', storageTypes: 'local_storage' });
+  if (clear) await page.send('Storage.clearDataForOrigin', { origin: 'file://', storageTypes: 'local_storage,indexeddb' });
   await page.goto(deckUrl(deck, query));
   await page.waitFor(deckSettled);
   await page.waitFor(ready);

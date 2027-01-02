@@ -11,7 +11,7 @@ export const TIMERS = `(() => {
   const clear = window.clearTimeout.bind(window);
   const due = new Map();
   window.setTimeout = (fn, ms, ...args) => {
-    if (!(ms >= 1000) || typeof fn !== 'function') return set(fn, ms, ...args);
+    if (!(ms >= 900) || typeof fn !== 'function') return set(fn, ms, ...args);
     const id = set(() => {
       due.delete(id);
       fn(...args);
@@ -78,13 +78,25 @@ export const NO_TABS = `(() => {
   return true;
 })()`;
 
+const draftStore = (mode, call) => `new Promise((done, fail) => {
+  const open = indexedDB.open('beeson-editor', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('recent');
+  open.onerror = () => fail(open.error);
+  open.onsuccess = () => {
+    const t = open.result.transaction('recent', '${mode}');
+    const ask = t.objectStore('recent').${call};
+    t.oncomplete = () => (open.result.close(), done(ask.result));
+    t.onabort = () => fail(t.error);
+  };
+})`;
+
 export async function keepOldDraft(page, text = deckText.replace('Thank you', 'Thanks from a draft')) {
   assert.notEqual(text, deckText);
-  await page.evaluate(`localStorage.setItem('beeson-draft:' + ${PAGE_KEY}, ${JSON.stringify(JSON.stringify({ at: Date.now(), text }))})`);
+  await page.evaluate(draftStore('readwrite', `put({ at: Date.now(), text: new Blob([${JSON.stringify(text)}]) }, 'beeson-draft:' + ${PAGE_KEY})`));
   return text;
 }
 
-export const draftText = `JSON.parse(localStorage.getItem('beeson-draft:' + ${PAGE_KEY}) ?? 'null')?.text ?? null`;
+export const draftText = `${draftStore('readonly', `get('beeson-draft:' + ${PAGE_KEY})`)}.then((draft) => draft?.text.text() ?? null)`;
 
 export async function fileMenu(page) {
   const items = await page.evaluate(`(() => {

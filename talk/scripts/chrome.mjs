@@ -305,9 +305,10 @@ async function start({ offline = true, timeout = 120000, setup = 15000, proxy = 
           if (!drafts) {
             await call('Page.addScriptToEvaluateOnNewDocument', {
               source: `{
-                const set = Storage.prototype.setItem;
-                Storage.prototype.setItem = function (key, value) {
-                  if (!String(key).startsWith('beeson-draft:')) set.call(this, key, value);
+                const put = IDBObjectStore.prototype.put;
+                IDBObjectStore.prototype.put = function (value, key) {
+                  if (String(key).startsWith('beeson-draft:')) return this.get(key);
+                  return key === undefined ? put.call(this, value) : put.call(this, value, key);
                 };
               }`,
             }, setupLimit);

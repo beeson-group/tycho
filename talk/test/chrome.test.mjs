@@ -188,8 +188,17 @@ test('a page does not keep the unsaved edits of the editor in the storage, unles
     server.close();
     rmSync(root, { recursive: true, force: true });
   });
-  const keep = `(localStorage.setItem('beeson-draft:' + location.href, 'edits'), localStorage.setItem('mode', 'dark'), true)`;
-  const kept = `[localStorage.getItem('beeson-draft:' + location.href), localStorage.getItem('mode')]`;
+  const store = (use) => `new Promise((done) => {
+    const open = indexedDB.open('editor', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('kept');
+    open.onsuccess = () => {
+      const t = open.result.transaction('kept', 'readwrite');
+      const [draft, mode] = ['beeson-draft:' + location.href, 'mode'].map((key) => t.objectStore('kept').${use});
+      t.oncomplete = () => (open.result.close(), done([draft.result ?? null, mode.result]));
+    };
+  })`;
+  const keep = store(`put(key === 'mode' ? 'dark' : 'edits', key)`);
+  const kept = store('get(key)');
   const page = await browser.newPage();
   await page.goto(`${server.origin}/page.html`);
   await page.evaluate(keep);

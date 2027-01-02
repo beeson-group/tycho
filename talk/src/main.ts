@@ -27,7 +27,7 @@ import { counting, mark, typedSlide } from './counting.ts';
 import { forDeck, get, hold, initSwitcher, initTheme, set, toggle } from './switcher.ts';
 import { coverAll, initVideos } from './video.ts';
 import { typesetLabel } from './drawn-text.ts';
-import { initViewers, rewindViewers } from './viewers.ts';
+import { finishViewers, initViewers, rewindViewers } from './viewers.ts';
 import { scenes, serveScenes } from './scene-files.ts';
 import { COVER_LIMIT } from './cover-limit.ts';
 import { slideFinished } from './first-slide.ts';
@@ -217,6 +217,7 @@ function edit(): void {
   location.href = `${location.href.split(/[?#]/)[0]}?${params.toString().replace(/=(?=&|$)/g, '')}${location.hash}`;
 }
 
+const AT_REST = EDITING || /[?&]still\b/.test(location.search);
 const still = () => EDITING || Orbits.reduced() || window.Reveal.isPrintView() || /print-pdf/.test(location.search);
 
 function mountBackdrops(scope: ParentNode): void {
@@ -541,6 +542,7 @@ function mountWithin(root: Element): void {
   if (root.matches('tycho-viewer') || root.querySelector('tycho-viewer')) {
     markViewers();
     syncViewers(get());
+    if (AT_REST) finishViewers(root);
   }
   const slide = root.closest('.reveal .slides section');
   if (slide) applySteps(slide);
@@ -616,6 +618,7 @@ function completeAll(scope: ParentNode = document): void {
   for (const o of all ? backdrops : within(scope as Element)) { o.fit(); restOrComplete(o); }
   for (const s of all ? surfaces : surfacesOf(scope as Element)) { s.fit(); s.sync(false); s.draw(); }
   for (const p of all ? plots : plotsIn(scope as Element)) { p.fit(); p.syncSteps(); p.still(); }
+  if (AT_REST) finishViewers(scope);
   if (all) applyAll(document);
   else if (scope instanceof Element && scope.matches('section')) applySteps(scope);
   else applyAll(scope);
@@ -820,7 +823,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
     initScrub(deck);
     initOverview(deck);
     initVideos(deck);
-    initViewers(deck);
+    if (!AT_REST) initViewers(deck);
     if (internal) initClick(deck, () => internal.cueAutoSlide(), ENDS ? () => toEditor('edit') : undefined);
   }
   if (PLAYED || TAB) for (const keyCode of [27, 69]) deck.addKeyBinding(keyCode, (ev) => { if (forDeck(ev)) toEditor('edit', ENDS ? undefined : null); });

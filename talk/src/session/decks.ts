@@ -17,10 +17,28 @@ export function around(text: string, slides: Slide[], between = ''): string {
 
 const bare = (text: string): string => text.replace(/\s+/g, ' ');
 
+function matchPlaces(before: string[], after: string[]): ReturnType<typeof matchSlides> {
+  const match = matchSlides(before, after);
+  const { to } = match;
+  const taken = new Set(to);
+  for (let i = 0, prev = -1, end = 0; i < to.length; i = Math.max(i + 1, end)) {
+    if (to[i] >= 0) {
+      prev = to[i];
+      continue;
+    }
+    const gone: number[] = [];
+    for (end = i; end < to.length && to[end] <= prev; end++) if (to[end] < 0) gone.push(end);
+    const next = end < to.length ? to[end] : after.length;
+    const added = Array.from({ length: next - prev - 1 }, (_, k) => prev + 1 + k).filter((j) => !taken.has(j));
+    if (gone.length === added.length) gone.forEach((g, k) => (to[g] = added[k]));
+  }
+  return match;
+}
+
 export function deckChanges(before: string, after: string, was?: Slide[], now?: Slide[]): DeckChanges {
   if (before === after) return { slides: [], outside: false };
   const x = was ?? slidesOf(before), y = now ?? slidesOf(after);
-  const { to, matched, past } = matchSlides(cut(before, x), cut(after, y));
+  const { to, matched, past } = matchPlaces(cut(before, x), cut(after, y));
   const from = new Map([...to].flatMap((j, i) => (j < 0 ? [] : [[j, i] as const])));
   const same = new Set(matched.filter((p) => p.same).map((p) => p.j));
   const slides: SlideChange[] = [];
@@ -42,7 +60,7 @@ export function deckChanges(before: string, after: string, was?: Slide[], now?: 
   return { slides, outside: bare(around(before, x)) !== bare(around(after, y)) };
 }
 
-export const placesOf = (before: string, after: string): Int32Array => matchSlides(cut(before, slidesOf(before)), cut(after, slidesOf(after))).to;
+export const placesOf = (before: string, after: string): Int32Array => matchPlaces(cut(before, slidesOf(before)), cut(after, slidesOf(after))).to;
 
 export type Path = { name: string; nth: number; of: number }[];
 

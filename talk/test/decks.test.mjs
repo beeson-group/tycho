@@ -25,6 +25,9 @@ test('one slide of an earlier deck replaces the current slide, or is put back at
   assert.equal(withSlide(now, base, 1, 1), deck([slide(1), slide(2), slide(3), slide(4, 'Also changed.')]));
   assert.equal(withSlide(deck([slide(1), slide(3), slide(4)]), base, 1, -1), base);
   assert.equal(withSlide(deck([slide(2), slide(3), slide(4)]), base, 0, -1), base);
+  const rewritten = deck([slide(1), slide(2), '<section>\n  <h2>Quite different</h2>\n  <ul><li>New content</li></ul>\n</section>', slide(4)]);
+  const [{ before, after }] = deckChanges(base, rewritten).slides;
+  assert.equal(withSlide(rewritten, base, before, after), base);
 });
 
 test('changes to different slides are merged, in one deck, with the changes outside the slides', () => {

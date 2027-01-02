@@ -62,10 +62,6 @@ export const authenticateOAuth = mutation({
       });
       return { user: await ctx.db.get(user._id) };
     }
-    const allowedEntry = await ctx.db
-      .query('allowlist')
-      .withIndex('by_login', (q) => q.eq('login', login))
-      .first();
     let matchedInvite = null;
     if (args.inviteToken) {
       const invite = await ctx.db
@@ -75,9 +71,6 @@ export const authenticateOAuth = mutation({
       if (invite && !invite.revoked && invite.usedCount < invite.maxUses && (!invite.expiresAt || invite.expiresAt > now)) {
         matchedInvite = invite;
       }
-    }
-    if (!admin && !args.isOrgMember && !allowedEntry && !matchedInvite) {
-      throw new Error(args.inviteToken ? 'this invite link no longer works, ask for a new one' : 'membership in the group organization or an invite is required');
     }
     if (matchedInvite) {
       await ctx.db.patch(matchedInvite._id, { usedCount: matchedInvite.usedCount + 1 });

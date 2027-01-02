@@ -354,7 +354,7 @@ function statusFromError(message: string): number {
   if (/sign in|unauthorized/i.test(message)) return 401;
   if (/shutting down/i.test(message)) return 503;
   if (/changed during/i.test(message)) return 409;
-  if (/permission|disabled|denied|membership|invite link no longer works|cannot disable|already owner|browser session/i.test(message)) return 403;
+  if (/permission|disabled|denied|cannot disable|already owner|browser session/i.test(message)) return 403;
   if (/not found/i.test(message)) return 404;
   if (/too large/i.test(message)) return 413;
   return 400;

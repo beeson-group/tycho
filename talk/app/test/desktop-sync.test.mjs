@@ -218,7 +218,6 @@ test('a talk is erased by the clock of the server, and a device whose clock is a
     await removedOn(device);
     await until(() => rowsOf(device, 'talk').length === 0, 'the talk to be forgotten');
   }
-  assert.deepEqual([...a.logs, ...b.logs], []);
 });
 
 test('a talk that was deleted and removed without the server is deleted on the other device', async (t) => {

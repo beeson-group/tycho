@@ -2,6 +2,7 @@ import type { App } from '../app.ts';
 import { button, injectStyle, make, PHONE, wire } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { isHidden, showPlaces } from '../navigator/navigator.ts';
+import { isPoster } from '../poster.ts';
 
 const CSS = `
 .beeson-edit-bottom { grid-area: status; position: relative; z-index: 60; display: flex; align-items: center; gap: 6px; height: var(--ed-status-row); padding: 0 6px; box-sizing: border-box; background: var(--ed-bg); border-top: 1px solid var(--ed-line); color: var(--ed-muted); font: 12px/1 var(--ed-font); user-select: none; -webkit-user-select: none; }
@@ -47,7 +48,7 @@ export function install(app: App): void {
   moon.classList.add('theme-twin');
   modeButton.append(moon);
 
-  bottom.append(prevButton, countEl, nextButton, make('span', 'gap'), app.notes.button, modeButton);
+  bottom.append(...(isPoster() ? [make('span', 'gap')] : [prevButton, countEl, nextButton, make('span', 'gap'), app.notes.button]), modeButton);
   const fail = (e: unknown) => app.fail(e);
   wire(prevButton, () => app.commands.run('navigate.previous'), fail);
   wire(nextButton, () => app.commands.run('navigate.next'), fail);

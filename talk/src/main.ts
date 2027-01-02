@@ -28,12 +28,13 @@ import { counting, mark, typedSlide } from './counting.ts';
 import { forDeck, get, hold, initSwitcher, initTheme, set, toggle } from './switcher.ts';
 import { coverAll, initVideos } from './video.ts';
 import { typesetLabel } from './drawn-text.ts';
-import { initViewers, rewindViewers } from './viewers.ts';
+import { finishViewers, initViewers, rewindViewers } from './viewers.ts';
 import { scenes, serveScenes } from './scene-files.ts';
 import { COVER_LIMIT } from './cover-limit.ts';
 import { slideFinished } from './first-slide.ts';
 import { exported, themeFile, unpackLarge } from './files.ts';
 import { refuseFiles } from './refuse-files.ts';
+import { paperOf, printStyle, slideSizeOf } from './paper.ts';
 import type { Deck, RevealOptions, SlideEvent } from './reveal.d.ts';
 
 function numberOf(slide: HTMLElement | null | undefined, counted: HTMLElement[]): [string, string, string] {
@@ -86,6 +87,8 @@ const DEFAULTS: RevealOptions = {
   pdfMaxPagesPerSlide: 1,
   scrollActivationWidth: 0,
 };
+
+const POSTER_OPTIONS: RevealOptions = { progress: false, slideNumber: false, pdfSeparateFragments: false, showNotes: false, autoPlayMedia: false };
 
 const TRACED = ['title', 'section', 'closing'];
 
@@ -218,6 +221,7 @@ function edit(): void {
   location.href = `${location.href.split(/[?#]/)[0]}?${params.toString().replace(/=(?=&|$)/g, '')}${location.hash}`;
 }
 
+const AT_REST = EDITING || /[?&]still\b/.test(location.search);
 const still = () => EDITING || Orbits.reduced() || window.Reveal.isPrintView() || /print-pdf/.test(location.search);
 
 function mountBackdrops(scope: ParentNode): void {
@@ -542,6 +546,7 @@ function mountWithin(root: Element): void {
   if (root.matches('tycho-viewer') || root.querySelector('tycho-viewer')) {
     markViewers();
     syncViewers(get());
+    if (AT_REST) finishViewers(root);
   }
   const slide = root.closest('.reveal .slides section');
   if (slide) applySteps(slide);
@@ -608,7 +613,8 @@ async function fitWindow(el: HTMLElement, box?: { left: number; top: number; wid
   }
   const trajectories = fileOf(el) !== null ? (await trajectoriesFor(el)).trajectories : builtIn(el.dataset.backdrop ?? '');
   const b = box ?? { left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
-  return b.width && b.height ? fitView(trajectories, b, { width: 1920, height: 1080 }) : null;
+  const paper = paperOf(document.body);
+  return b.width && b.height ? fitView(trajectories, b, paper ? slideSizeOf(paper) : { width: 1920, height: 1080 }) : null;
 }
 
 function completeAll(scope: ParentNode = document): void {
@@ -617,6 +623,7 @@ function completeAll(scope: ParentNode = document): void {
   for (const o of all ? backdrops : within(scope as Element)) { o.fit(); restOrComplete(o); }
   for (const s of all ? surfaces : surfacesOf(scope as Element)) { s.fit(); s.sync(false); s.draw(); }
   for (const p of all ? plots : plotsIn(scope as Element)) { p.fit(); p.syncSteps(); p.still(); }
+  if (AT_REST) finishViewers(scope);
   if (all) applyAll(document);
   else if (scope instanceof Element && scope.matches('section')) applySteps(scope);
   else applyAll(scope);
@@ -724,6 +731,8 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
     const tops = [...document.querySelectorAll<HTMLElement>('.reveal .slides > section')];
     mark(tops, counting(tops));
   }
+  const paper = paperOf(document.body);
+  if (paper) document.documentElement.setAttribute('data-still', '');
   mountLogos();
   mountQr(document);
   mountShapes(document);
@@ -735,6 +744,8 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   markViewers();
   const slides = new Set(document.querySelectorAll('.reveal .slides section'));
   deck.on('pdf-ready', () => {
+    const printed = paperOf(document.body);
+    if (printed) document.head.append(Object.assign(document.createElement('style'), { textContent: printStyle(printed) }));
     hydrateMedia(document);
     numberPages(slides);
     completeAll();
@@ -752,8 +763,25 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   if (RECEIVER && !/postMessageEvents=true/.test(location.search)) passKeys();
   const editing: Partial<RevealOptions> = EDITING ? { showHiddenSlides: true, focusBodyOnPageVisibilityChange: false } : PLAYED && !RECEIVER ? { postMessageEvents: true } : {};
   if (EDITING && !document.querySelector('script[data-slides-editor]')) document.head.append(Object.assign(document.createElement('script'), { src: themeFile('editor.js') }));
-  const config = { ...DEFAULTS, ...editing, ...options, plugins };
+  const config = { ...DEFAULTS, ...editing, ...options, ...(paper && POSTER_OPTIONS), ...(paper && slideSizeOf(paper)), plugins };
   const size = { w: Number(config.width), h: Number(config.height) };
+  const giveSize = (w: number, h: number) => {
+    document.body.style.setProperty('--slide-width', `${w}px`);
+    document.body.style.setProperty('--slide-height', `${h}px`);
+  };
+  if (paper) {
+    giveSize(size.w, size.h);
+    new MutationObserver(() => {
+      const now = paperOf(document.body);
+      if (!now) return;
+      const { width, height } = slideSizeOf(now);
+      const had = deck.getConfig();
+      if (width === had.width && height === had.height) return;
+      giveSize(width, height);
+      deck.configure({ width, height });
+      document.dispatchEvent(new CustomEvent('beeson:paper'));
+    }).observe(document.body, { attributes: true, attributeFilter: ['data-paper'] });
+  }
   if (size.w > 0 && size.h > 0) window.BeesonPlaces?.(size);
   if (EDITING) layOutAllWhileReady(document.querySelector('.reveal .slides')!);
   await withoutOptions(() => deck.initialize(config));
@@ -821,7 +849,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
     initScrub(deck);
     initOverview(deck);
     initVideos(deck);
-    initViewers(deck);
+    if (!AT_REST) initViewers(deck);
     if (internal) initClick(deck, () => internal.cueAutoSlide(), ENDS ? () => toEditor('edit') : undefined);
   }
   if (PLAYED || TAB) for (const keyCode of [27, 69]) deck.addKeyBinding(keyCode, (ev) => { if (forDeck(ev)) toEditor('edit', ENDS ? undefined : null); });

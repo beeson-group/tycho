@@ -24,12 +24,13 @@ function base(): Promise<IDBDatabase> {
   });
 }
 
-async function run<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+export async function run<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await base();
   try {
     return await new Promise<T>((done, fail) => {
       const t = db.transaction(STORE, mode);
       const ask = fn(t.objectStore(STORE));
+      t.commit();
       t.oncomplete = () => done(ask.result);
       t.onerror = () => fail(t.error);
       t.onabort = () => fail(t.error);

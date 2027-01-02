@@ -8,6 +8,7 @@ import { LAYOUT_GUIDES, snapMove, snapPoint, type Box, type Targets } from '../c
 import { angleOf, locked, placeOf, record, scrollOf, standIns, writePlace, type Place } from '../canvas/drag.ts';
 import { TONES } from '../text/inline.ts';
 import { toFront } from './order.ts';
+import { isPoster } from '../poster.ts';
 
 export { distance } from '../canvas/stroke.ts';
 export type { Ends, Point };
@@ -164,7 +165,7 @@ export function install(app: App): void {
       boxes: movablesOf(app).filter((o) => !skip.includes(o)).map((o) => toSlide(f, frameRect(o))).filter((b) => b.width > 0 && b.height > 0),
       points: linePoints(app, skip),
       slide: { width: slides.offsetWidth || 1920, height: slides.offsetHeight || 1080 },
-      layout: LAYOUT_GUIDES,
+      layout: isPoster() ? undefined : LAYOUT_GUIDES,
     };
   };
 

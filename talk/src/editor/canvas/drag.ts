@@ -11,6 +11,7 @@ import { selectCellOf, selectedRange } from '../commands/table.ts';
 import { extendTo, placeCaretAt } from '../selection.ts';
 import { injectStyle } from '../ui/dom.ts';
 import { editItem, outlineItem } from '../text/outline.ts';
+import { isPoster } from '../poster.ts';
 
 const CSS = `
 html.beeson-dragging.beeson-copying .beeson-cursor-shield { cursor: copy; }
@@ -302,7 +303,7 @@ export function install(app: App): void {
       frames: frames_,
       points: linePoints(app, els),
       slide: { width: slides.offsetWidth || 1920, height: slides.offsetHeight || 1080 },
-      layout: LAYOUT_GUIDES,
+      layout: isPoster() ? undefined : LAYOUT_GUIDES,
     };
   };
 

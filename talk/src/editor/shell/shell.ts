@@ -12,6 +12,7 @@ import { nameOf } from '../canvas/names.ts';
 import { backdropAt } from '../commands/backdrop.ts';
 import { PANE_KEYS } from '../commands/view.ts';
 import { tileSlide } from '../navigator/sorter.ts';
+import { isPoster } from '../poster.ts';
 import { clamp, COMMENTS_KEY, commentsShown, FILES_KEY, filesShown, formatShown, inSession, INSPECTOR_KEY, keptWidth, LEFT, PANES, type PaneSize, RIGHT, SOLO } from './places.ts';
 
 const CHROME = 'html.beeson-editor .beeson-edit-header, html.beeson-editor .beeson-edit-inspector, html.beeson-editor .beeson-edit-bottom, html.beeson-editor .beeson-edit-pane, html.beeson-editor dialog.beeson-edit-dialog, html.beeson-editor .beeson-edit-menus';
@@ -111,7 +112,7 @@ export function install(app: App): void {
     button.type = 'button';
     button.id = `beeson-edit-tab-${id}`;
     button.title = name;
-    button.hidden = side && !inSession();
+    button.hidden = (side && !inSession()) || (id === 'steps' && isPoster());
     button.setAttribute('role', 'tab');
     button.setAttribute('aria-label', name);
     button.setAttribute('aria-controls', `beeson-edit-panel-${id}`);

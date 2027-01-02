@@ -83,7 +83,7 @@ export function freePlace(app: App, el: Element, picture?: HTMLElement): { x: nu
     if (o === el || o.contains(el) || el.contains(o) || o.matches(SKIP)) continue;
     const box = boxOf(app, o);
     if (box && box.right - box.left > 1 && box.bottom - box.top > 1) {
-      const ground = o.matches('.plate') && box.right - box.left >= w - 1 && box.bottom - box.top >= h - 1;
+      const ground = o.matches('.plate, img') && box.right - box.left >= w - 1 && box.bottom - box.top >= h - 1;
       others.push({ box, text: !o.matches(FIGURE), ground });
     }
   }
@@ -151,7 +151,7 @@ export function piecesOf(app: App, el: Element): Pieces {
   for (const o of [...slide.querySelectorAll(FLOW_KIDS), ...(num ? [num] : [])]) {
     if (o === el || o.contains(el) || el.contains(o) || o.matches(SKIP)) continue;
     const box = framed(o) ? slideBox(app, o) : boxOf(app, o, true);
-    const all = o.matches('.plate') && o.getClientRects().length ? slideBox(app, o) : null;
+    const all = o.matches('.plate, img') && o.getClientRects().length ? slideBox(app, o) : null;
     if (all && all.right - all.left >= w - 1 && all.bottom - all.top >= h - 1) {
       for (const c of o.children) if (c.getClientRects().length) out.solids.push(slideBox(app, c));
       out.solids = out.solids.filter((b) => b.right - b.left > 1 && b.bottom - b.top > 1);

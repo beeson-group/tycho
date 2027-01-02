@@ -220,11 +220,12 @@ export class MediaStore {
     el.setAttribute = (name: string, value: string) => set.call(el, name, LINKS.includes(name) ? (this.byPath.get(value)?.url ?? value) : value);
   }
 
-  async load(keep: boolean): Promise<number> {
+  async load(wanted: Promise<boolean>): Promise<number> {
     const read = this.kept.then(async () => {
       const rows = (await tx('readonly', (s) => s.getAll(ofDeck()))) as Row[];
-      if (!keep) await tx('readwrite', (s) => s.delete(ofDeck()));
-      return rows;
+      if (await wanted) return rows;
+      await tx('readwrite', (s) => s.delete(ofDeck()));
+      return [];
     });
     this.kept = read.catch(() => {});
     let rows: Row[];
@@ -233,7 +234,6 @@ export class MediaStore {
     } catch {
       return 0;
     }
-    if (!keep) return 0;
     for (const r of rows) if (!this.byPath.has(r.path)) this.put({ path: r.path, blob: r.blob, url: URL.createObjectURL(r.blob), saved: false }, false);
     return rows.length;
   }

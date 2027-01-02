@@ -5,7 +5,7 @@ import { sentences } from '../text/sentences.ts';
 import { injectStyle, make, PHONE, wire } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { closeMenus, menuItems, openMenu, type MenuItem } from '../ui/menu.ts';
-import { MENUS, hostBar } from './menu-data.ts';
+import { hostBar, shownMenus } from './menu-data.ts';
 
 const MIN_STATE = 96;
 
@@ -77,8 +77,8 @@ export function install(app: App): void {
   const show = (keyboard: boolean) => {
     const home: MenuItem[] = app.commands.get(HOME) ? [{ command: HOME }, { rule: true }] : [];
     const filled = new Set(app.commands.list().map((c) => c.menu?.bar));
-    const menus = MENUS.map((name): MenuItem => ({ label: name, items: () => menuItems(app, name), disabled: !filled.has(name) }));
-    openMenu(app, [{ search: { bars: MENUS } }, ...home, ...menus], { anchor: menu.getBoundingClientRect(), placement: 'below', owner: menu, keyboard, label: 'Menus', className: 'main' });
+    const menus = shownMenus().map((name): MenuItem => ({ label: name, items: () => menuItems(app, name), disabled: !filled.has(name) }));
+    openMenu(app, [{ search: { bars: shownMenus() } }, ...home, ...menus], { anchor: menu.getBoundingClientRect(), placement: 'below', owner: menu, keyboard, label: 'Menus', className: 'main' });
   };
   menu.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;

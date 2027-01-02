@@ -100,12 +100,21 @@ export function install(app: App): void {
     return { x: r.left, y: r.top };
   };
 
+  const readSize = () => {
+    const config = (app.deck() as unknown as { getConfig?: () => { width?: number; height?: number } } | undefined)?.getConfig?.();
+    if (typeof config?.width === 'number' && typeof config.height === 'number') size = { w: config.width, h: config.height };
+  };
+  document.addEventListener('beeson:paper', () => {
+    readSize();
+    place();
+    app.invalidate('structure');
+  });
+
   function configure(): void {
     const d = app.deck();
     if (configured || !d?.isReady()) return;
     configured = true;
-    const config = (d as unknown as { getConfig?: () => { width?: number; height?: number } }).getConfig?.();
-    if (typeof config?.width === 'number' && typeof config.height === 'number') size = { w: config.width, h: config.height };
+    readSize();
     d.configure({ margin: 0, minScale: MIN_ZOOM / 4, maxScale: MAX_ZOOM, scrollActivationWidth: 0 });
   }
 

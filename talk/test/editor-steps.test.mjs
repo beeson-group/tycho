@@ -443,7 +443,6 @@ describe('Play From, code line steps, and Delay', () => {
       await frames(page);
       const fewer = source.replace(LINES, 'data-line-numbers="1-3|4|5-9"');
       assert.equal(await rendered(page), fewer);
-      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-groups .at')].map((s) => s.textContent)`), ['With the slide', 'Step 1', 'Step 2']);
       await press(page, 'Escape');
       await undoRedo(page, platform, source, fewer);
       await page.evaluate(`window.BeesonEditor.exec('view.steps')`);

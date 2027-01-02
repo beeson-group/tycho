@@ -86,6 +86,17 @@ test('a rename changes the files, the renders of a PDF, the compiled figure, and
   }, true);
 });
 
+test('a figure that a newer version of the app compiled is still up to date after a rename of its data', async (t) => {
+  const s = talk(t);
+  const of = { dir: s.root, source: TEX, box: { width: 90, height: null }, inputs: ['data/t.csv', 'tikz/ring.tex'], styled: false };
+  const made = { hash: 'other', content: figureHash(of), version: '99.0.0', inputs: of.inputs, dark: '<svg/>', light: '<svg/>' };
+  s.put('tikz/ring.js', figureScript('ring', made));
+  assert.equal(s.state().state, 'current');
+  await renameInProject(s.root, { from: 'data/t.csv', to: 'data/u.csv' }, s.told);
+  const { state, output } = s.state();
+  assert.deepEqual([state, output.version, output.content === made.content], ['current', '99.0.0', false]);
+});
+
 test('a rename that the deck refuses leaves the deck and each file as they were', async (t) => {
   const s = talk(t, DECK.replace('</section>', `${'<img src="figures/a.png">'.repeat(2001)}</section>`));
   const [deck, files] = [s.authority.text, s.files()];

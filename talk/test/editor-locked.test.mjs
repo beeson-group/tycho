@@ -7,7 +7,7 @@ const DECK = 'test/pages/editor-locks.html';
 const LEFT_OUT = [
   'file.open', 'file.save', 'file.saveAs', 'file.export.pdf', 'file.export.html', 'file.export.pptx', 'file.print',
   'insert.image', 'insert.video', 'insert.file',
-  'file.present', 'file.presentStart', 'play.presenter', 'play.customizePresenter', 'play.rehearse',
+  'file.present', 'file.presentStart', 'play.presenter', 'play.rehearse',
   'arrange.toggleLock',
 ];
 const SETTING = new RegExp([

@@ -1,16 +1,11 @@
 import type { Client } from './client.ts';
-import { make } from './dom.ts';
+import { handheld, make } from './dom.ts';
 import { mayRetry } from './transport.ts';
 
 const TRIES = 5;
 const MB = 1024 * 1024;
 const PIECE = 2 * MB;
 const AT_ONCE = 4;
-
-const handheld = (): boolean =>
-  (matchMedia('(any-pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches && !/Win/.test(navigator.platform)) ||
-  /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
-  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
 class Told extends Error {}
 

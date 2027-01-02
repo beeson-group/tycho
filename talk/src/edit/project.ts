@@ -20,14 +20,15 @@ import { FigureWatcher, type Box } from './figures.ts';
 import { assertSafeProjectPath, deleteProjectFile, deleteProjectSubfolder, editablePath, listProjectTree, makeProjectFolder, normalizeRelPath, ProjectPathError, writeProjectFile, writtenFile } from './files.ts';
 import { MoveWatcher } from './moves.ts';
 import { followMoves, renameInProject } from './rename.ts';
-import { isWritten, ROLE_FOLDERS, writtenRefusal } from '../layout.mjs';
+import { ENGINE_FOLDER, ENGINE_WORKER, isWritten, ROLE_FOLDERS, writtenRefusal } from '../layout.mjs';
 import { History, operationOf, type HistoryOptions } from './history.ts';
 import { Journal, type EditJournal } from './journal.ts';
 import { isEarlier, Lineage, merged, type Fork } from './lineage.ts';
 import { error, fileInside, hiddenSegment, json, paramNames, segmentsOf, servedSegment, serveFile, withParam, type Overlays, type Request, type Response } from './http.ts';
-import { hostPolicy, refusedScripts } from './policy.ts';
+import { hostPolicy, refusedScripts, workerPolicy } from './policy.ts';
 import { MediaWatcher } from './media.ts';
 import { MAX_STATE, People, personIdOf, type AuthIdentity } from './people.ts';
+import { engineIn, FigureOffers } from './figure-offers.ts';
 import { RELAY_BODY } from './relay.ts';
 import { externalOf, Single, singleOf, SingleTooLarge } from './single.ts';
 import { deriveTex, TexWriter } from './tex.ts';
@@ -91,6 +92,7 @@ export type ProjectOptions = {
   name?: string;
   overlays?: Overlays;
   themeFingerprint?: string;
+  engine?: string | null;
   managed?: boolean;
   limits?: ProjectLimits;
   history?: Omit<HistoryOptions, 'now' | 'clock' | 'log'>;
@@ -667,7 +669,10 @@ export function openProject(options: ProjectOptions): ProjectSession {
     onWriteError: (e) => people.writeFailed(e),
   });
   const people = new People(shared, join(sessionDir, 'people.json'), log);
-  const figures = new FigureWatcher(root, onDisk, { log, isolated: managed, onChange: () => people.news() });
+  const ownEngine = managed ? null : engineIn(root);
+  const engine = options.engine ?? (ownEngine && `${ENGINE_FOLDER}/${ownEngine}`);
+  const offers = new FigureOffers({ present: (client) => people.present(client), trusted: (client) => people.isHost(client), changed: () => figures.offered() });
+  const figures = new FigureWatcher(root, onDisk, { log, isolated: managed, offers, onChange: () => people.news() });
   const mediaWatcher = new MediaWatcher(root, () => people.news());
   people.feed({
     rev: () => mediaWatcher.rev,
@@ -973,7 +978,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   }
 
   async function figuresApi(route: string, request: Request, caller?: Caller): Promise<Response> {
-    if (!['preview', 'source', 'data'].includes(route)) return error(404, 'not found');
+    if (!['preview', 'source', 'data', 'job', 'answer'].includes(route)) return error(404, 'not found');
     if (request.method !== 'POST') return error(405, 'POST');
     if (closed) return error(503, 'the edit command is stopping');
     const denied = requireEditor(caller);
@@ -983,6 +988,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const client = clientFor(body.token, caller);
     if (client === null) return error(404, 'say hello first');
     const guest = !managed && !request.direct;
+    if (route === 'job') {
+      const job = offers.take(client, body.id);
+      return job ? json(200, { ...job, engine }) : error(404, 'the figure is not offered any more');
+    }
+    if (route === 'answer') return offers.answer(client, body.id, body.answer ?? null) ? json(200, {}) : error(409, 'the answer is not taken');
     if (route === 'preview') {
       const box = boxOf(body.box);
       if (typeof body.name !== 'string' || !FIGURE_NAME.test(body.name) || typeof body.source !== 'string' || !box) return error(400, 'name, source, or box is not valid');
@@ -1319,7 +1329,9 @@ export function openProject(options: ProjectOptions): ProjectSession {
       if (request.method !== 'GET') return error(405, 'GET');
       const query = new URLSearchParams(request.query);
       const hold = Number(query.get('hold') ?? NaN);
-      const waiting = people.events(clientFor(query.get('token'), caller) ?? '', query.get('since') ?? '', hold >= 0 ? hold : undefined);
+      const client = clientFor(query.get('token'), caller) ?? '';
+      const waiting = people.events(client, query.get('since') ?? '', hold >= 0 ? hold : undefined);
+      if (waiting) offers.polled(client, engine !== null && query.get('tex') === '1' && !requireEditor(caller));
       return waiting ? json(200, await waiting) : error(404, 'say hello first');
     }
     if (!['hello', 'name', 'op', 'presence', 'bye'].includes(route)) return error(404, 'not found');
@@ -1576,6 +1588,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     const immutable = Boolean(versioned && mountDir && file.startsWith(mountDir + sep));
     const served = await serveFile(file, request, managed || request.direct ? Infinity : RELAY_BODY, immutable);
     if (relative(root, file).split(sep).join('/').toLowerCase().startsWith(`${ROLE_FOLDERS.logo}/`)) return { ...served, headers: { ...served.headers, 'Content-Security-Policy': LOGO_CSP } };
+    if (effective.join('/') === ENGINE_WORKER) return { ...served, headers: { ...served.headers, 'Content-Security-Policy': workerPolicy(engine) } };
     if (managed || !/\.html?$/i.test(file)) return served;
     return { ...served, headers: { ...served.headers, 'Content-Security-Policy': hostPolicy(await readFile(file, 'utf8'), true) } };
   }

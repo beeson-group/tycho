@@ -18,7 +18,7 @@ export function mountLogos(): void {
     if (image === null) reveal.style.removeProperty(`--${name}`);
     else reveal.style.setProperty(`--${name}`, image);
     if (name === 'logo') {
-      reveal.classList.toggle('own-logo', image !== null && image !== 'none');
+      reveal.classList.toggle('own-logo', document.body.hasAttribute('data-logo'));
       redrawQr(document);
     }
     document.dispatchEvent(new Event('beeson:logos'));

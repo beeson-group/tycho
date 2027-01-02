@@ -19,7 +19,7 @@ export function install(app: App): void {
   const presentBeside = async (a: App, fromStart: boolean) => {
     const from = fromStart ? null : a.current();
     const shown = await presentAt(a, fromStart, true);
-    if (shown) void presenter.open('present', from, shown.win, false, async () => (await presentAt(a, false, true))?.win ?? null);
+    if (shown) void presenter.open('present', from, shown.win, async () => (await presentAt(a, false, true))?.win ?? null);
   };
   for (const [id, order] of [['file.present', 10], ['file.presentStart', 11]] as const) {
     const command = c.get(id);
@@ -38,15 +38,6 @@ export function install(app: App): void {
     menu: play(20),
     enabled: (a) => ready(a) && !showing(),
     run: (a) => presentBeside(a, false),
-  });
-  c.define({
-    id: 'play.customizePresenter',
-    label: 'Customize Presenter View…',
-    menu: play(21),
-    enabled: (a) => ready(a) && !showing(),
-    run: (a) => {
-      void presenter.open('present', a.current(), null, true);
-    },
   });
   c.define({
     id: 'play.rehearse',
@@ -89,8 +80,8 @@ export function install(app: App): void {
       menu: { bar: 'Slide', group: 'transition', order: 60 + i, submenu: 'Transition' },
       enabled: (a) => targets(a).some((s) => !!nextShown(a, s)),
       checked: (a) => {
-        const s = a.current();
-        return !!s && !!nextShown(a, s) && transitionOf(a, s) === t;
+        const list = targets(a).filter((s) => nextShown(a, s));
+        return list.length ? list.every((s) => transitionOf(a, s) === t) : t === 'none';
       },
       undoable: true,
       undo: 'Transition',

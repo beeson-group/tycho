@@ -277,6 +277,7 @@ test('a picture dropped by one page is uploaded into figures/ before the operati
   await t.test('the picture is in figures/ and on the page of Ben', async () => {
     await show(ann, 'One');
     await dropFiles(ann, [IMAGE]);
+    await ann.waitFor(`(${TEXT}.match(${UNIQUE}) ?? []).length === 1`);
     const text = await converge(server, [ann, ben]);
     first = [...text.matchAll(UNIQUE)].map((m) => m[1]);
     assert.equal(first.length, 1);
@@ -289,6 +290,7 @@ test('a picture dropped by one page is uploaded into figures/ before the operati
   await t.test('a second drop of the same file is named apart from the first', async () => {
     await show(ann, 'Two');
     await dropFiles(ann, [IMAGE]);
+    await ann.waitFor(`(${TEXT}.match(${UNIQUE}) ?? []).length === 2`);
     const text = await converge(server, [ann, ben]);
     const second = [...text.matchAll(UNIQUE)].map((m) => m[1]).filter((path) => path !== first[0]);
     assert.equal(second.length, 1);

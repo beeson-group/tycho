@@ -35,6 +35,7 @@ import { checks as windowChecks } from './window.ts';
 const NEEDS_A_GPU = 'a talk below the home page keeps no graphics of the scenes on its other slides';
 const runnerWithoutGpu = !!process.env.CI && process.platform === 'darwin' && process.arch === 'x64';
 const ANSWER_MS = 1000;
+const FIGURE = 'a TikZ figure is compiled without LaTeX and without a request to another computer';
 
 const listensOn = (host: string, port: number) =>
   new Promise<boolean>((done) => {
@@ -156,6 +157,29 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       assert.ok((await live()).includes(true));
       await inDeck(window, `document.querySelector('.beeson-session-back').click()`);
       await until(async () => inFront(desktop) === 'home' && !(await live()).includes(true), 'the scene given up');
+    },
+  ],
+  [
+    FIGURE,
+    async ({ window, home, cached }) => {
+      const others: string[] = [];
+      session.defaultSession.webRequest.onBeforeRequest(({ url }, answer) => {
+        const { protocol, hostname } = new URL(url);
+        const other = /^(?:http|ws)s?:$/.test(protocol) && !/^(?:127\.0\.0\.1|(?:.+\.)?localhost)$/.test(hostname);
+        if (other) others.push(url);
+        answer({ cancel: other });
+      });
+      const id = await makeTalk(home, 'Figures', 'demo');
+      cached.open(id);
+      await until(() => window.webContents.getURL().endsWith(id), 'the talk');
+      await editorOf(window);
+      const figure = join(dir, 'data', 'talks', 'talk-figures', 'tikz', 'cr3bp');
+      const before = readFileSync(`${figure}.js`, 'utf8');
+      writeFileSync(`${figure}.tex`, '\\begin{tikzpicture}\\draw (0,0) -- (1,1);\\end{tikzpicture}\n');
+      await until(() => readFileSync(`${figure}.js`, 'utf8') !== before, 'the figure', 60_000);
+      session.defaultSession.webRequest.onBeforeRequest(null);
+      assert.deepEqual(others, []);
+      cached.home();
     },
   ],
   [
@@ -529,6 +553,7 @@ startDesktop(system).then(
         console.log(`skip ${name}, since this runner does not have a GPU`);
         continue;
       }
+      if (name === FIGURE && process.env.TYCHO_TALK_ENGINE === 'false') continue;
       const at = performance.now();
       try {
         await run(desktop);

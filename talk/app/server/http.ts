@@ -8,11 +8,13 @@ import { pipeline } from 'node:stream';
 import { promisify } from 'node:util';
 import { brotliCompress, brotliCompressSync, constants as zlibConstants, createBrotliCompress, gzip, gzipSync } from 'node:zlib';
 import { STYLE } from '../../scripts/figures.mjs';
+import { engineIn } from '../../src/edit/figure-offers.ts';
 import type { EditJournals } from '../../src/edit/journal.ts';
-import { error, MIME, rangeOf, type Request, type Response } from '../../src/edit/http.ts';
+import { error, fileInside, MIME, rangeOf, segmentsOf, serveFile, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
 import { cleanStem, LOGO_CSP, readProjectMeta, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
+import { ENGINE_FOLDER } from '../../src/layout.mjs';
 import { diff } from '../../src/session/patch.ts';
 import { canEdit, type AgentVendor, type VersionOrigin } from '../../src/session/protocol.ts';
 import {
@@ -497,7 +499,8 @@ export async function startAppServer(
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const store = options.store ?? createStore(config.convexUrl, config.internalSecret, config.dataDir);
   const device = options.device ?? null;
-  const pool = new ProjectPool(config, log, device, options.journals);
+  const engine = engineIn(config.repoRoot);
+  const pool = new ProjectPool(config, log, device, options.journals, () => engine && `${dashboardOrigin}/engine/${engine}`);
   const grants = options.grants ?? new CopyGrants();
   const ticketSecret = config.internalSecret || randomBytes(32).toString('base64url');
   const usedTickets = new Map<string, number>();
@@ -2396,6 +2399,17 @@ export async function startAppServer(
         const message = (e as Error).message || 'request failed';
         await sendResponse(req, res, error(statusFromError(message), message));
       }
+      return;
+    }
+
+    const engineRoute = face === 'dashboard' ? /^\/engine\/(.+)$/.exec(pathname) : null;
+    if (engineRoute) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return sendResponse(req, res, error(405, 'GET'));
+      const segments = segmentsOf(engineRoute[1]);
+      const file = segments && (await fileInside(join(config.repoRoot, ENGINE_FOLDER), segments));
+      if (!file) return sendResponse(req, res, error(404, 'not found'));
+      const served = await serveFile(file, toProjectRequest(req, pathname, '', Buffer.alloc(0)), Infinity, /\.[0-9a-f]{16}\.(?:gz|mjs)$/.test(file));
+      await sendResponse(req, res, { ...served, headers: { ...served.headers, 'Access-Control-Allow-Origin': '*', 'Cache-Control': served.headers['Cache-Control'].replace('private', 'public') } });
       return;
     }
 

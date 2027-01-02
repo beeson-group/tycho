@@ -6,7 +6,7 @@ import { columnName, emptyRows, grow, isNumeric, layoutCells, numericColumns, pa
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, center, click, clickText, drag, editorPage, frames, panes, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys } from './helpers/editor.mjs';
+import { byteExact, cellRange, center, click, clickText, drag, editorPage, frames, panes, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys } from './helpers/editor.mjs';
 
 const LAYOUTS_DECK = 'test/pages/editor-layouts.html';
 const TABLES_DECK = 'test/pages/editor-tables.html';
@@ -498,22 +498,21 @@ for (const platform of ['mac', 'other']) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`the Table pane of the inspector shows the cell of the caret and adds a row below it (${platform})`, async (t) => {
+  if (platform === 'other') test(`a row is added below the cell of the caret, and is counted in the Table pane (${platform})`, async (t) => {
     const page = await open(platform, LAYOUTS_DECK);
     t.after(() => page.close?.());
-    const panel = '#beeson-edit-panel-format';
+    const count = (name) => page.evaluate(`document.querySelector('#beeson-edit-panel-format [data-pane="table"] input[name="${name}"]').value`);
     if (!(await page.evaluate(`window.BeesonEditor.state('shell.format').checked`))) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
     await show(page, '.reveal .slides table');
     await clickText(page, cellSelector(1, 0));
     await settle(page);
     assert.deepEqual(await panes(page), ['text', 'table', 'arrange']);
-    assert.equal(await page.evaluate(`document.querySelector('${panel} [data-pane="table"] .ed-note')?.textContent`), '3 rows, 2 columns, cell A2');
-    const below = await page.evaluate(`(() => { const r = document.querySelector('${panel} button[title^="Add Row Below"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-    await click(page, below);
+    assert.deepEqual([await count('Rows'), await count('Columns'), await cellRange(page)], ['3', '2', 'A2']);
+    await page.evaluate(`window.BeesonEditor.exec('table.rowBelow')`);
     await settle(page);
     await byteExact(page, [[layoutTable(LAYOUT_ROWS), layoutTable([LAYOUT_ROWS[0], LAYOUT_ROWS[1], '<tr><td></td><td></td></tr>', LAYOUT_ROWS[2]])]]);
     assert.deepEqual(await focusCell(page), [2, 0]);
-    assert.equal(await page.evaluate(`document.querySelector('${panel} .ed-note')?.textContent`), '4 rows, 2 columns, cell A3');
+    assert.deepEqual([await count('Rows'), await count('Columns'), await cellRange(page)], ['4', '2', 'A3']);
     await roundTrip(page);
   });
 
@@ -985,7 +984,7 @@ describe('the Table pane, merged cells, and locked controls', () => {
   const overflowing = (page) => page.evaluate(`(() => {
   const panel = document.querySelector('${PANEL}');
   const edge = panel.getBoundingClientRect().right - (panel.offsetWidth - panel.clientWidth);
-  return [...panel.querySelectorAll('button, input, label, .ed-seg')]
+  return [...panel.querySelectorAll('button, input, label')]
     .filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > edge + 0.5)
     .map((el) => el.textContent.trim() || el.getAttribute('aria-label') || el.localName);
 })()`);
@@ -1248,7 +1247,6 @@ describe('a table selected as an object', () => {
     page.source = await render(page);
   }
 
-  const PANE_NOTE = `document.querySelector('#beeson-edit-panel-format .ed-note')?.textContent ?? ''`;
   const cellOf = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;
 
   const TABLE = `(() => {
@@ -1280,7 +1278,6 @@ describe('a table selected as an object', () => {
     assert.ok(!s.block, `a cell of the table is still selected as a block ${what}`);
     assert.ok(!s.caret, `the caret is still in a cell ${what}`);
     assert.ok(s.frame, `the table is not framed ${what}`);
-    assert.doesNotMatch(await page.evaluate(PANE_NOTE), /cells? [A-Z]/, `the Table pane names a cell ${what}`);
     return s;
   }
 
@@ -1294,7 +1291,7 @@ describe('a table selected as an object', () => {
       await frames(page);
       s = await page.evaluate(TABLE);
       assert.ok(s.block, 'the first Esc does not select the cell as a block');
-      assert.match(await page.evaluate(PANE_NOTE), /cell A1$/);
+      assert.equal(await cellRange(page), 'A1');
       await press(page, 'Escape');
       await frames(page);
       s = await isObject(page, 'after the second Esc');
@@ -1324,7 +1321,7 @@ describe('a table selected as an object', () => {
       await clickText(page, cellOf(1, 1));
       await press(page, 'Escape');
       await frames(page);
-      assert.match(await page.evaluate(PANE_NOTE), /cell B2$/);
+      assert.equal(await cellRange(page), 'B2');
       await click(page, '.beeson-overlay .beeson-handle');
       await frames(page);
       await isObject(page, 'after a click on the move handle');
@@ -1471,7 +1468,7 @@ describe('a table selected as an object', () => {
       const b = await cellBox(1, 1);
       await drag(page, { x: (b.left + b.right) / 2, y: b.bottom - 1 }, { dy: (b.bottom - b.top) / 2, steps: 10 });
       await frames(page);
-      assert.match(await page.evaluate(PANE_NOTE), /cells B2:B3$/, 'a drag of the line between two rows does not select their cells');
+      assert.equal(await cellRange(page), 'B2:B3', 'a drag of the line between two rows does not select their cells');
       assert.equal(await render(page), page.source, 'a drag of the line between two rows edits the file');
       await clickText(page, cellOf(1, 0));
       await frames(page);
@@ -1547,13 +1544,13 @@ describe('a table selected as an object', () => {
       const page = await load(t, platform, { deck: 'test/pages/editor-tables.html', n: 1 });
       await clickText(page, cellOf(2, 2));
       await frames(page);
-      assert.match(await page.evaluate(PANE_NOTE), /cell C3$/);
+      assert.equal(await cellRange(page), 'C3');
       for (const [bar, i, modifiers, range] of [['cols', 1, '', 'B1:B4'], ['cols', 2, 'Shift', 'B1:C4'], ['rows', 3, '', 'A4:C4'], ['rows', 1, 'Shift', 'A2:C4'], ['cols', 0, '', 'A1:A4']]) {
         const what = `after a ${modifiers ? 'Shift-' : ''}click on ${bar === 'cols' ? 'the letter' : 'the number'} ${bar === 'cols' ? 'ABC'[i] : i + 1}`;
         await click(page, segment(bar, i), { modifiers });
         await frames(page);
         assert.equal(await page.evaluate(MENU), null, `a menu is opened ${what}`);
-        assert.match(await page.evaluate(PANE_NOTE), new RegExp(`cells ${range}$`), `the cells ${range} are not selected ${what}`);
+        assert.equal(await cellRange(page), range, `the cells ${range} are not selected ${what}`);
         assert.ok((await page.evaluate(TABLE)).block, `the cells are not selected as a block ${what}`);
       }
       assert.equal(await render(page), page.source, 'a selection in the bars edits the file');
@@ -1563,7 +1560,7 @@ describe('a table selected as an object', () => {
       let items = await page.evaluate(MENU);
       assert.ok(items?.some((l) => l.startsWith('Add Column Before')), `a right-click on the letter B does not open the menu of the column: ${js(items)}`);
       assert.ok(!items.some((l) => l.startsWith('Delete Row')), 'the menu of a column offers Delete Row');
-      assert.match(await page.evaluate(PANE_NOTE), /cells B1:B4$/);
+      assert.equal(await cellRange(page), 'B1:B4');
       await press(page, 'Escape');
       await frames(page);
       await click(page, `${segment('cols', 2)} .more`);
@@ -1708,7 +1705,7 @@ describe('a table selected as an object', () => {
       await clickText(page, cellOf(1, 0));
       await clickText(page, cellOf(2, 1), { modifiers: 'Shift' });
       await frames(page);
-      assert.match(await page.evaluate(PANE_NOTE), /cells A2:B3/);
+      assert.equal(await cellRange(page), 'A2:B3');
       await clearOf(page, 'of the range A2:B3');
       await exec(page, 'table.merge');
       await frames(page);

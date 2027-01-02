@@ -13,7 +13,7 @@ async function backdropNames(page, slides) {
   for (const n of slides) {
     await page.evaluate(`Reveal.slide(${n})`);
     await frames(page);
-    names.push(await page.evaluate(`[...document.querySelectorAll('#beeson-edit-panel-format .ed-sec')].find((s) => s.querySelector('h5')?.textContent === 'Backdrop')?.querySelector('.ed-note').textContent`));
+    names.push(await page.evaluate(`document.querySelector('#beeson-edit-panel-format [aria-label="Backdrop"]').textContent`));
   }
   return names;
 }
@@ -578,18 +578,17 @@ describe('the section Backdrop of the Slide pane', () => {
 
   const SECTION = `(() => {
   const pane = document.querySelector('#beeson-edit-panel-format .ed-panes');
-  const sec = [...(pane?.querySelectorAll('.ed-sec') ?? [])].find((s) => s.querySelector('h5')?.textContent === 'Backdrop');
-  const shown = (el) => !el.hidden && el.getClientRects().length > 0;
+  const row = pane?.querySelector('[aria-label="Backdrop"]');
   return {
     pane: pane?.querySelector('[data-pane]')?.dataset.pane ?? null,
-    name: sec ? [...sec.querySelectorAll('.ed-note')].filter(shown).map((n) => n.textContent).join(' ') : null,
-    buttons: sec ? [...sec.querySelectorAll('button')].filter(shown).map((b) => b.textContent) : null,
+    name: row?.textContent ?? null,
+    command: row?.dataset.command ?? null,
     backdrop: !!document.querySelector('section.present > .backdrop'),
   };
 })()`;
   const section = async (page) => { await frames(page); return page.evaluate(SECTION); };
-  const WITH = (name) => ({ pane: 'slide', name, buttons: ['Select'], backdrop: true });
-  const WITHOUT = { pane: 'slide', name: '', buttons: ['Backdrop…'], backdrop: false };
+  const WITH = (name) => ({ pane: 'slide', name, command: 'backdrop.select', backdrop: true });
+  const WITHOUT = { pane: 'slide', name: 'None', command: 'insert.backdrop', backdrop: false };
 
   for (const platform of ['other']) {
     if (platform === 'other') test(`the Slide pane names the backdrop of the first slide once the file is opened (${platform})`, async () => {
@@ -602,7 +601,7 @@ describe('the section Backdrop of the Slide pane', () => {
       assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
     });
 
-    test(`the section Backdrop of the Slide pane follows an undo and a redo of Add Backdrop and of Delete (${platform})`, async () => {
+    test(`the row Backdrop of the Slide pane follows an undo and a redo of Add Backdrop and of Delete (${platform})`, async () => {
       const page = await slidePage(platform, 'test/pages/editor-r22-5.html');
       const index = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => !/\\b(title|section|closing|figure|split)\\b/.test(s.className) && !s.querySelector(':scope > .backdrop'))`);
       assert.ok(index > 0, 'the deck does not have a content slide without a backdrop');

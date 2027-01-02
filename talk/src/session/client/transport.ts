@@ -60,8 +60,8 @@ export class Transport {
     return this.post('presence', { token, state });
   }
 
-  events(token: Token, since: Version, hold?: number): Promise<EventsAnswer> {
-    return this.send(this.url('events', { token, since, ...(hold === undefined ? {} : { hold: String(hold) }) }), { method: 'GET' }, POLL_WAIT);
+  events(token: Token, since: Version, hold?: number, compiles = false): Promise<EventsAnswer> {
+    return this.send(this.url('events', { token, ...(compiles ? { tex: '1' } : {}), since, ...(hold === undefined ? {} : { hold: String(hold) }) }), { method: 'GET' }, POLL_WAIT);
   }
 
   comments(token: Token): Promise<CommentsAnswer> {

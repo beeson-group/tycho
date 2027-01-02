@@ -76,6 +76,12 @@ test('the theme bundle contains theme/, brand/, and styles/ with the TikZ style 
     [],
     'every path that the route /theme serves is in the archive',
   );
+  assert.deepEqual(
+    paths.filter((p) => /tikz-wasm|\.(?:gz|wasm)$/.test(p)),
+    [],
+    'the engine that compiles a figure is not in a talk',
+  );
+  assert.ok(archive.length < 8e6, `the archive is ${archive.length} bytes`);
 });
 
 test('the theme bundle carries AGENTS.md as theme/AGENTS.md and each skill of .agents/skills/ under theme/skills/, for the launcher of a talk', (t) => {

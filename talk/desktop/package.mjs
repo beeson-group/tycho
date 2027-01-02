@@ -3,6 +3,7 @@ import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rea
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import 'electron';
+import { engineIn } from '../src/edit/figure-offers.ts';
 
 const IDENTIFIER = 'talk.tycho.desktop';
 export const NAME = 'tycho.talk';
@@ -15,11 +16,12 @@ const RCEDIT = join(HERE, 'node_modules', 'electron-winstaller', 'vendor', 'rced
 export const TALK_PACKAGE = JSON.parse(readFileSync(join(TALK, 'package.json'), 'utf8'));
 export const DIST = join(HERE, 'dist');
 const FILES = [
-  ...['brand', 'figures', 'scripts', 'src', 'styles', 'theme', 'tikz', 'videos'],
+  ...['brand', 'figures', 'scripts', 'src', 'styles', 'theme', 'tikz', 'vendor', 'videos'],
   ...['index.html', 'preamble.tex', 'references.bib', 'tex.js', 'LICENSE', 'NOTICE', 'AUTHORS'],
   ...['app/server', 'app/convex/lib.ts', 'app/web/dist', 'app/web/src/desktop-labels.ts', 'app/node_modules/convex', 'desktop/preload.cjs'],
   ...globSync('desktop/*.ts', { cwd: TALK }),
 ];
+const LANDING = join(TALK, 'app', 'web', 'dist', 'landing');
 const NOT_USED = ['ElectronAsarIntegrity', 'NSAudioCaptureUsageDescription', 'NSBluetoothAlwaysUsageDescription', 'NSBluetoothPeripheralUsageDescription', 'NSCameraUsageDescription', 'NSMicrophoneUsageDescription'];
 const FOLDERS = [{ CFBundleTypeRole: 'Editor', LSHandlerRank: 'Alternate', LSItemContentTypes: ['public.folder'] }];
 
@@ -157,6 +159,7 @@ export const programOf = (app) => join(app, SYSTEM.program);
 export function packageApp(folder, { main = 'desktop/main.ts', more = [], universal = false } = {}) {
   for (const built of ['theme/editor.js', 'theme/vendor/tycho/tycho.js', 'app/web/dist/index.html'])
     if (!existsSync(join(TALK, built))) throw new Error(`${built} is missing, hence run the builds of talk/ and talk/app first`);
+  if (process.env.TYCHO_TALK_ENGINE !== 'false' && !engineIn(TALK)) throw new Error('the engine of the TikZ figures is missing, hence run npm run vendor in talk/ first');
   const app = join(folder, SYSTEM.folder);
   const resources = join(app, SYSTEM.resources);
   rmSync(app, { recursive: true, force: true });
@@ -165,7 +168,7 @@ export function packageApp(folder, { main = 'desktop/main.ts', more = [], univer
   else cpSync(join(ELECTRON, SYSTEM.from), app, { recursive: true });
   if (!universal) SYSTEM.addGit(app);
   rmSync(join(resources, 'default_app.asar'));
-  for (const file of [...FILES, ...more]) cpSync(join(TALK, file), join(resources, 'app', file), { recursive: true });
+  for (const file of [...FILES, ...more]) cpSync(join(TALK, file), join(resources, 'app', file), { recursive: true, filter: (from) => from !== LANDING });
   for (const file of ['LICENSE', 'LICENSES.chromium.html']) cpSync(join(ELECTRON, file), join(resources, 'electron', file));
   cpSync(join(HERE, 'git-license'), join(resources, 'git'), { recursive: true });
   const { name, version, description, author, license } = TALK_PACKAGE;

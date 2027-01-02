@@ -20,7 +20,7 @@ if (pictures) mkdirSync(pictures, { recursive: true });
 const packaged = args.includes('--packaged');
 const program = packaged ? programOf(packageApp(dir, { main: 'desktop/test/app/start.ts', more: ['desktop/test', 'desktop/publish.mjs'] })) : electron;
 const ends = [];
-const env = { TYCHO_DESKTOP_TEST_DIR: dir, TYCHO_DESKTOP_TEST_PICTURES: pictures, TYCHO_DESKTOP_TEST_TALK: talk && resolve(talk) };
+const env = { TYCHO_DESKTOP_TEST_DIR: dir, TYCHO_TALK_TEXBIN: dir, TYCHO_DESKTOP_TEST_PICTURES: pictures, TYCHO_DESKTOP_TEST_TALK: talk && resolve(talk) };
 if (!talk) {
   const test = { after: (end) => ends.push(end) };
   const machine = computer(test, { git: !packaged });

@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { meterOf } from '../../src/edit/disk.ts';
 import { applyTextEdits, classesOf, tokenize } from '../../src/editor/tokens.ts';
 import { OUTLINE, runningHeads } from '../../src/heads.ts';
 import { THEOREM } from '../../src/kinds.ts';
 import { MEDIA, referenceKind } from '../../src/layout.mjs';
 import { paperIn } from '../../src/paper.ts';
+import type { DeckCheck } from '../../src/session/authority.ts';
 import { attrOf, coverIn, coverMarks, deckSlides, hashOf, inputsOf, PICTURE } from './verify.ts';
 
 export type Deck = { cover: number; paper: boolean; shared: string; media: string[]; slides: { own: string; place: string; media: string[] }[] };
@@ -103,11 +105,13 @@ export function pictured(html: string): Deck {
   };
 }
 
-export function pictureKeys(deck: Deck, talk: { root: string; theme: string; poster: boolean }, known: CodeMedia = new Map()): string[] {
+export function pictureKeys(deck: Deck, talk: { root: string; theme: string; poster: boolean; checkDeck?: DeckCheck }, known: CodeMedia = new Map()): string[] {
   const files = inputsOf(talk.root).map((file) => ({ ...file, media: MEDIA.includes(file.path.split('.').pop()!.toLowerCase()) ? nameOf(file.path) : null }));
-  const byCode = files.flatMap(({ path, stamp }) => {
+  const meter = meterOf(talk.checkDeck);
+  const byCode = files.flatMap(({ path, size, stamp }) => {
     if (!['html', 'css', 'script'].includes(referenceKind(path) ?? '') && !path.endsWith('.json')) return [];
     try {
+      meter(size);
       if (known.get(path)?.stamp !== stamp) known.set(path, { stamp, media: mediaIn(readFileSync(join(talk.root, path), 'utf8')) });
     } catch {}
     return known.get(path)?.media ?? [];

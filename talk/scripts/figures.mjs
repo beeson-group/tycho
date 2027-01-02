@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { copyFile, lstat, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -305,9 +306,17 @@ const VERSION = typeof __VERSION__ === 'string' ? __VERSION__ : JSON.parse(readF
 const VERSIONS = new Intl.Collator('en', { numeric: true });
 const FADINGS = /^ *\\def\\pgfsys@fadingfrombox[\s\S]*?(?=^\\else\r?$)/m;
 
+function unixBytes(text) {
+  const bytes = Buffer.from(text);
+  let to = bytes.indexOf('\r\n');
+  if (to < 0) return bytes;
+  for (let from = to; from < bytes.length; from++) if (bytes[from] !== 13 || bytes[from + 1] !== 10) bytes[to++] = bytes[from];
+  return bytes.subarray(0, to);
+}
+
 export function figureHash({ dir, source, box = {}, inputs, texts = {}, reader = read, styled = true }) {
   const hash = createHash('sha256');
-  const add = (label, text) => hash.update(`${label}\0${text === null ? '\u0001' : text.replace(/\r\n/g, '\n')}\0`);
+  const add = (label, text) => hash.update(`${label}\0`).update(text === null ? '\u0001' : unixBytes(text)).update('\0');
   const given = (key, file, encoding) => (Object.hasOwn(texts, key) ? texts[key] : file === STYLE ? read(file, encoding) : reader(file, encoding));
   add('source', source);
   if (styled) {
@@ -328,8 +337,7 @@ export function rehashed(figure, of) {
 }
 
 export function isCurrent(figure, of) {
-  const { hash, content } = figureHashes(of);
-  return figure.hash === hash || (figure.content === content && VERSIONS.compare(`${figure.version}~`, `${VERSION}~`) >= 0);
+  return figure.hash === figureHash(of) || (figure.content && VERSIONS.compare(`${figure.version}~`, `${VERSION}~`) >= 0 && figure.content === figureHash({ ...of, styled: false }));
 }
 
 const ascii = (value) => JSON.stringify(value).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
@@ -350,23 +358,20 @@ const sizeOf = (file) => {
   }
 };
 
-function figureFiles(dir, lock) {
+export const sourceTooLarge = (name) => ({ file: null, line: null, message: `${TIKZ}/${name}.tex or preamble.tex is larger than ${STAGED_MAX / 1024 / 1024} MB` });
+
+async function figureFiles(dir, lock) {
   const files = new Map();
   let total = 0;
-  const walk = (rel) => {
+  const walk = async (rel) => {
     const real = insideOf(dir, rel);
     if (!real) return;
-    for (const name of list(real)) {
+    for (const name of await readdir(real).catch(() => [])) {
       if (name.startsWith('.')) continue;
       const path = `${rel}/${name}`;
-      let info;
-      try {
-        info = lstatSync(join(real, name));
-      } catch {
-        continue;
-      }
-      if (info.isSymbolicLink()) continue;
-      if (info.isDirectory()) walk(path);
+      const info = await lstat(join(real, name)).catch(() => null);
+      if (!info || info.isSymbolicLink()) continue;
+      if (info.isDirectory()) await walk(path);
       else if (info.isFile() && !/\.(js|npy|npz|h5|mat)$/i.test(name)) {
         total += info.size;
         if (lock && total > LOCKED_MAX) throw new StagedTooLarge(`the files of ${TIKZ}/ and ${DATA}/ are larger than ${LOCKED_MAX / 1024 / 1024} MB together, the most that a figure reads while tikz/locked.txt is in the talk`);
@@ -375,7 +380,7 @@ function figureFiles(dir, lock) {
       }
     }
   };
-  for (const folder of [TIKZ, DATA]) walk(folder);
+  for (const folder of [TIKZ, DATA]) await walk(folder);
   for (const name of lock ? list(dir) : []) {
     const info = /^(?!\.|beeson-(?:figure|tikz)).*\.(?:tex|sty|cls|def)$/i.test(name) && lstatSync(join(dir, name), { throwIfNoEntry: false });
     if (info && info.isFile()) files.set(name, { from: join(dir, name), size: info.size });
@@ -383,14 +388,14 @@ function figureFiles(dir, lock) {
   return files;
 }
 
-function stageFigures(dir, stage, lock) {
+async function stageFigures(dir, stage, lock) {
   const copied = new Set();
   for (const folder of [TIKZ, DATA]) mkdirSync(join(stage, folder), { recursive: true });
-  for (const [path, { from }] of figureFiles(dir, lock)) {
+  for (const [path, { from }] of await figureFiles(dir, lock)) {
     const to = join(stage, lock ? locked(path) : path);
     try {
-      mkdirSync(dirname(to), { recursive: true });
-      copyFileSync(from, to, constants.COPYFILE_FICLONE);
+      await mkdir(dirname(to), { recursive: true });
+      await copyFile(from, to, constants.COPYFILE_FICLONE);
       copied.add(path);
     } catch {}
   }
@@ -412,18 +417,18 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
       ? { errors: [{ file: null, line: null, message: UNCONFINED }], unsupported: true }
       : null;
   if (missing && !engine) return missing;
-  if (isolated && (Buffer.byteLength(source) > STAGED_MAX || sizeOf(join(dir, 'preamble.tex')) > STAGED_MAX)) return { errors: [{ file: null, line: null, message: `${TIKZ}/${name}.tex or preamble.tex is larger than ${STAGED_MAX / 1024 / 1024} MB` }] };
+  if (isolated && (Buffer.byteLength(source) > STAGED_MAX || sizeOf(join(dir, 'preamble.tex')) > STAGED_MAX)) return { errors: [sourceTooLarge(name)] };
   const unread = unreadPreamble(dir, lock);
   if (unread) return { errors: [{ file: null, line: null, message: unread }] };
   const preamble = reader(join(dir, 'preamble.tex'));
   const style = readFileSync(STYLE, 'utf8');
-  const used = (inputs = []) => {
+  const used = async (inputs = []) => {
     const texts = { style, preamble };
     for (const file of inputs) {
       const text = reader(join(dir, file), 'latin1');
       let changed = true;
       try {
-        changed = statSync(join(dir, file)).mtimeMs >= started;
+        changed = (await stat(join(dir, file))).mtimeMs >= started;
       } catch {}
       texts[file] = changed ? '\u0002changed during the compile' : text;
     }
@@ -431,13 +436,13 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
   };
   let passes = 0;
   const tooLarge = (what) => ({ errors: [{ file: `${TIKZ}/${name}.tex`, line: null, message: `${what} would be larger than ${STAGED_MAX / 1024 / 1024} MB` }] });
-  const compiled = (out) => (out.errors ? { ...out, hash: used(out.inputs).hash } : finish(out));
+  const compiled = async (out) => (out.errors ? { ...out, hash: (await used(out.inputs)).hash } : finish(out));
   const again = () => compileFigure({ dir, name, source, box, tools, signal, session, engine, turn });
   const reads = `While tikz/locked.txt is in the talk, ${LOCK_READS}`;
   if (engine) {
     let answer = null;
     try {
-      const files = figureFiles(dir, lock || !isolated);
+      const files = await figureFiles(dir, lock || !isolated);
       answer = await engine({ name, source, box, style, preamble: preamble === null ? null : cutPreamble(preamble), lock: lock ? reads : null, files: Object.fromEntries([...files].map(([path, { size }]) => [path, size])) });
     } catch (e) {
       if (!(e instanceof StagedTooLarge)) throw e;
@@ -447,9 +452,9 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
     if (!isolated && texLocked(dir)) return again();
     if (answer && (!answer.incomplete || (missing && answer.errors))) {
       const { incomplete, ...out } = answer;
-      return compiled(out);
+      return await compiled(out);
     }
-    if (missing) return answer ? compiled({ ...missing, inputs: answer.inputs }) : { ...missing, untried: true };
+    if (missing) return answer ? await compiled({ ...missing, inputs: answer.inputs }) : { ...missing, untried: true };
   }
   const temporary = realOf(mkdtempSync(join(tmpdir(), 'beeson-figure-')));
   let copied = null;
@@ -503,12 +508,12 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
     if (preamble !== null) writeFileSync(join(temporary, `${PREAMBLE}.tex`), cutPreamble(preamble));
     return fitFigure({ source, box, pass });
   };
-  function finish({ light: lightSvg, dark: darkSvg, factor, inputs }) {
+  async function finish({ light: lightSvg, dark: darkSvg, factor, inputs }) {
     const longer = (text) => text.length + (text.match(/\sid=|=['"]#|url\(#/g)?.length ?? 0) * `tikz-${name}-light-`.length;
     if (isolated && longer(lightSvg) + longer(darkSvg) > STAGED_MAX) return { ...tooLarge(`${TIKZ}/${name}.js`), inputs };
     const light = finishSvg(lightSvg, `tikz-${name}-light-`, factor);
     const figure = {
-      ...used(inputs),
+      ...(await used(inputs)),
       version: VERSION,
       width: light.width,
       height: light.height,
@@ -523,16 +528,16 @@ export async function compileFigure({ dir, name, source, box = {}, tools = findT
     return { figure, text, passes, seconds: (Date.now() - started) / 1000 };
   }
   try {
-    if (isolated) copied = stageFigures(dir, temporary, lock);
+    if (isolated) copied = await stageFigures(dir, temporary, lock);
     if (lock) writeFileSync(join(temporary, 'lock.tcx'), LOCK_TABLE);
     const out = await compile();
     if (!isolated && texLocked(dir)) return await again();
-    return compiled(out);
+    return await compiled(out);
   } catch (e) {
     if (!(e instanceof StagedTooLarge)) throw e;
     return { errors: [{ file: null, line: null, message: e.message }] };
   } finally {
-    rmSync(temporary, { recursive: true, force: true });
+    await rm(temporary, { recursive: true, force: true });
   }
 }
 
@@ -574,7 +579,19 @@ export function figureStatus(deck) {
   return figureStates(dirname(resolve(deck)), readFileSync(deck, 'utf8')).map(({ text, output, ...figure }) => figure);
 }
 
-export function figureStates(dir, html, output = (name) => readFigure(dir, name), reader = readerOf(dir)) {
+export function figureState(dir, { name, box }, reader = readerOf(dir), output = readFigure(dir, name, reader)) {
+  const file = `${TIKZ}/${name}.js`;
+  const source = `${TIKZ}/${name}.tex`;
+  const text = reader(join(dir, source));
+  let state;
+  if (text === null) state = 'no source';
+  else if (!output) state = reader(join(dir, file)) === null ? 'missing' : 'stale';
+  else state = isCurrent(output, { dir, source: text, box, inputs: Array.isArray(output.inputs) ? output.inputs : [], reader }) ? 'current' : 'stale';
+  return { name, box, file, source, text, output, state };
+}
+
+export function figureStates(dir, html, stateOf) {
+  stateOf ??= (figure) => figureState(dir, figure);
   const seen = new Set();
   const figures = [];
   for (const { name, box } of deckFigures(html)) {
@@ -584,14 +601,7 @@ export function figureStates(dir, html, output = (name) => readFigure(dir, name)
     }
     if (seen.has(name)) continue;
     seen.add(name);
-    const entry = { name, box, file: `${TIKZ}/${name}.js`, source: `${TIKZ}/${name}.tex` };
-    const source = reader(join(dir, entry.source));
-    const figure = output(name);
-    Object.assign(entry, { text: source, output: figure });
-    if (source === null) entry.state = 'no source';
-    else if (!figure) entry.state = reader(join(dir, entry.file)) === null ? 'missing' : 'stale';
-    else entry.state = isCurrent(figure, { dir, source, box, inputs: Array.isArray(figure.inputs) ? figure.inputs : [], reader }) ? 'current' : 'stale';
-    figures.push(entry);
+    figures.push(stateOf({ name, box }));
   }
   return figures;
 }

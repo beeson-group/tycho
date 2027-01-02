@@ -1,8 +1,8 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, statSync, type Stats } from 'node:fs';
 import { readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { canConfine, compileFigure, deckFigures, figureHash, figureStates, findTools, insideOf, lockTex, readerOf, readFigure, STYLE, texLocked } from '../../scripts/figures.mjs';
+import { canConfine, compileFigure, figureHash, figureState, figureStates, findTools, insideOf, lockTex, readerOf, readFigure, sourceTooLarge, STAGED_MAX, STYLE, texLocked } from '../../scripts/figures.mjs';
 import { ROLE_FOLDERS } from '../layout.mjs';
 import type { DeckCheck } from '../session/authority.ts';
 import type { FigureAnswer, FigureError, FigureJob, FigureState } from '../session/protocol.ts';
@@ -17,13 +17,15 @@ const TIKZ = ROLE_FOLDERS.tikz;
 const READ = [TIKZ, ROLE_FOLDERS.table];
 
 export type Box = { width: number | null; height: number | null };
-type Output = { hash: string; inputs?: string[] };
+type Output = { hash: string; content?: string; version?: string; inputs?: string[] };
+type Figure = { name: string; box: Box };
 type Compiled = { figure: Output; text: string } | { errors: FigureError[]; inputs?: string[]; hash?: string; untried?: true };
 type Compile = (args: { dir: string; name: string; source: string; box: Box; tools: Tools; signal: AbortSignal; isolated: boolean; locked: boolean; session: boolean; turn?: FigureOptions['turn']; engine?: (job: FigureJob) => Promise<FigureAnswer | null> }) => Promise<Compiled>;
 type Tools = { latex: string | null; dvisvgm: string | null };
 export type PreviewAnswer = { figure: Output } | { errors: FigureError[] } | { superseded: true };
 type Preview = { name: string; source: string; box: Box; locked: boolean; done: (answer: PreviewAnswer) => void };
-type State = { name: string | null; box: Box; state: string; source?: string; file?: string; text?: string | null; output?: Output | null };
+type State = Figure & { state: string; source: string; file: string; text: string | null; output: Output | null };
+type Kept = { of: unknown[]; files: Map<string, string>; bytes: number; value: unknown };
 
 export type FigureOptions = {
   log?: (message: string) => void;
@@ -40,19 +42,19 @@ export type FigureOptions = {
 
 type Reader = ReturnType<typeof readerOf>;
 
-export function meteredReader(read: Reader, check?: DeckCheck): Reader {
-  const meter = meterOf(check);
+export function meteredReader(read: Reader, meter: (bytes: number) => void): Reader {
   return (file, encoding) => {
     meter(statOf(file)?.size ?? 0);
     return read(file, encoding);
   };
 }
 
+const figuresOf = (html: string) => figureStates('', html, (figure: Figure) => figure).filter(({ state }: { state?: string }) => state !== 'invalid') as Figure[];
+
 export class FigureWatcher {
   rev = 0;
   private dir: string;
-  private html: string;
-  private figures: string;
+  private figures: Figure[];
   private log: (message: string) => void;
   private onChange: () => void;
   private stable: number;
@@ -63,19 +65,18 @@ export class FigureWatcher {
   private room: FigureOptions['room'];
   private turn: FigureOptions['turn'];
   private check: FigureOptions['check'];
-  private reader: Reader = () => null;
   private readonly native: FigureState['compiler'];
   private known: FigureState['compiler'];
   private watched = new Map<string, string>();
   private seen: { sig: string; at: number } | null = null;
   private recent = new Set<string>();
-  private read = new Map<string, { sig: string; figure: Output | null }>();
+  private kept = new Map<string, Kept>();
   private outputs: Record<string, string | null> = {};
   private errors: Record<string, FigureError[]> = {};
   private compiled: Record<string, number> = {};
   private uncompiled = new Set<string>();
   private compiling: string | null = null;
-  private tried = new Map<string, { key: string; inputs: string[] }>();
+  private tried = new Map<string, { hash: string; listing: string; inputs: string[] }>();
   private stale = new Set<string>();
   private previews = new Map<string, Preview>();
   private lane: Promise<void> | null = null;
@@ -86,8 +87,7 @@ export class FigureWatcher {
 
   constructor(dir: string, html: string, options: FigureOptions = {}) {
     this.dir = dir;
-    this.html = html;
-    this.figures = JSON.stringify(deckFigures(html));
+    this.figures = figuresOf(html);
     this.log = options.log ?? (() => {});
     this.onChange = options.onChange ?? (() => {});
     this.stable = options.stable ?? STABLE;
@@ -115,9 +115,8 @@ export class FigureWatcher {
   }
 
   written(html: string): void {
-    this.html = html;
-    const figures = JSON.stringify(deckFigures(html));
-    if (figures === this.figures) return;
+    const figures = figuresOf(html);
+    if (JSON.stringify(figures) === JSON.stringify(this.figures)) return;
     this.figures = figures;
     this.evaluate();
   }
@@ -180,30 +179,61 @@ export class FigureWatcher {
   }
 
   private listing(): string {
-    return READ.map((folder) => {
-      try {
-        return readdirSync(join(this.dir, folder)).filter((name) => !name.startsWith('.')).sort().join('/');
-      } catch {
-        return '';
+    return digest(
+      READ.map((folder) => {
+        try {
+          return readdirSync(join(this.dir, folder));
+        } catch {
+          return [];
+        }
+      }),
+    );
+  }
+
+  private watch(path: string): string {
+    const known = this.watched.get(path);
+    if (known !== undefined) return known;
+    const s = statOf(path);
+    if (s && s.mtimeMs > Date.now() - COARSEST_MTIME_TICK) this.recent.add(path);
+    const sig = s ? signature(s) : '';
+    this.watched.set(path, sig);
+    return sig;
+  }
+
+  private states(): (State & { tried: boolean })[] {
+    const listing = this.watched.get(LISTING);
+    const read = readerOf(this.dir, this.isolated);
+    const meter = meterOf(this.check);
+    const before = this.kept;
+    this.kept = new Map();
+    const once = <T>(id: string, of: unknown[], work: (reader: Reader) => T): T => {
+      let kept = before.get(id);
+      if (kept && kept.of.every((value, i) => value === of[i]) && [...kept.files].every(([file, sig]) => this.watch(file) === sig)) meter(kept.bytes);
+      else {
+        const files = new Map<string, string>();
+        let bytes = 0;
+        const reader = meteredReader(read, (size) => (bytes += meter(size)));
+        const value = work((file, encoding) => {
+          files.set(file, this.watch(file));
+          return reader(file, encoding);
+        });
+        kept = { of, files, bytes, value };
       }
-    }).join('\n');
-  }
-
-  private output(name: string): Output | null {
-    const file = join(this.dir, TIKZ, `${name}.js`);
-    const sig = this.watched.get(file) ?? '';
-    const cached = this.read.get(name);
-    if (cached && sig && cached.sig === sig && !this.recent.has(file)) return cached.figure;
-    const figure = readFigure(this.dir, name, this.reader) as Output | null;
-    this.read.set(name, { sig, figure });
-    return figure;
-  }
-
-  private states(): State[] {
-    this.reader = meteredReader(readerOf(this.dir, this.isolated), this.check);
+      if (![...kept.files.keys()].some((file) => this.recent.has(file))) this.kept.set(id, kept);
+      return kept.value as T;
+    };
     try {
       this.checkPreamble();
-      return figureStates(this.dir, this.html, (name: string) => this.output(name), this.reader) as State[];
+      return this.figures.map((figure) => {
+        const { name, box } = figure;
+        const output = once(`${name}.js`, [], (reader) => this.outputOf(name, reader));
+        const tried = this.tried.get(name);
+        const { hash, ...state } = once(name, [box.width, box.height, output, tried, this.watch(STYLE)], (reader) => {
+          const state = this.stateOf(figure, reader, output);
+          return { ...state, text: null, hash: tried && state.text !== null ? this.hashOf(state, tried.inputs, reader) : null };
+        });
+        return { ...state, tried: !!tried && tried.hash === hash && tried.listing === listing };
+      });
     } catch (e) {
       if (!this.check) throw e;
       this.log(`the figures are not read: ${reasonOf(e)}`);
@@ -211,59 +241,49 @@ export class FigureWatcher {
     }
   }
 
+  private outputOf(name: string, reader: Reader): Output | null {
+    const figure = readFigure(this.dir, name, reader) as Output | null;
+    return figure && { hash: figure.hash, content: figure.content, version: figure.version, inputs: figure.inputs };
+  }
+
+  private stateOf(figure: Figure, reader: Reader, output = this.outputOf(figure.name, reader)): State {
+    const source = `${TIKZ}/${figure.name}.tex`;
+    const large = this.isolated && (statOf(join(this.dir, source))?.size ?? 0) > STAGED_MAX;
+    if (large) return { ...figure, file: `${TIKZ}/${figure.name}.js`, source, text: null, output, state: 'too large' };
+    const state = figureState(this.dir, figure, reader, output) as State;
+    if (state.text !== null) this.check?.(state.text);
+    return state;
+  }
+
+  private hashOf(figure: State, inputs: string[], reader: Reader): string {
+    return figureHash({ dir: this.dir, source: figure.text!, box: figure.box, inputs, reader });
+  }
+
   private checkPreamble(): void {
     const preamble = join(this.dir, 'preamble.tex');
     if (this.check && existsSync(preamble)) readChecked(preamble, this.check);
   }
 
-  private isTried(figure: State, listing: string): boolean {
-    const tried = this.tried.get(figure.name!);
-    if (!tried) return false;
-    try {
-      return tried.key === this.key(figure, tried.inputs, listing);
-    } catch (e) {
-      if (!this.check) throw e;
-      return true;
-    }
-  }
-
-  private key(figure: State, inputs: string[], listing: string): string {
-    return `${figureHash({ dir: this.dir, source: figure.text!, box: figure.box, inputs, reader: this.reader })}\n${listing}`;
-  }
-
   private evaluate(): void {
-    const watched = new Map<string, string>();
+    this.watched = new Map([[LISTING, this.listing()]]);
     this.recent = new Set();
-    const watch = (path: string) => {
-      const s = statOf(path);
-      if (s && s.mtimeMs > Date.now() - COARSEST_MTIME_TICK) this.recent.add(path);
-      watched.set(path, s ? signature(s) : '');
-    };
-    watch(join(this.dir, 'preamble.tex'));
-    watch(STYLE);
-    for (const { name } of deckFigures(this.html)) if (name && /^[\w-]+$/.test(name)) watch(join(this.dir, TIKZ, `${name}.js`));
-    this.watched = watched;
-    const listing = this.listing();
-    watched.set(LISTING, listing);
+    this.watch(join(this.dir, 'preamble.tex'));
+    this.watch(STYLE);
     const states = this.states();
-    const names = new Set(states.flatMap((figure) => (figure.state === 'invalid' ? [] : [figure.name!])));
+    const names = new Set(states.map(({ name }) => name));
     this.update(() => {
       this.outputs = {};
-      this.uncompiled = new Set(states.flatMap((figure) => (figure.state === 'stale' || figure.state === 'missing' ? [figure.name!] : [])));
+      this.uncompiled = new Set(states.flatMap(({ name, state }) => (state === 'current' || state === 'no source' ? [] : [name])));
       for (const name of Object.keys(this.errors)) if (!names.has(name)) delete this.errors[name];
       for (const name of this.stale) if (!names.has(name)) this.stale.delete(name);
-      for (const figure of states) {
-        if (figure.state === 'invalid') continue;
-        const name = figure.name!;
-        this.outputs[name] = figure.output?.hash ?? null;
-        watch(join(this.dir, figure.source!));
-        const tried = this.tried.get(name);
-        for (const input of [...(figure.output?.inputs ?? []), ...(tried?.inputs ?? [])]) watch(join(this.dir, input));
-        if (figure.state === 'current') {
+      for (const { name, state, output, tried } of states) {
+        this.outputs[name] = output?.hash ?? null;
+        if (state === 'current') {
           delete this.errors[name];
           this.tried.delete(name);
           this.stale.delete(name);
-        } else if (figure.state !== 'no source' && this.compiler === 'found' && !this.isTried(figure, listing)) this.stale.add(name);
+        } else if (state === 'too large') this.errors[name] = [sourceTooLarge(name)];
+        else if (state !== 'no source' && this.compiler === 'found' && !tried) this.stale.add(name);
       }
     });
     this.pump();
@@ -302,6 +322,7 @@ export class FigureWatcher {
         await this.write(name);
         this.compiling = null;
         this.evaluate();
+        await new Promise(setImmediate);
       }
     })()
       .catch((e) => this.log(`figures: ${(e as Error).message}`))
@@ -326,24 +347,27 @@ export class FigureWatcher {
 
   private async write(name: string): Promise<void> {
     const listing = this.listing();
-    const figure = this.states().find((f) => f.name === name);
+    const reader = meteredReader(readerOf(this.dir, this.isolated), meterOf(this.check));
+    const named = () => this.figures.find((figure) => figure.name === name);
+    const found = named();
+    const figure = found && this.stateOf(found, reader);
     if (!figure || (figure.state !== 'stale' && figure.state !== 'missing')) return;
-    if (this.isTried(figure, listing)) return;
+    const tried = this.tried.get(name);
+    if (tried && tried.listing === listing && tried.hash === this.hashOf(figure, tried.inputs, reader)) return;
     this.update(() => (this.compiling = name));
     const out = await this.compileOne(null, { name, source: figure.text!, box: figure.box });
     if (out === null || ('untried' in out && out.untried)) return;
     this.compiled[name] = Date.now();
     const inputs = ('errors' in out ? out.inputs : out.figure.inputs) ?? [];
     const used = 'errors' in out ? out.hash : out.figure.hash;
-    this.tried.set(name, { key: used ? `${used}\n${listing}` : this.key(figure, inputs, listing), inputs });
+    this.tried.set(name, { hash: used ?? this.hashOf(figure, inputs, reader), listing, inputs });
     if ('errors' in out) {
       this.errors[name] = out.errors;
       for (const error of out.errors) this.log(`${error.file ?? figure.source}${error.line === null ? '' : `:${error.line}`}: ${error.message}`);
       this.log(`${figure.file}: not compiled${figure.state === 'stale' ? ', the last good output is kept' : ''}`);
       return;
     }
-    const now = this.states().find((f) => f.name === name);
-    if (now?.text !== figure.text || JSON.stringify(now?.box) !== JSON.stringify(figure.box)) return;
+    if (JSON.stringify(named()) !== JSON.stringify(found) || reader(join(this.dir, figure.source)) !== figure.text) return;
     const folder = this.isolated ? insideOf(this.dir, TIKZ) : join(this.dir, TIKZ);
     const file = join(folder ?? this.dir, `${name}.js`);
     const tmp = join(folder ?? this.dir, `.${name}.js.${randomBytes(6).toString('hex')}.tmp`);
@@ -370,14 +394,9 @@ function statOf(path: string): Stats | null {
   }
 }
 
-const listingOf = async (dir: string) =>
-  (
-    await Promise.all(
-      READ.map((folder) =>
-        readdir(join(dir, folder)).then(
-          (names) => names.filter((name) => !name.startsWith('.')).sort().join('/'),
-          () => '',
-        ),
-      ),
-    )
-  ).join('\n');
+const digest = (folders: string[][]) =>
+  createHash('sha256')
+    .update(folders.map((names) => names.filter((name) => !name.startsWith('.')).sort().join('/')).join('\n'))
+    .digest('hex');
+
+const listingOf = async (dir: string) => digest(await Promise.all(READ.map((folder) => readdir(join(dir, folder)).catch(() => []))));

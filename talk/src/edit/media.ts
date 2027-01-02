@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs';
+import { existsSync, readdirSync, statSync, watch, type FSWatcher } from 'node:fs';
 import { extname, join } from 'node:path';
 import { ROLE_FOLDERS } from '../layout.mjs';
+import { signature } from './disk.ts';
 
 const WATCHED_DIRS: string[] = [ROLE_FOLDERS.image, ROLE_FOLDERS.video];
 const MEDIA_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.svg', '.bmp', '.mp4', '.m4v', '.webm', '.mov', '.ogv']);
@@ -11,7 +12,6 @@ export class MediaWatcher {
   private readonly onChange: () => void;
   private readonly watchers = new Map<string, FSWatcher>();
   private readonly hashes = new Map<string, string>();
-  private readonly stamps = new Map<string, string>();
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = false;
   rev = 0;
@@ -19,7 +19,7 @@ export class MediaWatcher {
   constructor(root: string, onChange: () => void) {
     this.root = root;
     this.onChange = onChange;
-    this.scan(false, true);
+    this.scan(false);
     this.attach();
   }
 
@@ -74,7 +74,7 @@ export class MediaWatcher {
     }, 60);
   }
 
-  private scan(notify: boolean, lazy = false): void {
+  private scan(notify: boolean): void {
     const seen = new Set<string>();
     let changed = false;
     const walk = (dir: string, relBase: string) => {
@@ -100,19 +100,7 @@ export class MediaWatcher {
         } catch {
           continue;
         }
-        const stamp = `${st.ino}:${st.size}:${st.mtimeMs}`;
-        if (this.stamps.get(rel) === stamp && this.hashes.has(rel)) continue;
-        let hash = '';
-        try {
-          if (!lazy && st.size <= 16 * 1024 * 1024) {
-            hash = createHash('sha256').update(readFileSync(abs)).digest('hex').slice(0, 12);
-          } else {
-            hash = createHash('sha256').update(stamp).digest('hex').slice(0, 12);
-          }
-        } catch {
-          continue;
-        }
-        this.stamps.set(rel, stamp);
+        const hash = createHash('sha256').update(signature(st)).digest('hex').slice(0, 12);
         if (this.hashes.get(rel) !== hash) {
           this.hashes.set(rel, hash);
           changed = true;
@@ -126,7 +114,6 @@ export class MediaWatcher {
     for (const key of [...this.hashes.keys()]) {
       if (seen.has(key)) continue;
       this.hashes.delete(key);
-      this.stamps.delete(key);
       changed = true;
     }
     if (changed) {

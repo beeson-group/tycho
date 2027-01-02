@@ -89,6 +89,13 @@ async function shownIn(page, files) {
   await setMode(page, 'light');
 }
 
+async function shownAs(page, label) {
+  await click(page, `${PANEL} [aria-label="Shown in"]`);
+  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === ${js(label)}).click()`);
+  await sleep(150);
+  await frames(page);
+}
+
 async function tap(page, text) {
   const at = await page.evaluate(`(() => {
     const el = [...document.querySelectorAll('${PANEL} button, ${PANEL} label.ed-check')].find((b) => b.textContent.trim() === ${js(text)} || b.textContent.trim().startsWith(${js(text)} + ','));
@@ -181,25 +188,25 @@ for (const platform of PLATFORMS) {
     await selectPicture(page);
     assert.deepEqual(await selection(page), ['img.for-light']);
 
-    await tap(page, 'Both');
+    await shownAs(page, 'Both');
     await byteExact(page, [[`${DARK}\n    ${LIGHT}`, LIGHT.replace(' class="for-light"', '')]]);
     await shownIn(page, { dark: files.light, light: files.light });
     assert.equal((await state(page, 'figure.mode.both')).checked, true);
-    await tap(page, 'Light');
+    await shownAs(page, 'Light');
     await byteExact(page);
     await shownIn(page, files);
-    await tap(page, 'Both');
+    await shownAs(page, 'Both');
     await roundTrip(page);
 
     const page2 = await load(t, platform, { n: FIGURE });
     await selectPicture(page2);
-    await tap(page2, 'Dark');
+    await shownAs(page2, 'Dark');
     await byteExact(page2, [[DARK, DARK.replace('for-dark', 'for-light')], [LIGHT, LIGHT.replace('for-light', 'for-dark')]]);
     await shownIn(page2, { dark: files.light, light: files.dark });
     assert.deepEqual(await selection(page2), ['img.for-light'], 'the image shown after the swap is not selected');
     await roundTrip(page2);
     await selectPicture(page2);
-    await tap(page2, 'Dark');
+    await shownAs(page2, 'Dark');
     await byteExact(page2, [[DARK.replace('for-dark', 'for-light'), DARK], [LIGHT.replace('for-light', 'for-dark'), LIGHT]]);
     await shownIn(page2, files);
   });
@@ -208,7 +215,7 @@ for (const platform of PLATFORMS) {
     const page = await load(t, platform, { n: FIGURE });
     await selectPicture(page);
     assert.equal((await state(page, 'figure.invert')).enabled, true);
-    await tap(page, 'Invert in dark mode');
+    await tap(page, 'Invert');
     await byteExact(page, [[DARK, DARK.replace('for-dark', 'for-dark invert')]]);
     assert.equal((await state(page, 'figure.invert')).checked, true);
     await setMode(page, 'dark');

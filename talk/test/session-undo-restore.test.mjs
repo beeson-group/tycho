@@ -111,7 +111,7 @@ test('an Undo of a restore is refused when another person changed the restored w
   await leave(ann);
   await press(ann, 'Mod+Z');
   await ann.waitFor(`${BUBBLES}.length > 0`, 5000);
-  assert.match((await ann.evaluate(BUBBLES))[0], /cannot be undone without changing the letters of another person/);
+  assert.equal((await ann.evaluate(BUBBLES))[0], 'Cannot undo. Someone else edited this.');
   assert.equal(await converge(server, [ann, ben]), over);
   clean(ann);
   clean(ben);

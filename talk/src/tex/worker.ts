@@ -27,24 +27,28 @@ async function asked<T>(request: Promise<T>): Promise<T> {
   }
 }
 
-async function get(url: URL): Promise<Response> {
+async function get(url: URL): Promise<Uint8Array<ArrayBuffer>> {
   const id = current;
   if (!answered) scope.postMessage({ id, wait: 'load' });
-  const again = async (e: unknown): Promise<Response> => {
+  const read = async () => {
+    const response = await fetch(url);
+    return { status: response.status, bytes: response.ok ? new Uint8Array(await response.arrayBuffer()) : null };
+  };
+  const again = async (e: unknown): ReturnType<typeof read> => {
     if (!answered) await new Promise((done) => setTimeout(done, RETRY));
     if (answered || current !== id) throw e;
-    return fetch(url).catch(again);
+    return read().catch(again);
   };
-  const response = await asked(fetch(url).catch(again));
-  if (!response.ok) throw new Error(`${url.pathname} was answered with ${response.status}`);
-  return response;
+  const { status, bytes } = await asked(read().catch(again));
+  if (!bytes) throw new Error(`${url.pathname} was answered with ${status}`);
+  return bytes;
 }
 
 async function load(from: string): Promise<Engine> {
   const pack = async (name: string) => {
     try {
-      const { body } = await get(new URL(name, from));
-      return new Uint8Array(await new Response(body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+      const packed = new Blob([await get(new URL(name, from))]).stream();
+      return new Uint8Array(await new Response(packed.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     } catch (e) {
       throw new Unable((e as Error).message);
     }
@@ -56,7 +60,7 @@ async function load(from: string): Promise<Engine> {
     const [module, compiled] = await Promise.all([script, pack(wasm).then((bytes) => WebAssembly.compile(bytes))]);
     return { start: module.default, wasm: compiled };
   };
-  const talk = async (path: string) => new Uint8Array(await (await get(new URL(path.split('/').map(encodeURIComponent).join('/'), page))).arrayBuffer());
+  const talk = (path: string) => get(new URL(path.split('/').map(encodeURIComponent).join('/'), page));
   const [tex, dvisvgm] = await Promise.all([program(index.tex), program(index.dvisvgm)]);
   return new Engine(tex, dvisvgm, index, { pack, talk });
 }

@@ -92,8 +92,7 @@ test('Edit Source shows the source, renders a preview on a pause in typing, list
   await typeSource(p, '\\begin{tikzpicture}\n\\draw[blue] (0,0) rectangle (3,1);\n\\end{tikzpicture}\n');
   await p.waitFor(`(${DRAWN}) !== ${JSON.stringify(output)} && (${DRAWN}) !== ''`, 60_000);
   assert.deepEqual((await sheet(p)).errors, []);
-  await press(p, 'Escape');
-  await wait(p);
+  await button(p, 'Cancel');
   assert.equal(await sheet(p), null);
   assert.equal(await p.evaluate(DRAWN), output);
   assert.equal(read('tikz/orbit.tex'), ORBIT);

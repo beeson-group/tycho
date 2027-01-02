@@ -65,8 +65,8 @@ test('a guest changes and adds TikZ figures, which are compiled on the host from
   await page.evaluate(`${E}.state('shell.format').checked || ${E}.exec('shell.format')`);
   await click(page, await center(page, FIGURE('decay')));
   await wait(page);
-  await page.waitFor(`document.querySelectorAll('${PANEL} .ed-tikz .curve').length === 2`);
-  assert.equal(await page.evaluate(`document.querySelector('${PANEL} fieldset').disabled`), false);
+  await page.waitFor(`!!document.querySelector('${PANEL} [aria-label="Curve 2"]')`);
+  assert.equal(await page.evaluate(`document.querySelector('${PANEL} [aria-label="Labels"]').disabled`), false);
   assert.match(await page.evaluate(`document.querySelector('${PANEL}').textContent`), /Compiled/);
 
   await page.evaluate(`${E}.exec('insert.tikzData', { files: [new File([${JSON.stringify(CSV)}], 'new.csv')] })`);

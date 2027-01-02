@@ -486,7 +486,7 @@ describe('the first click selects the figure', () => {
       await saved(page, edited, ['clip-dark.mp4', 'clip-dark.png']);
     });
 
-    if (platform === 'other') test(`Edit Mask, Replace, and the Image pane act on the picture alone, and on both images of a pair (${named(combo)})`, async (t) => {
+    if (platform === 'other') test(`Crop, Replace, and the Image pane act on the picture alone, and on both images of a pair (${named(combo)})`, async (t) => {
       const page = await load(t, platform, mode, n);
       const { imgs } = page.parts;
       const styled = (re) => (edited) => {
@@ -507,14 +507,14 @@ describe('the first click selects the figure', () => {
     })()`), shownOnly(/ src="figures\/replaced[^"]*\.png"/), {
         same: (text) => text.replace(/figures\/replaced(-\d+)?\.png/g, 'figures/replaced.png'),
       });
-      const last = await check(page, 'Edit Mask', async () => {
+      const last = await check(page, 'Crop', async () => {
         await exec(page, 'image.editMask');
         await page.waitFor(`!!document.querySelector('${BAR}[open]')`);
-        await clickText(page, `${BAR} button[title="Edit Mask"]`);
+        await clickText(page, `${BAR} button[title="Crop"]`);
         await drag(page, await rectOf(page, '.beeson-mask-window i[data-handle=se]'), { dx: -120, dy: -120 });
         await press(page, 'Enter');
         await frames(page);
-        assert.equal(await page.evaluate(`!!document.querySelector('${BAR}[open]')`), false, 'Enter does not close Edit Mask');
+        assert.equal(await page.evaluate(`!!document.querySelector('${BAR}[open]')`), false, 'Enter does not close Crop');
       }, styled(/clip-path: inset\(/), { froms: ['picture'] });
       await saved(page, last);
     });

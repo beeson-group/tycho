@@ -82,24 +82,6 @@ function writeSteps(app: App, code: Element, numbers: boolean, groups: string[])
   if (value !== now) app.doc.setTag(code, { attrs: { [LINES]: value } }, 'line steps');
 }
 
-export function selectedLines(code: Element): [number, number] | null {
-  const s = document.getSelection();
-  if (!s || !s.rangeCount) return null;
-  const r = s.getRangeAt(0);
-  if (!code.contains(r.startContainer) || !code.contains(r.endContainer)) return null;
-  const lineAt = (node: Node, offset: number) => {
-    const before = document.createRange();
-    before.setStart(code, 0);
-    before.setEnd(node, offset);
-    const text = before.toString();
-    return { line: text.split('\n').length, atStart: text.endsWith('\n') };
-  };
-  const a = lineAt(r.startContainer, r.startOffset).line;
-  const end = lineAt(r.endContainer, r.endOffset);
-  const b = end.atStart && end.line > a && !r.collapsed ? end.line - 1 : end.line;
-  return [a, Math.max(a, b)];
-}
-
 export function shiftGroups(groups: string[], before: string, after: string): string[] {
   const a = before.replace(/\n$/, '').split('\n');
   const b = after.replace(/\n$/, '').split('\n');
@@ -381,36 +363,6 @@ export function install(app: App): void {
       const value = String((arg as { value: string }).value ?? '').trim();
       const groups = value ? value.split('|').map(checkGroup) : [];
       writeSteps(a, code, stepsOf(a, code).numbers || groups.length > 0, groups);
-    },
-  });
-  c.define({
-    id: 'code.addGroup',
-    label: 'Add Selected Lines as a Step',
-    enabled: (a) => {
-      const code = codeAt(a);
-      return !!code && !!selectedLines(code);
-    },
-    undoable: true,
-    run: (a, arg) => {
-      const code = need(a, arg);
-      const given = (arg as { lines?: [number, number] } | undefined)?.lines;
-      const lines = given ?? selectedLines(code);
-      if (!lines) throw new Error('select the lines of the step in the code box first');
-      const [from, to] = lines;
-      const s = stepsOf(a, code);
-      writeSteps(a, code, true, [...s.groups, checkGroup(from === to ? String(from) : `${from}-${to}`)]);
-    },
-  });
-  c.define({
-    id: 'code.removeGroup',
-    label: 'Remove Line Step',
-    undoable: true,
-    run: (a, arg) => {
-      const code = need(a, arg);
-      const index = (arg as { index: number }).index;
-      const s = stepsOf(a, code);
-      if (!(index >= 0 && index < s.groups.length)) return;
-      writeSteps(a, code, true, s.groups.filter((_, k) => k !== index));
     },
   });
   let frame = 0;

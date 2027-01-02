@@ -813,7 +813,8 @@ html.reveal-print .reveal .plot-play { display: none; }
   .reveal .scrub-tick,
   .reveal .scrub-name,
   .reveal a { transition: none; }
-  .reveal.fade .slides > section { transition: none !important; }
+  .reveal.fade .slides > section,
+  .reveal .slides section[data-auto-animate] [data-auto-animate-target] { transition: none !important; }
 }
 
 .beeson-not-editable {

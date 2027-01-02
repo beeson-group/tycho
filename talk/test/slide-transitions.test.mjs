@@ -37,9 +37,64 @@ const middle = (from, to, before = from) => `(async () => {
   return { ...at, end: { old: read(slides[${from}]), next: read(slides[${to}]) } };
 })()`;
 
+const magicMiddle = (from, to) => `(async () => {
+  const slides = [...document.querySelectorAll('.reveal .slides > section')];
+  const frame = () => new Promise((done) => requestAnimationFrame(done));
+  const settle = async (index) => {
+    Reveal.slide(index);
+    await frame();
+    for (const a of document.getAnimations()) a.finish();
+    await frame();
+  };
+  const stage = document.querySelector('.reveal .slides').getBoundingClientRect();
+  const boxOf = (slide, selector) => {
+    const el = slide.querySelector(selector);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: (r.left - stage.left) / stage.width, y: (r.top - stage.top) / stage.height, opacity: Number(getComputedStyle(el).opacity) };
+  };
+  const read = (slide) => ({
+    box: boxOf(slide, '[data-id="magic-box"]'),
+    text: boxOf(slide, '[data-id="magic-text"]'),
+    extra: boxOf(slide, '.extra'),
+  });
+  await settle(${to});
+  const end = read(slides[${to}]);
+  await settle(${from});
+  const start = read(slides[${from}]);
+  Reveal.slide(${to});
+  await frame();
+  const moves = document.getAnimations().filter((a) => slides[${to}].contains(a.effect?.target));
+  for (const a of moves) { a.pause(); a.currentTime = 250; }
+  const at = { ...read(slides[${to}]), ms: Math.max(0, ...moves.map((a) => a.effect.getComputedTiming().endTime)) };
+  for (const a of moves) a.finish();
+  await frame();
+  return { start, at, end };
+})()`;
+
 const CHANGES = [[0, 'push'], [1, 'push-up'], [2, 'none'], [3, 'fade'], [4, 'fade'], [5, 'fade'], [6, 'fade'], [7, 'push-up'], [8, 'push-up']];
 const near = (a, b, what) => assert.ok(Math.abs(a - b) < 0.01, `${what}: ${a} in place of ${b}`);
 const between = (v, what) => assert.ok(v > 0.01 && v < 0.99, `${what}: ${v}`);
+const betweenEnds = (v, a, b, what) => between((v - a) / (b - a), what);
+
+function assertMagic(seen, moving, where) {
+  const { start, at, end } = seen;
+  if (!moving) {
+    assert.equal(at.ms, 0, `${where}: nothing moves`);
+    for (const part of ['box', 'text']) {
+      near(at[part].x, end[part].x, `${where}: ${part} x`);
+      near(at[part].y, end[part].y, `${where}: ${part} y`);
+    }
+    if (at.extra) assert.equal(at.extra.opacity, 1, `${where}: unmatched element is already shown`);
+  } else {
+    assert.equal(at.ms, 500, `${where}: duration`);
+    for (const part of ['box', 'text']) {
+      betweenEnds(at[part].x, start[part].x, end[part].x, `${where}: ${part} x`);
+      betweenEnds(at[part].y, start[part].y, end[part].y, `${where}: ${part} y`);
+    }
+    if (at.extra) between(at.extra.opacity, `${where}: unmatched element opacity`);
+  }
+}
 
 function assertChange(kind, seen, forward, where) {
   const { old, next, end, ms } = seen;
@@ -194,6 +249,27 @@ for (const [name, query, value] of [['with reduced motion', '', 'reduce'], ['in 
     assert.deepEqual(page.errors, []);
   });
 }
+
+test('Magic Move cuts with reduced motion, moves without it, and follows the setting while open', { timeout: 60_000 }, async (t) => {
+  const browser = await chrome();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ motion: true });
+  await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await page.goto(deckUrl(PAGE));
+  await page.waitFor(deckSettled);
+  const cases = [
+    ['opened with reduced motion', 'reduce', false],
+    ['switched to motion while open', 'no-preference', true],
+    ['switched back to reduced motion while open', 'reduce', false],
+  ];
+  for (const [label, value, moving] of cases) {
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value }] });
+    for (const [from, to] of [[10, 11], [11, 10]]) {
+      assertMagic(await page.evaluate(magicMiddle(from, to)), moving, `${label}, from ${from} to ${to}`);
+    }
+  }
+  assert.deepEqual(page.errors, []);
+});
 
 test('the slides change the same way in Firefox', { timeout: 120_000, skip: firefoxSkip() }, async (t) => {
   const site = await serve('.');

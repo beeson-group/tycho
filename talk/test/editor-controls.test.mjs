@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { click, contrast, editorPage, frames, GROUND, panes, places, press, render, showPane, state, type, undo, VALUE } from './helpers/editor.mjs';
+import { choose, click, editorPage, frames, panes, places, press, render, showPane, state, type, undo, VALUE } from './helpers/editor.mjs';
 
 const PANEL = '#beeson-edit-panel-format';
 const DECK = 'test/pages/editor-locks.html';
 const LONG = 'A value that is much longer than the column is wide, on one line';
 const PANES = [
-  [null, ['Transition']],
+  [null, ['Layout', 'Transition', 'Backdrop', 'Text Column']],
   ['.reveal .theorem', ['Kind', 'Step of the color']],
   ['.reveal pre', ['Language']],
   ['.reveal div.math', ['Step of the color']],
@@ -53,14 +53,12 @@ const menus = (page) => page.evaluate(`document.querySelectorAll('.beeson-edit-m
 const warning = (page) => page.evaluate(`(() => { const b = document.querySelector('${PANEL} .ed-warn'); return getComputedStyle(b).visibility === 'visible' ? b.title : null; })()`);
 
 async function pick(page, name, label) {
-  await click(page, row(name));
-  await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === ${JSON.stringify(label)}).click()`);
-  await frames(page);
+  await choose(page, name, label);
   assert.equal(await value(page, name), label);
 }
 
 async function compareRows(page, about, names) {
-  const found = await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-drop [aria-haspopup]')].map((b) => b.getAttribute('aria-label'))`);
+  const found = await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-drop > .ed-open')].map((b) => b.getAttribute('aria-label'))`);
   assert.deepEqual(found, names, `the dropdowns for ${about}`);
   const before = await places(page, VALUE);
   assert.ok(before.length > 20, `only ${before.length} parts are compared for ${about}`);
@@ -71,7 +69,7 @@ async function compareRows(page, about, names) {
       for (const el of document.querySelectorAll('${PANEL} .ed-check input')) el.checked = ${text === 'None'};
     })()`);
     assert.deepEqual(await places(page, VALUE), before, `a part is moved by "${text}" for ${about}`);
-    const out = await page.evaluate(`[...document.querySelectorAll('${PANEL} :is(.ed-line, .ed-btn, .ed-seg button)')].filter((el) => {
+    const out = await page.evaluate(`[...document.querySelectorAll('${PANEL} :is(.ed-line, .ed-btn)')].filter((el) => {
       const right = (e) => e.getBoundingClientRect().right;
       return el.scrollWidth > el.clientWidth || el.getClientRects().length > 1 || right(el) > right(el.closest('.ed-sec, .ed-arrange')) - 8;
     }).map((el) => el.textContent)`);
@@ -97,18 +95,6 @@ for (const [name, font] of [['the font of the system', null], ['a wider font', '
   await frames(deck);
   await compareRows(deck, 'the backdrop', ['Backdrop', 'System', 'Plane', 'Family', 'Frame', 'Branch', 'Colormap', 'Start']);
   assert.deepEqual(deck.errors, []);
-});
-
-test('the pressed part of a segmented control is told apart from the others in both themes', async (t) => {
-  const page = await open(t);
-  for (const theme of ['light', 'dark']) {
-    await page.evaluate(`document.documentElement.dataset.theme = '${theme}'`);
-    await frames(page);
-    const grounds = await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-seg button[aria-pressed="true"]')].map((b) => [b, b.parentElement].map(${GROUND}))`);
-    assert.equal(grounds.length, 1, `the parts that are pressed in the ${theme} theme`);
-    for (const [pressed, others] of grounds) assert.ok(contrast(pressed, others) > 1.25, `${pressed} on ${others} in the ${theme} theme`);
-  }
-  assert.deepEqual(page.errors, []);
 });
 
 test('each choice of a dropdown is displayed in its row, and the other parts stay in place', async (t) => {
@@ -155,16 +141,16 @@ test('the menu of a dropdown is opened by a press and by Enter, and closed by a 
 
 test('a switch is changed by a click on its row and by Space, and is read as a switch', async (t) => {
   const page = await open(t);
-  const draft = `[...document.querySelectorAll('${PANEL} .ed-check')].find((l) => l.textContent === 'Draft')`;
+  const hidden = `[...document.querySelectorAll('${PANEL} .ed-check')].find((l) => l.textContent === 'Hidden')`;
   const before = await places(page);
-  const read = () => page.evaluate(`(() => { const i = ${draft}.querySelector('input'); return [i.getAttribute('role'), i.checked]; })()`);
+  const read = () => page.evaluate(`(() => { const i = ${hidden}.querySelector('input'); return [i.getAttribute('role'), i.checked]; })()`);
   assert.deepEqual(await read(), ['switch', false]);
-  await click(page, await page.evaluate(`(() => { const r = ${draft}.getBoundingClientRect(); return { x: r.left + 12, y: r.top + 4 }; })()`));
+  await click(page, await page.evaluate(`(() => { const r = ${hidden}.getBoundingClientRect(); return { x: r.left + 12, y: r.top + 4 }; })()`));
   await frames(page);
   assert.deepEqual(await read(), ['switch', true]);
-  assert.equal((await state(page, 'slide.draft')).checked, true);
+  assert.equal((await state(page, 'slide.hide')).label, 'Show Slide');
   assert.deepEqual(await places(page), before, 'a part is moved by the switch');
-  await page.evaluate(`${draft}.querySelector('input').focus()`);
+  await page.evaluate(`${hidden}.querySelector('input').focus()`);
   await press(page, 'Space');
   await frames(page);
   assert.deepEqual(await read(), ['switch', false]);

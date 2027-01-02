@@ -197,7 +197,7 @@ test('the mirrors leave out only the exports and the live Convex database, refus
   assert.deepEqual(mirrorArgs(dataDir), { rsync: rsync.slice(0, -3), restic: restic.slice(2) });
 });
 
-test('the Convex database is snapshot by sqlite3 into a folder whose path contains quotes and spaces', (t) => {
+test('the Convex database and the templates of people are snapshot into a folder whose path contains quotes and spaces', (t) => {
   try {
     execFileSync('sqlite3', ['-version'], { stdio: 'pipe' });
   } catch {
@@ -208,12 +208,15 @@ test('the Convex database is snapshot by sqlite3 into a folder whose path contai
   const dataDir = join(root, "Ann's data");
   mkdirSync(join(dataDir, 'convex'), { recursive: true });
   execFileSync('sqlite3', [join(dataDir, 'convex', 'db.sqlite3'), "CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('kept');"]);
+  mkdirSync(join(dataDir, 'templates', 'u1', 't1'), { recursive: true });
+  writeFileSync(join(dataDir, 'templates', 'u1', 't1', 'index.html'), 'kept');
   const dest = join(root, "it's a \"stage\" ; .quit");
 
   const counts = stageMetadataSnapshot(dataDir, dest);
   assert.deepEqual(counts.errors, []);
   assert.equal(counts.sqliteFailed, false);
   assert.equal(execFileSync('sqlite3', [join(dest, 'convex', 'db.sqlite3'), 'SELECT v FROM t;'], { encoding: 'utf8' }).trim(), 'kept');
+  assert.equal(readFileSync(join(dest, 'templates', 'u1', 't1', 'index.html'), 'utf8'), 'kept');
 });
 
 function legacyTalk(src) {

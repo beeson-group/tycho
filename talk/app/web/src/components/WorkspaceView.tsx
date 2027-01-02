@@ -442,7 +442,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   const appState = () => ({
     type: 'slides:app',
     title: project?.title ?? '',
-    shown: [canEdit && 'slides', 'files', 'git', upgradeAvailable && canEdit && 'theme', 'exports'].filter(Boolean),
+    shown: [canEdit && 'slides', 'files', 'git', upgradeAvailable && canEdit && 'theme', poster && 'template', 'exports'].filter(Boolean),
     sheet: phone,
   });
   const toDeck = (message: object) => {
@@ -453,12 +453,13 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
   };
   useEffect(() => {
     if (ready) tellDeck();
-  }, [ready, project, upgradeAvailable, phone]);
+  }, [ready, project, upgradeAvailable, phone, poster]);
 
   const COMMANDS: Record<string, () => unknown> = {
     slides: openTransfer,
     git: openUpgrade,
     theme: openUpgrade,
+    template: () => api.saveTemplate(projectId).catch((err) => setError(failure(err, 'That did not work'))),
     exports: openExports,
   };
   fromDeck.current = (data) => {

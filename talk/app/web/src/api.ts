@@ -212,7 +212,7 @@ export const api = {
 
   dashboard: () =>
     request<{ projects: Project[]; launches?: Record<string, ProjectLaunch>; pendingInvites: PendingInvite[]; deleted: DeletedProject[]; currentThemeVersion: string }>('/api/projects'),
-  createProject: (body: { title: string; kind?: 'talk' | 'poster'; template?: 'blank' | 'demo' | 'better' | 'manifolds'; paper?: string }) =>
+  createProject: (body: { title: string; kind?: 'talk' | 'poster'; template?: string; paper?: string }) =>
     request<{ project: Project }>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
   getProject: (id: string) =>
     request<{
@@ -233,6 +233,9 @@ export const api = {
   slides: (id: string, mode: 'dark' | 'light') => request<Covers>(`/api/projects/${encodeURIComponent(id)}/slides?mode=${mode}`),
   setCover: (id: string, slide: string) =>
     request<{ ok: true }>(`/api/projects/${encodeURIComponent(id)}/cover`, { method: 'PUT', body: JSON.stringify({ slide }) }),
+  templates: () => request<{ templates: { id: string; name: string; paper: string }[] }>('/api/templates'),
+  saveTemplate: (id: string) => request<{ id: string }>(`/api/projects/${encodeURIComponent(id)}/template`, { method: 'POST' }),
+  deleteTemplate: (id: string) => request<{ ok: true }>(`/api/templates/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   duplicateProject: (id: string, title?: string) =>
     request<{ project: Project }>(`/api/projects/${encodeURIComponent(id)}/duplicate`, { method: 'POST', body: JSON.stringify({ title }) }),
 

@@ -100,7 +100,7 @@ export function stageMetadataSnapshot(dataDir, destDir, env = process.env, dbSna
     }
   }
 
-  for (const name of ['projects', 'logos']) {
+  for (const name of ['projects', 'logos', 'templates']) {
     if (!existsSync(join(dataDir, name))) continue;
     const res = copyMetadataTree(join(dataDir, name), join(destDir, name));
     files += res.files;

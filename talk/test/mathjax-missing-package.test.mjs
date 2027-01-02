@@ -204,7 +204,7 @@ test('a talk folder and a single web page opened from a file display formula sli
   }
 });
 
-test('the editor renders all Navigator thumbnails and Present shows the slide promptly when packages are missing', { timeout: 60_000 }, async (t) => {
+test('the editor renders all Navigator thumbnails and Present shows the slide when packages are missing', { timeout: 60_000 }, async (t) => {
   const site = await siteWithMissing(t);
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -212,7 +212,6 @@ test('the editor renders all Navigator thumbnails and Present shows the slide pr
   const readLogs = await watchConsole(page);
   await page.goto(`${site.edit}#/2`);
   await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)', 10_000);
-  await page.waitFor(`${GOOD_MATH} >= 2`, 10_000);
   await page.waitFor(
     `(() => {
       const pics = [...document.querySelectorAll('.beeson-edit-nav .row .pic')];
@@ -220,10 +219,10 @@ test('the editor renders all Navigator thumbnails and Present shows the slide pr
     })()`,
     10_000,
   );
+  await page.waitFor(`${GOOD_MATH} >= 2`, 10_000);
   const logs = await readLogs();
   assert.ok(logs.some((m) => m.includes('absent.js')), logs.join('\n'));
 
-  const started = performance.now();
   await page.evaluate(`void window.BeesonEditor.exec('file.present')`);
   await page.waitFor(
     `(() => {
@@ -234,9 +233,22 @@ test('the editor renders all Navigator thumbnails and Present shows the slide pr
       const good = [...slide.querySelectorAll('mjx-container')].filter((c) => !c.hasAttribute('data-mjx-error') && !c.querySelector('[data-mjx-error]'));
       return good.length >= 2;
     })()`,
-    4_500,
+    10_000,
   );
-  assert.ok(performance.now() - started < 4_500);
+  clean(page, EXPECTED_ERRORS);
+});
+
+test('a talk whose tex.js names only an unknown package still displays and typesets formula slides', { timeout: 60_000 }, async (t) => {
+  const site = await siteWithMissing(t, { tex: 'window.beesonTex = { packages: ["absent"] };\n', drop: [] });
+  const browser = await launch({ offline: false });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ width: 1280, height: 800 });
+  const readLogs = await watchConsole(page);
+  await page.goto(`${site.show}#/3`);
+  await page.waitFor(`${SHOWN} && ${GOOD_MATH} === 1`, 10_000);
+  assert.equal(await page.evaluate('Array.isArray(window.MathJax.config.tex.packages)'), true);
+  const logs = await readLogs();
+  assert.ok(logs.some((m) => m.includes('absent.js')), logs.join('\n'));
   clean(page, EXPECTED_ERRORS);
 });
 

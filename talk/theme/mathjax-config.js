@@ -9,46 +9,22 @@ const load = (url) => new Promise((done, fail) => {
   script.onerror = () => fail(new Error(`${url} is not in this single web page`));
   document.head.append(script);
 });
-let recovered = false;
-const failed = async (err) => {
-  if (recovered) return;
-  recovered = true;
-  const mj = window.MathJax;
-  const all = mj?._?.components?.package?.Package?.packages;
-  const wanted = mj?.config?.loader?.load ?? [];
-  const settled = await Promise.allSettled(wanted.map((name) => all?.get(name)?.promise));
-  const bad = new Set();
-  const seen = new Set();
-  settled.forEach((result, i) => {
-    if (result.status !== 'rejected') return;
-    const name = wanted[i];
-    const pkg = all?.get(name);
-    if (pkg && !pkg.isLoaded) pkg.hasFailed = true;
-    bad.add(name);
-    const reason = result.reason;
-    const message = `MathJax(${reason?.package || name}): ${reason?.message ?? reason}`;
-    if (!seen.has(message)) {
-      seen.add(message);
-      console.warn(message);
-    }
-  });
-  if (!seen.size) console.warn(`MathJax(${err?.package || '?'}): ${err?.message ?? err}`);
-  const packages = mj?.config?.tex?.packages;
-  if (Array.isArray(packages)) mj.config.tex.packages = packages.filter((p) => !bad.has(`[tex]/${Array.isArray(p) ? p[0] : p}`));
-  try {
-    if (bad.size) mj?.loader?.defaultReady();
-    else mj?.startup?.promiseResolve?.();
-  } catch (e) {
-    console.warn(e);
-    mj?.startup?.promiseResolve?.();
-  }
-};
 window.MathJax = {
   loader: {
     paths: { mathjax: new URL('vendor/mathjax', theme).href, fonts: new URL('vendor/mathjax', theme).href },
     ...(files ? { require: load } : {}),
     load: (window.beesonTex?.packages ?? []).map((name) => `[tex]/${name}`),
-    failed,
+    failed: async () => {
+      const { config, loader, _ } = window.MathJax;
+      const { packages } = _.components.package.Package;
+      const names = config.loader.load;
+      const results = await Promise.allSettled(names.map((name) => packages.get(name).promise));
+      const missing = names.filter((name, i) => results[i].status === 'rejected');
+      for (const name of missing) packages.get(name).hasFailed = true;
+      for (const { reason } of results) if (reason) console.warn(reason.message);
+      config.tex.packages = config.tex.packages.filter((name) => !missing.includes(`[tex]/${name}`));
+      loader.defaultReady();
+    },
   },
   tex: {
     inlineMath: [['\\(', '\\)']],

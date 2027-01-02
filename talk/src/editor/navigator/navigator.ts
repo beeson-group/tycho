@@ -9,6 +9,7 @@ import { cloneElementForThumb, drawBackdrops, drawInto, stillViewers, type Thumb
 import { draggedTypes, droppedOf } from '../../files/dropped.ts';
 import { addFiles, notMedia, refusal, report } from '../media/actions.ts';
 import { kindOf } from '../media/store.ts';
+import { isPoster } from '../poster.ts';
 
 const LAYOUTS = ['title', 'section', 'closing', 'figure', 'split'];
 const PEEK_WIDTH = 320;
@@ -216,7 +217,7 @@ export class Navigator implements Pane {
       return;
     }
     this.show(!this.on);
-    store(NAV_KEY, this.on ? '1' : '0');
+    if (!isPoster()) store(NAV_KEY, this.on ? '1' : '0');
     this.app.relayout();
     this.refresh();
   }

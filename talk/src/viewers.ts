@@ -13,9 +13,7 @@ const running = new WeakSet<Viewer>();
 const turns = new WeakMap<Viewer, number>();
 let turn = 0;
 const loads = new WeakMap<Element, Promise<void>>();
-const preparations = new WeakMap<Viewer, Promise<void>>();
-const prepared = new WeakSet<Viewer>();
-const SECONDS_BETWEEN_PICTURES = 0.5;
+let lastPrepared = Promise.resolve();
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -76,31 +74,26 @@ const moving = () =>
   [...document.querySelectorAll('video')].some((video) => !video.paused) ||
   [...document.querySelectorAll<Viewer>('tycho-viewer')].some((v) => v.playing);
 
-async function drawThrough(v: Viewer): Promise<void> {
-  await whenLoaded(v);
-  if (!loaded(v)) return;
-  await onScreen(v);
-  while (!running.has(v) && moving()) await sleep(100);
-  if (v.playing) return;
+const frame = () => new Promise((done) => requestAnimationFrame(done));
+
+async function drawEnd(v: Viewer, shown: () => boolean): Promise<void> {
+  while (!shown() && moving()) await sleep(100);
+  if (shown()) return;
   const cover = v.animate({ opacity: [0, 0] }, 1);
   cover.pause();
   v.seek(Number.MAX_VALUE);
-  for (let t = v.time; t > 0 && !v.playing; t -= SECONDS_BETWEEN_PICTURES) {
-    v.seek(t);
-    await onScreen(v);
-  }
-  if (!v.playing) v.seek(0);
-  await onScreen(v);
+  await frame();
+  await frame();
+  if (!running.has(v)) v.seek(0);
+  await frame();
   cover.cancel();
 }
 
-function whenPrepared(v: Viewer): Promise<void> {
-  let drawn = preparations.get(v);
-  if (!drawn) {
-    drawn = drawThrough(v).then(() => void prepared.add(v));
-    preparations.set(v, drawn);
-  }
-  return drawn;
+async function prepare(v: Viewer, shown: () => boolean): Promise<void> {
+  await whenLoaded(v);
+  if (!loaded(v)) return;
+  await onScreen(v);
+  lastPrepared = lastPrepared.then(() => drawEnd(v, shown));
 }
 
 const plays = (v: Element, slide: Element) => {
@@ -127,14 +120,14 @@ async function start(viewers: Viewer[]): Promise<void> {
     for (const v of current) v.seek(0);
     for (const v of current) v.play();
   };
-  const waiting = viewers.filter((v) => !prepared.has(v));
+  const waiting = viewers.filter((v) => !loaded(v));
   if (waiting.length) {
     for (const v of viewers) hold(v);
-    await Promise.race([Promise.all(waiting.map(whenPrepared)), sleep(5000)]);
+    await Promise.race([Promise.all(waiting.map(whenLoaded)), sleep(5000)]);
   }
   const late = viewers.filter((v) => !loaded(v));
   play(viewers);
-  for (const v of late) void whenPrepared(v).then(() => play([v]));
+  for (const v of late) void whenLoaded(v).then(() => play([v]));
 }
 
 function stop(v: Viewer): void {
@@ -176,7 +169,7 @@ export function initViewers(deck: Deck): void {
     const slide = v.closest('section');
     if (!slide || !plays(v, slide)) continue;
     hold(v);
-    if (!deck.isSpeakerNotes()) void whenPrepared(v);
+    if (!deck.isSpeakerNotes()) void prepare(v, () => deck.getCurrentSlide() === slide);
   }
   const previewed = () => deck.isSpeakerNotes() || deck.isOverview();
   const sync = () => {

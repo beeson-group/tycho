@@ -26,11 +26,10 @@ writeFileSync(chrome, '#!/bin/sh\nexit 1\n');
 chmodSync(chrome, 0o755);
 process.env.CHROME_PATH = chrome;
 export const calls: unknown[][] = [];
-export const answers: { login: boolean; folder: string | null; file: string | null; second: { id: number; bounds: Electron.Rectangle } | null } = {
+export const answers: { login: boolean; folder: string | null; file: string | null } = {
   login: false,
   folder: place,
   file: null,
-  second: null,
 };
 export const updates: { changed: (update: Update) => void; found: Update | null } = { changed: () => {}, found: { status: 'none' } };
 export const trustReleaseServer = () => updateSession().setCertificateVerifyProc(({ hostname }, answer) => answer(hostname === '127.0.0.1' ? 0 : -3));
@@ -50,7 +49,7 @@ export const system: System = {
   },
   openAtLogin: () => answers.login,
   setOpenAtLogin: (on) => void (answers.login = on),
-  secondDisplay: () => answers.second,
+  otherDisplays: () => [],
   updates: (changed) => {
     updates.changed = changed;
     return {

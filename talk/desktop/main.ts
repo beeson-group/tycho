@@ -23,9 +23,9 @@ else
     },
     openAtLogin: () => app.getLoginItemSettings(LOGIN_ITEM).openAtLogin,
     setOpenAtLogin: (openAtLogin) => app.setLoginItemSettings({ ...LOGIN_ITEM, openAtLogin }),
-    secondDisplay: (window) => {
+    otherDisplays: (window) => {
       const { id } = screen.getDisplayMatching(window.getBounds());
-      return screen.getAllDisplays().find((display) => display.id !== id) ?? null;
+      return screen.getAllDisplays().filter((display) => display.id !== id);
     },
     updates: createUpdate,
   }).catch((e: Error) => {

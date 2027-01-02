@@ -39,7 +39,7 @@ export type System = {
   keychain: Keychain;
   openAtLogin: () => boolean;
   setOpenAtLogin: (on: boolean) => void;
-  secondDisplay: (window: BrowserWindow) => { id: number; bounds: Rectangle } | null;
+  otherDisplays: (window: BrowserWindow) => { id: number; bounds: Rectangle }[];
   updates: (changed: (update: Update) => void) => Updater;
 };
 
@@ -155,11 +155,13 @@ export async function startDesktop(system: System): Promise<Desktop> {
   const fillDisplay = (show: BrowserWindow, { id, bounds }: { id: number; bounds: Rectangle }) => {
     show.setAlwaysOnTop(true, 'screen-saver');
     show.setBounds(bounds);
-    const removed = (_event: unknown, display: { id: number }) => {
-      if (display.id === id) show.close();
+    const follow = () => {
+      const display = system.otherDisplays(window).find((other) => other.id === id);
+      if (display) show.setBounds(display.bounds);
+      else show.close();
     };
-    screen.on('display-removed', removed);
-    show.once('closed', () => screen.off('display-removed', removed));
+    screen.on('display-removed', follow).on('display-metrics-changed', follow);
+    show.once('closed', () => screen.off('display-removed', follow).off('display-metrics-changed', follow));
     if (system.visible) show.showInactive();
   };
 
@@ -170,7 +172,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
       if (WEB.test(event.url)) system.openExternal(event.url);
     });
     contents.setWindowOpenHandler(({ url }) => {
-      const display = own(url) && isShowUrl(url) ? system.secondDisplay(window) : null;
+      const display = own(url) && isShowUrl(url) ? system.otherDisplays(window)[0] : null;
       if (display)
         return { action: 'allow', overrideBrowserWindowOptions: { ...display.bounds, ...FULL_SCREEN, show: false, backgroundColor: '#000000', webPreferences: { preload: undefined } } };
       if (url === '' || url === 'about:blank' || own(url))
@@ -181,7 +183,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
     contents.on('did-create-window', (child, { url }) => {
       guard(child.webContents);
       child.webContents.on('render-process-gone', () => child.destroy());
-      const display = isShowUrl(url) ? system.secondDisplay(window) : null;
+      const display = isShowUrl(url) ? system.otherDisplays(window)[0] : null;
       if (display) fillDisplay(child, display);
     });
   };

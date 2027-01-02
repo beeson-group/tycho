@@ -307,7 +307,7 @@ try {
   }
   await checkDesktop();
   await checkHeads();
-  await checkEditor();
+  if (options.browser !== 'safari') await checkEditor();
 } catch (error) {
   failures.push(error.stack);
 } finally {

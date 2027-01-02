@@ -6,7 +6,7 @@ import { inputDef, inputValue } from '../evaluate/resolve.js';
 import { opacityAt, timeAt } from '../evaluate/timeline.js';
 import type { SurfaceLayer } from '../scene.js';
 import { colormap, type ColormapId } from './colormaps.js';
-import { chosenColormap, colorCode, COLORS, hexRgb, themed, type Rgb } from './colors.js';
+import { chosenColormap, colorCode, hexRgb, themed, type Rgb, type Theme } from './colors.js';
 import { MarkerSprites, type Draw, type DrawContext } from './renderer.js';
 
 const RATIONAL_HELPERS = `
@@ -406,10 +406,10 @@ function buildGridValues(arr: ArrayLike<number>, nx: number, ny: number): { vals
   return { vals, neighbors };
 }
 
-function stabilityRgb(val: number, threshold: number): [number, number, number] {
-  if (val < threshold - 1e-4) return hexRgb(COLORS.stable);
-  if (val > threshold + 1e-4) return hexRgb(COLORS.unstable);
-  return hexRgb(COLORS.center);
+function stabilityRgb(val: number, threshold: number, theme: Theme): Rgb {
+  if (val < threshold - 1e-4) return hexRgb(colorCode('stable', theme));
+  if (val > threshold + 1e-4) return hexRgb(colorCode('unstable', theme));
+  return hexRgb(colorCode('center', theme));
 }
 
 const MAX_CONT_SAMPLES = 256;
@@ -464,8 +464,11 @@ export class SurfaceDraw implements Draw {
   private continuousRgb: Rgb | null = null;
   private divergentRgb: Rgb | null = null;
 
+  private readonly theme: Theme;
+
   constructor(ctx: DrawContext, layer: SurfaceLayer, key: string) {
     this.key = key;
+    this.theme = ctx.theme;
     this.layer = layer;
     const src = layer.source;
     const [x0, x1] = src.x;
@@ -474,7 +477,7 @@ export class SurfaceDraw implements Draw {
     this.maxBoxHeight = (layer.clamp?.max ?? 4) * (layer.height_scale ?? 1);
 
     this.rampTex = makeRampTexture(chosenColormap(layer.colormap ?? 'cividis', ctx.theme), ctx.theme.background);
-    const codeOf = (color: string) => colorCode(color, ctx.theme.foreground);
+    const codeOf = (color: string) => colorCode(color, ctx.theme);
     const grooveColor = hexRgb(themed(layer.grooves?.color ?? ctx.theme.background, ctx.theme));
     const grooveStep = layer.grooves?.step ?? [0.5, 0.5];
     const grooveOpacity = layer.grooves?.opacity ?? 0;
@@ -1058,7 +1061,7 @@ export class SurfaceDraw implements Draw {
         for (let k = 0; k < mappedPoles.length; k++) {
           const [px, py] = mappedPoles[k]!;
           if (px < x0 - 0.5 || px > x1 + 0.5 || py < y0 - 0.5 || py > y1 + 0.5) continue;
-          const [r, g, b] = src.kind === 'rational_s' ? stabilityRgb(px, 0) : stabilityRgb(Math.hypot(px, py), 1);
+          const [r, g, b] = src.kind === 'rational_s' ? stabilityRgb(px, 0, this.theme) : stabilityRgb(Math.hypot(px, py), 1, this.theme);
           pPos.setXYZ(pShown, px, py, 0.026);
           pCol.setXYZ(pShown, r, g, b);
           pShown++;

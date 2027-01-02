@@ -15,9 +15,9 @@ font.size: 18
 text.color: 141413
 axes.labelcolor: 141413
 axes.titlecolor: 141413
-axes.edgecolor: 55554f
-xtick.color: 55554f
-ytick.color: 55554f
+axes.edgecolor: 555555
+xtick.color: 555555
+ytick.color: 555555
 xtick.labelcolor: 141413
 ytick.labelcolor: 141413
 grid.color: e3e0d8

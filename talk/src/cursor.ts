@@ -11,7 +11,7 @@ export function togglePointer(): void {
   dot.setAttribute('aria-hidden', 'true');
   Object.assign(dot.style, {
     position: 'fixed', left: '0', top: '0', width: '14px', height: '14px', boxSizing: 'border-box',
-    border: '2px solid var(--accent, #e77500)', borderRadius: '50%', pointerEvents: 'none',
+    border: '2px solid var(--accent)', borderRadius: '50%', pointerEvents: 'none',
     transform: 'translate(-50%, -50%)', zIndex: '2147483000', display: 'none',
   });
   document.body.append(dot);

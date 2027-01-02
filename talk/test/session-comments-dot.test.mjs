@@ -9,16 +9,12 @@ const PANE = '.beeson-edit-inspector .panel.comments';
 const COMMENT_KEY = process.platform === 'darwin' ? 'Mod+Alt+M' : 'Shift+F2';
 const BUTTON = `document.querySelector('.beeson-session-comments')`;
 
-const DOT = `(() => {
-  const d = ${BUTTON}.querySelector('.count.dot');
-  if (!d || !d.getClientRects().length) return null;
-  const c = getComputedStyle(d).backgroundColor.match(/[\\d.]+/g).map(Number);
-  let a = c.length > 3 ? c[3] : 1;
-  for (let e = d; e; e = e.parentElement) a *= Number(getComputedStyle(e).opacity);
-  return { dot: 'rgba(' + c.slice(0, 3).join(', ') + ', ' + a + ')', ground: ${GROUND}(d.parentElement) };
+const MARK = `(() => {
+  const m = ${BUTTON}.querySelector('.beeson-comment-mark.unread:not(.counted)');
+  return m && { bubble: getComputedStyle(m.querySelector('.bubble')).fill, lines: getComputedStyle(m.querySelector('.lines')).stroke, ground: ${GROUND}(${BUTTON}) };
 })()`;
 
-test('the dot of unread comments has a contrast of 3:1 against the title bar in both modes, at rest and under hover', { timeout: 300_000 }, async (t) => {
+test('the filled icon of unread comments has a contrast of 3:1 against the title bar and its own lines in both modes, at rest and under hover', { timeout: 300_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -29,11 +25,11 @@ test('the dot of unread comments has a contrast of 3:1 against the title bar in 
   await click(a, '.reveal .slides > section:nth-child(1) p');
   await press(a, COMMENT_KEY);
   await a.waitFor(`document.activeElement?.matches('${PANE} .draft textarea')`);
-  await type(a, 'For the dot');
+  await type(a, 'For the icon');
   await click(a, `${PANE} .draft .actions .primary`);
   await a.waitFor(`!document.querySelector('${PANE} .draft')`);
   await front(b);
-  await b.waitFor(`!!(${DOT})`);
+  await b.waitFor(`!!(${MARK})`);
   const away = { x: 800, y: 600 };
   const center = await b.evaluate(`(() => { const r = ${BUTTON}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   for (const scheme of ['light', 'dark']) {
@@ -45,8 +41,8 @@ test('the dot of unread comments has a contrast of 3:1 against the title bar in 
     ]) {
       await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
       await b.waitFor(`${BUTTON}.matches(':hover') === ${hovered}`);
-      const { dot, ground } = await b.evaluate(DOT);
-      assert.ok(contrast(dot, ground) >= 3, `${scheme}, ${state}: ${dot} on ${ground} is ${contrast(dot, ground).toFixed(2)}:1`);
+      const { bubble, lines, ground } = await b.evaluate(MARK);
+      for (const other of [lines, ground]) assert.ok(contrast(bubble, other) >= 3, `${scheme}, ${state}: ${bubble} on ${other} is ${contrast(bubble, other).toFixed(2)}:1`);
     }
   }
   clean(a);

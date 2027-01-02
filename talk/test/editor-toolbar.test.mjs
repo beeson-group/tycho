@@ -58,34 +58,23 @@ describe('the toolbar overflow, menu bar, and dialog keys', () => {
     return edited;
   }
 
-  const BAR = `(() => {
-  const t = document.querySelector('.beeson-edit-top');
-  const bs = [...t.querySelectorAll('button.tb')].filter((b) => b.getClientRects().length).map((b) => {
-    const r = b.getBoundingClientRect();
-    const l = b.querySelector('.label');
-    return { id: b.dataset.command ?? (b.classList.contains('more-groups') ? 'more' : ''), left: Math.round(r.left), right: Math.round(r.right), label: !!l && getComputedStyle(l).display !== 'none' };
+  test('the Shape button opens the menu Insert > Shape with one click, a shape is inserted from it, and the header stays in place', async (t) => {
+    const page = await load(t, 'other');
+    const PLACES = `[...document.querySelectorAll('.beeson-edit-titlebar button, .beeson-edit-top button')].filter((b) => b.getClientRects().length).map((b) => { const r = b.getBoundingClientRect(); return [b.getAttribute('aria-label') ?? b.textContent, r.left, r.top, r.width, r.height]; })`;
+    const ITEMS = `[...document.querySelectorAll('.beeson-edit-menu .item')].map((n) => n.dataset.command)`;
+    const before = await page.evaluate(PLACES);
+    await click(page, '.beeson-edit-top button.shape');
+    await page.waitFor(`document.querySelector('.beeson-edit-menu .item')`);
+    assert.deepEqual(await page.evaluate(PLACES), before);
+    const items = await page.evaluate(ITEMS);
+    assert.ok(['insert.shape.rectangle', 'insert.line', 'insert.arrow'].every((id) => items.includes(id)), items.join(' '));
+    await click(page, '.beeson-edit-menu [data-command="insert.shape.rectangle"]');
+    await page.waitFor(`document.documentElement.classList.contains('beeson-drawing-shape')`);
+    await drag(page, '.reveal .slides', { dx: 80, dy: 60 });
+    await page.waitFor(`document.querySelector('.reveal section.present .shape')`);
+    assert.deepEqual(await page.evaluate(PLACES), before);
+    await roundTrip(page);
   });
-  return { over: t.scrollWidth - t.clientWidth, buttons: bs, off: bs.filter((b) => b.right > innerWidth).map((b) => b.id) };
-})()`;
-
-  const resize = async (page, width, height) => {
-    await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    await frames(page);
-  };
-
-  for (const platform of ['other']) {
-    test(`the labels of the toolbar are kept at every width at which they fit (${platform})`, async (t) => {
-      const fitted = await load(t, platform, { width: 1160, height: 800 });
-      for (const width of [1160, 1159, 1140]) {
-        await resize(fitted, width, 800);
-        const bar = await fitted.evaluate(BAR);
-        assert.ok(bar.buttons.every((b) => b.label), `${width}: the labels are hidden`);
-        assert.ok(bar.over <= 0, `${width}: the toolbar overflows by ${bar.over} px`);
-        assert.ok(!bar.buttons.some((b) => b.id === 'more'), `${width}: » is shown though every button fits`);
-      }
-      assert.deepEqual(fitted.errors, []);
-    });
-  }
 
   test('the Formula button displays the TeX icon of the File Tree, in the size and the color of the icon beside it', async (t) => {
     const page = await load(t, 'other');

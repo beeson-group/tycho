@@ -709,7 +709,7 @@ describe('frames of the selection on dark and light', () => {
     assert.deepEqual(page.errors, []);
   });
 
-  test('on a phone, a tap on the padlock locks the selected element', { timeout: 120000 }, async (t) => {
+  test('on a phone, the padlock is displayed on a locked element, and a tap on it unlocks the element', { timeout: 120000 }, async (t) => {
     const page = await editorPage(browser, { deck: DECK, query: 'edit&still', page: { width: 390, height: 844, mobile: true }, clear: true });
     t.after(() => page.close().catch(() => {}));
     await page.evaluate('new Promise((d) => setTimeout(() => d(true), 500))');
@@ -719,11 +719,15 @@ describe('frames of the selection on dark and light', () => {
     };
     await tap(await at(page, '.shape.loose'));
     await page.waitFor(`window.BeesonEditor.selection().some((el) => el.matches('.shape.loose'))`);
+    await page.waitFor(`[...document.querySelectorAll('.beeson-overlay .beeson-handle')].some((d) => d.getClientRects().length)`);
+    assert.deepEqual(await padlocks(page), []);
+    await page.evaluate(`window.BeesonEditor.exec('arrange.lock').then(() => true)`);
+    await page.waitFor(`document.querySelector('.reveal section.present .shape.loose').hasAttribute('data-locked')`);
     await page.waitFor(`[...document.querySelectorAll('.beeson-overlay .beeson-lock')].some((d) => !d.hidden)`);
     const pastDoubleTap = 600;
     await sleep(pastDoubleTap);
     await tap((await padlocks(page))[0]);
-    await page.waitFor(`document.querySelector('.reveal section.present .shape.loose').hasAttribute('data-locked')`);
+    await page.waitFor(`!document.querySelector('.reveal section.present .shape.loose').hasAttribute('data-locked')`);
     assert.deepEqual(await selection(page), ['shape rounded loose'], 'the selection is not kept');
     assert.deepEqual(page.errors, []);
   });

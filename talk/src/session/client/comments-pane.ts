@@ -1,5 +1,6 @@
 import { COMMENT_MAX, inkOf, MENTION, toneOf, type Comment } from '../protocol.ts';
 import type { Client, Connection } from './client.ts';
+import { commentMark } from './comment-mark.ts';
 import { Badges } from './comments-badges.ts';
 import { Comments, itemsOf, stamp, type Item, type Place, type Spot } from './comments.ts';
 import { bdi, make, style } from './dom.ts';
@@ -1013,9 +1014,6 @@ const nameOf = (client: Client, person: string): string =>
 const TOASTED = `beeson-session-comment-toasted:${pageKey()}`;
 
 const BUTTON_CSS = `
-.beeson-session-comments .count { position: absolute; left: 50%; top: 2px; margin-left: 2px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: var(--ed-select); color: var(--ed-on-select); font: 600 10px/14px var(--ed-font); text-align: center; }
-.beeson-session-comments .count:empty:not(.dot) { display: none; }
-.beeson-session-comments .count.dot { top: 5px; margin-left: 5px; min-width: 8px; height: 8px; padding: 0; background: var(--ed-focus); }
 .beeson-session-comments[inert] { opacity: 0.45; }
 `;
 
@@ -1029,8 +1027,8 @@ export function install(client: Client): void {
   style('comments-button', BUTTON_CSS);
   const button = make('button', 'beeson-session-comments');
   button.type = 'button';
-  const count = make('span', 'count');
-  button.append(client.shell.icon('comment'), count);
+  const mark = commentMark(client);
+  button.append(mark.el);
   client.shell.bar.append(button);
   button.addEventListener('click', () => !inHistory() && shell.tab.set(!shell.tab.shown()));
   mountToasts();
@@ -1038,10 +1036,9 @@ export function install(client: Client): void {
   let frame = 0;
   const draw = () => {
     const n = comments.unreadCount();
-    if (count.textContent !== (n ? String(n) : '')) count.textContent = n ? String(n) : '';
-    const dot = !n && comments.anyUnread();
-    count.classList.toggle('dot', dot);
-    const label = n ? `Comments, ${n} unread` : dot ? 'Comments, unread threads' : 'Comments';
+    const others = !n && comments.anyUnread();
+    mark.set(n, !!n || others);
+    const label = n ? `Comments, ${n} unread` : others ? 'Comments, unread threads' : 'Comments';
     button.setAttribute('aria-label', label);
     button.title = label;
     button.setAttribute('aria-pressed', String(shell.tab.shown()));

@@ -159,7 +159,7 @@ describe('clipboard commands and keys in the menus', () => {
 })()`);
 
   for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`the toolbar has Undo, Redo, Text, Formula, QR Code, and Insert, in the header row (${platform})`, async (t) => {
+    if (platform === 'other') test(`the toolbar has Undo, Redo, Text, Formula, QR Code, Shape, and Insert, in the header row (${platform})`, async (t) => {
       for (const width of [1600, 1140, 800]) {
         const page = await load(t, platform, { size: { width, height: 800 } });
         const bar = await page.evaluate(`(() => {
@@ -167,7 +167,7 @@ describe('clipboard commands and keys in the menus', () => {
           const buttons = [...row.querySelectorAll('.beeson-edit-top button')];
           return { names: buttons.map((b) => b.getAttribute('aria-label')), over: row.scrollWidth - row.clientWidth, height: row.getBoundingClientRect().height, tops: new Set(buttons.map((b) => b.getBoundingClientRect().top)).size };
         })()`);
-        assert.deepEqual(bar, { names: ['Undo', 'Redo', 'Text', 'Formula', 'QR Code', 'Insert'], over: 0, height: 52, tops: 1 }, `${width}`);
+        assert.deepEqual(bar, { names: ['Undo', 'Redo', 'Text', 'Formula', 'QR Code', 'Shape', 'Insert'], over: 0, height: 52, tops: 1 }, `${width}`);
         assert.deepEqual(page.errors, []);
         await page.close();
       }

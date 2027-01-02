@@ -1,6 +1,6 @@
 import type { App } from '../app.ts';
 import { HOST } from '../app.ts';
-import { injectStyle, make } from '../ui/dom.ts';
+import { injectStyle, make, touchOnly } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { lockEls } from '../commands/order.ts';
 import type { Box, Guide, Handle, Spacing } from './snap.ts';
@@ -18,11 +18,13 @@ export const view: {
   readout: { text: string; x: number; y: number; at: 'pointer' | 'frame' } | null;
   marquee: Box | null;
   held: HTMLElement | null;
-} = { hover: null, moving: null, resizing: false, guides: [], spacing: [], readout: null, marquee: null, held: null };
+  touch: boolean;
+} = { hover: null, moving: null, resizing: false, guides: [], spacing: [], readout: null, marquee: null, held: null, touch: false };
 
 export const xy = (x: number, y: number) => `x: ${Math.round(x)} px  y: ${Math.round(y)} px`;
 export const wh = (w: number, h: number) => `w: ${Math.round(w)} px  h: ${Math.round(h)} px`;
 
+const TOUCH = 44;
 const CSS = `
 .beeson-overlay { position: fixed; inset: 0; z-index: 51; pointer-events: none; }
 .beeson-frame { position: fixed; pointer-events: none; box-sizing: border-box; border: 1px solid var(--ed-muted, var(--subtle, #bbb)); opacity: 0.3; }
@@ -38,9 +40,13 @@ const CSS = `
 .beeson-grip[data-handle=ne], .beeson-grip[data-handle=sw] { cursor: nesw-resize; }
 .beeson-grip[data-handle=n], .beeson-grip[data-handle=s] { cursor: ns-resize; }
 .beeson-grip[data-handle=e], .beeson-grip[data-handle=w] { cursor: ew-resize; }
-.beeson-handle, .beeson-lock { position: fixed; width: 22px; height: 22px; box-sizing: border-box; border-radius: 6px; border: 1px solid var(--ed-line, var(--line, #555)); background: var(--ed-panel, var(--bg, #000)); color: var(--ed-text, var(--text, #eee)); font: 14px/20px system-ui, sans-serif; text-align: center; cursor: move; user-select: none; pointer-events: auto; }
+.beeson-handle, .beeson-lock { position: fixed; width: 22px; height: 22px; box-sizing: border-box; border-radius: 6px; border: 1px solid var(--ed-line, var(--line, #555)); background: var(--ed-panel, var(--bg, #000)); color: var(--ed-text, var(--text, #eee)); font: 14px/20px system-ui, sans-serif; display: grid; place-items: center; cursor: move; user-select: none; -webkit-user-select: none; pointer-events: auto; touch-action: none; }
 .beeson-handle:hover, .beeson-handle:focus-visible, .beeson-lock:hover, .beeson-lock:focus-visible { border-color: var(--ed-text, var(--text, #eee)); outline: none; }
-.beeson-lock { display: grid; place-items: center; cursor: default; touch-action: manipulation; }
+.beeson-handle svg, .beeson-lock svg { pointer-events: none; }
+.beeson-overlay.touch :is(.beeson-handle, .beeson-lock) { width: ${TOUCH}px; height: ${TOUCH}px; border-radius: 12px; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.13); -webkit-touch-callout: none; }
+.beeson-overlay.touch .beeson-handle svg { width: 22px; height: 22px; rotate: 90deg; }
+.beeson-overlay.touch .beeson-grip::after { content: ''; position: absolute; inset: -11px; }
+.beeson-lock { cursor: default; touch-action: manipulation; }
 .beeson-lock.closed { background: var(--ed-text, var(--text, #eee)); color: var(--ed-panel, var(--bg, #000)); }
 .beeson-guide { position: fixed; background: var(--ed-guide); }
 .beeson-guide.v { width: 1px; }
@@ -122,8 +128,14 @@ const outline = (b: Box, deg: number): Box => {
   return { left, top, width: Math.max(...ps.map((q) => q.x)) - left, height: Math.max(...ps.map((q) => q.y)) - top };
 };
 
+const joined = (a: Box, b: Box): Box => {
+  const left = Math.min(a.left, b.left), top = Math.min(a.top, b.top);
+  return { left, top, width: Math.max(a.left + a.width, b.left + b.width) - left, height: Math.max(a.top + a.height, b.top + b.height) - top };
+};
+
 const HANDLE = 22;
 const HANDLE_GAP = 10;
+const TOUCH_GAP = 6;
 const ROW_BAR = 24;
 const ROW = 23;
 
@@ -144,6 +156,7 @@ export class Frames {
   private readonly locks: HTMLDivElement[] = [];
   private lockTargets: Element[][] = [];
   private columns = new Map<Element, Box>();
+  private under = false;
   private readonly app: App;
 
   constructor(app: App) {
@@ -158,7 +171,7 @@ export class Frames {
     this.marquee = div('beeson-marquee', this.layer);
     this.grips = this.gripSet();
     this.handle = div('beeson-handle', this.layer);
-    this.handle.textContent = '⠿';
+    this.handle.append(icon('grip', 16));
     this.handle.title = 'Drag to move, double-click to put back, or nudge with the arrow keys';
     this.handle.tabIndex = 0;
     this.handle.setAttribute('role', 'button');
@@ -220,6 +233,18 @@ export class Frames {
     return view.moving?.[0] ?? view.hover ?? movableOf(this.app, editing) ?? this.app.selection.only();
   }
 
+  handled(): Element | null {
+    return this.current() ?? (view.touch ? objectsOf(this.app, this.app.selection.elements()).find((el) => !el.hasAttribute('data-locked')) ?? null : null);
+  }
+
+  private beside(r: Box): { left: number; top: number } {
+    const v = this.app.stage.viewport;
+    const up = r.top - TOUCH_GAP - TOUCH, down = r.top + r.height + TOUCH_GAP;
+    if (!view.moving) this.under = up < v.top && down + TOUCH <= v.bottom;
+    const within = (at: number, from: number, to: number) => Math.max(from, Math.min(at, to - TOUCH));
+    return { left: within(r.left + (r.width - TOUCH) / 2, v.left + TOUCH_GAP, v.right - TOUCH_GAP), top: within(this.under ? down : up, v.top + TOUCH_GAP, v.bottom - TOUCH_GAP) };
+  }
+
   gripsOf(el: Element | null): 'live' | 'locked' | null {
     if (!el || !(this.app.selection.elements().includes(el) || el === this.caretElement())) return null;
     if (el.hasAttribute('data-locked')) return 'locked';
@@ -240,6 +265,7 @@ export class Frames {
   draw(): void {
     const app = this.app;
     const v = app.stage?.viewport;
+    this.layer.classList.toggle('touch', view.touch);
     if (v) this.layer.style.clipPath = `inset(${v.top}px ${innerWidth - v.right}px ${innerHeight - v.bottom}px ${v.left}px)`;
     if (view.hover && !view.hover.isConnected) view.hover = null;
     const selected = app.selection.elements().filter((el) => el.isConnected);
@@ -301,15 +327,20 @@ export class Frames {
     const buttons: Box[] = [];
     this.locks.forEach((b, n) => {
       const f = columns[n];
-      b.hidden = !f;
-      if (!f) return;
-      const closed = this.lockTargets[n].every((el) => el.hasAttribute('data-locked'));
+      const closed = !!f && this.lockTargets[n].every((el) => el.hasAttribute('data-locked'));
+      b.hidden = !f || (view.touch && !closed);
+      if (!f || b.hidden) return;
       if (b.dataset.closed !== String(closed)) {
         b.dataset.closed = String(closed);
         b.classList.toggle('closed', closed);
         b.title = closed ? 'Unlock' : 'Lock';
         b.setAttribute('aria-label', b.title);
         b.replaceChildren(icon(closed ? 'lock' : 'unlock', 16));
+      }
+      if (view.touch) {
+        const { left, top } = this.beside(f.at);
+        Object.assign(b.style, { left: `${left}px`, top: `${top}px` });
+        return;
       }
       const bar = f.el.localName === 'table' ? ROW_BAR : 0;
       const at = { left: f.at.left - HANDLE_GAP - HANDLE - bar, top: f.at.top + (f.handled ? ROW : 0), width: HANDLE, height: HANDLE };
@@ -324,12 +355,16 @@ export class Frames {
       const inSlide = points.map((p) => app.stage.toSlide(p));
       app.stage.setReach(inSlide.length ? { left: Math.min(...inSlide.map((p) => p.x)), top: Math.min(...inSlide.map((p) => p.y)), right: Math.max(...inSlide.map((p) => p.x)), bottom: Math.max(...inSlide.map((p) => p.y)) } : null);
     }
-    const hot = this.current();
+    const hot = this.handled();
     const framed = hot && selected.includes(hot);
     this.hoverFrame.hidden = !hot || !!framed || !!view.moving;
     if (hot && !framed && !view.moving) place(this.hoverFrame, grow(frameRect(hot), 6));
-    this.handle.hidden = !hot || hot.hasAttribute('data-locked') || (hot.matches(BY_ITSELF) && !hot.matches('tycho-viewer')) || (!!this.gripsOf(hot) && !isTextSized(hot));
-    if (!this.handle.hidden && hot) {
+    this.handle.hidden = !hot || hot.hasAttribute('data-locked')
+      || (view.touch ? hot.matches(`${LINE}, .backdrop`) || !selected.some((el) => el === hot || el.contains(hot)) : (hot.matches(BY_ITSELF) && !hot.matches('tycho-viewer')) || (!!this.gripsOf(hot) && !isTextSized(hot)));
+    if (!this.handle.hidden && view.touch) {
+      const { left, top } = this.beside(orients.map((o) => outline(o.box, o.deg)).reduce(joined));
+      Object.assign(this.handle.style, { left: `${left}px`, top: `${top}px` });
+    } else if (!this.handle.hidden && hot) {
       const o = orientOf(hot, scale);
       const r = outline(grow(o.box, 6), o.deg);
       const bar = hot.localName === 'table' ? ROW_BAR : 0;
@@ -408,7 +443,11 @@ export function install(app: App): void {
   app.onRefresh(['content', 'selection', 'slide', 'structure', 'layout', 'live'], () => frames.draw());
   app.listen('resize', () => frames.draw());
   let pressed: Element | null = null;
-  window.addEventListener('pointerdown', (ev) => void (pressed = ev.target instanceof Element ? ev.target : null), true);
+  view.touch = touchOnly();
+  window.addEventListener('pointerdown', (ev) => {
+    pressed = ev.target instanceof Element ? ev.target : null;
+    view.touch = ev.pointerType === 'touch';
+  }, true);
   window.addEventListener('dblclick', (ev) => {
     if (ev.target !== frames.shield.parentElement) return;
     const under = document.elementFromPoint(ev.clientX, ev.clientY);

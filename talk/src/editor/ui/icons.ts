@@ -14,6 +14,7 @@ const ICONS: Record<string, Glyph> = {
   bullets: { d: ['M9 6h11', 'M9 12h11', 'M9 18h11'], filled: ['M3.7 6a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0', 'M3.7 12a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0', 'M3.7 18a1.3 1.3 0 1 0 2.6 0a1.3 1.3 0 1 0-2.6 0'] },
   numbers: { d: ['M10 6h10', 'M10 12h10', 'M10 18h10', 'M4 4.5l1.5-.8V9', 'M4 9h3', 'M4 15.6c0-1.6 2.8-1.7 2.8 0 0 1.200-2.800 2-2.800 3.900h3'] },
   'corner-small': { d: ['M5 17V9a2 2 0 0 1 2-2h12'] }, 'corner-medium': { d: ['M5 17v-4a6 6 0 0 1 6-6h8'] }, 'corner-large': { d: ['M5 17a10 10 0 0 1 10-10h4'] },
+  footnote: { d: ['M12.5 10.5V20', 'M12.5 15.25a4.5 4.75 0 1 1-9 0a4.5 4.75 0 1 1 9 0', 'm17 5.6 2.6-1.8v7.4'] },
   last: { d: ['M12 4v11', 'm7 10.5 5 5 5-5', 'M5 20h14'] },
 };
 
@@ -36,7 +37,7 @@ function shapeD(kind: string, w: number, h: number): string {
 const ITEM_ICONS = new Map<string, string>(Object.entries({
   'insert.text': 'text', 'Insert > Theorem': 'text-left', 'insert.formula': 'formula', 'insert.table': 'table', 'math.inline': 'formula', 'insert.citation': 'library', 'insert.stack': 'layers',
   'Insert > Media': 'image', 'insert.image': 'image', 'insert.video': 'video', 'insert.backdrop': 'orbit', 'insert.file': 'media', 'Insert > TikZ Figure': 'plot', 'insert.qr': 'qr',
-  'insert.code': 'code', 'insert.footnote': 'last', 'Insert > Shape': 'shape', 'insert.comment': 'comment',
+  'insert.code': 'code', 'insert.footnote': 'footnote', 'Insert > Shape': 'shape', 'insert.comment': 'comment',
 }));
 export const setItemIcon = (command: string, name: string): void => void ITEM_ICONS.set(command, name);
 export const itemIcon = (command: string): string | undefined => ITEM_ICONS.get(command);

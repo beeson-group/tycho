@@ -21,6 +21,7 @@ const THREADS = `[...document.querySelectorAll('${PANE} article')].map((a) => ({
   texts: [...a.querySelectorAll('.item .text')].map((p) => p.textContent),
 }))`;
 const TOASTS = `[...document.querySelectorAll('.beeson-session-toast > span')].map((s) => s.textContent)`;
+const MARK = `((m) => [getComputedStyle(m.querySelector('.count')).color, getComputedStyle(m.querySelector('.bubble')).fill])`;
 const COUNT = `document.querySelector('.beeson-session-comments').getAttribute('aria-label')`;
 const BUBBLE = `document.querySelector('.beeson-bubble')?.textContent ?? null`;
 const HOLDER = (expression) => `(window.BeesonSession.presence().holderOf(${expression})?.name ?? null)`;
@@ -1463,14 +1464,14 @@ for (const scheme of ['dark', 'light']) {
     await a.evaluate(`(() => { const t = document.querySelector('${ARTICLE(mine)}'); t.blur(); t.focus(); })()`);
     await show(a, 'One');
     await sees(a, `document.querySelectorAll('.beeson-comment-badge').length`, 1);
-    const one = await a.evaluate(`[${INK}(document.querySelector('.beeson-comment-badge')), ${GROUND}(document.querySelector('.beeson-comment-badge'))]`);
-    const counts = await a.evaluate(`[...document.querySelectorAll('.beeson-edit-nav .beeson-comment-count')].map((c) => [c.className, ${INK}(c), ${GROUND}(c)])`);
+    const one = await a.evaluate(`${MARK}(document.querySelector('.beeson-comment-badge .beeson-comment-mark'))`);
+    const counts = await a.evaluate(`[...document.querySelectorAll('.beeson-edit-nav .beeson-comment-mark')].map((c) => [c.className, ...${MARK}(c)])`);
     const mention = await a.evaluate(`(() => { const m = document.querySelector('${ARTICLE(theirs)} .mention'); return [${INK}(m), ${GROUND}(m)]; })()`);
     const dot = await a.evaluate(`(() => { const n = document.querySelector('${ARTICLE(theirs)} .avatar'); return [getComputedStyle(n, '::before').backgroundColor, ${GROUND}(n.closest('.threads'))]; })()`);
     const focus = await a.evaluate(`(() => { const t = document.querySelector('${ARTICLE(mine)}'); const s = getComputedStyle(t); return [s.outlineStyle, s.outlineColor, ${GROUND}(t.parentElement)]; })()`);
     await show(a, 'Two');
-    await sees(a, `document.querySelectorAll('.beeson-comment-badge.unread').length`, 1);
-    const unread = await a.evaluate(`[${INK}(document.querySelector('.beeson-comment-badge')), ${GROUND}(document.querySelector('.beeson-comment-badge'))]`);
+    await sees(a, `document.querySelectorAll('.beeson-comment-badge .unread').length`, 1);
+    const unread = await a.evaluate(`${MARK}(document.querySelector('.beeson-comment-badge .beeson-comment-mark'))`);
     const ratios = {
       badge: contrast(...one) >= 4.5,
       unreadBadge: contrast(...unread) >= 4.5,
@@ -1567,7 +1568,7 @@ test('a page that is not mentioned gets no toast for a new comment', { timeout: 
 
 test('a thread on another slide stays unread while the pane is open and one thread is read', { timeout: 300_000 }, async (t) => {
   const { pages: [a, b] } = await pair(t);
-  const BADGES = `[...document.querySelectorAll('.beeson-comment-badge')].map((n) => n.textContent + (n.classList.contains('unread') ? '*' : ''))`;
+  const BADGES = `[...document.querySelectorAll('.beeson-comment-badge')].map((n) => n.textContent + (n.querySelector('.unread') ? '*' : ''))`;
   const first = await post(a, 0, 'On One');
   await post(a, 1, 'On Two');
   await show(b, 'Two');
@@ -2060,7 +2061,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
       const r = (e) => e.getBoundingClientRect().toJSON();
       const shown = (e) => e.getClientRects().length > 0;
       return {
-        count: [...f.querySelectorAll('.beeson-comment-count')].filter(shown).map(r),
+        count: [...f.querySelectorAll('.beeson-comment-mark')].filter(shown).map(r),
         people: [...f.querySelectorAll('.beeson-session-dots i')].filter(shown).map(r),
         steps: [...f.querySelectorAll('.dots i')].filter(shown).map(r),
         mark: [...f.querySelectorAll('.trans')].filter(shown).map(r),

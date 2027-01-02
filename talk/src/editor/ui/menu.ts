@@ -42,7 +42,7 @@ const CSS = `
 .beeson-edit-menu .item { display: grid; grid-template-columns: 18px 1fr auto 14px; align-items: center; column-gap: 4px; min-height: 24px; padding: 0 8px 0 4px; border-radius: 4px; cursor: default; white-space: nowrap; }
 .beeson-edit-menu .item .check { display: flex; justify-content: center; }
 .beeson-edit-menu .item .label { overflow: hidden; text-overflow: ellipsis; }
-.beeson-edit-menu .item .label > .beeson-icon { margin: -2px 8px -2px 0; vertical-align: -4px; }
+.beeson-edit-menu .item .label > .beeson-icon { margin: -2px 8px -2px 0; vertical-align: -1.5px; }
 .beeson-edit-menu .item .keys { padding-left: 24px; color: var(--ed-muted); font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
 .beeson-edit-menu .item .arrow { display: flex; justify-content: flex-end; color: var(--ed-muted); }
 .beeson-edit-menu .item[aria-expanded="true"]:has(+ .inner) .arrow svg { transform: rotate(90deg); }
@@ -76,10 +76,11 @@ const CSS = `
 .beeson-edit-menu.pictures .item { display: grid; grid-template-columns: auto; place-items: center; min-width: 40px; height: 36px; box-sizing: border-box; padding: 0 4px; border-radius: 8px; }
 .beeson-edit-menu.pictures .item[aria-checked="true"] { background: var(--ed-pressed); }
 @media (hover: none) {
-  .beeson-edit-menu { font-size: 15px; }
+  .beeson-edit-menu { min-width: 260px; font-size: 15px; }
   .beeson-edit-menu .item { min-height: 42px; }
   .beeson-edit-menu .item .keys { visibility: hidden; width: 0; padding: 0; }
   .beeson-edit-menu .search input { height: 42px; padding-left: 30px; font-size: 16px; }
+  .beeson-edit-menu.pictures { min-width: 0; }
   .beeson-edit-menu.pictures .item { min-width: 44px; height: 44px; }
 }
 `;
@@ -438,9 +439,10 @@ class Menu {
   private place(): void {
     const a = this.options.anchor;
     const box = 'width' in a ? a : new DOMRect(a.x, a.y, 0, 0);
-    const w = this.el.offsetWidth;
-    const h = this.el.offsetHeight;
     const pad = 4;
+    this.el.style.maxHeight = '';
+    const w = this.el.offsetWidth;
+    let h = this.el.offsetHeight;
     let x = box.left;
     let y = box.bottom;
     switch (this.options.placement ?? 'below') {
@@ -464,7 +466,13 @@ class Menu {
       default:
         x = box.left;
         y = box.bottom + 2;
-        if (y + h > innerHeight - pad && box.top - h - 2 > pad) y = box.top - h - 2;
+        if (y + h > innerHeight - pad) {
+          const under = innerHeight - pad - y;
+          const over = box.top - 2 - pad;
+          h = Math.min(h, Math.max(under, over));
+          this.el.style.maxHeight = `${h}px`;
+          if (h > under) y = box.top - h - 2;
+        }
     }
     x = Math.max(pad, Math.min(x, innerWidth - w - pad));
     y = Math.max(pad, Math.min(y, innerHeight - h - pad));

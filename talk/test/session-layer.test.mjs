@@ -125,7 +125,7 @@ test('a frame below the slide is not displayed over the speaker notes', { timeou
   const pane = await boxOf(ben, `document.querySelector('.beeson-edit-pane')`);
   const f = d.frames[0];
   assert.ok(f.y < pane.y - 8 && f.y + f.h > pane.y + 8, `the frame crosses the top of the notes pane, at ${JSON.stringify({ f, pane })}`);
-  await ben.evaluate(`document.head.append(Object.assign(document.createElement('style'), { textContent: '.beeson-presence .frame { pointer-events: auto !important; }' }))`);
+  await ben.evaluate(`document.head.append(Object.assign(document.createElement('style'), { textContent: '.beeson-presence .frame { pointer-events: auto !important; } .beeson-edit-note { display: none !important; }' }))`);
   const at = (y) => ben.evaluate(`document.elementFromPoint(${f.x + 1}, ${y})?.classList.contains('frame') ?? false`);
   assert.equal(await at(pane.y - 6), true, 'the frame is drawn on the canvas');
   assert.equal(await at(pane.y + 6), false, 'the frame is not drawn over the notes pane');
@@ -134,7 +134,7 @@ test('a frame below the slide is not displayed over the speaker notes', { timeou
 });
 
 test('the flag of an element at the top edge of the slide is displayed whole in a landscape phone', { timeout: 120_000 }, async (t) => {
-  const { pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: [onOne(shape('top', 800, 0, 300, 100))], pages: [{}, { width: 844, height: 390, mobile: true }] });
+  const { pages: [ana, ben] } = await session(t, ['Ana', 'Ben'], { edits: [onOne(shape('top', 800, -60, 300, 100))], pages: [{}, { width: 844, height: 390, mobile: true }] });
   await show(ana, 'One');
   await show(ben, 'One');
   await select(ana, el(0, '#top'));

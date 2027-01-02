@@ -29,6 +29,7 @@ declare module '../app.ts' {
 
 export const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 const GRIP = 16;
+const TAP = 10;
 const MAX_ZOOM = 4;
 
 const BOX = ['--ed-slide-x', '--ed-slide-y', '--ed-slide-w', '--ed-slide-h', '--ed-slide-shown', '--ed-clip'];
@@ -39,6 +40,8 @@ const CSS = `
 ${[...BOX, CELL].map((p) => `@property ${p} { syntax: '*'; inherits: false; }`).join('\n')}
 html.beeson-editor .beeson-edit-canvas { grid-area: canvas; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--ed-canvas); color-scheme: inherit; }
 html.beeson-editor .beeson-edit-canvas.zoomed { overflow: scroll; }
+html.beeson-editor :is(.beeson-edit-canvas, .reveal:not(.beeson-peek)) { touch-action: none; }
+html.beeson-editor, html.beeson-editor body { overscroll-behavior: none; }
 html.beeson-editor .beeson-edit-canvas > .spacer { width: 1px; height: 1px; pointer-events: none; }
 html.beeson-editor .beeson-badges { clip-path: var(--ed-cell-clip, none) !important; }
 html.beeson-editor body { ${SCALE}: 1 !important; }
@@ -112,7 +115,9 @@ export function install(app: App): void {
     try {
       configure();
       const s = zoom ?? fitScale();
-      el.classList.toggle('zoomed', zoom !== null && zoom > fitScale());
+      const zoomed = zoom !== null && zoom > fitScale();
+      el.classList.toggle('zoomed', zoomed);
+      reveal()?.toggleAttribute('data-prevent-swipe', zoomed);
       const v = viewport();
       const w = Math.ceil(size.w * s);
       const h = Math.ceil(size.h * s);
@@ -329,13 +334,46 @@ export function install(app: App): void {
     const v = viewport();
     return ev.clientX >= v.left && ev.clientX < v.right && ev.clientY >= v.top && ev.clientY < v.bottom;
   };
-  const inCanvas = (ev: WheelEvent | Gesture) => ev.target instanceof Element && (ev.target.matches('.beeson-cursor-shield') ? overCanvas(ev) : !!ev.target.closest('.reveal:not(.beeson-peek), .beeson-edit-canvas') && !ev.target.closest('aside.notes'));
+  const inCanvas = (ev: WheelEvent | PointerEvent | Gesture) => ev.target instanceof Element && (ev.target.matches('.beeson-cursor-shield') ? overCanvas(ev) : !!ev.target.closest('.reveal:not(.beeson-peek), .beeson-edit-canvas') && !ev.target.closest('aside.notes'));
   window.addEventListener('wheel', (ev) => {
     if (inCanvas(ev)) onWheel(ev);
   }, { passive: false });
+  type Point = { x: number; y: number };
+  const NEAR_FIT = 1.08;
+  const fingers = new Map<number, Point & { pans: boolean }>();
+  let grab: { zoom: number; span: number; at: Point; held: Point; on: boolean } | null = null;
+  const hand = () => {
+    const ps = [...fingers.values()].slice(0, 2);
+    const [a, b = a] = ps;
+    return { at: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, span: Math.hypot(a.x - b.x, a.y - b.y) };
+  };
+  const regrab = () => {
+    if (grab?.on) settleZoom();
+    if (grab?.span && zoom !== null && zoom < NEAR_FIT * fitScale()) setZoom(null);
+    if (!fingers.size) return void (grab = null);
+    const { at, span } = hand();
+    grab = { zoom: zoom ?? fitScale(), span, at, held: toSlide(at), on: fingers.size > 1 };
+  };
+  window.addEventListener('pointerdown', (ev) => {
+    if (ev.pointerType !== 'touch' || !(ev.target instanceof Element) || ev.target.closest('tycho-viewer')) return;
+    const pans = inCanvas(ev);
+    if (!pans && !ev.target.closest('.beeson-overlay')) return;
+    fingers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, pans });
+    regrab();
+  }, true);
+  window.addEventListener('pointermove', (ev) => {
+    const finger = fingers.get(ev.pointerId);
+    if (!grab || !finger) return;
+    Object.assign(finger, { x: ev.clientX, y: ev.clientY });
+    const { at, span } = hand();
+    grab.on ||= finger.pans && zoom !== null && Math.hypot(at.x - grab.at.x, at.y - grab.at.y) >= TAP;
+    if (grab.on) setZoom(grab.span ? Math.max(fitScale(), (grab.zoom * span) / grab.span) : zoom, at, true, grab.held);
+  }, true);
+  for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, (ev) => void (fingers.delete((ev as PointerEvent).pointerId) && regrab()), true);
   window.addEventListener('gesturestart', (ev) => {
     if (!inCanvas(ev as Gesture)) return;
     ev.preventDefault();
+    if (fingers.size) return;
     pinch = zoom ?? fitScale();
   }, { passive: false });
   window.addEventListener('gesturechange', (ev) => {

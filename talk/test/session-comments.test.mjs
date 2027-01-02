@@ -27,7 +27,7 @@ const badgeOf = (expression, slide = false) => `(() => {
     const q = b.getBoundingClientRect();
     return ${slide} ? Math.abs(q.right - (r.right - 6)) < 2 && Math.abs(q.top - (r.top + 6)) < 2 : [4, 18].some((x) => Math.abs(q.left - (r.right + x)) < 2) && Math.abs(q.bottom - (r.top - 4)) < 2;
   });
-  return b ? b.textContent + (b.classList.contains('unread') ? '*' : '') : null;
+  return b ? b.textContent + (b.querySelector('.unread') ? '*' : '') : null;
 })()`;
 
 const on = (heading, selector = null) => `[...document.querySelectorAll('.reveal .slides > section')].find((s) => s.querySelector('h2')?.textContent.startsWith(${JSON.stringify(heading)}))${selector ? `?.querySelector(${JSON.stringify(selector)})` : ''}`;
@@ -635,9 +635,9 @@ test('the panels of the inspector and the keys of the pane, text that looks like
     await sees(c, HITS('.beeson-session-comments'), []);
     await sees(c, `(() => {
       const b = document.querySelector('.beeson-session-comments');
-      const r = b.querySelector('.count').getBoundingClientRect();
+      const r = b.querySelector('.beeson-comment-mark.unread .bubble').getBoundingClientRect();
       const o = b.getBoundingClientRect();
-      return [b.getAttribute('aria-label'), r.width > 0 && r.width < 14 && r.left >= o.left && r.right <= o.right && r.right <= innerWidth];
+      return [b.getAttribute('aria-label'), r.width > 0 && r.width < 24 && r.left >= o.left && r.right <= o.right && r.right <= innerWidth];
     })()`, ['Comments, unread threads', true]);
     await show(c, 'One');
     await sees(c, `${badgeOf(el(0, 'p'))}`, '1*');
@@ -663,6 +663,25 @@ test('the panels of the inspector and the keys of the pane, text that looks like
   clean(b);
 });
 
+test('the comment icon is the same in the header, on the slide, in the filmstrip, and in the Insert menu, and the header stays in place when comments arrive', { timeout: 300_000 }, async (t) => {
+  const { pages: [a, b] } = await pair(t);
+  const HEADER = `[...document.querySelectorAll('.beeson-edit-titlebar button')].filter((n) => n.getClientRects().length).map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })`;
+  const before = await b.evaluate(HEADER);
+  await show(a, 'One');
+  await click(a, '.reveal .slides > section:nth-child(1) p');
+  await comment(a, 'The first thread, @Ben');
+  await badge(b, 'One', 'p', '1*');
+  await sees(b, `document.querySelector('.beeson-session-comments .beeson-comment-mark').classList.contains('unread')`, true);
+  assert.deepEqual(await b.evaluate(HEADER), before);
+  await b.evaluate(`document.querySelector('.beeson-edit-top button.insert').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`);
+  const shapes = await b.evaluate(`['.beeson-session-comments', '.beeson-comment-badge', '.beeson-edit-nav .row'].map((q) => document.querySelector(q + ' .bubble').getAttribute('d'))
+    .concat([...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === 'Comment').querySelector('path').getAttribute('d'))`);
+  assert.equal(shapes.length, 4);
+  assert.equal(new Set(shapes).size, 1, shapes.join('\n'));
+  clean(a);
+  clean(b);
+});
+
 test('a badge, its label, and the count of its slide in the navigator read the number of open threads', { timeout: 300_000 }, async (t) => {
   const { pages: [a, b] } = await pair(t);
   await show(a, 'One');
@@ -671,7 +690,7 @@ test('a badge, its label, and the count of its slide in the navigator read the n
   await click(a, '.reveal .slides > section:nth-child(1) p');
   await comment(a, 'The second thread');
   await badge(b, 'One', 'p', '2*');
-  await sees(b, `[document.querySelector('.beeson-comment-badge').getAttribute('aria-label'), document.querySelector('.beeson-edit-nav .row:nth-of-type(1) .beeson-comment-count')?.textContent ?? null]`, ['2 threads, unread', '2']);
+  await sees(b, `[document.querySelector('.beeson-comment-badge').getAttribute('aria-label'), document.querySelector('.beeson-edit-nav .row:nth-of-type(1) .beeson-comment-mark')?.textContent ?? null]`, ['2 threads, unread', '2']);
   clean(a);
   clean(b);
 });

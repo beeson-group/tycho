@@ -4,7 +4,7 @@ import { onSlides } from '../commands/slide.ts';
 import { entering } from '../inspector/controls.ts';
 import { injectStyle, make, PHONE, wire } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
-import { closeMenus, commandKeys, menuItems, openMenu } from '../ui/menu.ts';
+import { closeMenus, commandKeys, type MenuItem, menuItems, openMenu } from '../ui/menu.ts';
 
 const CSS = `
 .beeson-edit-top { display: flex; align-items: center; gap: 2px; }
@@ -13,6 +13,7 @@ const CSS = `
 .beeson-edit-top button .arrow { display: flex; }
 .beeson-edit-top button[aria-expanded="true"] .arrow svg { transform: rotate(90deg); }
 .beeson-edit-top button.insert { padding: 0 9px; }
+.beeson-edit-top button.shape { gap: 1px; padding: 0 4px 0 7px; }
 .beeson-edit-titlebar button.primary { height: 32px; margin-left: 4px; padding: 0 12px 0 10px; background: var(--ed-ink); color: var(--ed-on-ink); font-weight: 600; }
 .beeson-edit-titlebar button.primary:not(:disabled):is(:hover, [aria-pressed="true"]) { background: color-mix(in srgb, var(--ed-ink) 85%, var(--ed-panel)); }
 .beeson-edit-titlebar button.primary:disabled { opacity: 0.4; }
@@ -51,25 +52,30 @@ export function install(app: App): void {
     return b;
   };
 
-  const insert = make('button', 'insert');
-  insert.type = 'button';
-  insert.title = 'Insert';
-  insert.setAttribute('aria-label', 'Insert');
-  insert.setAttribute('aria-haspopup', 'menu');
-  insert.setAttribute('aria-expanded', 'false');
-  const arrow = make('span', 'arrow');
-  arrow.append(icon('chevron-right', 14));
-  insert.append(icon('media'), make('span', 'label', 'Insert'), arrow);
-  const open = (keyboard: boolean) => openMenu(app, menuItems(app, 'Insert'), { anchor: insert.getBoundingClientRect(), placement: 'below', owner: insert, keyboard, label: 'Insert' });
-  insert.addEventListener('pointerdown', (ev) => {
-    if (ev.button !== 0) return;
-    ev.preventDefault();
-    if (insert.getAttribute('aria-expanded') === 'true') closeMenus();
-    else open(false);
-  });
-  insert.addEventListener('click', (ev) => {
-    if (ev.detail === 0) open(true);
-  });
+  const opener = (cls: string, glyph: string, label: string, items: () => MenuItem[], labelled: boolean): HTMLButtonElement => {
+    const b = make('button', cls);
+    b.type = 'button';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.setAttribute('aria-haspopup', 'menu');
+    b.setAttribute('aria-expanded', 'false');
+    const arrow = make('span', 'arrow');
+    arrow.append(icon('chevron-right', 14));
+    b.append(icon(glyph), ...(labelled ? [make('span', 'label', label)] : []), arrow);
+    const open = (keyboard: boolean) => openMenu(app, items(), { anchor: b.getBoundingClientRect(), placement: 'below', owner: b, keyboard, label });
+    b.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0) return;
+      ev.preventDefault();
+      if (b.getAttribute('aria-expanded') === 'true') closeMenus();
+      else open(false);
+    });
+    b.addEventListener('click', (ev) => {
+      if (ev.detail === 0) open(true);
+    });
+    return b;
+  };
+  const shape = opener('shape', 'shape', 'Shape', () => menuItems(app, 'Insert', 'Shape'), false);
+  const insert = opener('insert', 'media', 'Insert', () => menuItems(app, 'Insert'), true);
 
   for (const { group, commands } of app.commands.forToolbar()) {
     if (group === 'present') {
@@ -84,6 +90,7 @@ export function install(app: App): void {
     el.dataset.group = group;
     el.append(...commands.map((c) => button(c)));
     if (group === 'insert') {
+      el.append(shape);
       for (const b of el.children) b.classList.add('direct');
       el.append(insert);
     }
@@ -104,7 +111,7 @@ export function install(app: App): void {
       if (s.checked === null) el.removeAttribute('aria-pressed');
       else el.setAttribute('aria-pressed', String(s.checked));
     }
-    insert.disabled = app.readOnly;
+    for (const b of [shape, insert]) b.disabled = app.readOnly;
     const stops = items();
     const stop = stops.find((b) => b.tabIndex === 0) ?? stops[0];
     if (stop) rove(stop);

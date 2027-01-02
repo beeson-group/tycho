@@ -22,7 +22,7 @@ const BUTTON = `(() => {
   const r = c.getBoundingClientRect();
   const o = b.getBoundingClientRect();
   const drawn = r.width > 0 && r.height > 0 && r.left >= o.left && r.right <= o.right && r.top >= o.top && r.bottom <= o.bottom;
-  return [b.title === b.getAttribute('aria-label') ? b.title : null, c.textContent, drawn ? (r.width < 14 ? 'dot' : 'number') : null];
+  return [b.title === b.getAttribute('aria-label') ? b.title : null, c.textContent, b.querySelector('.beeson-comment-mark.unread') ? (drawn ? 'number' : 'filled') : null];
 })()`;
 const REFUSED = [/ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_SOCKET_NOT_CONNECTED/, /status of 502/, /status of 404 .*\/\.session\/events\?/];
 const TWINS = TALK.replace('<p>First slide</p>', '<p>TBD</p>\n  <p>TBD</p>\n  <p>TBD</p>');
@@ -35,7 +35,7 @@ const badgeOf = (expression, slide = false) => `(() => {
     const q = b.getBoundingClientRect();
     return ${slide} ? Math.abs(q.right - (r.right - 6)) < 2 && Math.abs(q.top - (r.top + 6)) < 2 : [4, 18].some((x) => Math.abs(q.left - (r.right + x)) < 2) && Math.abs(q.bottom - (r.top - 4)) < 2;
   });
-  return b ? b.textContent + (b.classList.contains('unread') ? '*' : '') : null;
+  return b ? b.textContent + (b.querySelector('.unread') ? '*' : '') : null;
 })()`;
 const TWIN_BADGES = `[0, 1, 2].map((i) => !!${badgeOf("document.querySelectorAll('.reveal .slides > section')[0].querySelectorAll('p')[i]")})`;
 const on = (heading, selector = null) => `[...document.querySelectorAll('.reveal .slides > section')].find((s) => s.querySelector('h2')?.textContent.startsWith(${JSON.stringify(heading)}))${selector ? `?.querySelector(${JSON.stringify(selector)})` : ''}`;
@@ -410,7 +410,7 @@ test('a dot on the button Comments shows an unread open thread while no comment 
   const post = (text) => b.evaluate(`${C}.transport.post('comments', { token: ${C}.token, anchor: null, slide: null, base: ${C}.base.v, text: ${JSON.stringify(text)}, mentions: [] }).then((t) => t.id)`);
   const act = (id, route) => b.evaluate(`${C}.transport.post('comments/${id}/${route}', { token: ${C}.token }).then(() => true)`);
   const none = ['Comments', '', null];
-  const dot = ['Comments, unread threads', '', 'dot'];
+  const dot = ['Comments, unread threads', '', 'filled'];
   await sees(a, BUTTON, none);
   const g = await post('For everyone');
   await sees(a, BUTTON, dot);

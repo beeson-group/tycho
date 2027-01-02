@@ -47,7 +47,7 @@ test('a deck without ?edit does not load the editor, with ?edit it does on file:
   const status = await page.evaluate('window.BeesonEditor.status()');
   assert.equal(status.supported, true);
   assert.equal(status.state, 'waiting');
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-titlebar button')].filter((b) => !b.hidden).map((b) => b.getAttribute('aria-label'))`), ['Menu', 'Undo', 'Redo', 'Text', 'Formula', 'QR Code', 'Insert', 'Present']);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-titlebar button')].filter((b) => !b.hidden).map((b) => b.getAttribute('aria-label'))`), ['Menu', 'Undo', 'Redo', 'Text', 'Formula', 'QR Code', 'Shape', 'Insert', 'Present']);
   assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-dialog').hidden`), false);
   assert.match(await page.evaluate(`document.querySelector('.beeson-edit-dialog p').textContent`), /test-deck\.html in \//);
   assert.deepEqual(page.errors, []);

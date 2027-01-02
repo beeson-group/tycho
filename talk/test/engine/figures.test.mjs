@@ -61,11 +61,12 @@ const CASES = {
   pst: `${LINE}\\special{pst: newpath 0 0 moveto 72 72 lineto 4 setlinewidth stroke}\n`,
   narrow: `\\scalebox{2}{${LINE}\\kern-5cm}\n`,
   family: '\\begin{tikzpicture}\\node {\\usefont{OT1}{nosuch}{m}{n}a};\\end{tikzpicture}\n',
+  oldstyle: '\\begin{tikzpicture}\\node {\\usefont{T1}{pplj}{m}{n}1};\\end{tikzpicture}\n',
   outline: '\\begin{tikzpicture}\\node {\\font\\x=eurmo10 \\x a};\\end{tikzpicture}\n',
   shape: '\\begin{tikzpicture}\\node {\\textbf{\\textsc{a}}};\\end{tikzpicture}\n',
   blended: '\\begin{tikzpicture}\\fill[blend mode=multiply] (0,0) circle (1);\\end{tikzpicture}\n',
   shapes: `\\begin{tikzpicture}\\node[text width=15cm] {${['tiny', 'normalsize', 'LARGE'].map((size) => `\\${size} ${SHAPES.join('')}`).join('\\par ')}};\\end{tikzpicture}\n`,
-  script: '\\begin{tikzpicture}\\node {\\font\\x=rsfs10 \\x A};\\end{tikzpicture}\n',
+  script: '\\begin{tikzpicture}\\node {$\\mathscr{A}$};\\end{tikzpicture}\n',
   wheel: '\\usetikzlibrary{shadings}\\begin{tikzpicture}\\shade[shading=color wheel] (0,0) circle (1);\\end{tikzpicture}\n',
   ball: '\\usetikzlibrary{shadings}\\begin{tikzpicture}\\shade[shading=ball] (0,0) circle (1);\\end{tikzpicture}\n',
   refused: '\\begin{tikzpicture}\\node {a\\special{ps:: showpage}};\\end{tikzpicture}\n',
@@ -76,6 +77,7 @@ test('the engine reads the files of the talk, and it reports an error of a figur
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const folder of ['tikz', 'data']) mkdirSync(join(dir, folder));
   for (const [name, source] of Object.entries(CASES)) writeFileSync(join(dir, 'tikz', `${name}.tex`), source);
+  writeFileSync(join(dir, 'preamble.tex'), '\\usepackage{mathrsfs}\n');
   writeFileSync(join(dir, 'data', 'a b.csv'), 'x y\n0 0\n1 2\n');
   const page = await pageIn(t, 'chrome');
   await page.goto(await serveEngine(t, dir));
@@ -87,9 +89,13 @@ test('the engine reads the files of the talk, and it reports an error of a figur
     assert.ok((await compile(name)).figure, name);
     assert.equal(answer.incomplete, undefined, name);
   }
-  for (const name of ['special', 'eps', 'restored', 'pst', 'narrow', 'family', 'outline']) {
+  for (const name of ['special', 'eps', 'restored', 'pst', 'narrow']) {
     assert.deepEqual((await compile(name)).errors, [{ file: null, line: null, message: 'latex is not found' }], name);
     assert.deepEqual([typeof answer.light, answer.incomplete], ['string', true], `${name}: a part of the figure may be lost`);
+  }
+  for (const [name, font] of Object.entries({ family: 'nosuch', outline: 'eurmo10', oldstyle: 'pplrc8r' })) {
+    assert.deepEqual((await compile(name)).errors, [{ file: null, line: null, message: `The font ${font} is not available. Use another font.` }], name);
+    assert.equal(answer.incomplete, true, `${name}: the font may be on the computer`);
   }
   assert.deepEqual((await compile('error')).errors, [{ file: 'tikz/error.tex', line: 3, message: 'Undefined control sequence' }]);
   assert.equal(answer.incomplete, undefined, 'an error of the figure is not compiled a second time by the tools of the computer');

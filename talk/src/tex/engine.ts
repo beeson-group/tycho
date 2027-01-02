@@ -29,6 +29,7 @@ const FORMAT = `${WRAPPER}.fmt`;
 const DUMP = `${Array.from({ length: 16 }, (_, stream) => `\\ifeof${stream} `).join('')}\\dump${'\\fi'.repeat(16)}\n`;
 const LOST = /(?:can't|cannot|could not|unable to) (?:find|open|read|load|embed|process)|not found|no (?:valid )?font/i;
 const SUBSTITUTED = /No file \S+\.fd\./;
+const NO_OUTLINE = [/can't embed font '([^']+)'/, /no font file found for '([^']+)'/];
 
 class Unloaded {
   readonly key: string;
@@ -94,6 +95,11 @@ function mount(FS: FileSystem, at: string, root: Folder, read: (path: string) =>
 type Saved = { key: string; read: Map<string, Uint8Array>; format: Uint8Array | null };
 const shape = (cut: string, font: string) => `\\DeclareFontShape{T1}${cut}{<->${font}}{}`;
 const SHAPES = [shape('{cmr}{bx}{sc}', 'ssub*cmr/bx/n'), shape('{cmr}{bx}{scsl}', 'ssub*cmr/bx/n'), shape('{cmr}{b}{scsl}', 'ssub*cmr/b/n'), shape('{cmss}{sbc}{n}', 'ec-lmssdc10')].join('');
+
+function missingFont(log: string, said: string): string | undefined {
+  const family = [...log.matchAll(/Font shape `([^/']+)\/([^/']+)\//g)].find(([, encoding, name]) => log.includes(`No file ${encoding}${name}.fd.`))?.[2];
+  return family ?? NO_OUTLINE.map((pattern) => pattern.exec(said)?.[1]).find(Boolean);
+}
 
 export type Sources = { pack: (name: string) => Promise<Uint8Array>; talk: (path: string) => Promise<Uint8Array> };
 
@@ -205,6 +211,11 @@ export class Engine {
       if (dvi) applyBoxTransforms(dvi);
       const svg = dvi ? await run(this.dvisvgm, 'dvisvgm', [...DVISVGM_ARGS, `--output=${OUT}/${WRAPPER}.svg`, `${OUT}/${WRAPPER}.dvi`], { [`${WRAPPER}.dvi`]: dvi }, ['svg']) : null;
       incomplete ||= SUBSTITUTED.test(log) || !svg?.files.svg || needsGhostscript(dvi!) || LOST.test(svg.said);
+      const font = missingFont(log, svg?.said ?? '');
+      if (font) {
+        incomplete = true;
+        return { errors: [{ file: null, line: null, message: `The font ${font} is not available. Use another font.` }], inputs };
+      }
       if (!svg?.files.svg || svg.status !== 0) return failed(`dvisvgm failed: ${svg?.said.trim().split('\n').pop() ?? 'there is no page'}`);
       const text = decode(svg.files.svg);
       const { width, height } = sizeOfSvg(text);

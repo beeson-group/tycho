@@ -117,6 +117,22 @@ for (const [name, skip] of BROWSERS) {
   });
 }
 
+test('when the connection is lost until the wait has ended, the figure ends with a message, and it is compiled after it is edited', { timeout: 120_000 }, async (t) => {
+  let lost = true;
+  const server = await managed(t, DECK, { engine: ENGINE, before: async (path, response) => lost && path === `/engine/${ENGINE}` && response.socket.destroy() });
+  const root = resolve(server.file, '..');
+  mkdirSync(join(root, 'tikz'));
+  writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SMALL);
+  const page = await open(browser, server.edit, { script: '{ const later = window.setTimeout; window.setTimeout = (run, ms, ...rest) => later(run, ms === 120_000 ? 5000 : ms, ...rest); }' });
+  t.after(() => page.close());
+  await page.waitFor(`!!${C}.figures?.errors.cr3bp`, 60_000);
+  assert.deepEqual(await page.evaluate(`${C}.figures.errors.cr3bp`), [{ file: null, line: null, message: 'The figure was not compiled, since the connection was lost. Edit the figure to try again.' }]);
+  assert.ok(server.asked.filter((path) => path === `/engine/${ENGINE}`).length > 1, 'the file is requested again');
+  lost = false;
+  writeFileSync(join(root, 'tikz', 'cr3bp.tex'), SMALL.replace('(1,1)', '(2,1)'));
+  await until(() => existsSync(join(root, 'tikz', 'cr3bp.js')), 'the edited figure to be compiled', 60_000);
+});
+
 const ENDLESS = '\\begin{tikzpicture}\\def\\a{\\a}\\a\\end{tikzpicture}\n';
 async function afterEndless(page) {
   await page.evaluate(ask(ENDLESS, 0));

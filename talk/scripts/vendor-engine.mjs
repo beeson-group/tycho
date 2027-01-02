@@ -40,6 +40,12 @@ const LEFT_OUT = [
   /\/(?:(?:ec|tc)(?!(?:b[ilx]|cc|it|r[bm]|s[cilostx]|t[cit]|ui)\d)|i[cel]|lcm|logo|manfnt)\w*\.(?:pfb|tfm)$/,
   /\/(?:[pu](?:ag|bk|nc)\w+|phv\w+n|uhv\w+(?:8ac|-105))\.(?:pfb|tfm|vf)$/,
 ];
+const MATHRSFS = `\\ProvidesPackage{mathrsfs}
+\\DeclareFontFamily{U}{rsfs}{\\skewchar\\font127 }
+\\DeclareFontShape{U}{rsfs}{m}{n}{<-6.5>rsfs5<6.5-7.5>rsfs7<7.5->rsfs10}{}
+\\DeclareSymbolFont{rsfs}{U}{rsfs}{m}{n}
+\\DeclareSymbolFontAlphabet{\\mathscr}{rsfs}
+`;
 const LATIN_MODERN = {
   rm: ['r', 5, 6, 7, 8, 9, 10, 12, 17],
   sl: ['ro', 8, 9, 10, 12, 17],
@@ -127,6 +133,7 @@ export async function vendorEngine(root) {
     const maps = packages.flatMap((folder) => filesBelow(folder).filter((path) => MAPS.test(path)).map((path) => readFileSync(join(folder, path), 'utf8')));
     const map = tree.get(MAP).toString();
     tree.set(MAP, Buffer.from([map, ...maps, ...outlinesOfEc(tree, map)].join('\n')));
+    tree.set('tex/latex/mathrsfs/mathrsfs.sty', Buffer.from(MATHRSFS));
     tree.set('web2c/latex.fmt', gunzipSync(tree.get('web2c/latex.fmt')));
 
     const packOf = (path) => (path.endsWith('.pfb') ? `fonts/${basename(path, '.pfb')}` : path.includes('/libertine/') ? 'libertine' : FIRST.test(path) ? 'tex' : path.startsWith('fonts/') ? 'metrics' : 'packages');

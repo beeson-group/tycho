@@ -11,7 +11,8 @@ onmessage = async ({ data }) => {
   const { id, job, page } = data;
   current = id;
   postMessage({ id, wait: 'load' });
-  engine ??= fetch(new URL(job.engine, page)).then(({ ok }) => ok, () => false);
+  postMessage({ unanswered: 1 });
+  engine ??= fetch(new URL(job.engine, page)).then(({ ok }) => (postMessage({ unanswered: 0 }), ok), () => false);
   const loaded = await engine;
   if (current !== id) return;
   if (!loaded) return postMessage({ id, unable: 'the engine is not loaded' });

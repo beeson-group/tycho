@@ -3,7 +3,7 @@ import { FAILED } from '../figure-passes.mjs';
 import { Engine, type Packs, type Program } from './engine.ts';
 
 export type Asked = { id: string; job: OfferedJob; page: string } | { cancel: string };
-export type Told = { id: string } & ({ wait: 'load' | 'pass' } | { answer: FigureAnswer } | { unable: string });
+export type Told = ({ id: string } & ({ wait: 'load' | 'pass' } | { answer: FigureAnswer } | { unable: string })) | { unanswered: number };
 type Index = Packs & Record<'tex' | 'dvisvgm', { start: string; wasm: string }>;
 
 class Canceled extends Error {}
@@ -16,6 +16,16 @@ let loaded = '';
 let current = '';
 let page = '';
 let answered = false;
+let unanswered = 0;
+
+async function asked<T>(request: Promise<T>): Promise<T> {
+  scope.postMessage({ unanswered: ++unanswered });
+  try {
+    return await request;
+  } finally {
+    scope.postMessage({ unanswered: --unanswered });
+  }
+}
 
 async function get(url: URL): Promise<Response> {
   const id = current;
@@ -25,7 +35,7 @@ async function get(url: URL): Promise<Response> {
     if (answered || current !== id) throw e;
     return fetch(url).catch(again);
   };
-  const response = await fetch(url).catch(again);
+  const response = await asked(fetch(url).catch(again));
   if (!response.ok) throw new Error(`${url.pathname} was answered with ${response.status}`);
   return response;
 }
@@ -42,7 +52,7 @@ async function load(from: string): Promise<Engine> {
   const index: Index = JSON.parse(new TextDecoder().decode(await pack(from)));
   const program = async ({ start, wasm }: Index['tex']): Promise<Program> => {
     const url = new URL(start, from);
-    const script = import(url.href).catch(() => get(url).then(() => import(`${url.href}#`))) as Promise<{ default: Program['start'] }>;
+    const script = asked(import(url.href)).catch(() => get(url).then(() => import(`${url.href}#`))) as Promise<{ default: Program['start'] }>;
     const [module, compiled] = await Promise.all([script, pack(wasm).then((bytes) => WebAssembly.compile(bytes))]);
     return { start: module.default, wasm: compiled };
   };

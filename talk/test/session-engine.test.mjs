@@ -242,13 +242,17 @@ for (const [what, options] of Object.entries(BROKEN)) {
 }
 
 const UNLOADED = `onmessage = ({ data }) => 'job' in data && postMessage({ id: data.id, unable: 'not downloaded' });`;
+const NO_ANSWER = `onmessage = ({ data }) => 'job' in data && (postMessage({ id: data.id, wait: 'load' }), postMessage({ unanswered: 1 }));`;
+const WITHOUT_FONT = `onmessage = ({ data }) => 'job' in data && postMessage({ id: data.id, answer: { errors: [{ file: null, line: null, message: 'The font eurmo10 is not available. Use another font.' }], inputs: [], incomplete: true } });`;
+const DROPPED = 'The figure was not compiled, since the connection was lost. Edit the figure to try again.';
 const LOST = {
-  'is not downloaded in 120 s': { script: limitOf(120_000, 300), files: FAKE.files, wait: true },
+  'gets no answer in 120 s': { script: limitOf(120_000, 300), files: FAKE.files, wait: true, message: DROPPED },
+  'is answered and not downloaded in 120 s': { script: limitOf(120_000, 300), files: workerFiles(`${NO_ANSWER}; { const own = onmessage; onmessage = (ev) => (own(ev), postMessage({ unanswered: 0 })); }`) },
   'is not downloaded': { files: workerFiles(UNLOADED) },
   'has a worker that says nothing in 120 s': { script: SILENT, files: workerFiles('onmessage = () => {};') },
   'has a worker that is not downloaded': { files: workerFiles('throw new Error();') },
 };
-for (const [what, { script = '', files, wait = false }] of Object.entries(LOST)) {
+for (const [what, { script = '', files, wait = false, message = 'latex is not found' }] of Object.entries(LOST)) {
   test(`a figure whose engine ${what} is given once and ends with a message, and it is compiled by the engine at its next change`, { timeout: 60_000 }, async (t) => {
     const served = { ...files };
     let lost = wait;
@@ -260,7 +264,7 @@ for (const [what, { script = '', files, wait = false }] of Object.entries(LOST))
     t.after(() => page.close());
     await page.waitFor(`!!${C}.figures?.errors.cr3bp`, 30_000);
     await new Promise((done) => setTimeout(done, 1500));
-    assert.deepEqual(await page.evaluate(`({ errors: ${C}.figures.errors.cr3bp, compiling: ${C}.figures.compiling, compiles: ${C}.compiles, said: ${SAID} })`), { errors: [{ file: null, line: null, message: 'latex is not found' }], compiling: null, compiles: true, said: '' });
+    assert.deepEqual(await page.evaluate(`({ errors: ${C}.figures.errors.cr3bp, compiling: ${C}.figures.compiling, compiles: ${C}.compiles, said: ${SAID} })`), { errors: [{ file: null, line: null, message }], compiling: null, compiles: true, said: '' });
     assert.equal(server.asked.filter((path) => path.endsWith('/figures/job')).length, 1);
     lost = false;
     Object.assign(served, FAKE.files);
@@ -301,7 +305,7 @@ for (const [what, [answer, message]] of Object.entries(REFUSED)) {
 }
 
 const NO_SHELL = process.platform === 'win32' ? 'the fake latex is a shell script' : false;
-for (const [what, { worker, ...options }] of Object.entries({ 'where the engine cannot run': { script: 'delete window.WebAssembly;' }, 'where the engine is not downloaded': { worker: UNLOADED }, 'on a phone': HANDHELD['of a phone'] })) {
+for (const [what, { worker, ...options }] of Object.entries({ 'where the engine cannot run': { script: 'delete window.WebAssembly;' }, 'where the engine is not downloaded': { worker: UNLOADED }, 'where the connection is lost': { worker: NO_ANSWER, script: limitOf(120_000, 300) }, 'where the engine does not have a font': { worker: WITHOUT_FONT }, 'on a phone': HANDHELD['of a phone'] })) {
   test(`${what}, the figure is compiled with the LaTeX of the computer`, { timeout: 60_000, skip: NO_SHELL }, async (t) => {
     const tool = `#!/bin/sh\necho 'beeson-figure-source.tex:1: compiled on the computer' > "$(echo "$*" | sed 's/.*-output-directory=\\([^ ]*\\).*/\\1/')/beeson-figure.log"\nexit 1\n`;
     const { talk, edit, output } = await local(t, { install: (talk) => withFake(talk, worker), bin: { latex: tool, dvisvgm: tool } });

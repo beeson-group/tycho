@@ -6,7 +6,8 @@ under GPL-2.0-or-later or LGPL-2.1-or-later, the text is version 3 of the
 license. The files of TeX Live are packed together and compressed, and their
 content is not changed, apart from fonts/map/ps2pk.map, to which the maps of
 libertine, fontawesome5, and rsfs are appended, and lines by which the EC fonts
-are displayed with the outlines of Latin Modern.
+are displayed with the outlines of Latin Modern. The file mathrsfs.sty is not
+from TeX Live. It was written for tycho.talk, and it is under its license.
 
 Programs
 

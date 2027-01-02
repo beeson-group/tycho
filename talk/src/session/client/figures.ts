@@ -14,17 +14,19 @@ export function install(client: Client): void {
   let current = '';
   let job: OfferedJob | null = null;
   let timer = 0;
+  let unanswered = 0;
 
   const wait = (what: typeof phase) => {
     clearTimeout(timer);
     phase = what;
-    timer = window.setTimeout({ load: lost, pass: late, cut: again, next: stop }[what], WAITS[what]);
+    timer = window.setTimeout({ load: dropped, pass: late, cut: again, next: stop }[what], WAITS[what]);
   };
   const stop = () => {
     clearTimeout(timer);
     worker?.terminate();
     worker = null;
     loaded = false;
+    unanswered = 0;
     phase = 'next';
   };
   const again = () => {
@@ -44,7 +46,9 @@ export function install(client: Client): void {
   };
   const late = () => failed(`latex does not run: it did not end within ${WAITS.pass / 1000} s`);
   const lost = () => failed('latex is not found');
+  const dropped = () => (unanswered ? failed('The figure was not compiled, since the connection was lost. Edit the figure to try again.') : lost());
   const hear = ({ data }: MessageEvent<Told>) => {
+    if ('unanswered' in data) return void (unanswered = data.unanswered);
     const pass = 'wait' in data && data.wait === 'pass';
     if (!current || data.id !== current) {
       if (pass && phase !== 'cut') wait('cut');

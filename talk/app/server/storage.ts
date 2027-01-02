@@ -3,6 +3,7 @@ import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { STORAGE_FULL } from '../convex/lib.ts';
 import type { ServerConfig } from './config.ts';
+import type { DeckCheck } from '../../src/session/authority.ts';
 import type { AccountStorage, AppStore } from './store.ts';
 
 const FILE_LEAST = 16 * 1024;
@@ -34,6 +35,28 @@ function makesSmaller(route: string, raw: Buffer): boolean {
     return false;
   }
 }
+
+export type GitLimits = Pick<ServerConfig, 'gitRoom' | 'checkDeck'>;
+
+const EMBEDDED = /base64(?:,|">)[A-Za-z0-9+/=]*/g;
+
+function countOf(text: string, part: string): number {
+  let n = 0;
+  for (let i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + part.length)) n++;
+  return n;
+}
+
+const GUEST_DECK: [most: number, sizeOf: (text: string) => number][] = [
+  [10_000_000, (text) => text.length],
+  [1000, (text) => countOf(text, '<section')],
+  [50_000, (text) => countOf(text, '<')],
+  [50_000, (text) => countOf(text, '\n')],
+  [2_000_000, (text) => text.replace(EMBEDDED, '').length],
+];
+
+const checkGuestDeck: DeckCheck = (next, before = '') => {
+  if (GUEST_DECK.some(([most, sizeOf]) => sizeOf(next) > most && sizeOf(next) > sizeOf(before))) throw new StorageFull(true);
+};
 
 const mayBringEdits = (hello: Buffer): boolean => hello.includes('"newer"') || hello.includes('\\u');
 
@@ -69,6 +92,7 @@ export class Storage {
   private readonly config: Pick<ServerConfig, 'dataDir' | 'accountBytes' | 'freeBytes' | 'projectWarnBytes'>;
   private readonly store: Pick<AppStore, 'storageOf' | 'setStorageLimit'>;
   private readonly log: (message: string) => void;
+  private readonly guests = new Set<string>();
   private applied = true;
 
   constructor(config: Storage['config'], store: Storage['store'], log: Storage['log'] = () => {}) {
@@ -77,11 +101,29 @@ export class Storage {
     this.log = log;
   }
 
-  accountOf(projectId: string): Promise<AccountStorage | null> {
-    return this.store.storageOf(projectId).then(
-      (account) => ((this.applied = true), account),
-      (e) => (this.withoutLimit(e as Error), null),
-    );
+  async accountOf(projectId: string): Promise<AccountStorage | null> {
+    try {
+      const account = await this.store.storageOf(projectId);
+      this.applied = true;
+      if (account && !account.ofLab && (account.limitBytes ?? 0) <= this.config.accountBytes) this.guests.add(projectId);
+      else this.guests.delete(projectId);
+      return account;
+    } catch (e) {
+      this.withoutLimit(e as Error);
+      return null;
+    }
+  }
+
+  async deckCheck(projectId: string): Promise<DeckCheck> {
+    await this.accountOf(projectId);
+    return (next, before) => {
+      if (this.guests.has(projectId)) checkGuestDeck(next, before);
+    };
+  }
+
+  async gitLimits(projectId: string): Promise<GitLimits> {
+    await this.accountOf(projectId);
+    return { gitRoom: () => this.left(projectId), checkDeck: this.guests.has(projectId) ? checkGuestDeck : undefined };
   }
 
   private withoutLimit({ message }: Error): void {
@@ -101,14 +143,13 @@ export class Storage {
       count.changed = true;
       return true;
     };
-    if (typed) {
+    if (typed && (account.ofLab || this.measured(account))) {
       void this.limitOf(account);
       if (taken(account.limitBytes ?? this.config.accountBytes)) return;
     }
-    const limit = await this.limitOf(account);
-    if (taken(limit)) return;
+    if (taken(await this.limitOf(account))) return;
     await this.measureChanged(account);
-    if (!taken(limit)) throw new StorageFull(typed);
+    if (!taken(await this.limitOf(account))) throw new StorageFull(typed);
   }
 
   checkDisk(bytes = 0, typed = false): void {
@@ -133,8 +174,8 @@ export class Storage {
     const free = Math.max(0, this.freeBytes() - this.config.freeBytes);
     if (!account) return free;
     this.changed(projectId);
-    const limit = await this.limitOf(account);
     await this.measureChanged(account);
+    const limit = await this.limitOf(account);
     return Math.max(0, Math.min(free, limit - this.sumOf(this.foldersOf(account))));
   }
 
@@ -174,12 +215,17 @@ export class Storage {
   private async limitOf(account: AccountStorage): Promise<number> {
     const folders = this.foldersOf(account);
     const used = await this.sizeOf(folders);
+    if (!account.ofLab && !this.measured(account)) return -Infinity;
     if (account.limitBytes !== undefined) return account.limitBytes;
-    if (!folders.every((folder) => this.countOf(folder).known)) return Infinity;
+    if (!this.measured(account)) return Infinity;
     const { accountBytes } = this.config;
     const limit = Math.max(1, Math.ceil((2 * used) / accountBytes)) * accountBytes;
     await this.store.setStorageLimit(account.ownerId, limit).catch((e) => this.withoutLimit(e as Error));
     return limit;
+  }
+
+  private measured(account: AccountStorage): boolean {
+    return this.foldersOf(account).every((folder) => this.countOf(folder).known);
   }
 
   private freeBytes(): number {
@@ -215,6 +261,7 @@ export class Storage {
         count.known = true;
       } catch (e) {
         count.changed = true;
+        count.known = false;
         this.log(`could not measure ${folder}: ${(e as Error).message}`);
       }
       count.at = performance.now();

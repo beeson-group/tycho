@@ -15,7 +15,6 @@ import { TooLarge, zipOf } from '../../src/edit/zip.ts';
 import { cleanStem, LOGO_CSP, readProjectMeta, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
 import { ENGINE_FOLDER } from '../../src/layout.mjs';
 import { diff } from '../../src/session/patch.ts';
-import type { DeckMax } from '../../src/session/authority.ts';
 import { canEdit, type AgentVendor, type VersionOrigin } from '../../src/session/protocol.ts';
 import {
   apiWriteAllowed,
@@ -33,7 +32,7 @@ import {
   verifyProjectTicket,
   type TicketPurpose,
 } from './auth.ts';
-import { freeCliTokenName } from '../convex/lib.ts';
+import { freeCliTokenName, STORAGE_FULL } from '../convex/lib.ts';
 import { isWildcardOrigin, projectLabel, projectOrigin, type ServerConfig } from './config.ts';
 import { ExportQueue } from './exports.ts';
 import { CopyGrants, serveCopy } from './grants.ts';
@@ -98,7 +97,6 @@ const PURGE_MS = 60 * 60_000;
 const BUSY_MS = 3000;
 const GUEST_JSON_MAX = 4 * 1024 * 1024;
 const SMALL_BODY = 256 * 1024;
-const GUEST_DECK: DeckMax = { characters: 2_000_000, parts: { '<section': 1000, '<': 50_000, '\n': 50_000 } };
 const NEW_TALK_BYTES = 1024 * 1024;
 const LANDING = '/landing/index.html';
 type Face = 'dashboard' | 'deck' | 'show';
@@ -514,10 +512,7 @@ export async function startAppServer(
   const shows = new Gate(new Pace(50_000, 200), 2000);
   const guestGit = new Pace(60, 0.1);
   const pool = new ProjectPool(config, log, () => engine && `${dashboardOrigin}/engine/${engine}`, {
-    deckMax: async (id) => {
-      const account = await storage.accountOf(id);
-      return !account || account.ofLab || (account.limitBytes ?? 0) > config.accountBytes ? undefined : GUEST_DECK;
-    },
+    checkDeck: (id) => storage.deckCheck(id),
     room: (id, bytes) => storage.take(id, bytes),
     turn: async (id, work) => {
       const account = await storage.accountOf(id);
@@ -648,7 +643,7 @@ export async function startAppServer(
   }
 
   const schedules = { list: () => store.listScheduledBackups(), one: (id: string) => store.scheduledBackup(id) };
-  const gitAutoBackup = new GitAutoBackup(config, pool, schedules, pinTheme, log, (id) => storage.left(id));
+  const gitAutoBackup = new GitAutoBackup(config, pool, schedules, pinTheme, log, (id) => storage.gitLimits(id));
   const verifier = new WarmVerifier(config, pool, log);
   const logoFiles = new LogoFiles(join(config.dataDir, 'logos'));
   const themeOf = (themeVersion: string): Promise<string> =>
@@ -657,7 +652,7 @@ export async function startAppServer(
       .catch(() => themeVersion);
   const talkAt = async (id: string, themeVersion: string): Promise<Talk> => {
     const root = pool.projectDir(id);
-    return { id, root, themeVersion, theme: await themeOf(themeVersion), poster: readProjectMeta(root)?.kind === 'poster' };
+    return { id, root, themeVersion, theme: await themeOf(themeVersion), poster: readProjectMeta(root)?.kind === 'poster', checkDeck: await storage.deckCheck(id) };
   };
   const talkFor = async (reader: string, { id, themeVersion }: Pick<ProjectRecord, 'id' | 'themeVersion'>): Promise<Talk> => {
     const talk = await talkAt(id, themeVersion);
@@ -1057,7 +1052,7 @@ export async function startAppServer(
               await storage.take(copy.id, await projectSizeBytes(dir));
               copyDir = pool.projectDir(copy.id);
               const deck = source ? Buffer.from(`${source.disk.bom ? '\ufeff' : ''}${source.authority.text}`, 'utf8') : undefined;
-              duplicateProjectFolder(dir, copyDir, { title: copy.title, kind: copy.kind, themeVersion: copy.themeVersion, deck });
+              duplicateProjectFolder(dir, copyDir, { title: copy.title, kind: copy.kind, themeVersion: copy.themeVersion, deck, checkDeck: await storage.deckCheck(copy.id) });
             } catch (e) {
               log(`could not duplicate ${project.id}: ${(e as Error).message}`);
               await rollbackCreation(copy.id, copyDir && (e as NodeJS.ErrnoException).code !== 'EEXIST' ? copyDir : null);
@@ -1581,7 +1576,7 @@ export async function startAppServer(
 
       const withGit = (allowed: (role: ProjectAccess['role']) => boolean, work: (again: ProjectAccess, session: ProjectSession | undefined) => Promise<void>, denied?: [number, string]) =>
         withGitLock(project.id, () => withProject(res, auth.tokenHash, access, allowed, false, work, denied)).finally(() => storage.changed(project.id));
-      const gitConfig: ServerConfig = { ...config, gitRoom: () => storage.left(project.id) };
+      const gitConfig: ServerConfig = { ...config, ...(await storage.gitLimits(project.id)) };
       const asksGithub = sub.startsWith('git/') && (method === 'POST' || url.searchParams.get('fetch') === '1' || sub === 'git/branches');
       if (asksGithub && !mayUseDefaults(auth.user) && !guestGit.allows(auth.user.id)) throw new Busy();
       const membersOf = async () =>
@@ -1637,7 +1632,7 @@ export async function startAppServer(
 
       if (sub === 'git/deck' && method === 'GET') {
         await withGit(anyRole, async (_again, session) => {
-          const text = await gitDeck(dir, url.searchParams.get('ref') ?? '');
+          const text = await gitDeck(dir, gitConfig, url.searchParams.get('ref') ?? '');
           if (text === null) return writeJson(res, 404, { error: 'the commit has no index.html' });
           writeJson(res, 200, { text: session ? session.short(text.replace(/^\ufeff/, '')) : text });
         });
@@ -2148,7 +2143,7 @@ export async function startAppServer(
     try {
       body = await readBody(req, limit);
     } catch {
-      await sendResponse(req, res, error(413, 'the body is too large'));
+      await sendResponse(req, res, !ofLab && rest === '.session/op' ? error(507, STORAGE_FULL) : error(413, 'the body is too large'));
       return;
     }
     if (/^\.copy(\/|$)/.test(rest)) {

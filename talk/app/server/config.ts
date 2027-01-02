@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FULL_SIZE } from '../../scripts/record.mjs';
+import type { DeckCheck } from '../../src/session/authority.ts';
 
 export type ServerConfig = {
   port: number;
@@ -46,6 +47,7 @@ export type ServerConfig = {
   accountBytes: number;
   freeBytes: number;
   gitRoom?: () => Promise<number>;
+  checkDeck?: DeckCheck;
   historyMaxBytes: number;
   commentThreadsMax: number;
   projectCookieTtlMs: number;

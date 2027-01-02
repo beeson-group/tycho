@@ -497,7 +497,11 @@ export class Disk {
       this.known = sig;
       return true;
     }
-    yield* this.merge(read.text);
+    try {
+      yield* this.merge(read.text);
+    } catch (e) {
+      this.log(`the change of ${this.file} was not taken: ${(e as Error).message}`);
+    }
     this.known = sig;
     this.bom = read.bom;
     this.written = this.taken = read.text;
@@ -511,6 +515,7 @@ export class Disk {
 
   private *merge(theirs: string): Task {
     if (theirs !== this.authority.text) {
+      this.authority.check(theirs, this.authority.text);
       const base = this.taken !== null && theirs.startsWith(this.taken) ? this.taken : yield* this.nearest(theirs);
       if (base === theirs) this.log(`${this.file} was written with an earlier text of the session, and the edit command keeps the newer edits and writes them back`);
       const current = this.authority.text;

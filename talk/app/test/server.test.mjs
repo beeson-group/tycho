@@ -604,7 +604,10 @@ test('the limit of an account is stored only after its talks are measured', asyn
   mkdirSync(talk, { recursive: true });
   writeFileSync(join(talk, 'video.mp4'), Buffer.alloc(3 * MB));
   writeFileSync(unread, '');
-  await started().take('talk', 1);
+  for (const typed of [false, true]) await assert.rejects(started().take('talk', 1, typed), { message: 'Storage Full', status: typed ? 507 : 413 });
+  account.ofLab = true;
+  for (const typed of [false, true]) await started().take('talk', 1, typed);
+  account.ofLab = false;
   assert.equal(account.limitBytes, undefined);
 
   rmSync(unread);
@@ -691,6 +694,18 @@ test('a stranger with a talk of their own reaches no talk of somebody else, and 
   }
   await refused(running.deckOrigin, 'GET', `/p/${own.id}/..%2f${theirs.id}%2f${encodeURIComponent(secret)}`, cookie);
   assert.deepEqual([files(), readFileSync(join(dir, 'index.html'), 'utf8')], before);
+
+  const deck = (size, media = '') => `<section>${media}${'a'.repeat(size)}</section>`;
+  const image = `<img src="data:image/png;base64,${'A'.repeat(2_500_000)}">`;
+  for (const [html, guest] of [[deck(1_900_000, image), 200], [deck(2_100_000), 507], [deck(10, image.repeat(4)), 507], ['<section></section>\n'.repeat(1100), 507]]) {
+    for (const [id, { cookie }, status] of [[own.id, stranger, guest], [theirs.id, owner, 200]]) {
+      const answer = await put(base, `/api/projects/${id}/files/index.html`, cookie, html);
+      assert.deepEqual([answer.status, (await answer.json()).error], [status, status === 507 ? 'Storage Full' : undefined]);
+    }
+  }
+  await shareAccepted(base, owner.cookie, theirs.id, 'mallory', stranger.cookie, 'viewer');
+  const copy = await jsonReq(base, `/api/projects/${theirs.id}/duplicate`, { method: 'POST', cookie: stranger.cookie, body: {} });
+  assert.deepEqual([copy.status, copy.data.error], [507, 'Storage Full']);
 
   running.store.listMembers = async () => readFileSync(join(dataDir, 'missing', 'members.json'), 'utf8');
   const failed = await jsonReq(base, `/api/projects/${own.id}/shares`, { cookie: stranger.cookie });

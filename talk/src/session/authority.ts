@@ -16,11 +16,11 @@ export type Observer = (op: AppliedOp, text: string) => void;
 
 export type AppliedSeq = [client: string, seq: number, v?: Version];
 
-export type DeckMax = { characters: number; parts: Record<string, number> };
+export type DeckCheck = (next: string, before?: string) => void;
 
 export type AuthorityOptions = {
   epoch?: string;
-  deckMax?: DeckMax;
+  check?: DeckCheck;
   maxOps?: number;
   maxBytes?: number;
   now?: () => number;
@@ -30,13 +30,7 @@ export type AuthorityOptions = {
 
 const ANSWERS_PER_CLIENT = 32;
 const CLIENTS = 1024;
-const DECK_MAX: DeckMax = { characters: 64 * 1024 * 1024, parts: {} };
-
-function countOf(text: string, part: string): number {
-  let n = 0;
-  for (let i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + part.length)) n++;
-  return n;
-}
+const DECK_MAX = 64 * 1024 * 1024;
 
 const randomEpoch = () => {
   const bytes = new Uint8Array(6);
@@ -45,6 +39,7 @@ const randomEpoch = () => {
 };
 
 export class Authority {
+  readonly check: DeckCheck;
   readonly epoch: string;
   text: string;
   n = 0;
@@ -53,7 +48,6 @@ export class Authority {
   private readonly maxOps: number;
   private readonly maxBytes: number;
   private readonly now: () => number;
-  private readonly deckMax: DeckMax;
   private answers = new Map<string, Map<number, Kept>>();
   private observers = new Set<Observer>();
   private seqOf = new Map<string, number>();
@@ -67,7 +61,7 @@ export class Authority {
     this.maxOps = options.maxOps ?? 1000;
     this.maxBytes = options.maxBytes ?? 32 * 1024 * 1024;
     this.now = options.now ?? Date.now;
-    this.deckMax = options.deckMax ?? DECK_MAX;
+    this.check = options.check ?? (() => {});
     this.knows = options.knows ?? (() => true);
     this.kept = new Map((options.applied ?? []).map(([client, seq, v]) => [client, { seq, v }]));
     while (this.kept.size > CLIENTS) this.kept.delete(this.kept.keys().next().value!);
@@ -178,12 +172,6 @@ export class Authority {
     return { ok: false, reason, v: this.version };
   }
 
-  private tooLarge(next: string): boolean {
-    const { characters, parts } = this.deckMax;
-    const over = (most: number, sizeOf: (text: string) => number) => sizeOf(next) > most && sizeOf(next) > sizeOf(this.text);
-    return over(characters, (text) => text.length) || Object.entries(parts).some(([part, most]) => over(most, (text) => countOf(text, part)));
-  }
-
   private order(request: OpRequest): Submission {
     const at = parseVersion(request.base);
     if (!at || at.epoch !== this.epoch || at.n < this.oldest) return { answer: this.refuse('stale') };
@@ -195,9 +183,11 @@ export class Authority {
     for (let i = first; i < this.log.length && patches; i++) patches = shift(patches, this.log[i].op.patches, true);
     if (!patches) return { answer: this.refuse('conflict') };
     if (!valid(patches, this.text.length, this.text)) return { answer: this.refuse('invalid') };
+    const grown = patches.reduce((sum, p) => sum + p.text.length - (p.end - p.start), this.text.length);
+    if (grown > DECK_MAX && grown > this.text.length) return { answer: this.refuse('invalid') };
     patches = patches.filter((p) => p.start !== p.end || p.text !== '');
     const next = apply(this.text, patches);
-    if (this.tooLarge(next)) return { answer: this.refuse('invalid') };
+    this.check(next, this.text);
     const inverse = invert(this.text, patches);
     const lengthBefore = this.text.length;
     this.text = next;

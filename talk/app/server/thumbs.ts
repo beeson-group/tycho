@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import type { DeckCheck } from '../../src/session/authority.ts';
 import { pictured, pictureKeys, type Deck as Pictured, type CodeMedia } from './picture.ts';
 import { MODES, type Mode } from './verify.ts';
 
-export type Talk = { id: string; root: string; themeVersion: string; theme: string; poster: boolean };
+export type Talk = { id: string; root: string; themeVersion: string; theme: string; poster: boolean; checkDeck?: DeckCheck };
 export type Picture = { image: Buffer; at: string };
 export type Shown = { at: string; old?: string | null };
 export type Render = (talk: Talk, mode: Mode, slides: number[], keep: (slide: number, picture: Buffer) => Promise<void>, html: string, signal: AbortSignal) => Promise<void>;
@@ -158,6 +159,7 @@ export class Thumbs {
     try {
       const { mtimeMs, size } = statSync(file);
       const html = readFileSync(file, 'utf8');
+      talk.checkDeck?.(html);
       const deck = { stamp: `${mtimeMs}:${size}`, ...pictured(html) };
       this.decks.set(talk.id, deck);
       return { html, deck };

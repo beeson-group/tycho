@@ -9,6 +9,7 @@ import { segmentsOf, servedSegment } from '../../src/edit/http.ts';
 import { decodeAttr, LOGO_ATTRS, tokenize } from '../../src/editor/tokens.ts';
 import { FOLDERS, inLayout, ROLE_FOLDERS } from '../../src/layout.mjs';
 import type { ProjectKind } from '../../src/edit/project.ts';
+import type { DeckCheck } from '../../src/session/authority.ts';
 import type { NewLogos } from './logos.ts';
 import { writeProjectMeta } from './themes.ts';
 
@@ -221,9 +222,10 @@ const SKIPPED_IN_COPY = new Set(['project.json', 'check', 'slides.pdf', 'slides.
 export function duplicateProjectFolder(
   sourceDir: string,
   targetDir: string,
-  options: { title: string; kind: ProjectKind; themeVersion: string; deck?: Buffer },
+  options: { title: string; kind: ProjectKind; themeVersion: string; deck?: Buffer; checkDeck?: DeckCheck },
 ): void {
   const deck = options.deck ?? readSourceDeck(sourceDir);
+  options.checkDeck?.(deck.toString('utf8'));
   mkdirSync(targetDir);
   for (const name of readdirSync(sourceDir)) {
     if (!servedSegment(name) || SKIPPED_IN_COPY.has(name)) continue;

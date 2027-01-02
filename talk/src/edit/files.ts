@@ -21,6 +21,7 @@ export type Failure = { ok: false; status: number; error: string };
 
 const RESERVED = new Set(['.session', '.git', '.slides-sync'].map(sameName));
 const META = sameName('project.json');
+const DECK = 'index.html';
 const SHORT_NAME = /~\d/;
 const FILE_CLIENT = 'file-tree';
 let nextFileSeq = 1;
@@ -92,12 +93,12 @@ export async function writeNoFollow(full: string, bytes: Buffer | string): Promi
 
 export function editablePath(relPath: string): string | null {
   const rel = normalizeRelPath(relPath);
-  if (!rel || sameName(rel) === META) return null;
+  if (!rel || sameName(rel) === META || (rel !== DECK && sameName(rel) === sameName(DECK))) return null;
   return rel.split('/').every((s) => servedSegment(s) && !SHORT_NAME.test(s)) ? rel : null;
 }
 
 function kindOf(relPath: string): ProjectFileEntry['kind'] {
-  if (relPath === 'index.html') return 'deck';
+  if (relPath === DECK) return 'deck';
   if (relPath === 'preamble.tex') return 'tex';
   if (relPath === 'references.bib') return 'bib';
   const folder = relPath.split('/')[0] as (typeof FOLDERS)[number];
@@ -179,10 +180,11 @@ export async function writeProjectFile(
   if (bytes.length > maxBytes) return { ok: false, status: 413, error: `file exceeds limit of ${Math.round(maxBytes / (1024 * 1024))} MB` };
   const refused = refusedNew(root, rel);
   if (refused) return refused;
-  if (rel === 'index.html' && session) {
+  if (rel === DECK && session) {
     const next = bytes.toString('utf8').replace(/^\ufeff/, '');
     const before = session.authority.text;
     if (next !== before) {
+      session.authority.check(next, before);
       const refused = submitDeck(session, diff(before, next), personId ?? 'file');
       if (refused) return refused;
     }

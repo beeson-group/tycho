@@ -1,4 +1,3 @@
-import type { FigureState } from '../../session/protocol.ts';
 import { onlyMoved, type Move } from '../../references.ts';
 import type { App, Warning } from '../app.ts';
 import { setApp, setServed } from '../commands/origin.ts';
@@ -13,6 +12,7 @@ import { detached, isTextElement, pair, pairElement, renderDeck, renderTextEleme
 import { contentRange, decode, elementRange, parseSource, segmentsOf, VOID } from '../source.ts';
 import { stateOf } from '../tags.ts';
 import { redrawTex as redrawDeckTex } from '../tex/install.ts';
+import { setFigureLink, type FigureLink } from '../tex/request.ts';
 import { headRegion, RAW_TEXT, tokenize } from '../tokens.ts';
 import { script } from '../ui/script.ts';
 import { caretOf, mapOffset, markOf, moved, putCaret, runsOf, textIn } from './caret.ts';
@@ -47,10 +47,6 @@ export type Port = {
   reloadFigure(name: string, hash: string): Promise<boolean>;
   figures(link: FigureLink): void;
 };
-
-export type FigureLink = { state(): FigureState | null; token(): string; on(fn: (state: FigureState) => void): void };
-let figures: FigureLink | null = null;
-export const figureLink = (): FigureLink | null => figures;
 
 export type Engine = Pick<Port, 'text' | 'places' | 'copy' | 'apply' | 'rebase' | 'onChange' | 'onReload'> & { reported(): Promise<void> };
 
@@ -171,7 +167,7 @@ export function install(app: App): Port {
       document.documentElement.classList.remove('beeson-in-session');
       if (!active) return app.report();
       active = false;
-      figures = null;
+      setFigureLink(null);
       app.session = null;
       app.emit('session');
       app.report();
@@ -190,7 +186,7 @@ export function install(app: App): Port {
     redrawTex: () => redrawDeckTex(app),
     reloadFigure: async (name, hash) => (await window.Beeson?.figures?.reload?.(name, hash)) ?? false,
     figures(link) {
-      figures = link;
+      setFigureLink(link);
       link.on((state) => {
         window.Beeson?.figures?.compiling?.(state.compiling);
         app.invalidate('selection');

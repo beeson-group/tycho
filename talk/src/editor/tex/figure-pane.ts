@@ -1,7 +1,8 @@
 import { ROLE_FOLDERS } from '../../layout.mjs';
 import type { Control } from '../inspector/controls.ts';
 import { make, injectStyle } from '../ui/dom.ts';
-import { errorLine, failure, post, sourceOf } from './figures.ts';
+import { errorLine, sourceOf } from './figures.ts';
+import { failure, post } from './request.ts';
 import { COLORS, csvOf, curveFor, fromHeader, headerOf, MARK, readFigure, texText, writeFigure, type DataFigure, type Kind, type Labels } from './from-data.ts';
 import type { TexHost } from './install.ts';
 

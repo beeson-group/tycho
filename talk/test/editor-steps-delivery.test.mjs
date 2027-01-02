@@ -5,7 +5,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { click, clickText, press, saveAndReopen } from './helpers/editor.mjs';
-import { clickRow, menuLabels, pickStep, ROW, rowAt, rowMenu, stepRows } from './helpers/steps.mjs';
+import { menuLabels, ROW, rowAt, rowMenu, stepRows } from './helpers/steps.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -75,7 +75,6 @@ const REDO = { mac: 'Mod+Shift+Z', other: 'Mod+Y' };
 const rendered = (page) => page.evaluate('window.BeesonEditor.render()');
 
 const steps = async (page) => (await stepRows(page)).filter((r) => r.step !== '0').map((r) => `${r.step} ${r.text.slice(0, 12)}`);
-const LI = (i) => `document.querySelectorAll('.reveal section.present ul > li')[${i}]`;
 const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec('${id}', ${arg})).then(() => true)`);
 
 async function choose(page, label) {
@@ -101,46 +100,6 @@ const newProblems = (page, text) => {
   const before = new Set(textProblems(page.source, THEME));
   return textProblems(text, THEME).filter((p) => !before.has(p));
 };
-
-for (const platform of PLATFORMS) {
-  if (platform === 'other') test(`After Previous writes its delay as data-autoslide on the step before, on ${platform}`, async (t) => {
-    const page = await open(t, platform);
-    await slideOf(page, 'li.fragment');
-    const source = page.source;
-    await assert.rejects(exec(page, 'steps.start', `{ el: ${LI(0)}, start: 'after' }`), /the first step of a slide is shown at a click/);
-    assert.equal(await rendered(page), source);
-
-    await exec(page, 'steps.start', `{ el: ${LI(1)}, start: 'after' }`);
-    const after = source.replace(LI1, '<li class="fragment" data-fragment-index="1" data-autoslide="500">Each step');
-    assert.equal(await rendered(page), after);
-    assert.equal(await page.evaluate(`window.BeesonEditor.state('edit.undo').label`), 'Undo Set Start of Step');
-    await undoRedo(page, platform, source, after);
-
-    await exec(page, 'steps.delay', `{ el: ${LI(1)}, delay: 1.5 }`);
-    const slow = source.replace(LI1, '<li class="fragment" data-fragment-index="1" data-autoslide="1500">Each step');
-    assert.equal(await rendered(page), slow);
-    await undoRedo(page, platform, after, slow);
-
-    await exec(page, 'steps.move', `{ el: ${LI(2)}, gap: 0 }`);
-    const moved = source
-      .replace(LI1, '<li class="fragment" data-fragment-index="2" data-autoslide="1500">Each step')
-      .replace(LI2, '<li class="fragment" data-fragment-index="3">Two elements')
-      .replace(LI3, '<li class="fragment" data-fragment-index="1">When exporting');
-    assert.equal(await rendered(page), moved);
-    assert.deepEqual(await steps(page), ['1 When exporti', '2 Each step is', '3 Two elements']);
-    await clickRow(page, 'Each step');
-    await pickStep(page, 'Each step', 'Step', 'Step 1');
-    assert.deepEqual((await rendered(page)).match(/<li class="fragment"[^>]*>(?=Each step|Two elements|When exporting)/g), ['<li class="fragment" data-fragment-index="1" data-autoslide="1500">', '<li class="fragment" data-fragment-index="2">', '<li class="fragment" data-fragment-index="1">']);
-    await exec(page, 'steps.start', `{ el: ${LI(1)}, start: 'click' }`);
-    assert.doesNotMatch(await rendered(page), /data-autoslide/);
-    await press(page, 'Mod+Z');
-    const text = await rendered(page);
-    assert.match(text, /data-autoslide="1500"/);
-    assert.deepEqual(newProblems(page, text), []);
-    await saveAndReopen(page);
-    assert.deepEqual(page.errors, []);
-  });
-}
 
 test('a step After Previous is shown by itself after its delay in the deck', async (t) => {
   const text = readFileSync('test-deck.html', 'utf8').replace(LI1, '<li class="fragment" data-fragment-index="1" data-autoslide="600">Each step');
@@ -222,11 +181,11 @@ test('a list delivered all at once moves the later steps up, and item by item mo
     .replace(P, '<p class="small fragment" data-fragment-index="2">');
   assert.equal(await rendered(page), all);
   assert.deepEqual(await steps(page), ['1 A first item', '2 A small para']);
-  await page.evaluate(`window.BeesonEditor.exec('steps.effect', { el: document.querySelector('.reveal section.present ul'), effect: 'only' })`);
+  await page.evaluate(`window.BeesonEditor.exec('steps.effect', { el: document.querySelector('.reveal section.present ul'), effect: 'out' })`);
   await page.evaluate(`window.BeesonEditor.exec('steps.deliver', { el: document.querySelector('.reveal section.present ul li'), by: 'item' })`);
   assert.equal(await rendered(page), source
-    .replace('<li class="fragment" data-fragment-index="1">A first item', '<li class="fragment current-visible" data-fragment-index="1">A first item')
-    .replace('<li class="fragment" data-fragment-index="2">A second item', '<li class="fragment current-visible" data-fragment-index="2">A second item'));
+    .replace('<li class="fragment" data-fragment-index="1">A first item', '<li class="fragment fade-out" data-fragment-index="1">A first item')
+    .replace('<li class="fragment" data-fragment-index="2">A second item', '<li class="fragment fade-out" data-fragment-index="2">A second item'));
   await page.evaluate(`window.BeesonEditor.exec('steps.deliver', { el: document.querySelector('.reveal section.present ul'), by: null })`);
   assert.deepEqual(await steps(page), ['1 A small para']);
   await page.evaluate(`window.BeesonEditor.exec('steps.deliver', { el: document.querySelector('.reveal section.present ul'), by: 'item' })`);

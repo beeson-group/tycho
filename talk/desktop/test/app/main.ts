@@ -547,7 +547,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       await until(async () => (await titles()).length === wanted.length, 'the talks of the other device');
       assert.deepEqual((await titles()).sort(), wanted);
       await until(async () => (await marks()) === '', 'every talk to be on the server');
-      await until(() => inPage(home, `document.querySelectorAll('.tile .thumb img').length === ${wanted.length}`), 'the covers');
+      await covered(home, wanted.length);
       await until(() => inPage(home, `document.getAnimations().length === 0`), 'the covers to be displayed');
       await both('signed-in');
       const pid = server().pid;

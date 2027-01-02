@@ -489,14 +489,14 @@ test('a value of the page that is not inherited is not computed for the elements
       await frame(ben);
     });
   };
-  assert.ok((await styled()) < inSlides, 'before a selection');
+  await until(async () => (await styled()) < inSlides, 'a frame before a selection without the elements of the slides');
   await front(ana);
   await ana.evaluate(`(() => { const p = ${p}; p.focus(); const t = p.firstChild; getSelection().setBaseAndExtent(t, 0, t, 'Second'.length); })()`);
   await until(async () => (await highlights(ben)).includes('Second'), 'the highlight of the selection of Ana on the page of Ben');
   await front(ana);
   await ana.evaluate(`getSelection().collapseToEnd()`);
   await until(async () => (await highlights(ben)) === '{}', 'the highlight to go when Ana collapses the selection');
-  assert.ok((await styled()) < inSlides, 'after the selection');
+  await until(async () => (await styled()) < inSlides, 'a frame after the selection without the elements of the slides');
   clean(ana);
   clean(ben);
 });

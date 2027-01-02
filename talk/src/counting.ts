@@ -13,6 +13,16 @@ export function counting(slides: Iterable<Element>): Counting {
   return { appendix, uncounted };
 }
 
+export function mark(slides: HTMLElement[], { appendix, uncounted }: Counting, from: Element[] = slides): void {
+  slides.forEach((slide, k) => {
+    const number = appendix.get(from[k]);
+    if (number) slide.dataset.appendix = String(number);
+    else delete slide.dataset.appendix;
+    if (uncounted.has(from[k])) slide.dataset.visibility = 'uncounted';
+    else if (slide.dataset.visibility === 'uncounted') delete slide.dataset.visibility;
+  });
+}
+
 export function typedSlide<T>(shown: T[], counted: T[], n: number): T | undefined {
   return n < 1 ? shown[0] : (counted[n - 1] ?? shown[shown.length - 1]);
 }

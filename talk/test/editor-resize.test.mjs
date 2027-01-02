@@ -498,7 +498,7 @@ describe('pictures displayed at the size written', () => {
       await clickText(page, FIGURE_BOX_IMG);
       await frames(page);
       assert.deepEqual(await selected(page), ['img.for-dark'], 'the second click on the image does not select the image');
-      assert.equal((await state(page, 'image.editMask')).enabled, true, 'Edit Mask is not offered on the image');
+      assert.equal((await state(page, 'image.editMask')).enabled, true, 'Crop is not offered on the image');
       assert.equal((await state(page, 'selection.container')).enabled, true, 'Select Figure is not offered on the image');
       await exec(page, 'selection.container');
       await frames(page);
@@ -564,7 +564,7 @@ describe('pictures displayed at the size written', () => {
 })()`);
 
   for (const platform of ['other']) {
-    test(`${platform}: the faded picture of Edit Mask at a high zoom is clipped to the canvas, out of the inspector`, async () => {
+    test(`${platform}: the faded picture of Crop at a high zoom is clipped to the canvas, out of the inspector`, async () => {
       const page = await editor(platform);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
       await selectFigureBoxFigure(page);

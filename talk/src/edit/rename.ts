@@ -8,6 +8,7 @@ import { figureName, follow, followBack, movedPath, movesBack, refers, type Move
 import type { Authority } from '../session/authority.ts';
 import { apply } from '../session/patch.ts';
 import { renameRetried } from './disk.ts';
+import { meteredReader } from './figures.ts';
 import { assertSafeProjectPath, changedFolder, creatable, editablePath, failure, listProjectTree, ProjectPathError, submitDeck, writeNoFollow, writtenFile, type Failure, type Told } from './files.ts';
 
 type Renamed = { ok: true; from: string; to: string } | Failure;
@@ -53,7 +54,7 @@ export async function followMoves(root: string, moves: Move[], session: Told, by
     undo.push(() => writeNoFollow(full, before));
     await writeNoFollow(full, text);
   };
-  const reader = insideReader(real);
+  const reader = meteredReader(insideReader(real), session.authority.check);
   const textOf = (path: string) => reader(join(real, path)) as string | Buffer | null as string | null;
   const wasReader = (file: string, encoding?: string) => {
     const path = relative(real, file).split(sep).join('/');

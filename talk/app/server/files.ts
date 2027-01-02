@@ -3,7 +3,7 @@ import { closeSync, constants, cpSync, existsSync, lstatSync, mkdirSync, openSyn
 import { cp, lstat, open, readdir, rm } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { deckFigures, parseFigure } from '../../scripts/figures.mjs';
-import { NO_FOLLOW } from '../../src/edit/disk.ts';
+import { NO_FOLLOW, readChecked } from '../../src/edit/disk.ts';
 import { assertSafeProjectPath, editablePath, listProjectTree, ProjectPathError, under, type ProjectFileEntry } from '../../src/edit/files.ts';
 import { segmentsOf, servedSegment } from '../../src/edit/http.ts';
 import { decodeAttr, LOGO_ATTRS, tokenize } from '../../src/editor/tokens.ts';
@@ -239,8 +239,8 @@ export async function duplicateProjectFolder(
   targetDir: string,
   options: { title: string; kind: ProjectKind; themeVersion: string; deck?: Buffer; checkDeck?: DeckCheck },
 ): Promise<void> {
-  const deck = options.deck ?? readSourceDeck(sourceDir);
-  options.checkDeck?.(deck.toString('utf8'));
+  if (options.deck) options.checkDeck?.(options.deck.toString('utf8'));
+  const deck = options.deck ?? readChecked(join(sourceDir, 'index.html'), options.checkDeck, constants.O_RDONLY | NO_FOLLOW);
   mkdirSync(targetDir);
   for (const name of readdirSync(sourceDir)) {
     if (!servedSegment(name) || SKIPPED_IN_COPY.has(name)) continue;
@@ -251,15 +251,6 @@ export async function duplicateProjectFolder(
   writeFileSync(join(targetDir, 'index.html'), deck);
   makeFolders(targetDir);
   writeProjectMeta(targetDir, { kind: options.kind, themeVersion: options.themeVersion, title: options.title });
-}
-
-function readSourceDeck(sourceDir: string): Buffer {
-  const fd = openSync(join(sourceDir, 'index.html'), constants.O_RDONLY | NO_FOLLOW);
-  try {
-    return readFileSync(fd);
-  } finally {
-    closeSync(fd);
-  }
 }
 
 export const mediaFile = (rel: string): boolean => under(rel, [ROLE_FOLDERS.image, ROLE_FOLDERS.video, 'media']);

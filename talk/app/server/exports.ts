@@ -10,6 +10,7 @@ import { recorder } from '../../scripts/record.mjs';
 import { recordScenes, showFirstFrames } from '../../scripts/scenes.mjs';
 import { externalOf, singleOf, SingleTooLarge } from '../../src/edit/single.ts';
 import { deriveTex } from '../../src/edit/tex.ts';
+import type { DeckCheck } from '../../src/session/authority.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
 import type { ServerConfig } from './config.ts';
 import { Busy, SharedTurns } from './limits.ts';
@@ -158,8 +159,8 @@ const PIECE = 2 * 1024 * 1024;
 const LISTED = 5;
 const BLOCKED = ['https://*', 'ws://*', 'wss://*', 'ftp://*'];
 
-export function projectTex(root: string, html: string): string | null {
-  const derived = deriveTex(root, html);
+export function projectTex(root: string, html: string, check?: DeckCheck): string | null {
+  const derived = deriveTex(root, html, check);
   return derived.sources && !derived.unread.length ? derived.text : null;
 }
 
@@ -399,14 +400,15 @@ export class ExportQueue {
       const session = await this.pool.get(job.projectId, projectSlug, themeVersion);
       const html = session.authority.text;
       const root = session.root;
-      const tex = projectTex(root, html);
+      const { check } = session.authority;
+      const tex = projectTex(root, html, check);
       const resolved = resolveTheme(this.config, themeVersion);
 
       if (job.format === 'single') {
         await this.store.updateExportJob(job.id, { status: 'running', progress: 45, message: 'Inlining theme and media' });
         let built;
         try {
-          built = await singleOf(root, html, tex, limit, resolved.overlays);
+          built = await singleOf(root, html, tex, limit, resolved.overlays, undefined, undefined, check);
         } catch (e) {
           if (e instanceof SingleTooLarge) throw new Error(`the single web page is ${e.bytes} bytes, over ${limit}, the limit of TYCHO_TALK_EXPORT_MAX_BYTES`);
           throw e;
@@ -420,7 +422,7 @@ export class ExportQueue {
 
       if (job.format === 'zip') {
         await this.store.updateExportJob(job.id, { status: 'running', progress: 45, message: 'Packaging talk folder archive' });
-        refuseNetwork(await externalOf(root, html, resolved.overlays));
+        refuseNetwork(await externalOf(root, html, resolved.overlays, check));
         let zip;
         try {
           zip = await zipOf(root, projectSlug, { html, bom: session.disk.bom, tex }, limit, () => true, resolved.overlays);
@@ -462,7 +464,7 @@ export class ExportQueue {
         },
         `the export did not finish within ${seconds} s, hence it was stopped`,
       );
-      await this.finish(task, fileName, readyMessage([], await externalOf(root, html, resolved.overlays)));
+      await this.finish(task, fileName, readyMessage([], await externalOf(root, html, resolved.overlays, check)));
     } catch (e) {
       this.log(`export ${job.id} failed: ${e instanceof Error ? e.stack : String(e)}`);
       await this.remove(job.id);

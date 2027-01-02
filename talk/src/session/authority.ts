@@ -16,7 +16,7 @@ export type Observer = (op: AppliedOp, text: string) => void;
 
 export type AppliedSeq = [client: string, seq: number, v?: Version];
 
-export type DeckCheck = (next: string, before?: string) => void;
+export type DeckCheck = (next: string | number, before?: string) => void;
 
 export type AuthorityOptions = {
   epoch?: string;

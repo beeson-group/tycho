@@ -600,7 +600,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     writeFileSync(join(sessionDir, '.gitignore'), '*\n', { flag: 'wx' });
   } catch {}
   const index = join(root, 'index.html');
-  const { text: onDisk, bom } = readText(index);
+  const { text: onDisk, bom } = readText(index, options.limits?.checkDeck);
   const journal = new Journal(join(sessionDir, 'journal.jsonl'), onDisk, log);
   const lineageFile = join(sessionDir, 'lineage.jsonl');
   let unwrittenEdits = journal.read();
@@ -630,7 +630,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const touch = () => {
     lastActive = Date.now();
   };
-  const tex = new TexWriter(root, onDisk, { log, onChange: () => people.texChanged(), onWriteError: (m) => people.texFailed(m) });
+  const tex = new TexWriter(root, onDisk, { log, check: options.limits?.checkDeck, onChange: () => people.texChanged(), onWriteError: (m) => people.texFailed(m) });
   const onWritten = (n: number, written: string) => {
     touch();
     if (authority.written(n)) appliedTable.write(authority.table());
@@ -654,7 +654,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
   const ownEngine = managed ? null : engineIn(root);
   const engine = options.engine ?? (ownEngine && `${ENGINE_FOLDER}/${ownEngine}`);
   const offers = new FigureOffers({ present: (client) => people.present(client), trusted: (client) => people.isHost(client), changed: () => figures.offered() });
-  const figures = new FigureWatcher(root, onDisk, { log, isolated: managed, offers, room: options.room, turn: options.turn, onChange: () => people.news() });
+  const figures = new FigureWatcher(root, onDisk, { log, isolated: managed, offers, room: options.room, turn: options.turn, check: options.limits?.checkDeck, onChange: () => people.news() });
   const mediaWatcher = new MediaWatcher(root, () => people.news());
   people.feed({
     rev: () => mediaWatcher.rev,
@@ -799,7 +799,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (client === null || !people.present(client)) return error(404, 'say hello first');
     const folder = route === 'zip' && request.method === 'POST' ? query.get('folder') : null;
     if (folder === null && request.method === 'POST' && (route === 'zip' || route === 'single')) {
-      const external = await externalOf(root, authority.text, overlays);
+      const external = await externalOf(root, authority.text, overlays, authority.check);
       if (external.length) return json(422, { error: `The deck needs the network at show time, for ${external.join(', ')}.`, external });
     }
     if (route === 'zip') {
@@ -808,7 +808,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
       dropZip(client);
       const below = folder === null ? null : folderBelow(folder);
       if (isResponse(below)) return below;
-      const texOut = deriveTex(root, authority.text);
+      const texOut = deriveTex(root, authority.text, authority.check);
       const deck = { html: authority.text, bom: disk.bom, tex: texOut.sources && !texOut.unread.length ? texOut.text : null };
       let reserved = 0;
       let zip: Zip | null;
@@ -836,11 +836,11 @@ export function openProject(options: ProjectOptions): ProjectSession {
       const asked = query.get('mode');
       if (asked !== null && asked !== 'dark' && asked !== 'light') return error(400, 'mode must be dark or light');
       dropZip(client);
-      const texOut = deriveTex(root, authority.text);
+      const texOut = deriveTex(root, authority.text, authority.check);
       let built;
       let reserved = 0;
       try {
-        built = await singleOf(root, authority.text, texOut.sources && !texOut.unread.length ? texOut.text : null, limits.zipMax, overlays, (more) => !zipsFull(more) && ((building += more), (reserved += more), true), asked ?? undefined);
+        built = await singleOf(root, authority.text, texOut.sources && !texOut.unread.length ? texOut.text : null, limits.zipMax, overlays, (more) => !zipsFull(more) && ((building += more), (reserved += more), true), asked ?? undefined, authority.check);
       } catch (e) {
         if (!(e instanceof SingleTooLarge)) throw e;
         const size = (Math.ceil((e.bytes / MB) * 10) / 10).toFixed(1);

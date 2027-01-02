@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { readChecked } from '../../src/edit/disk.ts';
 import type { DeckCheck } from '../../src/session/authority.ts';
 import { pictured, pictureKeys, type Deck as Pictured, type CodeMedia } from './picture.ts';
 import { MODES, type Mode } from './verify.ts';
@@ -162,8 +163,7 @@ export class Thumbs {
     const file = join(talk.root, 'index.html');
     try {
       const { mtimeMs, size } = statSync(file);
-      const html = readFileSync(file, 'utf8');
-      talk.checkDeck?.(html);
+      const html = readChecked(file, talk.checkDeck).toString('utf8');
       const deck = { stamp: `${mtimeMs}:${size}`, ...pictured(html) };
       this.decks.set(talk.id, deck);
       return { html, deck };

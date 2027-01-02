@@ -521,12 +521,17 @@ test('pulls refuse links, submodules, and reserved folders, and fetch failures a
   assert.equal((await post(srv, alice.cookie, `/api/admin/projects/${project.id}/reassign`, { newOwnerId: guest.user.id })).status, 200);
   git(peer, 'rm', '-q', '-r', '.session');
   git(peer, 'commit', '-q', '-m', 'Take it back');
-  for (const [path, text] of [['index.html', deck.replace('</section>', `${'a'.repeat(2_100_000)}</section>`)], ['d'.repeat(300), 'long']]) {
+  const big = deck.replace('</section>', `${'a'.repeat(2_100_000)}</section>`);
+  for (const [path, text, answer] of [
+    ['index.html', big, 'Storage Full'],
+    ['.gitignore', big, 'Storage Full'],
+    ...['d'.repeat(300), 'Index.html', 'Index.html/a', 'Project.json', '.Gitignore', '.ſession/foo'].map((name) => [name, big, 'the remote branch was not taken, since it contains ']),
+  ]) {
     git(peer, 'update-index', '--add', '--cacheinfo', `100644,${execFileSync('git', ['-C', peer, 'hash-object', '-w', '--stdin'], { encoding: 'utf8', input: text }).trim()},${path}`);
     git(peer, 'commit', '-q', '-m', 'Use up the server');
     git(peer, 'push', '-q', '-f', 'origin', 'main');
     const fullPull = await post(srv, guest.cookie, `${base}/git/pull`);
-    assert.equal((await fullPull.json()).error, 'Storage Full', path);
+    assert.ok((await fullPull.json()).error.startsWith(answer), path);
     git(peer, 'reset', '-q', '--hard', 'HEAD~');
   }
   assert.equal(git(dir, 'rev-parse', 'HEAD'), head);

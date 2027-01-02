@@ -18,6 +18,8 @@ const SYSTEM_READS = ['/System', '/usr/lib', '/usr/bin', '/bin', '/usr/share/loc
 const DEVICES = ['/dev/null', '/dev/random', '/dev/urandom'];
 export const STAGED_MAX = 16 * 1024 * 1024;
 const LOCKED_MAX = 16 * STAGED_MAX;
+const FIELDS_MAX = 100;
+const LIST_MAX = 1024 * 1024;
 const FORGED = { '\xc0': '\x01', '\xc1': '\x02', '\xe0': '\x03', '\xf0': '\x04', '\xf1': '\x05', '\xf2': '\x06', '\xf3': '\x07', '\xf4': '\x08', '\xf8': '\x0b', '\xfc': '\x0e' };
 const LOCK = { '/': '\x7f', '\\': '\x10', ':': '\x11', $: '\x13', '\0': '\x14', ...(process.platform === 'win32' && FORGED) };
 const LETTERS = Object.fromEntries(Array.from({ length: 128 }, (_, i) => String.fromCharCode(128 + i)).map((c) => [c, c]));
@@ -540,20 +542,27 @@ export function writeFigure(dir, name, text) {
 }
 
 export function parseFigure(text, name) {
-  const lines = text.replace(/\r\n/g, '\n').split('\n');
-  if (lines[0] !== `(window.beesonFigures ??= {})[${ascii(name)}] = {`) return null;
+  let at = 0;
+  const nextLine = () => {
+    const end = text.indexOf('\n', at);
+    const line = text.slice(at, end < 0 ? text.length : end);
+    at = end < 0 ? text.length : end + 1;
+    return line.endsWith('\r') ? line.slice(0, -1) : line;
+  };
+  if (nextLine() !== `(window.beesonFigures ??= {})[${ascii(name)}] = {`) return null;
   const figure = {};
-  let i = 1;
-  for (; i < lines.length && lines[i] !== '};'; i++) {
-    const entry = /^  ("(?:[^"\\]|\\.)*"): (.*),$/.exec(lines[i]);
-    if (!entry) return null;
+  for (let fields = 0; fields <= FIELDS_MAX; fields++) {
+    const line = nextLine();
+    if (line === '};') return text.slice(at).trim() === '' ? figure : null;
+    const entry = /^  ("(?:[^"\\]|\\.){0,99}"): (.*),$/.exec(line);
+    if (!entry || (/^[[{]/.test(entry[2]) && entry[2].length > LIST_MAX)) return null;
     try {
       figure[JSON.parse(entry[1])] = JSON.parse(entry[2]);
     } catch {
       return null;
     }
   }
-  return i < lines.length && lines.slice(i + 1).every((line) => line.trim() === '') ? figure : null;
+  return null;
 }
 
 export function readFigure(dir, name, reader = readerOf(dir)) {

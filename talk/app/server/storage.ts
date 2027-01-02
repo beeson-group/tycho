@@ -54,8 +54,11 @@ const GUEST_DECK: [most: number, sizeOf: (text: string) => number][] = [
   [2_000_000, (text) => text.replace(EMBEDDED, '').length],
 ];
 
+const GUEST_FILE = 3 * GUEST_DECK[0][0];
+
 const checkGuestDeck: DeckCheck = (next, before = '') => {
-  if (GUEST_DECK.some(([most, sizeOf]) => sizeOf(next) > most && sizeOf(next) > sizeOf(before))) throw new StorageFull(true);
+  const full = typeof next === 'number' ? next > GUEST_FILE : GUEST_DECK.some(([most, sizeOf]) => sizeOf(next) > most && sizeOf(next) > sizeOf(before));
+  if (full) throw new StorageFull(true);
 };
 
 const mayBringEdits = (hello: Buffer): boolean => hello.includes('"newer"') || hello.includes('\\u');

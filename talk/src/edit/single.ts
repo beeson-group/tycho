@@ -4,6 +4,8 @@ import { decodeAttr, LOGO_ATTRS, tokenize, withTheme, type Attr } from '../edito
 import { dataFileOf } from '../backdrop-files.ts';
 import { ROLE_FOLDERS } from '../layout.mjs';
 import { CSS_ATTRS, CSS_IMPORT, cssUrls, URL_ATTRS, URL_LISTS } from '../references.ts';
+import type { DeckCheck } from '../session/authority.ts';
+import { readChecked } from './disk.ts';
 import { dirInside, fileInside, mapLimit, MIME, segmentsOf, type Overlays } from './http.ts';
 import { Changed } from './zip.ts';
 
@@ -64,7 +66,7 @@ export function externalUrlsOf(html: string): string[] {
   return [...out];
 }
 
-export async function externalOf(root: string, html: string, overlays?: Overlays): Promise<string[]> {
+export async function externalOf(root: string, html: string, overlays?: Overlays, check?: DeckCheck): Promise<string[]> {
   const out = new Set(externalUrlsOf(html));
   const read = new Set<string>();
   const follow = async (value: string, base = AT) => {
@@ -80,7 +82,10 @@ export async function externalOf(root: string, html: string, overlays?: Overlays
     const info = file && !read.has(file) && (await stat(file).catch(() => null));
     if (!file || !info || info.size > CSS_MAX) return;
     read.add(file);
-    const css = await readFile(file, 'utf8').catch(() => '');
+    let css = '';
+    try {
+      css = readChecked(file, check).toString('utf8');
+    } catch {}
     for (const found of cssExternalUrls(css)) out.add(found);
     for (const imported of importsOf(css)) if (!isExternal(imported)) await follow(imported, url.href);
   };
@@ -156,7 +161,7 @@ export const singleOf = (...args: Parameters<typeof build>) =>
     throw e;
   });
 
-async function build(root: string, html: string, tex: string | null, limit: number, overlays?: Overlays, admit: (more: number) => boolean = () => true, mode?: 'dark' | 'light'): Promise<Built> {
+async function build(root: string, html: string, tex: string | null, limit: number, overlays?: Overlays, admit: (more: number) => boolean = () => true, mode?: 'dark' | 'light', check?: DeckCheck): Promise<Built> {
   if (mode) html = withTheme(html, mode);
   const tokens = tokenize(html);
   const missing: string[] = [];
@@ -212,8 +217,13 @@ async function build(root: string, html: string, tex: string | null, limit: numb
     const cssSize = await sizeOf(file);
     if (cssSize === null) return null;
     admitted(cssSize, cssSize);
-    const css = await readFile(file, 'utf8').catch(() => null);
-    if (css === null) return null;
+    let css: string;
+    try {
+      css = readChecked(file, check).toString('utf8');
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code) return null;
+      throw e;
+    }
     for (const url of cssExternalUrls(css)) outside(url);
     let grown = 0;
     const dir = name.includes('/') ? name.slice(0, name.lastIndexOf('/') + 1) : '';
@@ -371,7 +381,7 @@ async function build(root: string, html: string, tex: string | null, limit: numb
   }
   push(Buffer.from(html.slice(at), 'utf8'));
   flush();
-  for (const url of await externalOf(root, html, overlays)) if (!external.includes(url)) external.push(url);
+  for (const url of await externalOf(root, html, overlays, check)) if (!external.includes(url)) external.push(url);
   return { single: new Single(parts, size, parts.reduce((n, p) => n + (p.bytes?.length ?? 0), 0)), missing, external };
 }
 

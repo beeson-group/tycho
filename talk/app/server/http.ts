@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream';
 import { promisify } from 'node:util';
 import { brotliCompress, brotliCompressSync, constants as zlibConstants, createBrotliCompress, gzip, gzipSync } from 'node:zlib';
 import { STYLE } from '../../scripts/figures.mjs';
+import { readChecked } from '../../src/edit/disk.ts';
 import { engineIn } from '../../src/edit/figure-offers.ts';
 import { error, fileInside, MIME, rangeOf, segmentsOf, serveFile, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
@@ -667,7 +668,7 @@ export async function startAppServer(
   let requested = -Infinity;
   const thumbs = new Thumbs(
     join(config.dataDir, 'thumbs'),
-    ({ root, themeVersion, poster }, mode, slides, keep, html, signal) => verifier.thumbnails(root, themeVersion, mode, poster, slides, keep, html, signal),
+    ({ root, themeVersion, poster, checkDeck }, mode, slides, keep, html, signal) => verifier.thumbnails(root, themeVersion, mode, poster, slides, keep, html, signal, checkDeck),
     talkAt,
     log,
     { busy: () => exportsQueue.busy || performance.now() - requested < BUSY_MS },
@@ -995,7 +996,7 @@ export async function startAppServer(
           await storage.take(project.id, own ? await projectSizeBytes(own) : NEW_TALK_BYTES);
           dir = pool.projectDir(project.id);
           if (own) {
-            const deck = Buffer.from(withPaper(withTitle(readFileSync(join(own, 'index.html'), 'utf8'), title), paper!), 'utf8');
+            const deck = Buffer.from(withPaper(withTitle(readChecked(join(own, 'index.html'), await storage.deckCheck(project.id)).toString('utf8'), title), paper!), 'utf8');
             await duplicateProjectFolder(own, dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, deck });
           } else initProjectFolder(dir, { title: project.title, kind: project.kind, themeVersion: project.themeVersion, template, poster, repoRoot: config.repoRoot, logos });
         } catch (e) {
@@ -1121,12 +1122,13 @@ export async function startAppServer(
           anyRole,
           false,
           async ({ project: { title, themeVersion } }, source) => {
-            const deck = source ? Buffer.from(`${source.disk.bom ? '\ufeff' : ''}${source.authority.text}`, 'utf8') : undefined;
-            if (!paperIn(deck?.toString('utf8') ?? readFileSync(join(dir, 'index.html'), 'utf8'))) return writeJson(res, 400, { error: 'only a poster with a paper size can be a template' });
             const mine = templatesOf(auth.user.id);
+            const checkDeck = await storage.deckCheck(mine);
+            const deck = source ? Buffer.from(`${source.disk.bom ? '\ufeff' : ''}${source.authority.text}`, 'utf8') : readChecked(join(dir, 'index.html'), checkDeck);
+            if (!paperIn(deck.toString('utf8'))) return writeJson(res, 400, { error: 'only a poster with a paper size can be a template' });
             try {
               await storage.take(mine, await projectSizeBytes(dir));
-              const id = await ownTemplates.save(auth.user.id, dir, { name: title, themeVersion, deck, checkDeck: await storage.deckCheck(mine) });
+              const id = await ownTemplates.save(auth.user.id, dir, { name: title, themeVersion, deck, checkDeck });
               storage.changed(mine);
               writeJson(res, 201, { id });
             } catch (e) {
@@ -1478,8 +1480,9 @@ export async function startAppServer(
           const expectedSha = header('x-slides-expected-sha256');
           const agent = agentOf(req, res);
           if (agent === undefined) return;
-          await withFileLock(access.project.id, () =>
-            withProject(res, auth.tokenHash, access, canEdit, isDeck, async (_again, session) => {
+          const put = (open: boolean) =>
+            withProject(res, auth.tokenHash, access, canEdit, open, async (_again, session) => {
+              if (isDeck && !session) (await storage.deckCheck(project.id))(bytes.toString('utf8'));
               const current = async (): Promise<Buffer | null> => (isDeck && session ? deckBytes(session) : ((await readProjectFile(dir, relPath, config.uploadMaxBytes).catch(() => null))?.bytes ?? null));
               if (expected !== null || expectedSha !== null || expectedVersion !== null) {
                 const found = await current();
@@ -1504,6 +1507,11 @@ export async function startAppServer(
               }
               if (session && mediaFile(result.path)) session.mediaWatcher.refresh();
               writeJson(res, 200, isDeck && session ? { ...result, version: String(session.authority.version), sha256: sha256(deckBytes(session)) } : result);
+            });
+          await withFileLock(access.project.id, () =>
+            put(isDeck).catch((e) => {
+              if (!isDeck || !(e instanceof StorageFull)) throw e;
+              return put(false);
             }),
           );
           return;
@@ -1549,7 +1557,10 @@ export async function startAppServer(
           } catch {
             themeCss = undefined;
           }
-          const transferred = await transferSlideAssets(pool.projectDir(sourceAccess.project.id), dir, slideHtml, targetSession, themeCss, (bytes) => storage.take(project.id, bytes));
+          const transferred = await transferSlideAssets(pool.projectDir(sourceAccess.project.id), dir, slideHtml, targetSession, themeCss, (bytes) => storage.take(project.id, bytes), {
+            source: await storage.deckCheck(sourceAccess.project.id),
+            target: await storage.deckCheck(project.id),
+          });
           writeJson(res, 200, transferred);
         });
         return;
@@ -1674,7 +1685,7 @@ export async function startAppServer(
           const status = await gitStatus(dir, branch);
           writeJson(res, 200, {
             status,
-            conflicts: current.githubRepo ? await gitConflicts(dir, branch, session, members) : null,
+            conflicts: current.githubRepo ? await gitConflicts(dir, branch, session, members, gitConfig.checkDeck) : null,
             fetchError,
             offline,
             branchMissing: status.initialized && found === false,
@@ -1739,8 +1750,8 @@ export async function startAppServer(
         const members = await membersOf();
         await withGit(canEdit, async ({ project: current }, session) => {
           const branch = current.githubBranch || 'main';
-          await resolveSlide(dir, { branch, sha, slide: slide as number, use, person: personIdOf(auth.user.id), session });
-          writeJson(res, 200, { conflicts: await gitConflicts(dir, branch, session, members) });
+          await resolveSlide(dir, { branch, sha, slide: slide as number, use, person: personIdOf(auth.user.id), session, check: gitConfig.checkDeck });
+          writeJson(res, 200, { conflicts: await gitConflicts(dir, branch, session, members, gitConfig.checkDeck) });
         });
         return;
       }
@@ -1808,7 +1819,7 @@ export async function startAppServer(
             done = { repinned: await pinTheme(project.id, result.pull), answer: { ...result, coAuthors: result.commit.coAuthors, status: await gitStatus(dir, branch) } };
             return;
           }
-          const commit = await gitCommit(dir, { message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, agent: harness, room: gitConfig.gitRoom });
+          const commit = await gitCommit(dir, { message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, agent: harness, limits: gitConfig });
           done = { repinned: false, answer: { commit, coAuthors: commit.coAuthors, status: await gitStatus(dir, branch) } };
         });
         if (done?.repinned) await pool.evict(project.id);

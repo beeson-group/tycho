@@ -493,8 +493,8 @@ test('an edit made during an upload reaches the deck before the upload ends, and
 });
 
 const LOST = {
-  host: 'figures/plot.png is not in the talk folder, since the body is larger than the limit of the relay. Delete it from the deck, or add the file to figures/ by hand and reload the page.',
-  guest: 'figures/plot.png is not in the talk folder, since the body is larger than the limit of the relay. Delete it from the deck, or ask the host to add the file to figures/, then reload the page.',
+  host: 'figures/plot.png is not in the talk folder, since the body is larger than the limit of the relay. Delete it from the talk, or add the file to figures/ by hand and reload the page.',
+  guest: 'figures/plot.png is not in the talk folder, since the body is larger than the limit of the relay. Delete it from the talk, or ask the host to add the file to figures/, then reload the page.',
 };
 const SECRET = 'a secret of the relay of the tests';
 

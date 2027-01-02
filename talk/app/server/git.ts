@@ -755,7 +755,7 @@ async function stageAllowed(dir: string): Promise<void> {
 
 export async function flushSession(session: ProjectSession | undefined): Promise<void> {
   if (!session) return;
-  if (!(await session.disk.flush())) throw new GitError('the deck could not be written to disk, so git was left as it was', 503);
+  if (!(await session.disk.flush())) throw new GitError('the talk could not be written to disk, so git was left as it was', 503);
   session.history.flush();
 }
 
@@ -999,7 +999,7 @@ export async function resolveSlide(
   options: { branch: string; sha: string; slide: number; use: 'github' | 'current'; person: string; session: ProjectSession | undefined; check?: DeckCheck },
 ): Promise<void> {
   const { session, person, check } = options;
-  if (!session) throw new GitError('the deck is not open', 409);
+  if (!session) throw new GitError('the talk is not open', 409);
   await flushSession(session);
   const met = await meeting(dir, options.branch, session, check);
   const time = met ? Date.parse((await otherCommit(dir, met.remote)).date) || Date.now() : 0;

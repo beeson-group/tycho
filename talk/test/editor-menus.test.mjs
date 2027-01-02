@@ -342,7 +342,7 @@ describe('Paste and Match Style and Open Recent', () => {
       await byteExact(page, [[step, edited]]);
       await choose(page, 'File', 'Export To', 'PDF…');
       assert.deepEqual(await card(page, 'ask'), {
-        title: 'The deck has unsaved edits',
+        title: 'The talk has unsaved edits',
         text: 'Only saved edits are exported.',
         buttons: ['Save and export', 'Export the saved file', 'Cancel'],
       });

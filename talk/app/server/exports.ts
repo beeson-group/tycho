@@ -93,12 +93,12 @@ function strings(value: unknown, most = Infinity): string[] {
 
 export function pageSteps(listed: unknown): Record<string, any>[] {
   if (!Array.isArray(listed)) return [];
-  if (listed.length > STEPS_MAX) throw new Error(`the deck has ${listed.length} steps, more than the ${STEPS_MAX} that a PowerPoint export takes`);
+  if (listed.length > STEPS_MAX) throw new Error(`the talk has ${listed.length} steps, more than the ${STEPS_MAX} that a PowerPoint export takes`);
   return listed.map((item) => {
     const step = Object(item);
     const found = Array.isArray(step.videos) ? step.videos : [];
     if (found.length > VIDEOS_MAX)
-      throw new Error(`a step of the deck has ${found.length} videos and scenes, more than the ${VIDEOS_MAX} that a PowerPoint export takes`);
+      throw new Error(`a step of the talk has ${found.length} videos and scenes, more than the ${VIDEOS_MAX} that a PowerPoint export takes`);
     const videos = found.map((entry: unknown) => {
       const video = Object(entry);
       const box = { x: number(video.x), y: number(video.y), width: number(video.width), height: number(video.height) };
@@ -462,7 +462,7 @@ export class ExportQueue {
           stopped = true;
           await Promise.all(browsers.map((browser) => browser.close().catch(() => {})));
         },
-        `the export did not finish within ${seconds} s, hence it was stopped`,
+        `the export did not finish within ${seconds} s, so it was stopped`,
       );
       await this.finish(task, fileName, readyMessage([], await externalOf(root, html, resolved.overlays, check)));
     } catch (e) {
@@ -509,7 +509,7 @@ export class ExportQueue {
       captured += bytes;
       if (captured > limit) throw new Error(`the PowerPoint file would be over ${limit} bytes, the limit of TYCHO_TALK_EXPORT_MAX_BYTES`);
     };
-    await progress(25, `Opening ${job.mode} mode deck in Chrome`);
+    await progress(25, `Opening ${job.mode} mode talk in Chrome`);
     const browser = await open();
     try {
       const page = await browser.newPage({ scale: size.scale, motion: true } as Parameters<Browser['newPage']>[0]);

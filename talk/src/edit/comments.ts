@@ -46,11 +46,11 @@ const isInt = (x: unknown): x is number => Number.isSafeInteger(x) && (x as numb
 const bytesOf = (x: unknown) => Buffer.byteLength(JSON.stringify(x));
 const headBytes = (t: Comment) => bytesOf({ ...t, replies: [] }) + 1;
 const replyBytes = (r: CommentReply) => bytesOf(r) + 1;
-const tooLarge = () => fail(413, 'the comments of the deck are too large');
+const tooLarge = () => fail(413, 'the comments of the talk are too large');
 const copyKept = (k: Kept): Kept => (typeof k === 'string' ? unsliced(k) : { tag: unsliced(k.tag), sum: k.sum });
 const copyRemoved = (r: NonNullable<Anchored['removed']>) => (r.slide === undefined ? { text: r.text && copyKept(r.text) } : { text: r.text && copyKept(r.text), slide: copyKept(r.slide) });
 const NOT_SAVED = 'The host could not save the comment';
-const readOnly = () => fail(503, 'the comments could not be read at the start, hence they are read only until the edit command is started again');
+const readOnly = () => fail(503, 'the comments could not be read at the start, so they are read only until the edit command is started again');
 
 function cleanText(raw: unknown): string | Failure {
   if (typeof raw !== 'string' || !raw.trim()) return fail(400, 'the text is empty');
@@ -193,10 +193,10 @@ export class Comments {
     const text = withMentions(body.text);
     if (isFailure(text)) return text;
     if (this.locked) return readOnly();
-    if (this.threads.size >= this.maxThreads) return fail(409, `a deck has at most ${this.maxThreads} threads`);
+    if (this.threads.size >= this.maxThreads) return fail(409, `a talk has at most ${this.maxThreads} threads`);
     if (this.bytes + bytesOf(text) > this.maxBytes) return tooLarge();
     const n = typeof body.base === 'string' ? this.authority.reach(body.base) : null;
-    if (n === null) return fail(409, 'base is not in the log, read the deck again');
+    if (n === null) return fail(409, 'base is not in the log, read the talk again');
     const at = this.anchorsAt(n, body.anchor, body.slide);
     if (isFailure(at)) return at;
     const item = this.toCurrent(n, at);

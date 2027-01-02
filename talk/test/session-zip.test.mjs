@@ -20,7 +20,7 @@ const ZIP = `${NAME}.zip`;
 const MB = 1024 * 1024;
 const WRAP = 'Beeson.trajectories(';
 const PATH = ['File', 'Export To', 'Talk Folder…'];
-const DONE = `Unzip ${ZIP} first, unless your browser has already unzipped it. Then open index.html in the unzipped folder with a double click. On a phone or a tablet, a deck is opened from a web server instead.`;
+const DONE = `Unzip ${ZIP} first, unless your browser has already unzipped it. Then open index.html in the unzipped folder with a double click. On a phone or a tablet, a talk is opened from a web server instead.`;
 const LEFT_OUT = ['.env', 'node_modules/x/a.js', 'check/a.png', 'slides.pdf', 'slides.pptx'];
 const OMITTED = ['theme/live-show.js'];
 

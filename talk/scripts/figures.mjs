@@ -84,7 +84,7 @@ export const insideReader = (dir) => (file, encoding = 'utf8') => {
   return real ? read(real, encoding) : null;
 };
 const LOCK_FILE = join(ROLE_FOLDERS.tikz, 'locked.txt');
-const LOCK_READS = 'LaTeX reads only tikz/, data/, your TeX folders, and the .tex, .sty, .cls, and .def files beside the deck';
+const LOCK_READS = 'LaTeX reads only tikz/, data/, your TeX folders, and the .tex, .sty, .cls, and .def files beside the talk';
 export const texLocked = (dir) => existsSync(join(dir, LOCK_FILE));
 export function lockTex(dir) {
   mkdirSync(join(dir, ROLE_FOLDERS.tikz), { recursive: true });

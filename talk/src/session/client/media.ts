@@ -225,7 +225,7 @@ export function install(client: Client): void {
   const lose = (named: MediaFile[]): void => {
     const lost = named.find((f) => given.has(f));
     const folder = lost ? lost.path.slice(0, lost.path.lastIndexOf('/') + 1) : '';
-    const line = lost ? given.get(lost) === STORAGE_FULL ? STORAGE_FULL : `${lost.path} is not in the talk folder, since ${given.get(lost)}. Delete it from the deck, or ${client.host ? `add the file to ${folder} by hand and reload the page` : `ask the host to add the file to ${folder}, then reload the page`}.` : null;
+    const line = lost ? given.get(lost) === STORAGE_FULL ? STORAGE_FULL : `${lost.path} is not in the talk folder, since ${given.get(lost)}. Delete it from the talk, or ${client.host ? `add the file to ${folder} by hand and reload the page` : `ask the host to add the file to ${folder}, then reload the page`}.` : null;
     if (line === st.lost) return;
     st.lost = line;
     client.refresh();

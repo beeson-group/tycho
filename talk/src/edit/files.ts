@@ -164,7 +164,7 @@ export async function creatable(root: string, rel: string): Promise<string> {
 
 export function submitDeck(session: Told, patches: Patch[], author: string, moves?: Move[]): Failure | null {
   const { answer } = session.authority.submit({ client: FILE_CLIENT, seq: nextFileSeq++, base: session.authority.version, patches }, author, moves);
-  return answer.ok ? null : { ok: false, status: 409, error: `the deck was not saved: ${answer.reason}` };
+  return answer.ok ? null : { ok: false, status: 409, error: `the talk was not saved: ${answer.reason}` };
 }
 
 export async function writeProjectFile(

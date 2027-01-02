@@ -344,7 +344,7 @@ export class Comments {
         } catch (e) {
           if (!(e instanceof Failure && e.status === 409 && /base/.test(e.message)) || k > 2) throw e;
         }
-      } else if (k > 2) throw new Error('The element is not found in the deck. Try again.');
+      } else if (k > 2) throw new Error('The element is not found in the talk. Try again.');
     }
   }
 

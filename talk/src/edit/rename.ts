@@ -132,7 +132,7 @@ async function checkedFile(root: string, fromPath: string, toPath: string, sessi
   if (assertSafeProjectPath(root, to, { allowCreate: true }).exists) throw new ProjectPathError(409, 'destination file already exists');
   const name = figureName(from);
   if (name && !figureName(to) && deckFigures(session.authority.text).some((figure: { name: string | null }) => figure.name === name)) {
-    throw new ProjectPathError(400, `${from} is on a slide, hence it stays in tikz/, with a name of letters, digits, - and _`);
+    throw new ProjectPathError(400, `${from} is on a slide, so it stays in tikz/, with a name of letters, digits, - and _`);
   }
   const next = figureName(to);
   if (next && existsSync(join(root, outputOf(next)))) throw new ProjectPathError(409, `${outputOf(next)} exists`);

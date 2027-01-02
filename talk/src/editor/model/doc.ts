@@ -272,7 +272,7 @@ export class Doc {
 
   async insertSlide(layout: NewLayout, before: Element | null = null): Promise<Element> {
     const { pairing } = this.need();
-    if (!pairing.root) throw new Error('the deck does not have a div.slides element');
+    if (!pairing.root) throw new Error('the talk does not have a div.slides element');
     const base = this.childIndent(pairing.root);
     const [slide] = await this.insert(layoutText(layout, this.style(), base), pairing.root, before, `new ${layout} slide`);
     return slide;

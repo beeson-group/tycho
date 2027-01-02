@@ -39,9 +39,9 @@ test('a paste names the macros that this deck lacks or defines otherwise, and co
   await pasted(b, 5000);
   const shown = await read(b);
   assert.equal(shown.lines, LINES);
-  assert.match(shown.text, /^Choose “File > Preamble…” and paste the lines below at the end of the preamble of this deck\./);
+  assert.match(shown.text, /^Choose “File > Preamble…” and paste the lines below at the end of the preamble of this talk\./);
   assert.match(shown.text, /displayed in red/);
-  assert.match(shown.text, /\\orb.*definition of this deck/);
+  assert.match(shown.text, /\\orb.*definition of this talk/);
   assert.ok(!shown.text.includes('\\half'), 'half is defined the same in both decks');
   await click(b, await center(b, `${DIALOG} button.primary`));
   await b.waitFor('window.__written !== undefined', 5000);
@@ -58,7 +58,7 @@ test('a paste names the macros that this deck lacks or defines otherwise, and co
   await pasteSlides(b, FIRST_B, text);
   await pasted(b);
   assert.equal(await b.evaluate(SHOWN), false);
-  assert.match((await status(b)).message, /\\dash and \\orb are still not defined in this deck as in the deck they were copied from/);
+  assert.match((await status(b)).message, /\\dash and \\orb are still not defined in this talk as in the talk they were copied from/);
   assert.deepEqual(errors(b), []);
 });
 

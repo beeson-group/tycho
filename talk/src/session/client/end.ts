@@ -33,8 +33,8 @@ export function install(client: Client): void {
     const lost = client.readOnly && !client.acked();
     const text = copyOf(client);
     const dialog = client.shell.dialog({
-      title: client.readOnly ? 'You can now only view this deck' : 'You can now edit this deck',
-      text: `Your role in this project was changed.${lost ? ' Your last edits did not reach the deck.' : ''} Reload the page to ${client.readOnly ? 'view' : 'edit'} it.`,
+      title: client.readOnly ? 'You can now only view this talk' : 'You can now edit this talk',
+      text: `Your role in this project was changed.${lost ? ' Your last edits did not reach the talk.' : ''} Reload the page to ${client.readOnly ? 'view' : 'edit'} it.`,
       buttons: [...(lost ? [{ label: 'Download a copy', value: 'download' }] : []), { label: 'Reload', value: 'reload', primary: true }],
       dismissable: false,
       stay: ['download'],
@@ -52,12 +52,12 @@ export function install(client: Client): void {
     const host = client.host;
     const removed = ended.removed;
     const who = ended.by && (removed || !host) ? ended.by : null;
-    const did = removed ? ' removed your access to this deck' : ' ended the session';
-    const deck = removed ? ['it'] : host ? ['index.html'] : who ? [bdi(who), "'s deck"] : ["the host's deck"];
+    const did = removed ? ' removed your access to this talk' : ' ended the session';
+    const deck = removed ? ['it'] : host ? ['index.html'] : who ? [bdi(who), "'s talk"] : ["the host's talk"];
     const lines: (string | Node)[] = [`Your edits up to now are ${removed ? 'kept ' : ''}in `, ...deck, '.'];
     if (!acked) lines.push(` Your ${slides.length ? `edits${client.shell.onSlides(slides)}` : 'last edits'} ${host && !removed ? 'were not saved to' : 'did not reach'} `, removed ? 'it' : host ? 'index.html' : who ? bdi(who) : 'the host', '.');
     const dialog = client.shell.dialog({
-      title: who ? who + did : removed ? 'Your access to this deck was removed' : 'The session has ended',
+      title: who ? who + did : removed ? 'Your access to this talk was removed' : 'The session has ended',
       text: '',
       buttons: [
         { label: 'Download a copy', value: 'download' },

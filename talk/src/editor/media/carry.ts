@@ -156,7 +156,7 @@ async function folderOf(address: string, where: string): Promise<Folder | null> 
   if (kept) return kept;
   picked = Promise.resolve(null);
   dialog ??= new Dialog({
-    title: 'Choose the folder of the copied deck',
+    title: 'Choose the folder of the copied talk',
     text: '',
     buttons: [
       { label: 'Choose Folder…', value: 'choose', primary: true },

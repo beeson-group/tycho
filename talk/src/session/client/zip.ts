@@ -104,7 +104,7 @@ function offer(client: Client, kind: Kind): void {
     const dialog = client.shell.dialog({
       title: kind.title,
       text: touch && !single
-        ? 'On a phone or a tablet, a deck is opened from a web server, such as the site of the repository. The talk folder is downloaded as a zip, which is unzipped and presented on a computer.'
+        ? 'On a phone or a tablet, a talk is opened from a web server, such as the site of the repository. The talk folder is downloaded as a zip, which is unzipped and presented on a computer.'
         : single
           ? 'The whole talk as one HTML file. Works offline.'
           : '',
@@ -161,7 +161,7 @@ function offer(client: Client, kind: Kind): void {
             ? `${made.name} contains the whole talk. Open it with a double click, without the talk folder and without a network.${left}`
             : touch
               ? `Move ${made.name} to a computer and unzip it there. ${open}`
-              : `Unzip ${made.name} first, unless your browser has already unzipped it. ${open} On a phone or a tablet, a deck is opened from a web server instead.`,
+              : `Unzip ${made.name} first, unless your browser has already unzipped it. ${open} On a phone or a tablet, a talk is opened from a web server instead.`,
           'Done',
         );
       } catch (e) {

@@ -345,7 +345,7 @@ function makeCtx(app: App, text: string, window: Window, live: boolean): Ctx {
 }
 
 export function partial(target?: string): never {
-  throw Object.assign(new Error('the deck does not read as the text after an apply'), { target });
+  throw Object.assign(new Error('the talk does not read as the text after an apply'), { target });
 }
 
 export function applyAt(app: App, text: string, w: Window, spot: Spot, live = false): Done | null {

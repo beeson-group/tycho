@@ -152,14 +152,14 @@ test('the grid of the surface darkens it by the same amount at each size at whic
   assert.deepEqual(page.errors, []);
 });
 
-test('the labels of the surface have an outline and no shadow, with which Safari moves them by whole pixels while the surface turns', { timeout: 60000 }, async (t) => {
+test('the labels of the surface have an outline, no shadow, and no filter, with which Safari and Firefox move them by whole pixels while the surface turns', { timeout: 60000 }, async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.goto(deckUrl('test-deck-3d.html', 'still'));
   await page.waitFor(deckSettled);
-  const filters = await page.evaluate(`[...new Set([...document.querySelectorAll('.surface .label')].map((label) => getComputedStyle(label).filter))]`);
-  assert.deepEqual(filters, ['opacity(1)']);
+  const layers = await page.evaluate(`[...new Set([...document.querySelectorAll('.surface .label')].map((label) => getComputedStyle(label).filter + ' ' + getComputedStyle(label).rotate))]`);
+  assert.deepEqual(layers, ['none 0.02deg'], 'Firefox rounds a label to whole pixels when it is a layer of its own or is not rotated');
   const outlines = await page.evaluate(`(() => {
     const surface = document.querySelector('.surface'), probe = surface.appendChild(document.createElement('i'));
     probe.style.color = 'var(--bg)';

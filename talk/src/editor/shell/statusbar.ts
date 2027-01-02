@@ -22,6 +22,10 @@ const CSS = `
   .beeson-edit-bottom button, .beeson-edit-bottom button.dock { min-width: 44px; height: 44px; border-radius: 10px; }
   .beeson-edit-bottom > :is(.count, .go, .gap, .mode) { display: none; }
 }
+@media (max-width: 379.98px) {
+  .beeson-edit-bottom button, .beeson-edit-bottom button.dock { min-width: 40px; }
+  .beeson-edit-bottom button.insert .label { display: none; }
+}
 `;
 
 const shown = (n: number, total: number) => `Slide ${n} of ${total}`;

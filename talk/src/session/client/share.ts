@@ -363,7 +363,7 @@ export function install(client: Client): void {
     openShare(client);
   };
   button.addEventListener('click', open);
-  if (!button.hidden) client.shell.define({ id: 'file.share', label: 'Share…', menu: { bar: 'File', group: 'project', order: 37 }, enabled: () => client.connection !== 'ended', run: open });
+  if (!button.hidden) client.shell.define({ id: 'file.share', label: 'Share', menu: { bar: 'File', group: 'project', order: 37 }, enabled: () => client.connection !== 'ended', run: open });
   client.shell.bar.append(button);
   client.on('state', () => {
     if (client.connection === 'ended') button.remove();

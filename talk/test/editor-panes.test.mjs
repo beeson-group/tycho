@@ -155,6 +155,35 @@ test('Format, Steps, Comments, and History are four tabs of one selector, with o
   assert.deepEqual(page.errors, []);
 });
 
+test('on a phone, the four tabs and the slide stay in place when another tab is opened', { timeout: 120_000 }, async (t) => {
+  const page = await load(t, { width: 390, height: 844, mobile: true });
+  await click(page, RIGHT);
+  let before = null;
+  for (const name of ['Format', 'History', 'Steps', 'Comments', 'History', 'Format']) {
+    await click(page, `#beeson-edit-tab-${name.toLowerCase()}`);
+    await page.waitFor(`${PANE} === ${JSON.stringify(name)}`, 10_000);
+    await frames(page);
+    before ??= await page.evaluate(PARTS);
+    assert.equal(await page.evaluate(PARTS), before, name);
+  }
+  assert.deepEqual(page.errors, []);
+});
+
+test('on phones from 320 px, the buttons of the status bar are in view and stay in place when a comment arrives', { timeout: 120_000 }, async (t) => {
+  for (const [width, height] of [[320, 568], [360, 640], [375, 667], [390, 844]]) {
+    const page = await load(t, { width, height, mobile: true });
+    const places = (news) => page.evaluate(`(() => {
+      const unread = document.querySelector('.beeson-session-unread');
+      unread.hidden = ${!news};
+      return [...document.querySelectorAll('.beeson-edit-bottom button')].filter((b) => b.getClientRects().length).map((b) => { const r = b.getBoundingClientRect(); return [b.getAttribute('aria-label') || b.textContent, r.left, r.right, r.left >= 0 && r.right <= innerWidth && r.width >= 40]; });
+    })()`);
+    const before = await places(false);
+    assert.deepEqual(before.filter(([, , , ok]) => !ok), [], `${width} px`);
+    assert.deepEqual(await places(true), before, `${width} px`);
+    await page.close();
+  }
+});
+
 test('a click on an object leaves the closed inspector closed and Steps open', { timeout: 120_000 }, async (t) => {
   const page = await load(t);
   const object = '.reveal section.present h2, .reveal section.present h1';

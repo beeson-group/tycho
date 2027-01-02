@@ -50,8 +50,8 @@ export function install(app: App): void {
   const bar = make('div', 'beeson-edit-menubar');
   const menu = make('button');
   menu.type = 'button';
-  menu.title = 'Menu';
-  menu.setAttribute('aria-label', 'Menu');
+  menu.title = 'Menus';
+  menu.setAttribute('aria-label', 'Menus');
   menu.setAttribute('aria-haspopup', 'menu');
   menu.setAttribute('aria-expanded', 'false');
   menu.append(icon('menu'));
@@ -78,7 +78,7 @@ export function install(app: App): void {
     const home: MenuItem[] = app.commands.get(HOME) ? [{ command: HOME }, { rule: true }] : [];
     const filled = new Set(app.commands.list().map((c) => c.menu?.bar));
     const menus = MENUS.map((name): MenuItem => ({ label: name, items: () => menuItems(app, name), disabled: !filled.has(name) }));
-    openMenu(app, [{ search: { bars: MENUS } }, ...home, ...menus], { anchor: menu.getBoundingClientRect(), placement: 'below', owner: menu, keyboard, label: 'Menu', className: 'main' });
+    openMenu(app, [{ search: { bars: MENUS } }, ...home, ...menus], { anchor: menu.getBoundingClientRect(), placement: 'below', owner: menu, keyboard, label: 'Menus', className: 'main' });
   };
   menu.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;

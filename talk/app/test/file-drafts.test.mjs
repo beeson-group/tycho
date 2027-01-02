@@ -14,7 +14,7 @@ const TIME = { timeout: 120_000 };
 const FILE = 'preamble.tex';
 const FILES_ICON = `document.querySelector('.beeson-edit-bottom .dock.left:not(.waiting)')`;
 const MENU = `document.querySelector('.beeson-edit-menubar button')`;
-const BACK = `[...document.querySelectorAll('.beeson-edit-menu .item')].find((b) => b.textContent.startsWith('All Talks'))`;
+const BACK = `[...document.querySelectorAll('.beeson-edit-menu .item')].find((b) => b.textContent.startsWith('Back to the talks'))`;
 const ROW = `document.querySelector('.beeson-file-tree .row[data-path="${FILE}"]')`;
 const TEXT = `document.querySelector('.file-view .cm-content')`;
 const NOTE = `document.querySelector('.file-view .note')`;

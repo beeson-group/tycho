@@ -24,13 +24,13 @@ test('the clock in the selector of the right pane opens History, without a cloud
     if (!mobile) await run(COMMENT);
     await until(`!!${BADGE}`);
     assert.equal(await run(`!!document.querySelector('.beeson-session-state')`), false, 'the cloud is still in the title bar');
-    const TITLE_BAR = ['.beeson-edit-titlebar button', '.beeson-edit-bottom button', '.beeson-edit-nav'];
+    const TITLE_BAR = ['.beeson-edit-titlebar button', '.beeson-edit-bottom button', ...(mobile ? [] : ['.beeson-edit-nav'])];
     const before = await run(PLACES, TITLE_BAR);
     await run(`${CLOCK}.click()`);
     await until(`!document.querySelector('.panel.history').hidden && !!${LOGO}`);
     assert.deepEqual(await run(SELECTED), ['History', 'format', 'steps', 'comments', 'history', 'GitHub']);
     assert.equal(await run(`${CLOCK}.getAttribute('aria-selected')`), 'true');
-    assert.equal(await run(`(() => { const r = ${BADGE}.getBoundingClientRect(); return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('.beeson-edit-inspector'); })()`), mobile, `the badge of the comment and the panel at ${width} px`);
+    assert.equal(await run(`(() => { const r = ${BADGE}.getBoundingClientRect(); return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('.beeson-edit-inspector'); })()`), false, `the badge of the comment and the panel at ${width} px`);
     assert.deepEqual(await run(PLACES, TITLE_BAR), before, `a part of the page was moved at ${width} px`);
     assert.equal(await run(`(() => { const c = ${CLOCK}.getBoundingClientRect(), l = ${LOGO}.getBoundingClientRect(); return l.left > c.right && l.top === c.top; })()`), true, 'the GitHub logo is not on the row of the selector');
     await run(`document.querySelector('.beeson-session-comments').click()`);

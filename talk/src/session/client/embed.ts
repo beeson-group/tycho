@@ -56,7 +56,7 @@ export function install(client: Client): void {
     tell();
   });
   tell();
-  client.shell.define({ id: 'app.home', label: 'All Talks', run: () => post({ type: 'slides:back' }) });
+  client.shell.define({ id: 'app.home', label: 'Back to the talks', run: () => post({ type: 'slides:back' }) });
   defineTree(client, column);
   for (const item of ITEMS) {
     client.shell.define({

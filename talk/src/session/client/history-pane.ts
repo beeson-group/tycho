@@ -25,7 +25,10 @@ html.beeson-history :is(.beeson-edit-titlebar .beeson-edit-top, .beeson-edit-men
 .beeson-session-history button.go:focus-visible { outline-offset: 1px; }
 ${CHANGES_CSS}
 ${TIMELINE_CSS}
-@media (max-width: 599.98px) { html.beeson-editor.beeson-history-panel body > .beeson-edit-inspector { grid-area: 2 / 1 / 6 / -1; } }
+@media (max-width: 599.98px) {
+  .beeson-session-history { display: block; overflow: auto; overscroll-behavior: contain; overflow-anchor: none; }
+  .beeson-session-history .scroll { overflow: visible; }
+}
 `;
 
 type Selected = { kind: 'point'; key: string } | { kind: 'conflicts' };

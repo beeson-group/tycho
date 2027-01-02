@@ -646,7 +646,7 @@ test('the panels of the inspector and the keys of the pane, text that looks like
     })()`, ['Comments, unread threads', true]);
     await touch(c, '.beeson-session-unread');
     await sees(c, TAB, 'Comments');
-    await sees(c, `document.querySelector('.beeson-session-unread').getClientRects().length`, 0);
+    await sees(c, `document.querySelector('.beeson-session-unread').checkVisibility({ visibilityProperty: true })`, false);
     await show(c, 'One');
     await sees(c, `${badgeOf(el(0, 'p'))}`, '1*');
     await sees(c, HITS('.beeson-comment-badge'), []);
@@ -681,7 +681,7 @@ test('the comment icon is the same in the selector of the right pane, in the sta
   await comment(a, 'The first thread, @Ben');
   await badge(b, 'One', 'p', '1*');
   await sees(b, `document.querySelector('.beeson-session-comments .beeson-comment-mark').classList.contains('unread')`, true);
-  assert.equal(await b.evaluate(`document.querySelector('.beeson-session-unread').getClientRects().length`), 1);
+  assert.equal(await b.evaluate(`document.querySelector('.beeson-session-unread').checkVisibility({ visibilityProperty: true })`), true);
   assert.deepEqual(await b.evaluate(PARTS), before);
   await b.evaluate(`document.querySelector('.beeson-edit-top button.insert').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`);
   const shapes = await b.evaluate(`['.beeson-session-comments', '.beeson-session-unread', '.beeson-comment-badge', '.beeson-edit-nav .row'].map((q) => document.querySelector(q + ' .bubble').getAttribute('d'))

@@ -43,7 +43,7 @@ html.beeson-resizing .beeson-cursor-shield { display: block; cursor: ew-resize; 
 html.beeson-editor body > .beeson-edit-pane { grid-area: notes; position: relative; inset: auto; height: auto; min-height: 0; z-index: 0; background: var(--ed-panel); border-top: 1px solid var(--ed-line); color: var(--ed-faint); font: 11px/1.4 var(--ed-font); padding: 6px 12px; }
 html.beeson-editor body > .beeson-edit-inspector { grid-area: insp; position: relative; z-index: 54; min-width: 0; min-height: 0; display: none; flex-direction: column; background: var(--ed-panel); border-left: 1px solid var(--ed-line); color: var(--ed-text); font: 12px/1.4 var(--ed-font); }
 html.beeson-editor${PANES} body > .beeson-edit-inspector { display: flex; }
-html.beeson-editor${PANES} .beeson-session-unread { display: none; }
+html.beeson-editor${PANES} .beeson-session-unread, .beeson-edit-bottom .beeson-session-unread[hidden] { display: inline-flex; visibility: hidden; }
 @media ${SOLO} {
   html.beeson-editor.beeson-files${PANES} body > :is(.beeson-edit-files, .beeson-edit-edge.left) { display: none; }
 }
@@ -157,7 +157,7 @@ export function install(app: App): void {
     show(false);
     return { el: b, show };
   };
-  const treeButton = dockButton('left', 'File Tree', () => setTree(!treeShown()));
+  const treeButton = dockButton('left', 'Files', () => setTree(!treeShown()));
   const paneButton = dockButton('right', 'Inspector', () => (tab ? collapse() : show(last)));
 
   function setTree(on: boolean): void {
@@ -239,8 +239,8 @@ export function install(app: App): void {
     return edge;
   };
   const edges = [
-    resizer('left', LEFT, 'Width of the File Tree', tree, treeShown, setTree),
-    resizer('right', RIGHT, 'Width of the Inspector', inspector, () => !!tab, (on) => (on ? show(last) : collapse())),
+    resizer('left', LEFT, 'Files', tree, treeShown, setTree),
+    resizer('right', RIGHT, 'Inspector', inspector, () => !!tab, (on) => (on ? show(last) : collapse())),
   ];
 
   const show = (next: Pane | null) => {

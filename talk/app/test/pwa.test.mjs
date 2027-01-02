@@ -317,12 +317,12 @@ test('a deck on an origin of its own carries the way back, the title, and the ac
 
   await inMainWorld(inDeck, `document.documentElement.dataset.items = JSON.stringify(BeesonEditorShell.menuItems('File').map((i) => i.label ?? (i.command ? BeesonEditor.state(i.command).label : '')))`);
   const items = JSON.parse(await inDeck('document.documentElement.dataset.items'));
-  for (const label of ['Import Slide From…', 'Share…']) assert.ok(items.includes(label), `${label} in ${items}`);
+  for (const label of ['Import Slide From…', 'Share']) assert.ok(items.includes(label), `${label} in ${items}`);
   for (const label of ['Update Theme…', 'Git and GitHub…', 'Git and GitHub']) assert.equal(items.includes(label), false, `${label} in ${items}`);
   const LABELS = `[...document.querySelectorAll('.beeson-edit-menu .item .label')]`;
   for (const shown of [true, false]) {
     await inDeck(`document.querySelector('.beeson-edit-menubar button').click()`);
-    for (const label of ['View', 'File Tree']) {
+    for (const label of ['View', 'Files']) {
       await until(() => inDeck(`${LABELS}.some((l) => l.lastChild.textContent === '${label}')`), `${label} in the menu`, 10_000);
       await inDeck(`${LABELS}.find((l) => l.lastChild.textContent === '${label}').closest('.item').click()`);
     }
@@ -335,7 +335,7 @@ test('a deck on an origin of its own carries the way back, the title, and the ac
   await page.waitFor(`${DIALOG_TITLE}.length === 0`, 5000);
 
   await inDeck(`document.querySelector('.beeson-edit-menubar button').click()`);
-  await until(() => inDeck(`${LABELS}[0]?.lastChild.textContent === 'All Talks'`), 'All Talks as the first row of the menu', 10_000);
+  await until(() => inDeck(`${LABELS}[0]?.lastChild.textContent === 'Back to the talks'`), 'All Talks as the first row of the menu', 10_000);
   await inDeck(`${LABELS}[0].closest('.item').click()`);
   await page.waitFor(`location.pathname === '/' && !!document.querySelector('.browser')`, 5000);
 });

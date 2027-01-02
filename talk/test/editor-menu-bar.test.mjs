@@ -85,12 +85,12 @@ const SESSION = {
     'Save', 'Save As…', 'History', '-',
     'Logos…', '-',
     'Preamble…', 'Bibliography…', '-',
-    'Share…', '-',
+    'Share', '-',
     ['Export To', 'PDF…', 'Editable HTML…', 'PowerPoint…', 'Talk Folder…', 'Single Web Page…'], '-',
     'Print…',
   ],
   Insert: [...BARS.Insert, '-', 'Comment'],
-  View: [...BARS.View.toSpliced(BARS.View.indexOf('Notes') + 1, 0, 'Comments').toSpliced(0, 0, 'File Tree'), '-', 'Comment Badges'],
+  View: [...BARS.View.toSpliced(BARS.View.indexOf('Notes') + 1, 0, 'Comments').toSpliced(0, 0, 'Files'), '-', 'Comment Badges'],
 };
 
 const LISTED = `(() => {

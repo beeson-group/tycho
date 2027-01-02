@@ -134,7 +134,7 @@ for (const platform of ['mac', 'other']) {
     await press(page, 'Escape');
     await press(page, 'Escape');
     assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-menu').length`), 0);
-    assert.equal(await page.evaluate('document.activeElement.title'), 'Menu');
+    assert.equal(await page.evaluate('document.activeElement.title'), 'Menus');
     assert.deepEqual(page.errors, []);
   });
 }
@@ -665,7 +665,7 @@ test('on a phone, the zoom, the Steps, the filmstrip, and the inspector are chan
   };
   await page.evaluate(`window.addEventListener('click', (ev) => window.__tapped.contains(ev.target) || window.__stray.push(ev.target.textContent.trim() || ev.target.className), true)`);
   const view = async (...path) => {
-    await tap('.beeson-edit-menubar button', 'Menu');
+    await tap('.beeson-edit-menubar button', 'Menus');
     for (const name of ['View', ...path]) await tap('.beeson-edit-menu .item', name);
   };
   const zoom = () => page.evaluate('window.BeesonEditorShell.stage.zoom');

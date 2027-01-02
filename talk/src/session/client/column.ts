@@ -38,5 +38,5 @@ export class Column {
 }
 
 export function defineTree(client: Client, column: Column): void {
-  client.shell.define({ id: 'app.files', label: 'File Tree', menu: { bar: 'View', group: 'panes', order: 9 }, checked: () => column.files, run: () => column.show(!column.files) });
+  client.shell.define({ id: 'app.files', label: 'Files', menu: { bar: 'View', group: 'panes', order: 9 }, checked: () => column.files, run: () => column.show(!column.files) });
 }

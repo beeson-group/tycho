@@ -45,7 +45,7 @@ html.beeson-editor.beeson-notes ${SIZED} { --ed-notes-row: var(--beeson-pane, 20
   html.beeson-editor.beeson-nav ${SIZED} { --ed-nav-row: ${STRIP_H_LOW}px; }
   html.beeson-editor.beeson-files ${SIZED} { --ed-files-col: 0px; }
   html.beeson-editor${PANES} ${SIZED} { --ed-insp-col: 0px; }
-  html.beeson-editor${PANES}:not(.beeson-history, .beeson-history-panel) ${SIZED} { --ed-insp-row: 45%; }
+  html.beeson-editor${PANES} ${SIZED} { --ed-insp-row: 45%; }
 }
 @media (max-height: 459.98px) { html.beeson-editor.beeson-nav ${SIZED} { --ed-nav-row: ${STRIP_H_LOWEST}px; } }
 html.beeson-editor, html.beeson-editor body { background: var(--ed-canvas); }

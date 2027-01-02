@@ -150,7 +150,7 @@ export function FileView({ projectId, path, size, canEdit, sheet, style, edits, 
     <section className={`file-view ${kind}${sheet ? ' sheet' : ''}`} style={style} aria-label={path} onKeyDown={onKeyDown}>
       <header>
         {sheet && (
-          <button type="button" className="icon back" aria-label="File Tree" title="File Tree" onClick={onClose} dangerouslySetInnerHTML={{ __html: glyph('back').outerHTML }} />
+          <button type="button" className="icon back" aria-label="Files" title="Files" onClick={onClose} dangerouslySetInnerHTML={{ __html: glyph('back').outerHTML }} />
         )}
         <strong title={path}>{path}</strong>
         {note && (

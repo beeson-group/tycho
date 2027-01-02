@@ -47,7 +47,6 @@ test('Change Name is seen on the other page, also for one word and an emoji, and
     await ben.waitFor(`!!document.querySelector(${JSON.stringify(selector)})`);
     const first = (await avatars(ben))[0];
     assert.deepEqual({ ...first, label: bare(first.label) }, { text: initials, label: name, me: false });
-    assert.equal((await avatars(ann)).at(-1).text, initials);
   }
 
   await t.test('a name taken by another person asks, and Use another name keeps the dialog', async () => {

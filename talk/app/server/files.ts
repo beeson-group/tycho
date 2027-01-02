@@ -66,7 +66,7 @@ function deckHtml(title: string, mode: 'dark' | 'light', body: string, slides: s
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title.trim() || 'Your Title')}</title>
+${titleTag(title)}
 <link rel="icon" href="brand/favicon-32x32.png" sizes="32x32" type="image/png">
 <link rel="icon" href="brand/favicon-192x192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="brand/apple-touch-icon-180x180.png">
@@ -136,6 +136,9 @@ function placeLogos(targetDir: string, logos: NewLogos): void {
   writeFileSync(deck, readFileSync(deck, 'utf8').replace(/<body\b/, `<body ${attrs.join(' ')}`), 'utf8');
 }
 
+const titleTag = (title: string): string => `<title>${escapeHtml(title.trim() || 'Your Title')}</title>`;
+export const withTitle = (html: string, title: string): string => html.replace(/<title>[\s\S]*?<\/title>/i, () => titleTag(title));
+
 export function initProjectFolder(
   targetDir: string,
   options: { title: string; kind: ProjectKind; themeVersion: string; template?: 'blank' | 'demo'; poster?: NewPoster; repoRoot: string; logos?: NewLogos },
@@ -144,7 +147,7 @@ export function initProjectFolder(
   makeFolders(targetDir);
   if (options.template === 'demo' && !options.poster && existsSync(join(options.repoRoot, 'index.html'))) {
     const raw = readFileSync(join(options.repoRoot, 'index.html'), 'utf8');
-    const titled = raw.replace(' with-logo', '').replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(options.title.trim() || 'Your Title')}</title>`);
+    const titled = withTitle(raw.replace(' with-logo', ''), options.title);
     writeFileSync(join(targetDir, 'index.html'), titled, 'utf8');
     for (const file of ['preamble.tex', 'references.bib', 'tex.js', ...deckFiles(options.repoRoot, raw)]) {
       const src = join(options.repoRoot, file);

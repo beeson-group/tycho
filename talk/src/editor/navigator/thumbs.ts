@@ -400,7 +400,7 @@ function showPicture(host: HTMLElement, picture: HTMLElement): void {
   showIn(styledRoot(host, { links: [], adopted: [sheetOf(HOST_CSS)] }), picture);
 }
 
-const QUIET = new Set(['contenteditable', 'tabindex', 'aria-hidden', 'hidden', 'role', 'aria-label', 'data-appendix', 'data-visibility', 'data-draft', COPIED_TEX]);
+const QUIET = new Set(['contenteditable', 'tabindex', 'aria-hidden', 'hidden', 'role', 'aria-label', 'data-appendix', 'data-visibility', COPIED_TEX]);
 
 function seen(m: MutationRecord): boolean {
   if (m.type !== 'attributes') return true;

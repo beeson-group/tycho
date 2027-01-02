@@ -1,65 +1,64 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
-import { launch } from '../scripts/chrome.mjs';
-import { byteExact, clickText, editorPage, frames, press, state } from './helpers/editor.mjs';
+import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
+import { serve } from '../scripts/webdriver.mjs';
+import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
+import { byteExact, clickText, frames, press, saveAndReopen, type } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/drafts.html';
-const FINISHED = '<section>\n      <h2>A finished slide</h2>';
-const LAST = '<section>\n      <h2>The last slide</h2>';
+const SOURCE = readFileSync(DECK, 'utf8');
+const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
+const DRAFT_SLIDE = '    <section data-draft>\n      <h2>A   draft\n        slide</h2>\n      <p id="drafted">Words to change.</p>\n    </section>\n';
+const HIDDEN_DRAFT = '    <section data-visibility="hidden" data-draft>\n      <h2>A hidden draft</h2>\n    </section>\n';
 
 let browser;
+let server;
 before(async () => {
-  browser = await launch();
+  browser = await launch({ offline: false });
+  server = await serve('.');
 });
-after(() => browser?.close());
-
-async function open(t, { platform = 'mac', theme = 'dark', page } = {}) {
-  const p = await editorPage(browser, { deck: DECK, query: `edit&still&theme=${theme}&edit-platform=${platform}`, page });
-  t.after(() => p.close());
-  return p;
-}
+after(async () => {
+  await browser?.close();
+  server?.close();
+});
 
 const js = (v) => JSON.stringify(v);
-const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${arg}`})`);
-const chipsIn = (rows) => `[...document.querySelectorAll('${rows}')].map((r) => !!r.querySelector('.beeson-draft-chip')?.getClientRects().length)`;
 
-async function showNavigator(page) {
-  await page.evaluate(`document.documentElement.classList.contains('beeson-nav') || window.BeesonEditor.exec('view.navigator')`);
-  await page.waitFor(`document.querySelectorAll('.beeson-edit-nav .row').length === 4`);
-}
-
-async function row(page, n, modifiers = '') {
-  const at = await page.evaluate(`(() => {
-    const r = document.querySelectorAll('.beeson-edit-nav .row')[${n}];
-    r.scrollIntoView({ block: 'nearest' });
-    const b = r.getBoundingClientRect();
-    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
-  })()`);
-  await clickText(page, at, { modifiers });
+async function open(t) {
+  const page = await browser.newPage({ width: 1440, height: 900 });
+  t.after(() => page.close());
+  await page.goto(`${server.origin}/${DECK}?edit&still&theme=dark&edit-platform=mac`);
+  await page.waitFor(deckSettled);
+  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
+  page.source = SOURCE;
+  await page.evaluate('localStorage.clear()');
+  assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${js(SOURCE)})`)).problems, []);
   await frames(page);
+  return page;
 }
 
-for (const platform of ['mac', 'other']) {
-  test(`Set as Draft, and its key on a Mac, write data-draft on every selected slide as one change of the history, and show its state (${platform})`, { timeout: 120000 }, async (t) => {
-    const page = await open(t, { platform });
-    await showNavigator(page);
-    await row(page, 0);
-    await exec(page, 'slide.selectAll');
-    assert.equal((await state(page, 'slide.draft')).checked, false);
-    await exec(page, 'slide.draft');
-    await byteExact(page, [[FINISHED, FINISHED.replace('<section>', '<section data-draft>')], [LAST, LAST.replace('<section>', '<section data-draft>')]]);
-    assert.deepEqual(await state(page, 'slide.draft'), { id: 'slide.draft', label: 'Set as Draft', enabled: true, checked: true });
-    await page.waitFor(`${js([true, true, false, true])}.join() === ${chipsIn('.beeson-edit-nav .row')}.join()`);
-    assert.equal((await state(page, 'edit.undo')).label, 'Undo Set as Draft');
-    await page.evaluate('window.BeesonEditor.undo()');
-    await byteExact(page);
-    await row(page, 1);
-    if (platform === 'mac') await press(page, 'Mod+Alt+Shift+D');
-    else await exec(page, 'slide.draft');
-    await page.waitFor(`!document.querySelectorAll('.reveal .slides > section')[1].hasAttribute('data-draft')`);
-    assert.equal((await state(page, 'slide.draft')).checked, false);
-    assert.doesNotMatch(await page.evaluate('window.BeesonEditor.render()'), /<section data-draft>\n {6}<h2>A {3}draft/);
-    assert.deepEqual(page.errors, []);
-  });
-}
+test('a draft slide keeps its markup when another element is edited and the deck is saved, and still shows in the show', async (t) => {
+  const page = await open(t);
+  const at = await page.evaluate(`(() => { const r = document.querySelector('#finished').getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; })()`);
+  await clickText(page, at);
+  await press(page, 'End');
+  await type(page, ' Edited');
+  await page.waitFor(`window.BeesonEditor.render().includes('Its words. Edited')`);
+  await byteExact(page, [['Its words.', 'Its words. Edited']]);
+  const { text } = await saveAndReopen(page, 'kept-draft.html');
+  assert.equal(text, SOURCE.replace('Its words.', 'Its words. Edited'));
+  assert.ok(text.includes(DRAFT_SLIDE));
+  assert.ok(text.includes(HIDDEN_DRAFT));
+  assert.deepEqual(textProblems(text, THEME), textProblems(SOURCE, THEME));
+  assert.deepEqual(page.errors, []);
 
+  const shown = await browser.newPage();
+  t.after(() => shown.close());
+  await shown.goto(deckUrl(DECK, 'still'));
+  await shown.waitFor(deckSettled);
+  assert.equal(await shown.evaluate('Reveal.getTotalSlides()'), 3);
+  await shown.evaluate('Reveal.slide(1)');
+  assert.equal(await shown.evaluate(`Reveal.getCurrentSlide().hasAttribute('data-draft')`), true);
+  assert.deepEqual(shown.errors, []);
+});

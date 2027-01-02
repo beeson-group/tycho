@@ -11,6 +11,7 @@ import { openJournals } from '../../journal.ts';
 import {
   answers,
   calls,
+  covered,
   deckFrame,
   dir,
   editorOf,
@@ -493,14 +494,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
           `fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: '${title}', template: '${template}' }) }).then((r) => r.status)`,
         );
       await home.webContents.loadURL(`${origin()}/`);
-      await until(
-        () =>
-          inPage(
-            home,
-            `document.querySelectorAll('.tile').length >= 2 && document.querySelectorAll('.tile .thumb img').length === document.querySelectorAll('.tile').length`,
-          ),
-        'the covers',
-      );
+      await covered(home, 2);
       assert.ok(BrowserWindow.getAllWindows().every((w) => !w.isVisible()));
       const contrasts = `Promise.all([...document.querySelectorAll('.tile .thumb img')].map(async (image) => {
         await image.decode();
@@ -554,7 +548,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       await until(async () => (await titles()).length === wanted.length, 'the talks of the other device');
       assert.deepEqual((await titles()).sort(), wanted);
       await until(async () => (await marks()) === '', 'every talk to be on the server');
-      await until(() => inPage(home, `document.querySelectorAll('.tile .thumb img').length === ${wanted.length}`), 'the covers');
+      await covered(home, wanted.length);
       await until(() => inPage(home, `document.getAnimations().length === 0`), 'the covers to be displayed');
       await both('signed-in');
       const pid = server().pid;

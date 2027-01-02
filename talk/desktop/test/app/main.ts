@@ -8,6 +8,7 @@ import { startDesktop, type Desktop } from '../../app.ts';
 import {
   answers,
   calls,
+  covered,
   deckFrame,
   dir,
   editorOf,
@@ -363,15 +364,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
           `fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: '${title}', template: '${template}' }) }).then((r) => r.status)`,
         );
       await home.webContents.loadURL(`${origin()}/`);
-      await until(
-        () =>
-          inPage(
-            home,
-            `document.querySelectorAll('.tile').length >= 2 && document.querySelectorAll('.tile .thumb img').length === document.querySelectorAll('.tile').length`,
-          ),
-        'the covers',
-        30_000,
-      );
+      await covered(home, 2);
       assert.ok(BrowserWindow.getAllWindows().every((w) => !w.isVisible()));
       const contrasts = `Promise.all([...document.querySelectorAll('.tile .thumb img')].map(async (image) => {
         await image.decode();

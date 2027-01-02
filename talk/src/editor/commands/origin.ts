@@ -31,6 +31,8 @@ function grantFor(text: string): string | undefined {
   return grant;
 }
 
+export const ownOrigin = (): string => `${OPEN}${JSON.stringify({ deck: deckAddress() })}-->`;
+
 function hash(s: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);

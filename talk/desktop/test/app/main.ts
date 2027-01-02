@@ -27,6 +27,20 @@ import {
 } from '../stand-in.ts';
 
 const ANSWER_MS = 1000;
+const LIMIT_MS = 60_000;
+const LIVE = `[...document.querySelectorAll('.reveal .slides tycho-viewer')].find((v) => v.renderer?.live)`;
+const TO_THE_SCENE = `(Reveal.slide(Reveal.getSlides().findIndex((s) => s.querySelector('tycho-viewer'))), false)`;
+const RELEASED_BY_THE_HOME_PAGE = `new Promise((done) => {
+  const { renderer } = ${LIVE};
+  renderer.release = () => {
+    const covered = window.event?.data?.type === 'slides:covered';
+    delete renderer.release;
+    renderer.release();
+    queueMicrotask(() => done(covered && !${LIVE}));
+  };
+  Reveal.slide(0);
+  document.querySelector('.beeson-session-back').click();
+})`;
 const FIGURE = 'a TikZ figure is compiled without LaTeX and without a request to another computer';
 
 const listensOn = (host: string, port: number) =>
@@ -104,16 +118,13 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     async (desktop) => {
       const { window, home, cached } = desktop;
       const id = await makeTalk(home, 'Scenes', 'demo');
-      cached.open(id);
+      cached.home();
+      await press(home, '[aria-label="Open Scenes"]');
       await until(() => inFront(desktop) === 'talk' && window.webContents.getURL().endsWith(id), 'the talk in front');
       await editorOf(window);
-      const live = () => inDeck<boolean[]>(window, `[...document.querySelectorAll('.reveal .slides tycho-viewer')].map((v) => !!v.renderer?.live)`);
-      await inDeck(window, `Reveal.slide(Reveal.getSlides().findIndex((s) => s.querySelector('tycho-viewer')))`);
-      await until(async () => (await live()).includes(true), 'the scene');
-      await inDeck(window, `Reveal.slide(0)`);
-      assert.ok((await live()).includes(true));
-      await inDeck(window, `document.querySelector('.beeson-session-back').click()`);
-      await until(async () => inFront(desktop) === 'home' && !(await live()).includes(true), 'the scene given up');
+      await until(() => inDeck(window, `!!${LIVE} || ${TO_THE_SCENE}`), 'the scene');
+      await until(() => inDeck(window, `${LIVE} ? ${RELEASED_BY_THE_HOME_PAGE} : ${TO_THE_SCENE}`), 'the scene released by the home page');
+      await until(() => inFront(desktop) === 'home', 'the home page in front');
     },
   ],
   [
@@ -420,7 +431,7 @@ startDesktop(system).then(
       if (name === FIGURE && process.env.TYCHO_TALK_ENGINE === 'false') continue;
       const at = performance.now();
       try {
-        await run(desktop);
+        await Promise.race([run(desktop), sleep(LIMIT_MS).then(() => assert.fail(`no end after ${LIMIT_MS} ms`))]);
         console.log(`ok   ${name} (${Math.round(performance.now() - at)} ms)`);
       } catch (e) {
         failed++;

@@ -13,10 +13,12 @@ async function backdropNames(page, slides) {
   for (const n of slides) {
     await page.evaluate(`Reveal.slide(${n})`);
     await frames(page);
-    names.push(await page.evaluate(`[...document.querySelectorAll('#beeson-edit-panel-format .ed-sec')].find((s) => s.querySelector('h5')?.textContent === 'Backdrop')?.querySelector('.ed-note').textContent`));
+    names.push(await page.evaluate(`document.querySelector('#beeson-edit-panel-format [aria-label="Backdrop"]').textContent`));
   }
   return names;
 }
+
+const ROWS = ['Backdrop', 'Center X', 'Center Y', 'Half Height', 'Live', 'Duration', 'Start'];
 
 describe('a backdrop selected, moved, and deleted', () => {
   const DECK = 'test/pages/editor-r20-6.html';
@@ -219,10 +221,8 @@ describe('a backdrop selected, moved, and deleted', () => {
       await showFormat(page);
       await click(page, await at(page, 0.7, 0.6));
       await frames(page);
-      const tabs = await page.evaluate(`[...document.querySelectorAll('${PANEL} button')].map((b) => b.textContent.trim())`);
-      assert.ok(!tabs.includes('Arrange'), `the pane has the tab Arrange`);
-      const titles = await page.evaluate(`[...document.querySelectorAll('${PANEL} h5')].map((h) => h.textContent)`);
-      for (const t of ['Backdrop', 'Window', 'Labels', 'Motion']) assert.ok(titles.includes(t), `the pane does not have ${t}`);
+      const buttons = await page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-btn')].map((b) => b.textContent)`);
+      assert.deepEqual(buttons, ['Replace Backdrop…', 'Zoom In', 'Zoom Out', 'Add Label']);
       const field = await page.evaluate(`(() => { const i = document.querySelector('${PANEL} input[name="Half Height"]'); const r = i.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
       await click(page, field, { count: 3 });
       await type(page, '0.4');
@@ -259,7 +259,8 @@ describe('a backdrop selected, moved, and deleted', () => {
       await tap(page, 'L1');
       await tap(page, 'Moon');
       assert.equal(await render(page), page.source);
-      await tap(page, 'Edit Window…');
+      await exec(page, 'backdrop.edit');
+      await frames(page);
       assert.equal(await page.evaluate(`!!document.querySelector('dialog.beeson-mask-bar[open]')`), true);
       await press(page, 'Escape');
       assert.equal(await render(page), page.source);
@@ -578,37 +579,36 @@ describe('the section Backdrop of the Slide pane', () => {
 
   const SECTION = `(() => {
   const pane = document.querySelector('#beeson-edit-panel-format .ed-panes');
-  const sec = [...(pane?.querySelectorAll('.ed-sec') ?? [])].find((s) => s.querySelector('h5')?.textContent === 'Backdrop');
-  const shown = (el) => !el.hidden && el.getClientRects().length > 0;
+  const row = pane?.querySelector('[aria-label="Backdrop"]');
   return {
     pane: pane?.querySelector('[data-pane]')?.dataset.pane ?? null,
-    name: sec ? [...sec.querySelectorAll('.ed-note')].filter(shown).map((n) => n.textContent).join(' ') : null,
-    buttons: sec ? [...sec.querySelectorAll('button')].filter(shown).map((b) => b.textContent) : null,
+    name: row?.textContent ?? null,
+    command: row?.dataset.command ?? null,
     backdrop: !!document.querySelector('section.present > .backdrop'),
   };
 })()`;
   const section = async (page) => { await frames(page); return page.evaluate(SECTION); };
-  const WITH = (name) => ({ pane: 'slide', name, buttons: ['Select'], backdrop: true });
-  const WITHOUT = { pane: 'slide', name: '', buttons: ['Backdrop…'], backdrop: false };
+  const WITH = (name) => ({ pane: 'slide', name, command: 'backdrop.select', backdrop: true });
+  const WITHOUT = { pane: 'slide', name: 'None', command: 'insert.backdrop', backdrop: false };
 
   for (const platform of ['other']) {
     if (platform === 'other') test(`the Slide pane names the backdrop of the first slide once the file is opened (${platform})`, async () => {
       const page = await slidePage(platform);
       assert.deepEqual(await section(page), WITH('Beeson Logo'));
-      await click(page, '#beeson-edit-panel-format .ed-sec button[data-command="backdrop.select"]');
+      await click(page, '#beeson-edit-panel-format .ed-rows button[data-command="backdrop.select"]');
       assert.equal((await section(page)).pane, 'backdrop');
       await press(page, 'Escape');
       assert.deepEqual(await section(page), WITH('Beeson Logo'));
       assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
     });
 
-    test(`the section Backdrop of the Slide pane follows an undo and a redo of Add Backdrop and of Delete (${platform})`, async () => {
+    test(`the row Backdrop of the Slide pane follows an undo and a redo of Add Backdrop and of Delete (${platform})`, async () => {
       const page = await slidePage(platform, 'test/pages/editor-r22-5.html');
       const index = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].findIndex((s) => !/\\b(title|section|closing|figure|split)\\b/.test(s.className) && !s.querySelector(':scope > .backdrop'))`);
       assert.ok(index > 0, 'the deck does not have a content slide without a backdrop');
       await page.evaluate(`Reveal.slide(${index})`);
       assert.deepEqual(await section(page), WITHOUT);
-      await click(page, '#beeson-edit-panel-format .ed-sec button[data-command="insert.backdrop"]');
+      await click(page, '#beeson-edit-panel-format .ed-rows button[data-command="insert.backdrop"]');
       await page.waitFor(`!!document.querySelector('.beeson-backdrop-gallery [data-tile="tubes"]')`);
       await click(page, '.beeson-backdrop-gallery [data-tile="tubes"]');
       assert.equal((await section(page)).pane, 'backdrop');
@@ -620,7 +620,7 @@ describe('the section Backdrop of the Slide pane', () => {
       await exec(page, 'edit.redo');
       await press(page, 'Escape');
       assert.deepEqual(await section(page), WITH('Cislunar Manifolds'), 'after the redo of Add Backdrop');
-      await click(page, '#beeson-edit-panel-format .ed-sec button[data-command="backdrop.select"]');
+      await click(page, '#beeson-edit-panel-format .ed-rows button[data-command="backdrop.select"]');
       await press(page, 'Delete');
       assert.deepEqual(await section(page), WITHOUT, 'after Delete of the backdrop');
       await exec(page, 'edit.undo');
@@ -917,12 +917,7 @@ describe('Broucke Families and the names of colormaps', () => {
   const tagOf = (text, heading) => text.match(new RegExp(`${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s\\S]*?(<div class="backdrop"[^>]*>)`))[1];
   const backdropOf = (text, heading) => text.match(new RegExp(`${heading.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s\\S]*?(<div class="backdrop"[\\s\\S]*?</div>)`))[1];
 
-  const sections = (page) => page.evaluate(`(() => {
-  const shown = (el) => !!el && el.getClientRects().length > 0;
-  const secs = [...document.querySelectorAll('${PANEL} .ed-sec')].filter(shown).map((s) => s.querySelector(':scope > h5')?.textContent ?? '').filter(Boolean);
-  const note = [...document.querySelectorAll('${PANEL} .ed-note')].some((n) => shown(n) && /data-trajectories/.test(n.textContent));
-  return { secs, colormap: shown(document.querySelector('${PANEL} [aria-label="Colormap"]')), family: shown(document.querySelector('${PANEL} [aria-label="Family"]')), note };
-})()`);
+  const labels = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-rows .label')].filter((el) => el.checkVisibility()).map((el) => el.textContent)`);
 
   for (const platform of ['other']) {
     test(`the list and the Backdrop popup have one entry Broucke Families, checked for a backdrop of any family (${platform})`, async (t) => {
@@ -1026,27 +1021,27 @@ describe('Broucke Families and the names of colormaps', () => {
     test(`the Backdrop pane is built again when the backdrop changes between a scene and a file (${platform})`, async (t) => {
       const page = await load(t, platform, DEMO, 2);
       await selectBackdrop(page);
-      const builtIn = { secs: ['Backdrop', 'Window', 'Labels', 'Motion'], colormap: false, family: false, note: false };
-      const file = { secs: ['Backdrop', 'Window', 'Labels', 'Motion'], colormap: true, family: false, note: true };
-      assert.deepEqual(await sections(page), builtIn);
+      const builtIn = [...ROWS, 'L1', 'L2', 'Moon', 'Earth'];
+      const file = [...ROWS, 'Colormap'];
+      assert.deepEqual(await labels(page), builtIn);
       await openList(page, LIST.length);
       await pick(page, 'Beeson Logo', page.source);
-      assert.deepEqual(await sections(page), file);
+      assert.deepEqual(await labels(page), file);
       assert.equal(await popupText(page, 'Colormap'), 'Palette');
       await undo(page);
       await frames(page);
-      assert.deepEqual(await sections(page), builtIn);
+      assert.deepEqual(await labels(page), builtIn);
       await redo(page);
       await frames(page);
-      assert.deepEqual(await sections(page), file);
+      assert.deepEqual(await labels(page), file);
       await undo(page);
       await frames(page);
       await popupItems(page, 'Backdrop');
       await choose(page, 'Beeson Logo', page.source);
-      assert.deepEqual(await sections(page), file);
+      assert.deepEqual(await labels(page), file);
       await popupItems(page, 'Backdrop');
       await choose(page, 'Cislunar Manifolds', await render(page));
-      assert.deepEqual(await sections(page), builtIn);
+      assert.deepEqual(await labels(page), builtIn);
       assert.deepEqual(page.errors, []);
     });
   }
@@ -1923,7 +1918,7 @@ describe('Poincaré Sections and Invariant Tori', () => {
     return { count: all.length, canvases: [...el.querySelectorAll(':scope > canvas')].map((x) => x.className), labels: el.querySelectorAll('.label').length, inked, fitted: all[0]?.fittedToDrawing };
   })()`);
 
-  const sections = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-sec')].filter((s) => s.getClientRects().length).map((s) => s.querySelector(':scope > h5')?.textContent ?? '').filter(Boolean)`);
+  const labels = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} .ed-rows .label')].filter((el) => el.checkVisibility()).map((el) => el.textContent)`);
 
   for (const platform of ['other']) {
     test(`the Normal Form put on the Earth Manifolds is displayed without a file or labels (${platform})`, async () => {
@@ -1932,7 +1927,7 @@ describe('Poincaré Sections and Invariant Tori', () => {
       assert.equal(tagOf(normal, CHAPTER), '<div class="backdrop" data-backdrop="normalForm">');
       assert.ok(!/class="label"/.test(backdropOf(normal, CHAPTER)), backdropOf(normal, CHAPTER));
       assert.equal(await popupText(page, 'Backdrop'), 'Normal Form');
-      assert.deepEqual(await sections(page), ['Backdrop', 'Window', 'Motion']);
+      assert.deepEqual(await labels(page), ROWS);
       const out = await drawn(page);
       assert.deepEqual({ ...out, inked: out.inked > 1000 }, { count: 1, canvases: ['dots'], labels: 0, inked: true, fitted: true });
       assert.equal(await page.evaluate(`document.querySelectorAll('script[src*="theme/backdrops/"]').length`), 0);
@@ -1948,7 +1943,7 @@ describe('Poincaré Sections and Invariant Tori', () => {
       assert.ok(!/class="label"/.test(backdropOf(saddle, CHAPTER)), backdropOf(saddle, CHAPTER));
       assert.equal(await undoLabel(page), 'Undo Change Backdrop');
       assert.equal(await popupText(page, 'Backdrop'), 'Saddle Manifolds');
-      assert.deepEqual(await sections(page), ['Backdrop', 'Window', 'Labels', 'Motion']);
+      assert.deepEqual(await labels(page), ROWS);
       assert.equal(await named(), 0);
       assert.equal(await popupText(page, 'Colormap'), null);
       const out = await drawn(page);
@@ -1961,7 +1956,7 @@ describe('Poincaré Sections and Invariant Tori', () => {
 
     test(`Poincaré Sections put on the Earth Manifolds takes off the window and the labels, and the System popup writes data-system (${platform})`, async () => {
       const page = await show(platform);
-      assert.deepEqual(await sections(page), ['Backdrop', 'Window', 'Labels', 'Motion']);
+      assert.deepEqual(await labels(page), [...ROWS, 'L1', 'L2', 'Moon', 'Earth']);
       const items = await popupItems(page, 'Backdrop');
       await press(page, 'Escape');
       assert.deepEqual(items.map((i) => i[0]).slice(0, 8), ['Beeson Logo', 'Cislunar Manifolds', 'Earth Manifolds', 'Poincaré Sections', 'Invariant Tori', 'Saddle Manifolds', 'Normal Form', 'Broucke Families']);
@@ -1969,7 +1964,7 @@ describe('Poincaré Sections and Invariant Tori', () => {
       assert.equal(tagOf(section, CHAPTER), '<div class="backdrop" data-backdrop="poincare">');
       assert.ok(!/class="label"/.test(backdropOf(section, CHAPTER)), backdropOf(section, CHAPTER));
       assert.equal(await undoLabel(page), 'Undo Change Backdrop');
-      assert.deepEqual(await sections(page), ['Backdrop', 'Window', 'Motion']);
+      assert.deepEqual(await labels(page), [...ROWS, 'System']);
       const first = await drawn(page);
       assert.deepEqual({ ...first, inked: first.inked > 1000 }, { count: 1, canvases: ['dots'], labels: 0, inked: true, fitted: true });
       assert.equal(await popupText(page, 'System'), 'Earth–Moon L2');
@@ -1989,7 +1984,7 @@ describe('Poincaré Sections and Invariant Tori', () => {
       await undo(page);
       await undo(page);
       assert.equal(await render(page), page.source);
-      assert.deepEqual(await sections(page), ['Backdrop', 'Window', 'Labels', 'Motion']);
+      assert.deepEqual(await labels(page), [...ROWS, 'L1', 'L2', 'Moon', 'Earth']);
       assert.deepEqual((await drawn(page)).canvases, ['orbits-base', 'orbits-head']);
       assert.deepEqual(page.errors, []);
     });
@@ -1998,7 +1993,7 @@ describe('Poincaré Sections and Invariant Tori', () => {
       const page = await show(platform);
       const all = await choose(page, 'Backdrop', 'Invariant Tori');
       assert.equal(tagOf(all, CHAPTER), '<div class="backdrop" data-backdrop="tori">');
-      assert.deepEqual(await sections(page), ['Backdrop', 'Window', 'Motion']);
+      assert.deepEqual(await labels(page), [...ROWS, 'Plane', 'All Tori', ...ALPHAS.map((a) => `α = ${a}`)]);
       assert.equal(await popupText(page, 'System'), null);
       assert.equal(await popupText(page, 'Plane'), 'x, y');
       assert.deepEqual(await ticks(page), [['All Tori', true], ...ALPHAS.map((a) => [`α = ${a}`, true])]);

@@ -4,6 +4,8 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { safariSkip } from '../scripts/webdriver.mjs';
+import { deckUrl, launch, printView } from '../scripts/chrome.mjs';
 import { decodePng } from './helpers/png.mjs';
 
 function check(t, page, { reduced = false, browser = 'chrome', preload = reduced ? './test/helpers/reduced-motion.mjs' : null, env = process.env, limit = 0 } = {}) {
@@ -91,7 +93,7 @@ test('the check writes a sheet of the steps of each slide, with a frame halfway 
   }
 });
 
-const safari = { skip: (process.platform !== 'darwin' || !existsSync('/usr/bin/safaridriver')) && 'Safari runs on macOS only', timeout: 300000 };
+const safari = { skip: safariSkip(), timeout: 300000 };
 
 async function safariCheck(t, options) {
   for (let wait = 0; wait < 300 && spawnSync('pgrep', ['-x', 'Safari']).status === 0; wait++) await new Promise((done) => setTimeout(done, 100));
@@ -166,4 +168,14 @@ test('the check notes text displayed over the parts of a figure, the marks of a 
   assert.deepEqual(noted('slide 11 (#/10/0)'), []);
   assert.match(noted('slide 12 (#/11/0)').join('\n'), /"A line over it\." overlaps a figure/);
   assert.match(noted('slide 13 (#/12/0)').join('\n'), /"A line on it\." overlaps a figure/);
+});
+
+test('no slide of the template names the path of a file in its text', { timeout: 120000 }, async (t) => {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await printView(page, deckUrl('index.html', 'print-pdf&still'));
+  const text = await page.evaluate('document.body.innerText');
+  assert.match(text, /Embedding TyCHO scenes/);
+  assert.deepEqual(text.match(/(?<![:/\w.-])[\w.-]+(?:\/[\w.-]+)+\.\w+/g), null);
 });

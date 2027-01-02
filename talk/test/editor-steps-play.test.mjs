@@ -354,6 +354,7 @@ for (const platform of PLATFORMS) {
 }
 
 const VIEWERS = 'test/pages/viewer-play.html';
+const AUTOPLAY = 'test/pages/viewer-autoplay.html';
 const scene = (attrs) => `<tycho-viewer theme="dark" kiosk id="play"${attrs}>`;
 const SCENE = scene(' class="figure-box fragment play" data-fragment-index="2"');
 const LATER = (n) => `<p class="fragment" data-fragment-index="${n}">A later step.</p>`;
@@ -455,6 +456,30 @@ for (const platform of PLATFORMS) {
     assert.ok(from && from.time < 0.5, `the scene is not played from its start at its step: ${JSON.stringify(from)}, read ${JSON.stringify(seen.filter((s) => s.step !== '0' && s.step !== '1').slice(0, 4))}`);
     await page.waitFor(`document.getElementById('play').playing`);
     sameText(await rendered(page), page.source);
+    assert.deepEqual(page.errors, []);
+  });
+
+  if (platform === 'other') test(`${platform}: a viewer with data-autoplay keeps the attribute when Start on a click is checked and unchecked`, async (t) => {
+    const page = await open(t, platform, { deck: AUTOPLAY, slide: 1, pane: 'format' });
+    await selectScene(page);
+    await toggle(page, 'figure.startOnClick');
+    assert.equal((await checkOf(page, 'figure.startOnClick')).checked, true);
+    await toggle(page, 'figure.startOnClick');
+    sameText(await rendered(page), page.source);
+    assert.deepEqual(page.errors, []);
+  });
+
+  if (platform === 'other') test(`${platform}: a viewer with data-autoplay is at rest in the editor after a preview of the steps, as before it`, async (t) => {
+    const page = await open(t, platform, { deck: AUTOPLAY, slide: 1, motion: true });
+    const state = `({ playing: auto.playing, time: auto.time })`;
+    await page.waitFor('!!auto.state');
+    await sleep(500);
+    assert.deepEqual(await page.evaluate(state), { playing: false, time: 0 });
+    await page.evaluate('auto.seek(2)');
+    await startPreview(page);
+    await page.waitFor(`!document.documentElement.classList.contains('beeson-previewing')`, 20000);
+    await sleep(500);
+    assert.deepEqual(await page.evaluate(state), { playing: false, time: 2 });
     assert.deepEqual(page.errors, []);
   });
 

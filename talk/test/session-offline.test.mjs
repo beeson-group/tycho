@@ -3,7 +3,7 @@ import { readFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { launch as launchDriver } from '../scripts/webdriver.mjs';
+import { launch as launchDriver, safariSkip } from '../scripts/webdriver.mjs';
 import { startRelay } from '../scripts/relay.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, ONLINE, open, sessionUrl, show, STATE, talk, TALK, TEXT } from './helpers/client.mjs';
@@ -277,6 +277,7 @@ test('a picture dropped by one page is uploaded into figures/ before the operati
   await t.test('the picture is in figures/ and on the page of Ben', async () => {
     await show(ann, 'One');
     await dropFiles(ann, [IMAGE]);
+    await ann.waitFor(`(${TEXT}.match(${UNIQUE}) ?? []).length === 1`);
     const text = await converge(server, [ann, ben]);
     first = [...text.matchAll(UNIQUE)].map((m) => m[1]);
     assert.equal(first.length, 1);
@@ -289,6 +290,7 @@ test('a picture dropped by one page is uploaded into figures/ before the operati
   await t.test('a second drop of the same file is named apart from the first', async () => {
     await show(ann, 'Two');
     await dropFiles(ann, [IMAGE]);
+    await ann.waitFor(`(${TEXT}.match(${UNIQUE}) ?? []).length === 2`);
     const text = await converge(server, [ann, ben]);
     const second = [...text.matchAll(UNIQUE)].map((m) => m[1]).filter((path) => path !== first[0]);
     assert.equal(second.length, 1);
@@ -920,7 +922,7 @@ test('a word typed offline right before the page is closed reaches index.html at
 });
 
 for (const [name, skip] of [
-  ['safari', process.platform !== 'darwin' && 'Safari runs on a Mac only'],
+  ['safari', safariSkip()],
   ['firefox', firefoxSkip()],
 ]) {
   for (const left of ['closed', 'left for another address in the same tab']) {

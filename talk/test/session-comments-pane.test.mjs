@@ -1137,6 +1137,8 @@ test('a mention is toasted once, also after a reload of the page, a reply, and a
   await sees(a, THREADS, [{ anchor: 'On Slide 2', texts: ['Look, @Ann'] }]);
   await openThread(a, id);
   await act(b, id, 'reply', { text: 'plain reply', mentions: [] });
+  await sees(a, `document.querySelector('${ARTICLE(id)} .replies')?.textContent ?? null`, '1 reply');
+  await openThread(a, id);
   await sees(a, THREADS, [{ anchor: 'On Slide 2', texts: ['Look, @Ann', 'plain reply'] }]);
   assert.deepEqual(await a.evaluate(TOASTS), []);
   const ann = await a.evaluate(`${C}.person`);
@@ -2109,7 +2111,7 @@ test('a press on a thread or on a button of it takes effect also when a reply ar
   await held(`${ARTICLE(id)} .text`, 'One', () => sees(a, `document.querySelector('${ARTICLE(id)} .replies')?.textContent ?? null`, '1 reply'));
   await sees(a, THREADS, [{ anchor: 'On Slide 1', texts: ['A thread of Ann', 'One'] }]);
 
-  await held(`${ARTICLE(id)} .more`, 'Two', () => sees(a, THREADS, [{ anchor: 'On Slide 1', texts: ['A thread of Ann', 'One', 'Two'] }]));
+  await held(`${ARTICLE(id)} .more`, 'Two', () => sees(a, `document.querySelector('${ARTICLE(id)} .replies')?.textContent ?? null`, '1 reply'));
   await menu(a, 'Edit');
   await sees(a, THREADS, [{ anchor: 'On Slide 1', texts: ['One', 'Two'] }]);
   await sees(a, `document.activeElement?.matches('${ARTICLE(id)} .edit textarea') && document.activeElement.value`, 'A thread of Ann');

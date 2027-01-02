@@ -1,14 +1,15 @@
 import type { App } from '../app.ts';
 import { deckMacros } from '../math.ts';
-import { carryFiles, listed, refsIn } from '../media/carry.ts';
+import { carryFiles, figureFiles, figuresIn, leaveFigures, listed, refsIn } from '../media/carry.ts';
 import { clean, LEFT_OUT } from './clean.ts';
 import { nameMacros } from './macros.ts';
+import { applyTextEdits, classesOf, tokenize } from '../tokens.ts';
 import { LOADING, shortText, unloaded } from '../scenes.ts';
 import { MARK } from './slide.ts';
 
 export type OriginMacro = { name: string; body: string; args: number; default?: string };
 export type Own = { classes: string[]; styles: string[]; scripts: string[] };
-export type Origin = { deck: string; version: string; macros: OriginMacro[]; session?: boolean; own?: Own; grant?: string };
+export type Origin = { deck: string; version: string; macros: OriginMacro[]; session?: boolean; own?: Own; grant?: string; plots?: Record<string, string> };
 
 const OPEN = '<!--beeson-origin ';
 
@@ -22,7 +23,7 @@ export const inApp = (): boolean => app && served === true;
 const GRANT = /^[0-9a-f]{32}$/;
 const GRANT_PATHS = 200;
 function grantFor(text: string): string | undefined {
-  const paths = [...new Set(refsIn(text).map((r) => r.path))].filter((p) => p.length <= 1024).slice(0, GRANT_PATHS);
+  const paths = [...new Set([...refsIn(text).map((r) => r.path), ...figuresIn(text).flatMap((f) => figureFiles(f.name))])].filter((p) => p.length <= 1024).slice(0, GRANT_PATHS);
   if (!paths.length) return;
   const grant = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const body = JSON.stringify({ grant, paths });
@@ -104,13 +105,46 @@ function ownOf(text: string): Own | undefined {
   return styles.length ? { classes: [...classes], styles, scripts: ownScripts() } : undefined;
 }
 
+type Plot = { at: number; start: number; end: number; id: string };
+function plotsIn(text: string): Plot[] {
+  const tokens = tokenize(text).flatMap((t) => (t.type === 'start' ? [t] : []));
+  const ids = new Set(tokens.map((t) => t.attrs.find((a) => a.name === 'id')?.value));
+  return tokens.flatMap((t) => {
+    const a = classesOf(t).includes('plot') ? t.attrs.find((a) => a.name === 'data-plot') : null;
+    return a?.value && !ids.has(a.value) ? [{ at: t.end, start: a.start, end: a.end, id: a.value }] : [];
+  });
+}
+const dataOf = (id: string): string | null => document.querySelector(`script[type="application/json"][id="${CSS.escape(id)}"]`)?.textContent ?? null;
+function plotsOf(text: string): Record<string, string> | undefined {
+  const found = plotsIn(text).flatMap(({ id }) => (dataOf(id) === null ? [] : [[id, dataOf(id)!]]));
+  return found.length ? Object.fromEntries(found) : undefined;
+}
+function carryPlots(_app: App, arrival: Arrival): void {
+  const given = new Map(Object.entries(arrival.origin.plots ?? {}));
+  arrival.texts = arrival.texts.map((text) =>
+    applyTextEdits(
+      text,
+      plotsIn(text).flatMap(({ at, start, end, id }) => {
+        const data = given.get(id);
+        if (!document.getElementById(id) && data === undefined) return [];
+        if (data !== undefined && data === dataOf(id)) return [];
+        if (data !== undefined) return [{ start: at, end: at, text: `<script type="application/json" id="${id}">${data.replace(/</g, '\\u003c')}</script>` }];
+        let free = 2;
+        while (document.getElementById(`${id}-${free}`)) free++;
+        return [{ start, end, text: `data-plot="${id}-${free}"` }];
+      }),
+    ),
+  );
+}
+
 const themeVersion = (): string => (window as unknown as { Beeson?: { version?: string } }).Beeson?.version ?? '';
 
 export function originComment(text: string): string {
   const deck = deckAddress();
   const own = ownOf(text);
   const grant = inApp() ? grantFor(text) : undefined;
-  const json = JSON.stringify({ deck, version: themeVersion(), macros: usedMacros(text), ...(deck !== location.href.split(/[?#]/)[0] && { session: true }), ...(own && { own }), ...(grant && { grant }) } satisfies Origin);
+  const plots = plotsOf(text);
+  const json = JSON.stringify({ deck, version: themeVersion(), macros: usedMacros(text), ...(deck !== location.href.split(/[?#]/)[0] && { session: true }), ...(own && { own }), ...(grant && { grant }), ...(plots && { plots }) } satisfies Origin);
   return `${OPEN}${json.replace(/[-<>]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}-->`;
 }
 
@@ -129,6 +163,14 @@ function contained(t: string, bracket = false): boolean {
 }
 
 const FILE = /^[^<>"\\:]{1,200}$/;
+
+const isJson = (text: string): boolean => {
+  try {
+    return !!JSON.parse(text);
+  } catch {
+    return false;
+  }
+};
 
 export function originOf(text: string): Origin | null {
   const at = text.indexOf(MARK);
@@ -151,6 +193,7 @@ export function originOf(text: string): Origin | null {
       macros: macros.map(({ name, body, args, default: d }: OriginMacro) => ({ name, body, args, default: d })),
       ...(o.session === true && { session: true }),
       ...(own?.classes.length && (own.styles.length || own.scripts.length) && { own }),
+      ...(o.plots && typeof o.plots === 'object' && { plots: Object.fromEntries(Object.entries(o.plots).filter((e): e is [string, string] => typeof e[1] === 'string' && isJson(e[1]))) }),
       ...(typeof o.grant === 'string' && GRANT.test(o.grant) && { grant: o.grant }),
     };
   } catch {
@@ -166,7 +209,7 @@ function nameTheme(_app: App, arrival: Arrival): void {
   if (there && here && there !== here) arrival.notes.push(`The deck you pasted from has theme version ${there}, and this deck version ${here}, hence what you pasted may be displayed differently.`);
 }
 
-export const BEFORE: Step[] = [carryFiles];
+export const BEFORE: Step[] = [carryFiles, carryPlots];
 function nameOwnFiles(_app: App, arrival: Arrival): void {
   const own = arrival.origin.own;
   if (!own) return;
@@ -193,6 +236,10 @@ export async function arrive<T>(app: App, text: string, texts: string[], insert:
   if (away && safe.texts.some(unloaded)) throw new Error(LOADING);
   const arrival: Arrival = { origin: origin ?? { deck: '', version: '', macros: [] }, texts: safe.texts, notes: safe.changed ? [LEFT_OUT] : [] };
   if (away) for (const step of BEFORE) await step(app, arrival);
+  else if (!origin) {
+    await leaveFigures(app, arrival);
+    carryPlots(app, arrival);
+  }
   const out = await insert(arrival.texts.map(shortText));
   if (away) for (const step of AFTER) await step(app, arrival);
   if (arrival.notes.length)

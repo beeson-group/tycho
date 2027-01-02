@@ -739,8 +739,8 @@ describe.skipIf(chromePath === null || !buildable)('the section Manifolds of the
     await open(SIZES[0]);
     const seen = await run<{ filter: string; sliders: string[]; text: string }>(`
       ${opened}
-      const thumb = (s) => getComputedStyle(s.shadowRoot.querySelector('.thumb')).borderColor;
-      return { filter: thumb(document.querySelector('#filters tycho-slider')), sliders: [...m.shadowRoot.querySelectorAll('tycho-slider')].map(thumb), text: getComputedStyle(document.body).color };`);
+      const fill = (s) => getComputedStyle(s.shadowRoot.querySelector('.fill')).backgroundColor;
+      return { filter: fill(document.querySelector('#filters tycho-slider')), sliders: [...m.shadowRoot.querySelectorAll('tycho-slider')].map(fill), text: getComputedStyle(document.body).color };`);
     expect(seen.sliders).toHaveLength(3);
     expect(seen.sliders).toEqual(seen.sliders.map(() => seen.text));
     expect(seen.filter).toBe(seen.text);

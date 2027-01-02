@@ -8,10 +8,12 @@ import { pipeline } from 'node:stream';
 import { promisify } from 'node:util';
 import { brotliCompress, brotliCompressSync, constants as zlibConstants, createBrotliCompress, gzip, gzipSync } from 'node:zlib';
 import { STYLE } from '../../scripts/figures.mjs';
-import { error, MIME, rangeOf, type Request, type Response } from '../../src/edit/http.ts';
+import { engineIn } from '../../src/edit/figure-offers.ts';
+import { error, fileInside, MIME, rangeOf, segmentsOf, serveFile, type Request, type Response } from '../../src/edit/http.ts';
 import { personIdOf } from '../../src/edit/people.ts';
 import { TooLarge, zipOf } from '../../src/edit/zip.ts';
 import { cleanStem, LOGO_CSP, readProjectMeta, type Caller, type ProjectKind, type ProjectSession } from '../../src/edit/project.ts';
+import { ENGINE_FOLDER } from '../../src/layout.mjs';
 import { diff } from '../../src/session/patch.ts';
 import { canEdit, type AgentVendor, type VersionOrigin } from '../../src/session/protocol.ts';
 import {
@@ -359,6 +361,7 @@ function serveStaticSpa(req: IncomingMessage, res: ServerResponse, webDistDir: s
     'Cache-Control': pathname === LANDING ? 'no-store' : immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
     'Accept-Ranges': 'bytes',
     ETag: `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`,
+    ...(pathname === '/landing/template/index.html' ? { 'Document-Isolation-Policy': 'isolate-and-require-corp' } : {}),
   };
   const enc = !range && req.method !== 'HEAD' && info.size >= COMPRESS_MIN && info.size <= COMPRESS_FILE_MAX && COMPRESSIBLE_TYPE.test(contentType) ? pickEncoding(req.headers['accept-encoding']) : null;
   if (COMPRESSIBLE_TYPE.test(contentType) && info.size >= COMPRESS_MIN) addVary(headers, 'Accept-Encoding');
@@ -480,7 +483,8 @@ export async function startAppServer(
 ): Promise<RunningAppServer> {
   const log = options.log ?? ((m: string) => process.stderr.write(`${m}\n`));
   const store = options.store ?? createStore(config.convexUrl, config.internalSecret, config.dataDir);
-  const pool = new ProjectPool(config, log);
+  const engine = engineIn(config.repoRoot);
+  const pool = new ProjectPool(config, log, () => engine && `${dashboardOrigin}/engine/${engine}`);
   const grants = options.grants ?? new CopyGrants();
   const ticketSecret = config.internalSecret || randomBytes(32).toString('base64url');
   const usedTickets = new Map<string, number>();
@@ -2174,6 +2178,17 @@ export async function startAppServer(
         const message = (e as Error).message || 'request failed';
         await sendResponse(req, res, error(statusFromError(message), message));
       }
+      return;
+    }
+
+    const engineRoute = face === 'dashboard' ? /^\/engine\/(.+)$/.exec(pathname) : null;
+    if (engineRoute) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return sendResponse(req, res, error(405, 'GET'));
+      const segments = segmentsOf(engineRoute[1]);
+      const file = segments && (await fileInside(join(config.repoRoot, ENGINE_FOLDER), segments));
+      if (!file) return sendResponse(req, res, error(404, 'not found'));
+      const served = await serveFile(file, toProjectRequest(req, pathname, '', Buffer.alloc(0)), Infinity, /\.[0-9a-f]{16}\.(?:gz|mjs)$/.test(file));
+      await sendResponse(req, res, { ...served, headers: { ...served.headers, 'Access-Control-Allow-Origin': '*', 'Cache-Control': served.headers['Cache-Control'].replace('private', 'public') } });
       return;
     }
 

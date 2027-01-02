@@ -108,11 +108,9 @@ test('White Figure, Oval, Faint, Constrain Proportions, Keep Through the Next St
   assert.ok(formula.labels.includes('Color Symbol'), formula.labels.join(' | '));
   const section = await pane(page, SECTION, null, 'slide');
   const content = await pane(page, FOOT, null, 'slide');
-  for (const { labels } of [section, content]) assert.ok(labels.includes('Hidden in the show') && labels.includes('Draft'), labels.join(' | '));
-  assert.equal(section.labels.includes('Running Head'), false);
-  assert.deepEqual(content.labels.slice(-2), ['Running Head', '“Short name”, from the last section slide']);
+  for (const { labels } of [section, content]) assert.ok(labels.includes('Hidden') && !labels.includes('Draft'), labels.join(' | '));
   for (const { labels, names } of [image, arrange, formula, section, content]) {
-    assert.deepEqual(labels.filter((l) => /^(White Figure|Oval|Faint|Constrain Proportions|Keep through|Footnote)/i.test(l)), []);
+    assert.deepEqual(labels.filter((l) => /^(White Figure|Oval|Faint|Constrain Proportions|Keep through|Running Head|Footnote)/i.test(l)), []);
     assert.deepEqual(names.filter((n) => REMOVED.includes(n) || n === 'running-head'), []);
   }
   assert.deepEqual(page.errors, []);
@@ -174,7 +172,7 @@ test('the description of an image is in the show, and is kept byte for byte when
   assert.deepEqual(page.errors, []);
 });
 
-test('Edit Mask keeps the ellipse of a picture written with Oval', async (t) => {
+test('Crop keeps the ellipse of a picture written with Oval', async (t) => {
   const page = await editor(t);
   await slideTo(page, OVAL);
   await click(page, '.reveal section.present figure img', { count: 2 });

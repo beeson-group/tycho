@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>tycho.talk</title>
-<meta name="credit" content="Moon: NASA Scientific Visualization Studio, LRO/LROC, Arizona State University. https://svs.gsfc.nasa.gov/4720">
+<meta name="credit" content="Moon: NASA Scientific Visualization Studio, LRO/LROC, Arizona State University. https://svs.gsfc.nasa.gov/4720. Earth: NASA Earth Observatory, NOAA.">
 <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32x32.png">
 <link rel="apple-touch-icon" href="/brand/apple-touch-icon-180x180.png">
 <link rel="preload" href="./luna.webp" as="image">
@@ -23,11 +23,11 @@ document.documentElement.dataset.theme = theme === 'dark' || theme === 'light' ?
 <div class="bar"><a class="github" href="https://github.com/beeson-group/tycho-talk" aria-label="tycho.talk on GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg></a></div>
 </header>
 <div id="sky" aria-label="Orbits around the Moon">
+<canvas id="engraving"></canvas>
 <figure id="areas" class="orbit" data-orbit="moon" data-eccentricity="0.57" data-view="2d">
 <i class="violet">A<sub>1</sub></i>
 <i class="orange">A<sub>2</sub></i>
 </figure>
-<canvas id="engraving"></canvas>
 </div>
 <section id="cover" class="slide">
 <div class="intro">
@@ -59,17 +59,33 @@ document.documentElement.dataset.theme = theme === 'dark' || theme === 'light' ?
 <section id="agents" class="slide">
 <h2>Designed around<br>agents</h2>
 <div id="together"><p class="step"></p><div class="flags" aria-hidden="true"><span class="flag coauthor">Coauthor</span><span class="flag claude"><img src="../../../theme/vendor/agent-icons/claude-color.svg" alt="">Claude</span></div></div>
-<div id="lens"><div class="handle"></div><div class="glass"><div class="code"></div></div><span class="flag claude"><img src="../../../theme/vendor/agent-icons/claude-color.svg" alt="">Claude</span></div>
+<div id="lens"><div class="code"></div><div class="glass"><div class="handle"></div><div class="rim"></div><span class="flag claude"><img src="../../../theme/vendor/agent-icons/claude-color.svg" alt="">Claude</span></div></div>
+</section>
+<section id="you" class="slide">
+<div id="edge"></div>
+<div id="page">
+<h2>Designed around you</h2>
+<div id="deserve">
+<p class="step">You deserve <em>better</em> presentation software.</p>
+<div class="frame"><b></b><b></b><b></b><b></b></div>
+</div>
+</div>
+<button id="cue" class="step" aria-label="Scroll to the template"><svg viewBox="0 0 24 24"><path d="M12 2v19m-7-7 7 7 7-7"/></svg><span>Template</span></button>
+<div id="objects"></div>
+<div id="line-x" class="guide" hidden></div><div id="line-y" class="guide" hidden></div>
 </section>
 <section id="template" class="slide">
 <div class="demo"><iframe title="Template"></iframe></div>
-<div class="deckbar"><a href="https://beeson-group.github.io/tycho-talk/" target="_blank" rel="noopener">Template ↗</a><button id="back" disabled aria-label="Previous step">←</button><button id="forward" disabled aria-label="Next step">→</button></div>
+<div class="deckbar"><a href="https://beeson-group.github.io/tycho-talk/" target="_blank" rel="noopener">Template ↗</a><button id="back" disabled aria-label="Previous step">←</button><button id="forward" disabled aria-label="Next step">→</button><div class="actions"><a id="enter" href="/api/auth/github"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg> <span>Try tycho.talk</span></a></div></div>
 </section>
+<div id="bodies" data-at="0"><div class="hand coauthor" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 2v17l4.5-4 3 7 3-1.300-3-6.800h6Z"/></svg><span class="flag">Coauthor</span></div><div class="hand claude" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 2v17l4.5-4 3 7 3-1.300-3-6.800h6Z"/></svg><span class="flag"><img src="../../../theme/vendor/agent-icons/claude-color.svg" alt="">Claude</span></div><div id="hand" class="hand" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 2v17l4.5-4 3 7 3-1.300-3-6.800h6Z"/></svg><span class="flag">You</span></div></div>
+<div id="column" aria-hidden="true"></div>
+<div id="panel" hidden></div>
 <footer>
-<nav aria-label="Slides"><button aria-label="Present, interactively"></button><button aria-label="Designed around HTML"></button><button aria-label="Designed around LaTeX"></button><button aria-label="Designed around agents"></button><button aria-label="Template"></button></nav>
+<nav aria-label="Slides"><button aria-label="Present, interactively"></button><button aria-label="Designed around HTML"></button><button aria-label="Designed around LaTeX"></button><button aria-label="Designed around agents"></button><button aria-label="Designed around you"></button><button aria-label="Template"></button></nav>
 <div class="pager">
 <button id="prev" aria-label="Previous slide"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
-<output id="number" aria-live="polite">01</output><em>/</em>05
+<output id="number" aria-live="polite">01</output><em>/</em>06
 <button id="next" aria-label="Next slide"><svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
 </div>
 </footer>

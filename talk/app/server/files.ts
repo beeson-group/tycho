@@ -137,7 +137,7 @@ export function initProjectFolder(
   makeFolders(targetDir);
   if (options.template === 'demo' && existsSync(join(options.repoRoot, 'index.html'))) {
     const raw = readFileSync(join(options.repoRoot, 'index.html'), 'utf8');
-    const titled = raw.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(options.title.trim() || 'Your Title')}</title>`);
+    const titled = raw.replace(' with-logo', '').replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(options.title.trim() || 'Your Title')}</title>`);
     writeFileSync(join(targetDir, 'index.html'), titled, 'utf8');
     for (const file of ['preamble.tex', 'references.bib', 'tex.js', ...deckFiles(options.repoRoot, raw)]) {
       const src = join(options.repoRoot, file);

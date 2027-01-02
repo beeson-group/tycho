@@ -281,7 +281,7 @@ html:not([data-theme="light"]) .reveal .for-light, html[data-theme="light"] .rev
 .reveal .slides section.closing::after,
 body.no-logo .reveal .slides section::after { content: none; }
 .reveal.own-logo .slides section::after { width: 220px; background-position: right center; }
-.reveal { --logo: url("../brand/logo.png"); --lockup: url("../brand/lockup-dark.png"); }
+.reveal { --group-logo: url("../brand/logo.png"); --logo: var(--group-logo); --lockup: url("../brand/lockup-dark.png"); }
 html[data-theme="light"] .reveal { --lockup: url("../brand/lockup-light.png"); }
 body:is(.no-logo, [data-logo]) .reveal { --logo: none; }
 body:is(.no-lockup, [data-lockup]) .reveal { --lockup: none; }
@@ -304,12 +304,14 @@ body.no-lockup .reveal .slides section.closing::before { content: none; }
 .reveal .slides section.title::before { z-index: -1000; }
 .reveal .backdrop canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 .reveal .backdrop .label { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; line-height: 1; font-size: 28px; color: var(--subtle); }
+body[data-mathjax] .reveal .backdrop .label:not(:has(*)) { visibility: hidden !important; }
 .reveal .backdrop .label sub { font-size: 0.7em; font-style: normal; vertical-align: -0.25em; }
 
 .reveal .surface { pointer-events: auto; cursor: grab; touch-action: none; user-select: none; }
 .reveal .surface.dragging { cursor: grabbing; }
 .reveal .surface canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
-.reveal .surface .label { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; line-height: 1; font-size: 36px; color: var(--text); opacity: 0; pointer-events: none; filter: drop-shadow(0 0 3px var(--bg)) drop-shadow(0 0 1px var(--bg)); }
+.reveal .surface .label { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; line-height: 1; font-size: 36px; color: var(--text); opacity: 0; pointer-events: none; text-shadow: 0 0 6px var(--bg), 0 0 6px var(--bg), 0 0 2px var(--bg); filter: opacity(1); }
+.reveal .surface .label svg :is([data-c], rect:not([fill])) { stroke: var(--bg); stroke-width: 90; stroke-linejoin: round; paint-order: stroke; }
 
 .reveal .slides section,
 .reveal .slides section > section { padding: 120px 120px 0 120px; }
@@ -516,6 +518,7 @@ html[data-theme="dark"] .reveal .invert { filter: invert(1) hue-rotate(180deg); 
 .reveal .qr .qr-tile { fill: var(--qr-tile); }
 .reveal .qr .qr-ink { fill: var(--qr-ink); }
 .reveal .qr .qr-eye { fill: var(--qr-eye); }
+.reveal:not(.own-logo) .qr.with-logo { --logo: var(--group-logo); }
 .reveal .qr .qr-logo { position: absolute; left: 50%; top: 50%; translate: -50% -50%; aspect-ratio: 1; border-radius: 50%; background: var(--logo) center / contain no-repeat; }
 .reveal.own-logo .qr .qr-logo { border-radius: 0; scale: 0.7071; }
 .reveal .qr-error { font-size: 28px; color: var(--accent); }

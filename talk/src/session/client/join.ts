@@ -154,7 +154,7 @@ export async function join(client: Client, text: string, v: string, copy: Copy |
     } catch {
       return null;
     }
-    early = copy ? { base: copy.base, v: copy.v, mine: onto(deck) } : deck === text ? null : { base: text, v, mine: deck };
+    early = copy ? { ...copy, mine: onto(deck) } : deck === text ? null : { base: text, v, mine: deck };
     return early;
   });
   let name = client.managed ? '' : cleanPersonName(stored(NAME) ?? '');
@@ -168,7 +168,7 @@ export async function join(client: Client, text: string, v: string, copy: Copy |
   }
   for (;;) {
     if (!client.managed && !name) name = await askName(client, error);
-    const request: HelloRequest = { name, v: copy?.v ?? v, retire: retiring(client), ...(claim ? { claim } : {}) };
+    const request: HelloRequest = { name, v: copy?.v ?? v, retire: retiring(client), ...(copy?.sent ? { was: copy.sent.client } : {}), ...(claim ? { claim } : {}) };
     const person = client.managed ? null : stored(PERSON);
     if (person) request.person = person;
     let answer: HelloAnswer | Taken;
@@ -191,7 +191,7 @@ export async function join(client: Client, text: string, v: string, copy: Copy |
     store(NAME, answer.name);
     store(PERSON, answer.person);
     if (copy) client.rewrite(onto);
-    client.begin(answer, copy?.base ?? text, copy?.v ?? v);
+    client.begin(answer, copy?.base ?? text, copy?.v ?? v, copy?.sent);
     joined(client);
     beforeJoin(client, null);
     return;

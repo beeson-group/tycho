@@ -122,7 +122,7 @@ test('the removed commands are not commands of the editor, and the menus, the Fo
     assert.deepEqual(labels.filter((l) => Object.values(REMOVED).includes(l)), [], name);
   }
   if (!(await state(page, 'shell.format')).checked) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
-  await page.waitFor(`document.querySelector('${PANEL} [data-command="table.merge"]')?.getBoundingClientRect().height > 0`);
+  await page.waitFor(`document.querySelector('${PANEL} [data-command="table.header"]')?.getBoundingClientRect().height > 0`);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${PANEL} [data-command]')].map((e) => e.dataset.command).filter((id) => ${js(Object.keys(REMOVED))}.includes(id))`), []);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${BARS} [title^="Drag to"]')].map((e) => e.title).filter((s, i, all) => all.indexOf(s) === i).sort()`), ['Drag to extend or shorten the selection', 'Drag to resize the column', 'Drag to resize the table']);
   assert.deepEqual(page.errors, []);

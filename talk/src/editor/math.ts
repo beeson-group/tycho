@@ -53,6 +53,8 @@ export function keepTexOfCopies(formulas: readonly Element[]): void {
   }
 }
 
+export const hasTex = (s: string): boolean => /\\\(|\\\[/.test(s);
+
 export function mathLookup(): MathLookup {
   const mj = mathjax();
   return lookupOf(mj ? mj.startup.document.getMathItemsWithin([document.body]) : []);

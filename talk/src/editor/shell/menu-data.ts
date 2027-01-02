@@ -7,6 +7,7 @@ export const MENUS = ['File', 'Edit', 'Insert', 'Slide', 'Format', 'Arrange', 'V
 
 const SETTLED_MS = 250;
 const TYPING_MS = 500;
+const TOLD_MS = 150;
 
 const ROLES = {
   'edit.undo': 'undo', 'edit.redo': 'redo', 'edit.cut': 'cut', 'edit.copy': 'copy', 'edit.paste': 'paste', 'selection.all': 'selectAll',
@@ -51,7 +52,7 @@ function entriesOf(app: App, items: MenuItem[], path: string, usable: boolean): 
       label: item.label ?? c.label(id),
       ...(key && { accelerator: accelerator(key, app.platform) }),
       ...(key && isPlain(key) && { registerAccelerator: false }),
-      ...(role && { role, byRole: !c.bound(id, app.region()) }),
+      ...(role && { role, byRole: !document.hasFocus() || !c.bound(id, app.region()) }),
       enabled: usable && c.enabled(id),
       checked: c.get(id)?.checked?.(app) ?? null,
     };
@@ -82,10 +83,14 @@ export function install(app: App): void {
   if (!hostBar()) return;
   let told: { fixed: string; entries: BarEntry[] } | null = null;
   let typed = -Infinity;
+  let toldAt = -Infinity;
   let due = false;
-  const tell = (detail: BarDetail) => document.dispatchEvent(new CustomEvent('beeson:menu-bar', { detail }));
+  const tell = (detail: BarDetail) => {
+    toldAt = performance.now();
+    document.dispatchEvent(new CustomEvent('beeson:menu-bar', { detail }));
+  };
   const look = () => {
-    const wait = typed + TYPING_MS - performance.now();
+    const wait = Math.max(typed + TYPING_MS, toldAt + TOLD_MS) - performance.now();
     if (wait > 0) return void setTimeout(look, wait);
     due = false;
     const bar = menuBar(app);
@@ -101,12 +106,14 @@ export function install(app: App): void {
     due = true;
   };
   window.addEventListener('keydown', () => {
-    typed = performance.now();
+    if (!covered()) typed = performance.now();
   }, true);
   window.addEventListener('focus', () => {
     told = null;
     soon();
   });
+  window.addEventListener('blur', soon);
+  document.addEventListener('close', look, true);
   for (const type of ['focusin', 'focusout', 'beeson:theme']) document.addEventListener(type, soon);
   for (const event of ['report', 'history', 'command', 'session', 'sheet'] as const) app.listen(event, soon);
   app.onRefresh(ALL, soon);

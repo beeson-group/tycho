@@ -7,7 +7,7 @@ const HOME = ['tycho.talk', 'File', 'Edit', 'Window'];
 const TALK = ['tycho.talk', 'File', 'Edit', 'Insert', 'Slide', 'Format', 'Arrange', 'View', 'Play', 'Window', 'Help'];
 const SHORTCUT = { triggeredByAccelerator: true };
 const FIND = `document.querySelector('.beeson-find input')`;
-type Entry = { id: string; arg?: unknown; label: string; role?: string; enabled: boolean; checked: boolean | null; submenu?: (Entry | { separator: true })[] };
+type Entry = { id: string; arg?: unknown; label: string; role?: string; byRole?: boolean; enabled: boolean; checked: boolean | null; submenu?: (Entry | { separator: true })[] };
 
 const names = () => Menu.getApplicationMenu()!.items.map((item, i) => (i ? item.label : 'tycho.talk'));
 const items = (list = Menu.getApplicationMenu()!.items): MenuItem[] => list.flatMap((item) => [item, ...items(item.submenu?.items ?? [])]);
@@ -27,7 +27,7 @@ const agrees = async (desktop: Desktop) => {
       other = flat(await bar(desktop)).flatMap((e) => {
         if (e.submenu) return [];
         const item = shown.get(JSON.stringify(e.arg === undefined ? [e.id] : [e.id, e.arg]));
-        const same = item?.label === e.label && item.enabled === (e.enabled || !!e.role) && item.checked === !!e.checked;
+        const same = item?.label === e.label && item.enabled === (e.enabled || !!e.byRole) && item.checked === !!e.checked;
         return same ? [] : [`${JSON.stringify(e)} is ${item?.label}, ${item?.enabled}, ${item?.checked}`];
       });
       return !other.length;

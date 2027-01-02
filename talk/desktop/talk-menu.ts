@@ -100,7 +100,7 @@ export class TalkMenu<Menu extends Built> {
     const item = this.items.get(id);
     if (!item) return;
     this.states.set(id, state);
-    item.enabled = state.enabled || this.roles.has(id);
+    item.enabled = state.enabled || state.byRole;
     if (!item.submenu) item.checked = state.checked;
   }
 

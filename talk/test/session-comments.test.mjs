@@ -516,11 +516,11 @@ test('the panels of the inspector and the keys of the pane, text that looks like
   await t.test('on a phone, the icon of the unread comments, the pane, and a badge take a tap, with 32 px or more', async () => {
     const c = await open(browser, sessionUrl(server.edit), { name: 'Cy', width: 390, height: 844, mobile: true });
     await front(c);
-    assert.deepEqual(await c.evaluate(`(() => {
+    await sees(c, `(() => {
       const b = document.querySelector('.beeson-session-unread');
       const r = b.getBoundingClientRect();
       return { inside: r.left >= 0 && r.right <= innerWidth, hit: b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) };
-    })()`), { inside: true, hit: true });
+    })()`, { inside: true, hit: true });
     await sees(c, HITS('.beeson-session-unread'), []);
     await sees(c, `(() => {
       const b = document.querySelector('.beeson-session-unread');

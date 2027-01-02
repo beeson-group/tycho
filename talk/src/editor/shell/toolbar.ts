@@ -138,7 +138,7 @@ export function install(app: App): void {
 
   const narrow = matchMedia(PHONE);
   const place = () => {
-    if (narrow.matches) document.querySelector('.beeson-edit-bottom .count')!.after(top);
+    if (narrow.matches) document.querySelector('.beeson-edit-bottom .gap')!.before(top);
     else document.querySelector('.beeson-edit-titlebar .lead')!.after(top);
   };
   narrow.addEventListener('change', place);

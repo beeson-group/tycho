@@ -111,6 +111,8 @@ test(
       'a&b',
       'You are invited. Sign in with GitHub to accept.',
     ]);
+    const expired = await fetch(`${running.url}/api/auth/github/callback?code=1&state=1`, { redirect: 'manual' });
+    assert.equal(expired.headers.get('location'), `/login?error=${encodeURIComponent('The sign-in expired. Please try again.')}`);
     const refused = 'membership in the group organization or an invite is required';
     for (const error of [refused, '<img src=x>']) {
       await page.goto(`${running.url}/login?error=${encodeURIComponent(error)}`);

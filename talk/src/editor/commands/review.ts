@@ -81,7 +81,7 @@ export function install(app: App): void {
     },
   });
 
-  const names: [Transition, string][] = [['none', 'None'], ['fade', 'Fade'], ['magic', 'Magic Move'], ['push', 'Push']];
+  const names: [Transition, string][] = [['none', 'None'], ['fade', 'Fade'], ['magic', 'Magic Move'], ['push', 'Push ←'], ['push-up', 'Push ↑']];
   names.forEach(([t, label], i) => {
     c.define({
       id: `slide.transition.${t}`,

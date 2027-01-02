@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { createWindowsInstaller } from 'electron-winstaller';
 import { makeDiskImage } from './disk-image.mjs';
-import { APPS, DIST, NAME, TALK_PACKAGE } from './package.mjs';
+import { APPS, DIST, ICON, NAME, TALK_PACKAGE } from './package.mjs';
 import { diskImage, FULL_VERSION, macApp, TEAM_ID, WINDOWS_SETUP } from './releases.ts';
 
 export const FOLDER = join(DIST, 'installer');
@@ -38,7 +38,7 @@ const MAKE = {
       version,
       exe: `${NAME}.exe`,
       setupExe: WINDOWS_SETUP,
-      setupIcon: join(app, 'resources', 'icon.ico'),
+      setupIcon: join(ICON, `${NAME}.ico`),
       nuspecTemplate: template,
       noMsi: true,
     });

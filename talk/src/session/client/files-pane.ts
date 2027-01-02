@@ -2,7 +2,7 @@ import { filesPanel, type Listing, type MenuEntry, type Point } from '../../file
 import type { OpenMenu } from '../../editor/ui/menu.ts';
 import type { Client } from './client.ts';
 import type { Column } from './column.ts';
-import { make, style } from './dom.ts';
+import { fitClass, make, style } from './dom.ts';
 import type { Rename } from './renames.ts';
 
 const CSS = `
@@ -115,6 +115,19 @@ function install(client: Client, column: Column, tools: FilesTools): FilesPane {
           },
         );
         menu = { anchor, open };
+      },
+      async ask(title, act) {
+        const dialog = client.shell.dialog({
+          title,
+          className: fitClass(),
+          buttons: [
+            { label: 'Cancel', value: 'cancel' },
+            { label: act, value: 'act', danger: true },
+          ],
+        });
+        const answer = await dialog.open('cancel');
+        dialog.el.remove();
+        return answer === 'act';
       },
     },
     new Set(),

@@ -72,6 +72,18 @@ test('Use GitHub answers only once the slide is in index.html when the journal c
   assert.ok(onDisk.includes(theirs(3)), 'the slide was confirmed before it was in index.html');
 });
 
+test('mergeMessage names the merge, message names the commit of the own changes, and the merge has its usual name without the field', async (t) => {
+  for (const [given, name] of [['The review with Ben', 'The review with Ben'], [undefined, 'Merge origin/main into main'], ['  ', 'Merge origin/main into main'], [7, 'Merge origin/main into main']]) {
+    const r = await met(t, [3], [3, 10]);
+    await r.api('git/commit', { message: 'Mine', sync: true });
+    const { conflicts } = (await r.api('git/status')).data;
+    assert.equal((await r.api('git/resolve', { sha: conflicts.sha, slide: conflicts.slides[0].slide, use: 'github' })).data.conflicts, null);
+    const done = (await r.api('git/commit', { message: 'Slide 3', mergeMessage: given, sync: true })).data;
+    assert.deepEqual([done.pushed, done.pull.status, done.commit.message], [true, 'merged', 'Slide 3'], JSON.stringify(done));
+    assert.deepEqual(gitAs('Ben', r.remote, ['log', '--first-parent', '--format=%B%x00', 'main']).split('\0').map((m) => m.trim().split('\n')[0]).filter(Boolean), [name, 'Slide 3', 'Mine', 'First outline']);
+  }
+});
+
 test('Use GitHub replaces the slide of the conflict while another person adds slides before it', async (t) => {
   const r = await met(t);
   const { conflicts } = await r.api('git/commit', { message: 'Mine', sync: true }).then(async () => (await r.api('git/status')).data);

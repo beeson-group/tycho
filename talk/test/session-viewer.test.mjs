@@ -165,7 +165,7 @@ test('a viewer finds the restores and the button of History off as view only', {
   await page.waitFor(`!!document.querySelector('.beeson-session-history .point.version')`);
   await click(page, '.beeson-session-history .point.version');
   await page.waitFor(`document.querySelector('.beeson-session-compare:not([hidden]) .side iframe')?.contentDocument?.querySelector('section.present')`);
-  const buttons = await page.evaluate(`[...document.querySelectorAll('.beeson-session-compare .actions button')].map((b) => [b.textContent, b.disabled, b.title])`);
-  assert.deepEqual(buttons, [['Close', false, ''], ['Restore Slide', true, 'View only'], ['Restore All', true, 'View only']]);
+  const buttons = await page.evaluate(`[...document.querySelectorAll('.beeson-session-compare :is(.actions, .close) button')].map((b) => [b.textContent || b.getAttribute('aria-label'), b.disabled, b.title])`);
+  assert.deepEqual(buttons, [['Restore Slide', true, 'View only'], ['Restore All Slides', true, 'View only'], ['Close', false, '']]);
   clean(page);
 });

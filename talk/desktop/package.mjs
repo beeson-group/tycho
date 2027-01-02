@@ -9,6 +9,7 @@ const IDENTIFIER = 'talk.tycho.desktop';
 export const NAME = 'tycho.talk';
 const HERE = import.meta.dirname;
 const TALK = resolve(HERE, '..');
+export const ICON = join(HERE, 'icon');
 const ELECTRON = join(HERE, 'node_modules', 'electron', 'dist');
 const DUGITE = join(HERE, 'node_modules', 'dugite');
 const RCEDIT = join(HERE, 'node_modules', 'electron-winstaller', 'vendor', 'rcedit.exe');
@@ -22,10 +23,6 @@ const FILES = [
 ];
 const NOT_USED = ['ElectronAsarIntegrity', 'NSAudioCaptureUsageDescription', 'NSBluetoothAlwaysUsageDescription', 'NSBluetoothPeripheralUsageDescription', 'NSCameraUsageDescription', 'NSMicrophoneUsageDescription'];
 const FOLDERS = [{ CFBundleTypeRole: 'Editor', LSHandlerRank: 'Alternate', LSItemContentTypes: ['public.folder'] }];
-const ICON_SIZES = [16, 32, 128];
-const WINDOWS_ICONS = { 32: 'favicon-32x32.png', 192: 'favicon-192x192.png', 240: 'logo.png' };
-const ICON_HEADER = 6;
-const ICON_ENTRY = 16;
 
 const GIT_PROGRAMS = ['git', 'git-remote-https'];
 const GIT_LIBRARIES = [
@@ -46,34 +43,21 @@ const plist = (file, values, removed = []) => {
   for (const key of removed) run('/usr/bin/plutil', '-remove', key, file);
 };
 
-function writeMacIcon(to) {
-  const dir = mkdtempSync(join(tmpdir(), 'tycho-icon-'));
-  const set = join(dir, 'icon.iconset');
-  mkdirSync(set);
-  for (const size of ICON_SIZES)
-    for (const scale of [1, 2])
-      run('/usr/bin/sips', '-z', String(size * scale), String(size * scale), join(TALK, 'brand', 'logo.png'), '--out', join(set, `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`));
-  run('/usr/bin/iconutil', '-c', 'icns', set, '-o', to);
-  rmSync(dir, { recursive: true });
-}
-
-function writeWindowsIcon(to) {
-  const images = Object.entries(WINDOWS_ICONS).map(([size, file]) => ({ size: Number(size), png: readFileSync(join(TALK, 'brand', file)) }));
-  const head = Buffer.alloc(ICON_HEADER + ICON_ENTRY * images.length);
-  head.writeUInt16LE(1, 2);
-  head.writeUInt16LE(images.length, 4);
-  let offset = head.length;
-  images.forEach(({ size, png }, i) => {
-    const at = ICON_HEADER + ICON_ENTRY * i;
-    head.writeUInt8(size, at);
-    head.writeUInt8(size, at + 1);
-    head.writeUInt16LE(1, at + 4);
-    head.writeUInt16LE(32, at + 6);
-    head.writeUInt32LE(png.length, at + 8);
-    head.writeUInt32LE(offset, at + 12);
-    offset += png.length;
+function compileMacIcon(contents) {
+  const [info, partial] = ['Info.plist', 'icon.plist'].map((file) => join(contents, file));
+  const oldest = execFileSync('/usr/bin/plutil', ['-extract', 'LSMinimumSystemVersion', 'raw', info], { encoding: 'utf8' }).trim();
+  const options = {
+    compile: join(contents, 'Resources'),
+    'app-icon': NAME,
+    platform: 'macosx',
+    'minimum-deployment-target': oldest,
+    'output-partial-info-plist': partial,
+  };
+  const args = Object.entries(options).flatMap(([name, value]) => [`--${name}`, value]);
+  execFileSync('/usr/bin/xcrun', ['actool', join(ICON, `${NAME}.icon`), ...args, '--output-format', 'human-readable-text', '--errors', '--warnings'], {
+    stdio: ['ignore', 2, 2],
   });
-  writeFileSync(to, Buffer.concat([head, ...images.map(({ png }) => png)]));
+  rmSync(partial);
 }
 
 const signMacApp = (app) => run('/usr/bin/codesign', '--force', '--deep', '--sign', '-', app);
@@ -81,14 +65,15 @@ const signMacApp = (app) => run('/usr/bin/codesign', '--force', '--deep', '--sig
 function finishMacApp(app, version) {
   const contents = join(app, 'Contents');
   rmSync(join(contents, 'Resources', 'electron.icns'));
-  writeMacIcon(join(contents, 'Resources', 'icon.icns'));
+  compileMacIcon(contents);
   plist(
     join(contents, 'Info.plist'),
     {
       CFBundleIdentifier: IDENTIFIER,
       CFBundleName: NAME,
       CFBundleDisplayName: NAME,
-      CFBundleIconFile: 'icon.icns',
+      CFBundleIconFile: `${NAME}.icns`,
+      CFBundleIconName: NAME,
       CFBundleShortVersionString: version.split('-')[0],
       CFBundleVersion: version,
       CFBundleDocumentTypes: FOLDERS,
@@ -108,14 +93,12 @@ function finishWindowsApp(app, version) {
   const program = join(app, `${NAME}.exe`);
   renameSync(join(app, 'electron.exe'), program);
   renameSync(join(app, 'electron_wer.dll'), join(app, `${NAME}_wer.dll`));
-  const icon = join(app, 'resources', 'icon.ico');
-  writeWindowsIcon(icon);
   const { author } = TALK_PACKAGE;
   const texts = { ProductName: NAME, FileDescription: NAME, CompanyName: author, LegalCopyright: author, InternalName: NAME, OriginalFilename: `${NAME}.exe` };
   run(
     RCEDIT,
     program,
-    ...['--set-icon', icon, '--set-file-version', version, '--set-product-version', version],
+    ...['--set-icon', join(ICON, `${NAME}.ico`), '--set-file-version', version, '--set-product-version', version],
     ...Object.entries(texts).flatMap(([key, value]) => ['--set-version-string', key, value]),
   );
 }

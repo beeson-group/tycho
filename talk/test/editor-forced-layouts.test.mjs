@@ -17,7 +17,7 @@ after(async () => {
 });
 
 const PICS = '.beeson-edit-nav .row .pic';
-const FILLED = `document.querySelector('${PICS}') && [...document.querySelectorAll('${PICS}')].every((pic) => !pic.checkVisibility() || pic.shadowRoot?.querySelector('.beeson-thumb')) && !document.querySelector('.beeson-edit-nav [data-due]')`;
+const FILLED = `document.querySelector('${PICS}') && [...document.querySelectorAll('${PICS}')].every((pic) => !pic.checkVisibility() || pic.shadowRoot?.querySelector('.beeson-thumb, .beeson-picture')) && !document.querySelector('.beeson-edit-nav [data-due]')`;
 
 const MARK_DRAWN = `(() => {
   new MutationObserver((records) => {

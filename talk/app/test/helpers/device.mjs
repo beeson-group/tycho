@@ -7,9 +7,21 @@ import { startDeviceServer } from '../../server/device-server.ts';
 
 export const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..');
 
+const ends = new WeakMap();
+
+export function atEnd(t, end) {
+  if (!ends.has(t)) {
+    ends.set(t, []);
+    t.after(async () => {
+      for (const last of ends.get(t).reverse()) await last();
+    });
+  }
+  ends.get(t).push(end);
+}
+
 export function folder(t, name = 'tycho-device-') {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), name)));
-  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+  atEnd(t, () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   return dir;
 }
 
@@ -39,7 +51,7 @@ export async function boot(t, dataDir = folder(t)) {
     if (open) await started.running.close();
     open = false;
   };
-  t.after(close);
+  atEnd(t, close);
   const { origin, key, session, ports, running } = started;
   const as = { host: new URL(origin).host, 'x-tycho-app': key, cookie: `slides_session=${session}` };
   const send = (method) => (path, body) =>

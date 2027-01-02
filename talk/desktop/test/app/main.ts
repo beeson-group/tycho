@@ -436,6 +436,55 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
     },
   ],
   [
+    'a dialog that is opened from the menu over a talk takes the keys, and the editor has them again after it was closed',
+    async (desktop) => {
+      const { window, home, cached } = desktop;
+      const page = window.webContents;
+      const id = await makeTalk(home, 'Keys', 'demo');
+      cached.open(id);
+      await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(id), 'the talk in front');
+      await editorOf(window);
+      const type = (keyCode: string, ...modifiers: 'shift'[]) => (['keyDown', 'keyUp'] as const).forEach((type) => page.sendInputEvent({ type, keyCode, modifiers }));
+      const slides = () => inDeck<number>(window, `document.querySelectorAll('.reveal .slides > section').length`);
+      const keyed = () => inDeck<string[]>(window, `window.keyed.splice(0)`);
+      const inDialog = () => inPage<boolean>(window, `!!document.activeElement.closest('[role=dialog]')`);
+      const row = await until(
+        () => inDeck<{ x: number; y: number }>(window, `(({ x, y, width, height }) => width && { x: Math.round(x + width / 2), y: Math.round(y + height / 2) })(document.querySelectorAll('.beeson-edit-nav .row .pic')[1].getBoundingClientRect())`),
+        'the second slide in the Navigator',
+      );
+      page.focus();
+      for (const type of ['mouseDown', 'mouseUp'] as const) page.sendInputEvent({ type, ...row, button: 'left', clickCount: 1 });
+      await until(() => inDeck(window, `Reveal.getState().indexh === 1`), 'the second slide');
+      await inDeck(window, `window.keyed = [], addEventListener('keydown', ({ key }) => void window.keyed.push(key), true)`);
+      type('Down');
+      await until(async () => (await keyed()).includes('ArrowDown'), 'a key in the editor');
+      const before = await slides();
+      Menu.getApplicationMenu()!
+        .items[0]!.submenu!.items.find((i) => i.label === 'Settings…')!
+        .click();
+      await until(inDialog, 'the focus in the dialog', 3000);
+      type('Backspace');
+      for (let n = 0; n < 12; n++) {
+        type('Tab', ...(n < 6 ? [] : (['shift'] as const)));
+        await sleep(60);
+        assert.ok(await inDialog(), `the focus after ${n + 1} tabs`);
+      }
+      await inPage(window, `document.querySelector('[role=dialog] .end button').focus()`);
+      await inDeck(window, `document.querySelector('.beeson-edit-nav .row').focus()`);
+      await until(() => inPage(window, `document.activeElement.matches('[role=dialog] .end button')`), 'the control of the dialog again', 2000);
+      type('Backspace');
+      await sleep(300);
+      assert.deepEqual([await keyed(), await slides(), await inDialog()], [[], before, true]);
+      await picture(window, 'settings-over-a-talk');
+      type('Escape');
+      await until(() => inPage(window, `!document.querySelector('[role=dialog]')`), 'the end of the dialog');
+      type('Up');
+      await until(async () => (await keyed()).includes('ArrowUp'), 'a key in the editor after the dialog');
+      assert.equal(await slides(), before);
+      cached.home();
+    },
+  ],
+  [
     'File > Open Folder… opens a folder after the talk in front was blocked, and the show of this talk is closed',
     async (desktop) => {
       const { window, home, cached } = desktop;

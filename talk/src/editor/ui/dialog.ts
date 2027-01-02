@@ -21,7 +21,7 @@ dialog.beeson-edit-dialog[open]::backdrop { animation: beeson-scrim-in 160ms eas
 dialog.beeson-edit-dialog h3 { overflow-wrap: break-word; margin: 0 0 6px; font: 600 14px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; }
 dialog.beeson-edit-dialog h3:has(+ .row) { margin-bottom: 12px; }
 dialog.beeson-edit-dialog p { margin: 0 0 16px; color: var(--ed-muted); }
-dialog.beeson-edit-dialog ul { margin: 0 0 16px; padding-left: 18px; max-height: 50vh; overflow-y: auto; color: var(--ed-muted); }
+dialog.beeson-edit-dialog ul { margin: 0 0 16px; padding-left: 18px; max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere; color: var(--ed-muted); }
 :is(dialog.beeson-edit-dialog, .beeson-edit-tikz .note, .beeson-edit-tex .note, .beeson-session-toast) code { font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; color: var(--ed-text); word-break: break-all; }
 dialog.beeson-edit-dialog .row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 dialog.beeson-edit-dialog .row button { font: inherit; min-width: 72px; padding: 4px 14px; border: 1px solid var(--ed-control-line); border-radius: 6px; background: var(--ed-control); color: var(--ed-text); cursor: default; white-space: nowrap; box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.12); }

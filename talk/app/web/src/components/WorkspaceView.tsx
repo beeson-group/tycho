@@ -537,8 +537,11 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       return true;
     },
     disconnect: async () => {
-      if (!window.confirm(`Disconnect this talk from ${project?.githubRepo}?`)) return false;
-      await api.gitUnlink(projectId);
+      const { githubRepo } = await api.gitStatus(projectId);
+      if (githubRepo) {
+        if (!window.confirm(`Disconnect this talk from ${githubRepo}?`)) return false;
+        await api.gitUnlink(projectId);
+      }
       await loadMeta();
       return true;
     },

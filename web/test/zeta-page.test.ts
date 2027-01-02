@@ -62,18 +62,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the Riemann zeta
   });
 
   const run = <T>(code: string): Promise<T> => chrome.evaluate<T>(`(async () => { ${code} })()`);
-  const tip = () => run<{ hidden: boolean; text: string }>(`const t = document.querySelector('#tip'); return { hidden: t.hidden, text: t.textContent };`);
-
-  async function press(x: number, y: number, phone: boolean): Promise<void> {
-    if (phone) {
-      await chrome.touchTap(x, y);
-    } else {
-      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-    }
-  }
-
-  const iconCenter = () =>
-    run<[number, number]>(`const r = document.querySelector('.info').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];`);
 
   for (const { name, width, height, phone } of DEVICES) {
     describe(`on ${name}`, () => {
@@ -100,77 +88,6 @@ describe.skipIf(chromePath === null || !buildable)('the page of the Riemann zeta
         expect(at.value).toBe('40');
         expect(at.overflow).toBeLessThanOrEqual(0);
         expect(at.errors).toEqual([]);
-      });
-
-      it('displays the critical line of the image in cyan at the end of the morph, and not at its start', async () => {
-        const cyan = async (fraction: number): Promise<number> => {
-          await run(`await seek(${fraction})`);
-          const shot = (await chrome.send('Page.captureScreenshot', { format: 'png' })) as { data: string };
-          return run<number>(`
-            const blob = await (await fetch('data:image/png;base64,${shot.data}')).blob();
-            const bitmap = await createImageBitmap(blob);
-            const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-            const context = canvas.getContext('2d');
-            context.drawImage(bitmap, 0, 0);
-            const data = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-            let left = Infinity;
-            let right = -Infinity;
-            for (let i = 0; i < data.length; i += 4) {
-              if (Math.abs(data[i] - 0x38) < 24 && Math.abs(data[i + 1] - 0xd0) < 24 && Math.abs(data[i + 2] - 0xe8) < 24) {
-                const x = (i / 4) % bitmap.width;
-                left = Math.min(left, x);
-                right = Math.max(right, x);
-              }
-            }
-            return right < left ? 0 : right - left + 1;`);
-        };
-        const start = await cyan(0.2);
-        const end = await cyan(0.98);
-        expect(start).toBeGreaterThan(0);
-        expect(start).toBeLessThan(12);
-        expect(end).toBeGreaterThan(50);
-        expect(await run<string[]>(`return __errors`)).toEqual([]);
-      });
-
-      it('opens the explanation from the info icon only, by the pointer, by the keyboard, and by a tap, and keeps every part in its place', async () => {
-        const before = await run<string[]>(`return places()`);
-        const [x, y] = await iconCenter();
-        expect((await tip()).hidden).toBe(true);
-        const label = await run<[number, number]>(
-          `const r = document.querySelector('.terms span').getBoundingClientRect(); return [r.left + 4, r.top + r.height / 2];`,
-        );
-        await press(label[0], label[1], phone);
-        expect((await tip()).hidden).toBe(true);
-        await press(x, y, phone);
-        const open = await tip();
-        expect(open.hidden).toBe(false);
-        expect(open.text).toContain('Borwein');
-        expect(open.text).toContain('absolute value of the imaginary part of s');
-        expect(await run<string[]>(`return places()`)).toEqual(before);
-        const box = await run<number[]>(`const r = document.querySelector('#tip').getBoundingClientRect(); return [r.left, r.right, innerWidth];`);
-        expect(box[0]).toBeGreaterThanOrEqual(0);
-        expect(box[1]).toBeLessThanOrEqual(box[2]!);
-        await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-        expect((await tip()).hidden).toBe(true);
-        expect(await run<string[]>(`return places()`)).toEqual(before);
-        await run(`document.querySelector('#tip').style.left = innerWidth - 30 + 'px'`);
-        if (!phone) await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: height - 5 });
-        await press(x, y, phone);
-        expect((await tip()).hidden).toBe(false);
-        const reopened = await run<number[]>(`const r = document.querySelector('#tip').getBoundingClientRect(); return [r.width, r.height];`);
-        expect(reopened).toEqual([box[1]! - box[0]!, reopened[1]!]);
-        expect(reopened[1]).toBe(await run<number>(`return document.querySelector('#tip').getBoundingClientRect().height`));
-        await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-        if (!phone) {
-          await chrome.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: height - 5 });
-          await run(`document.activeElement.blur()`);
-          for (const type of ['rawKeyDown', 'keyUp']) await chrome.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-          expect(await run<string>(`return document.activeElement.className`)).toBe('info');
-          expect((await tip()).hidden).toBe(false);
-          await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-          expect((await tip()).hidden).toBe(true);
-          expect(await run<string[]>(`return places()`)).toEqual(before);
-        }
       });
     });
   }

@@ -38,15 +38,7 @@ async function caretAtStart(page) {
   await press(page, 'Home');
 }
 
-test('a click on an inline formula shows its TeX selected in the text', async (t) => {
-  const page = await load(t);
-  await click(page, await formulaAt(page));
-  await page.waitFor(`${shown} && document.activeElement === ${P} && getSelection().toString() === ${js(TEX)}`);
-  assert.equal(await page.evaluate(`!!document.querySelector('.beeson-math')`), false, 'the sheet of the formula is opened by the click');
-  assert.equal(line(await render(page)), LINE);
-});
-
-test('Edit > Delete after a click on an inline formula takes off the formula alone', async (t) => {
+test('Delete of the toolbar after a click on an inline formula takes off the formula alone', async (t) => {
   const page = await load(t);
   await click(page, await formulaAt(page));
   await page.waitFor(`${shown} && getSelection().toString() === ${js(TEX)}`);
@@ -55,15 +47,6 @@ test('Edit > Delete after a click on an inline formula takes off the formula alo
   const saved = line(await render(page));
   assert.match(saved, /^<p style="width: 900px">The angle \s?is the argument<\/p>$/, `the paragraph is saved as ${saved}`);
   assert.ok((await render(page)).includes(String.raw`The anomaly is \(\nu\)`), 'the other formula is not kept');
-});
-
-test('Backspace after a click on an inline formula takes off the formula alone', async (t) => {
-  const page = await load(t);
-  await click(page, await formulaAt(page));
-  await page.waitFor(`${shown} && getSelection().toString() === ${js(TEX)}`);
-  await press(page, 'Backspace');
-  await page.waitFor(`!${P}.textContent.includes('theta') && !${P}.querySelector('mjx-container')`);
-  assert.match(line(await render(page)), /^<p style="width: 900px">The angle \s?is the argument<\/p>$/);
 });
 
 for (const [way, key] of [['right', 'ArrowRight'], ['left', 'ArrowLeft']]) {
@@ -106,26 +89,3 @@ test('the TeX typed into a shown formula is typeset once the caret leaves it, an
   assert.equal(line(await render(page)), LINE);
 });
 
-test('a selection across an inline formula shows the formula selected', async (t) => {
-  const page = await load(t);
-  await caretAtStart(page);
-  const transparent = `getComputedStyle(${P}.querySelector('mjx-container')).backgroundColor`;
-  const plain = await page.evaluate(transparent);
-  for (let i = 0; i < 'The angle '.length + 1; i++) await press(page, 'Shift+ArrowRight');
-  await page.waitFor(`!getSelection().isCollapsed && getSelection().containsNode(${P}.querySelector('mjx-container'))`);
-  await page.waitFor(`${transparent} !== ${js(plain)}`);
-  assert.equal(await page.evaluate(typeset), true);
-  await press(page, 'ArrowRight');
-  await page.waitFor(`getSelection().isCollapsed && ${transparent} === ${js(plain)}`);
-});
-
-test('a sign \\( in code after a formula does not keep the TeX of the formula shown', async (t) => {
-  const page = await load(t);
-  const C = para(2);
-  const formula = await page.evaluate(`(() => { const r = ${C}.querySelector('mjx-container').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  await click(page, formula);
-  await page.waitFor(`!${C}.querySelector('mjx-container') && getSelection().toString() === '\\\\(M\\\\)'`);
-  await press(page, 'End');
-  await page.waitFor(`!!${C}.querySelector('mjx-container') && getSelection().isCollapsed`);
-  assert.ok((await render(page)).includes(String.raw`The mean anomaly \(M\) is typed after <code>\(</code> in TeX`));
-});

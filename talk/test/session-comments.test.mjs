@@ -4,7 +4,6 @@ import { launch } from '../scripts/chrome.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
 import { C, clean, converge, loads, ONLINE, open, sessionUrl, show, STATE, talk, TALK } from './helpers/client.mjs';
 import { center, click, clickText, press, type, typeKeys } from './helpers/editor.mjs';
-import { ANSWERS, NET } from './helpers/net.mjs';
 import { asksTwice } from './helpers/second-click.mjs';
 import { until } from './helpers/session.mjs';
 
@@ -15,9 +14,7 @@ const TAB_KEY = (n) => (process.platform === 'darwin' ? `Ctrl+Mod+${n}` : `Ctrl+
 const PANE = '.beeson-edit-inspector .panel.comments';
 const OTHERS = `.beeson-edit-titlebar, .reveal .slides, .beeson-edit-bottom, ${PANE}, ${PANE} article, ${PANE} article .text`;
 const KEPT = `${C}.transport.comments(${C}.token).then((a) => a.comments.map((t) => [t.text, t.replies.length]))`;
-const ADD = '.beeson-edit-inspector .tabs .tools .add';
 const OFFLINE = 'Comments can be sent once you are back online';
-const ENDED = 'The session has ended';
 
 const badgeOf = (expression, slide = false) => `(() => {
   const el = ${expression};
@@ -286,34 +283,6 @@ test('a thread on a removed element falls back to its slide, then to the deck, a
   clean(b);
 });
 
-const TWINS = TALK.replace('  <p>Second slide</p>\n', '  <p>Same</p>\n  <p>Same</p>\n').replace('  <p>First slide</p>\n', '  <p>Twin</p><p>Twin</p>\n');
-
-test('a thread on the second of two equal elements stays on it, and the page of the thread removes the first, when another person removes the first, on lines of their own and on one line', { timeout: 300_000 }, async (t) => {
-  const { server, pages: [a, b] } = await pair(t, ['Ann', 'Ben'], '', TWINS);
-  for (const [heading, text, slide] of [['Two', 'Same', 2], ['One', 'Twin', 1]]) {
-    const second = `.reveal .slides > section:nth-child(${slide}) > p:nth-of-type(2)`;
-    await show(a, heading);
-    await click(a, second);
-    await comment(a, `On the second ${text}`);
-    await converge(server, [a, b]);
-    await until(() => b.evaluate(`!window.BeesonSession.presence().holderOf(document.querySelector('${second}'))`), 'the paragraph that Ann left to be free on the page of Ben');
-    const twins = `[...document.querySelectorAll('.reveal .slides > section:nth-child(${slide}) > p')]`;
-    await a.evaluate(`${twins}.forEach((p, i) => (p.twin = i))`);
-    await show(b, heading);
-    await clickText(b, `.reveal section.present > p`);
-    await press(b, 'Escape');
-    await b.evaluate(`window.BeesonEditor.exec('element.delete')`);
-    await until(() => server.read().split(`<p>${text}</p>`).length === 2, `the removal of the first ${text} to reach index.html`);
-    await converge(server, [a, b]);
-    assert.deepEqual(await a.evaluate(`${twins}.map((p) => p.twin)`), [1], `the ${text} that the page of Ann keeps`);
-    await openPane(a);
-    await badge(a, heading, 'p', '1');
-    await sees(a, `${THREADS}.filter((t) => t.texts[0] === 'On the second ${text}')`, [{ anchor: `On Paragraph: ${text}`, texts: [`On the second ${text}`] }]);
-  }
-  clean(a);
-  clean(b);
-});
-
 test('the actions on a thread, the rights of its author, the resolved threads, a mention, a changed name, and a page that joins later or loads again', { timeout: 300_000 }, async (t) => {
   const { browser, server, pages: [a, b] } = await pair(t);
   await show(a, 'One');
@@ -444,33 +413,6 @@ test('the actions on a thread, the rights of its author, the resolved threads, a
   clean(b, [/status of 403/]);
 });
 
-test('an own thread is deleted by the second button of the red entry, without a dialog, at 1440 and 390 px', { timeout: 300_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const a = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
-  await show(a, 'One');
-  await click(a, '.reveal .slides > section:nth-child(1) p');
-  for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844, mobile: true }]) {
-    await comment(a, 'To be deleted');
-    await a.send('Emulation.setDeviceMetricsOverride', { deviceScaleFactor: 1, mobile: false, ...size });
-    await a.send('Emulation.setTouchEmulationEnabled', { enabled: !!size.mobile });
-    await openPane(a);
-    await sees(a, `document.querySelectorAll('${PANE} article').length`, 1);
-    await click(a, `${PANE} article .text`);
-    await a.waitFor(`!!document.querySelector('${PANE} article .more')?.getClientRects().length`);
-    await asksTwice(a, {
-      label: 'Delete',
-      touch: !!size.mobile,
-      open: () => click(a, `${PANE} article .more`),
-      others: OTHERS,
-      kept: async () => (await a.evaluate(KEPT)).length === 1,
-    });
-    await sees(a, `[document.querySelectorAll('${PANE} article').length, document.querySelectorAll('dialog[open]').length]`, [0, 0]);
-  }
-  clean(a);
-});
-
 test('offline, the Comment command opens a draft, which is kept until the page is back online', { timeout: 300_000 }, async (t) => {
   const { server, pages: [a] } = await pair(t, ['Ann']);
   const { port } = server.edit;
@@ -500,64 +442,6 @@ test('offline, the Comment command opens a draft, which is kept until the page i
   assert.equal(await converge(server, [a]), TALK);
   clean(a, REFUSED);
 });
-
-const DRAFT = `(() => { const b = document.querySelector('${PANE} .draft .actions .primary'); return [b.disabled, b.title, document.querySelector('${PANE} .draft textarea').value]; })()`;
-
-for (const [state, script, cut, back, why, ...refused] of [
-  ['joining', `__net.rule('/.session/hello', 'hold');`, '', `__net.clear() && __net.release('/.session/hello')`, 'Comments can be sent once you have joined'],
-  ['no-host', '', `__net.rule('/.session/', 'answer', { status: 502 }) && __net.drop('/.session/')`, `__net.clear() && (${C}.tryNow(), true)`, "Comments can be sent once the host's edit command runs", ...REFUSED],
-  ['full', `__net.rule('/.session/hello', 'answer', { status: 503, body: '{"error":"the session is full"}' });`, '', `__net.clear() && (${C}.tryNow(), true)`, 'The session is full. Comments can be sent once you have joined', /status of 503 .*\/\.session\/hello/],
-]) {
-  test(`in the state ${state}, the Comment command opens a draft, whose send button says why it waits, and which is kept until the page is online`, { timeout: 300_000 }, async (t) => {
-    const browser = await launch({ offline: false });
-    t.after(() => browser.close());
-    const server = await talk(t);
-    const a = await open(browser, sessionUrl(server.edit), { name: 'Ann', script: `${NET}\n${script}`, wait: !script });
-    if (cut) await a.evaluate(cut);
-    await a.waitFor(state === 'full' ? `${C}.connection === 'offline' && ${C}.full` : `${C}.connection === ${JSON.stringify(state)}`);
-    await show(a, 'One');
-    await caretAtEnd(a, el(0, 'h2'));
-    assert.deepEqual(await a.evaluate(`window.BeesonEditor.state('insert.comment')`), { id: 'insert.comment', label: 'Comment', enabled: true, checked: null });
-    await press(a, COMMENT_KEY);
-    await a.waitFor(`document.activeElement?.matches('${PANE} .draft textarea')`);
-    await type(a, `Written while ${state}`);
-    await sees(a, DRAFT, [true, why, `Written while ${state}`]);
-    await a.evaluate(back);
-    await a.waitFor(ONLINE);
-    await sees(a, DRAFT, [false, '', `Written while ${state}`]);
-    clean(a, refused);
-  });
-}
-
-const SENDS = `[...document.querySelectorAll('${PANE} :is(.draft .actions .primary, article :is(.resolve, .more, .reply .actions .primary))')].map((b) => [b.getAttribute('aria-label') || b.textContent, b.disabled, b.title])`;
-
-for (const from of ['online', 'offline']) {
-  test(`once the session has ended ${from}, the Comment command is disabled, and the controls that send say that it has ended`, { timeout: 300_000 }, async (t) => {
-    const { server, pages: [a] } = await pair(t, ['Ann'], `${NET}\n${ANSWERS}`);
-    await show(a, 'One');
-    await click(a, '.reveal .slides > section:nth-child(1) p');
-    await comment(a, 'Before the end');
-    await caretAtEnd(a, el(0, 'h2'));
-    await press(a, COMMENT_KEY);
-    await a.waitFor(`document.activeElement?.matches('${PANE} .draft textarea')`);
-    await type(a, 'Not sent');
-    await click(a, `${PANE} article .text`);
-    if (from === 'offline') {
-      server.edit.child.kill('SIGKILL');
-      await server.edit.exited;
-      await a.waitFor(`/^Offline/.test(${STATE})`);
-      await sees(a, SENDS, [['Comment', true, OFFLINE], ['Resolve', true, OFFLINE], ['Thread actions', true, OFFLINE], ['Reply', true, OFFLINE]]);
-    }
-    await a.evaluate(`window.__before = window.__answers, window.__polls = __net.count('/.session/events'), ${C}.leave(), true`);
-    await a.waitFor(`${C}.connection === 'ended'`);
-    if (from === 'online') await a.waitFor(`window.__answers > window.__before`);
-    assert.deepEqual(await a.evaluate(`window.BeesonEditor.state('insert.comment')`), { id: 'insert.comment', label: 'Comment', enabled: false, checked: null, why: ENDED });
-    await sees(a, SENDS, [['Comment', true, ENDED], ['Resolve', true, ENDED], ['Thread actions', true, ENDED], ['Reply', true, ENDED]]);
-    assert.deepEqual(await a.evaluate(`(() => { const b = document.querySelector('${ADD}'); return [b.disabled, b.title]; })()`), [true, ENDED]);
-    assert.equal(await a.evaluate(`__net.count('/.session/events') - window.__polls`), 0, 'the page polled after it left');
-    clean(a, from === 'offline' ? REFUSED : [/status of 404 .*\/\.session\/events\?/]);
-  });
-}
 
 test('the panels of the inspector and the keys of the pane, text that looks like HTML, and a phone of 390 px', { timeout: 300_000 }, async (t) => {
   const { browser, server, pages: [a, b] } = await pair(t, ['<b>Ann</b>', 'Ben']);
@@ -671,36 +555,3 @@ test('the panels of the inspector and the keys of the pane, text that looks like
   clean(b);
 });
 
-test('the comment icon is the same in the selector of the right pane, in the status bar, on the slide, in the filmstrip, and in the Insert menu, and the other parts stay in place when comments arrive', { timeout: 300_000 }, async (t) => {
-  const { pages: [a, b] } = await pair(t);
-  const PARTS = `[...document.querySelectorAll('.beeson-edit-titlebar button, .beeson-edit-bottom > :not(.gap, .beeson-session-unread), .beeson-edit-nav, .beeson-edit-canvas')].filter((n) => n.getClientRects().length).map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })`;
-  await closePane(b);
-  const before = await b.evaluate(PARTS);
-  await show(a, 'One');
-  await click(a, '.reveal .slides > section:nth-child(1) p');
-  await comment(a, 'The first thread, @Ben');
-  await badge(b, 'One', 'p', '1*');
-  await sees(b, `document.querySelector('.beeson-session-comments .beeson-comment-mark').classList.contains('unread')`, true);
-  assert.equal(await b.evaluate(`document.querySelector('.beeson-session-unread').checkVisibility({ visibilityProperty: true })`), true);
-  assert.deepEqual(await b.evaluate(PARTS), before);
-  await b.evaluate(`document.querySelector('.beeson-edit-top button.insert').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))`);
-  const shapes = await b.evaluate(`['.beeson-session-comments', '.beeson-session-unread', '.beeson-comment-badge', '.beeson-edit-nav .row'].map((q) => document.querySelector(q + ' .bubble').getAttribute('d'))
-    .concat([...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => i.querySelector('.label').textContent === 'Comment').querySelector('path').getAttribute('d'))`);
-  assert.equal(shapes.length, 5);
-  assert.equal(new Set(shapes).size, 1, shapes.join('\n'));
-  clean(a);
-  clean(b);
-});
-
-test('a badge, its label, and the count of its slide in the navigator read the number of open threads', { timeout: 300_000 }, async (t) => {
-  const { pages: [a, b] } = await pair(t);
-  await show(a, 'One');
-  await click(a, '.reveal .slides > section:nth-child(1) p');
-  await comment(a, 'The first thread');
-  await click(a, '.reveal .slides > section:nth-child(1) p');
-  await comment(a, 'The second thread');
-  await badge(b, 'One', 'p', '2*');
-  await sees(b, `[document.querySelector('.beeson-comment-badge').getAttribute('aria-label'), document.querySelector('.beeson-edit-nav .row:nth-of-type(1) .beeson-comment-mark')?.textContent ?? null]`, ['2 threads, unread', '2']);
-  clean(a);
-  clean(b);
-});

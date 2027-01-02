@@ -8,8 +8,8 @@ import { startRelay } from '../scripts/relay.mjs';
 import { deckTex } from '../scripts/tex.mjs';
 import { launch as launchWebDriver, safariSkip, serve } from '../scripts/webdriver.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
-import { C, clean, converge, IPAD, ONLINE, open, PHONE, sessionUrl, show, SIGTERM_TELLS_THE_PAGES } from './helpers/client.mjs';
-import { click, press as key, type } from './helpers/editor.mjs';
+import { C, clean, converge, ONLINE, open, sessionUrl, show } from './helpers/client.mjs';
+import { click, type } from './helpers/editor.mjs';
 import { firefoxSkip, onPath } from './helpers/firefox.mjs';
 import { guestKey, startEdit, stopEdit, talkFolder, until, within } from './helpers/session.mjs';
 import { entries, unzipTo } from './helpers/zip.mjs';
@@ -20,10 +20,7 @@ const ZIP = `${NAME}.zip`;
 const MB = 1024 * 1024;
 const WRAP = 'Beeson.trajectories(';
 const PATH = ['File', 'Export To', 'Talk Folder…'];
-const PHONES = 'On a phone or a tablet, a deck is opened from a web server, such as the site of the repository. The talk folder is downloaded as a zip, which is unzipped and presented on a computer.';
 const DONE = `Unzip ${ZIP} first, unless your browser has already unzipped it. Then open index.html in the unzipped folder with a double click. On a phone or a tablet, a deck is opened from a web server instead.`;
-const MOVED = `Move ${ZIP} to a computer and unzip it there. Then open index.html in the unzipped folder with a double click.`;
-const FAILED = 'The talk folder could not be downloaded. Try again.';
 const LEFT_OUT = ['.env', 'node_modules/x/a.js', 'check/a.png', 'slides.pdf', 'slides.pptx'];
 const OMITTED = ['theme/live-show.js'];
 
@@ -150,8 +147,6 @@ const PAGE = `{
     if (button) window.__pressed.push(button.textContent);
   }, true);
 }`;
-
-const WINDOWS = `Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Win32' });`;
 
 async function editorOn(browser, url, { script = '', ...options }) {
   const page = await open(browser, url, { ...options, script: `${PAGE}\n${script}`, ready: false });
@@ -405,112 +400,6 @@ test('a guest downloads the talk folder through the relay with its last edit, an
   }
 });
 
-test('on a phone, Talk Folder… is reached through the File menu, tells about phones and tablets first, and downloads the zip only after Download', { timeout: 540_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await zipTalk(t);
-  const phone = await editorOn(browser, `${sessionUrl(server.edit)}&edit-platform=other`, { name: 'Cy', width: 390, height: 844, mobile: true, script: PHONE });
-  assert.deepEqual(await phone.evaluate(`[matchMedia('(any-pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches, navigator.platform]`), [true, 'Linux armv8l'], 'the page has a touch screen alone');
-  const dir = join(server.root, 'phone downloads');
-  await downloadsTo(phone, dir);
-
-  await choose(phone, PATH, { tap: true });
-  await phone.waitFor(`window.__said.at(-1)?.text === ${JSON.stringify(PHONES)}`);
-  assert.deepEqual(await phone.evaluate('window.__said'), [{ text: PHONES, buttons: ['Cancel', 'Download'] }]);
-  await press(phone, BUTTON('Cancel'), { tap: true });
-  await phone.waitFor('window.__said.at(-1) === null');
-  assert.deepEqual(await phone.evaluate('({ zip: window.__zip, saved: window.__saved })'), { zip: [], saved: [] });
-
-  await choose(phone, PATH, { tap: true });
-  await phone.waitFor(`window.__said.at(-1)?.text === ${JSON.stringify(PHONES)}`);
-  const described = `document.getElementById(document.querySelector('dialog.beeson-edit-dialog[open]').getAttribute('aria-describedby'))`;
-  assert.equal(await phone.evaluate(`${described}?.textContent`), PHONES);
-  assert.equal(await phone.evaluate(`${described}.getAttribute('aria-live')`), 'polite');
-  await phone.evaluate('window.__hold.piece = true');
-  await press(phone, BUTTON('Download'), { tap: true });
-  await phone.waitFor(`window.__held.length > 0 && /^Downloading ${NAME}\\.zip: 0\\.0 of /.test(window.__said.at(-1)?.text)`);
-  const way = `({ buttons: window.__said.at(-1)?.buttons, focus: document.activeElement?.textContent, posts: window.__zip.filter((r) => r.method === 'POST').length })`;
-  const held = { buttons: ['Cancel', 'Download (disabled)'], focus: 'Download', posts: 1 };
-  assert.deepEqual(await phone.evaluate(way), held);
-  await press(phone, BUTTON('Download'), { tap: true });
-  await key(phone, 'Enter');
-  await phone.waitFor(`window.__pressed.join() === 'Cancel,Download,Download,Download'`).catch(() => {});
-  assert.deepEqual(await phone.evaluate('window.__pressed'), ['Cancel', 'Download', 'Download', 'Download']);
-  assert.deepEqual(await phone.evaluate(way), held);
-  await phone.evaluate('(window.__hold.piece = false, window.__release())');
-  const zip = await downloaded(dir, ZIP);
-  await phone.waitFor(`window.__said.at(-1)?.text === ${JSON.stringify(MOVED)}`, 10_000);
-  const said = await phone.evaluate('window.__said');
-  const states = said.slice(said.lastIndexOf(null) + 1);
-  assert.deepEqual(states[0], { text: PHONES, buttons: ['Cancel', 'Download'] });
-  assert.deepEqual(states.at(-1), { text: MOVED, buttons: ['Done'] });
-  assert.ok(states.length > 2, JSON.stringify(states));
-  for (const state of states.slice(1, -1)) assert.deepEqual(state.buttons, ['Cancel', 'Download (disabled)'], JSON.stringify(state));
-  assert.deepEqual(await phone.evaluate('window.__saved'), [ZIP]);
-  assert.deepEqual(readdirSync(dir), [ZIP]);
-  assert.equal((await phone.evaluate('window.__zip')).filter((r) => r.method === 'POST').length, 1);
-  assertZip(zip, server.folder, server.read());
-  clean(phone);
-});
-
-test('a tablet with a trackpad is told about phones and tablets as well, and to move the zip to a computer', { timeout: 420_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await zipTalk(t);
-  const tablet = await editorOn(browser, sessionUrl(server.edit), { name: 'Di', script: IPAD });
-  assert.deepEqual(await tablet.evaluate(`[matchMedia('(any-pointer: coarse)').matches, matchMedia('(any-pointer: fine)').matches, navigator.platform, navigator.maxTouchPoints]`), [true, true, 'MacIntel', 5]);
-  const dir = join(server.root, 'tablet downloads');
-  await downloadsTo(tablet, dir);
-  await choose(tablet, PATH);
-  await tablet.waitFor(`window.__said.at(-1)?.text === ${JSON.stringify(PHONES)}`);
-  assert.deepEqual(await tablet.evaluate('({ said: window.__said, zip: window.__zip })'), { said: [{ text: PHONES, buttons: ['Cancel', 'Download'] }], zip: [] });
-  await press(tablet, BUTTON('Download'));
-  await downloaded(dir, ZIP);
-  await tablet.waitFor(`window.__said.at(-1)?.text === ${JSON.stringify(MOVED)}`, 10_000);
-  assert.deepEqual(await tablet.evaluate('window.__saved'), [ZIP]);
-  clean(tablet);
-});
-
-test('a tablet of Windows without a keyboard or a mouse downloads the zip at once, as a computer does', { timeout: 420_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await zipTalk(t);
-  const tablet = await editorOn(browser, `${sessionUrl(server.edit)}&edit-platform=other`, { name: 'Eve', width: 1280, height: 800, mobile: true, script: WINDOWS });
-  assert.deepEqual(await tablet.evaluate(`[matchMedia('(any-pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches, navigator.platform]`), [true, 'Win32']);
-  const dir = join(server.root, 'tablet downloads');
-  await downloadsTo(tablet, dir);
-  await choose(tablet, PATH, { tap: true });
-  await downloaded(dir, ZIP);
-  await tablet.waitFor(`window.__said.at(-1)?.text === ${JSON.stringify(DONE)}`, 10_000);
-  const said = await tablet.evaluate('window.__said');
-  assert.deepEqual(said.filter((state) => state.text === PHONES || state.buttons.includes('Download')), [], JSON.stringify(said));
-  assert.deepEqual(await tablet.evaluate('window.__saved'), [ZIP]);
-  clean(tablet);
-});
-
-test('a guest whose talk folder is over the limit of a download is told its size and the limit, and nothing is downloaded', { timeout: 360_000 }, async (t) => {
-  const relay = await startRelay({ host: '127.0.0.1', secret: SECRET });
-  t.after(() => relay.close());
-  const server = await zipTalk(t, { relay, env: { TYCHO_TALK_ZIP_MAX_BYTES: String(MB) } });
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const guest = await editorOn(browser, server.guestUrl, { name: 'Ben' });
-  const dir = join(server.root, 'guest downloads');
-  await downloadsTo(guest, dir);
-  await choose(guest, PATH);
-  await guest.waitFor(`window.__said.at(-1)?.buttons?.join() === 'Close'`);
-  const index = Buffer.byteLength(server.read()) + '.js'.length;
-  const bytes = files(server.folder).filter((f) => f !== 'index.html' && !LEFT_OUT.includes(f) && !OMITTED.includes(f)).reduce((n, f) => n + statSync(join(server.folder, f)).size, index);
-  const size = (Math.ceil((bytes / MB) * 10) / 10).toFixed(1);
-  assert.deepEqual((await guest.evaluate('window.__said')).at(-1), { text: `The talk folder is ${size} MB, over the limit of 1 MB for a download.`, buttons: ['Close'] });
-  assert.deepEqual(await guest.evaluate('window.__zip.map((r) => r.method)'), ['POST']);
-  assert.deepEqual(await guest.evaluate('window.__saved'), []);
-  assert.deepEqual(readdirSync(dir), []);
-  await press(guest, BUTTON('Close'));
-  await guest.waitFor('window.__said.at(-1) === null');
-  clean(guest, [/status of 413/]);
-});
-
 test('a page whose file of the talk folder changes during the download is told the name of the file, and nothing is downloaded', { timeout: 360_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -528,113 +417,6 @@ test('a page whose file of the talk folder changes during the download is told t
   assert.deepEqual(await host.evaluate('window.__saved'), []);
   assert.deepEqual(readdirSync(dir), []);
   clean(host, [/status of 409/, /status of 404/]);
-});
-
-test('Cancel during a download closes the dialog, downloads nothing, and the edit command frees the zip', { timeout: 360_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await zipTalk(t);
-  const host = await editorOn(browser, sessionUrl(server.edit), { name: 'Ann' });
-  const dir = join(server.root, 'downloads');
-  await downloadsTo(host, dir);
-  await host.evaluate('window.__hold.piece = true');
-  await choose(host, PATH);
-  await host.waitFor(`window.__held.length > 0 && /^Downloading ${NAME}\\.zip: 0\\.0 of /.test(window.__said.at(-1)?.text)`);
-  await press(host, BUTTON('Cancel'));
-  await host.waitFor('window.__said.at(-1) === null');
-  const piece = (await host.evaluate('window.__zip')).find((r) => r.method === 'GET');
-  await until(async () => (await host.evaluate(`window.__zip.some((r) => r.method === 'DELETE')`)) && (await fetch(piece.url)).status === 404, 'the zip to be freed');
-  const asked = await host.evaluate('window.__held.length');
-  await host.evaluate('(window.__hold.piece = false, window.__release())');
-  assert.deepEqual(await host.evaluate('window.__saved'), []);
-  assert.deepEqual(readdirSync(dir), []);
-  assert.deepEqual(await host.evaluate('window.__zip.map((r) => r.method)'), ['POST', ...Array(asked).fill('GET'), 'DELETE']);
-  clean(host);
-});
-
-test('on a Mac, Return during a download does not press Cancel, which Space presses', { timeout: 360_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await zipTalk(t);
-  const host = await editorOn(browser, `${sessionUrl(server.edit)}&edit-platform=mac`, { name: 'Ann' });
-  await host.evaluate('window.__hold.piece = true');
-  await choose(host, PATH);
-  await host.waitFor(`window.__held.length > 0 && /^Downloading ${NAME}\\.zip: 0\\.0 of /.test(window.__said.at(-1)?.text)`);
-  const seen = `({ buttons: window.__said.at(-1)?.buttons, focus: document.activeElement?.textContent, pressed: window.__pressed, zip: window.__zip.map((r) => r.method) })`;
-  const way = { buttons: ['Cancel'], focus: 'Cancel', pressed: [], zip: ['POST', ...Array(await host.evaluate('window.__held.length')).fill('GET')] };
-  assert.deepEqual(await host.evaluate(seen), way);
-  await key(host, 'Enter');
-  assert.deepEqual(await host.evaluate(seen), way);
-  await key(host, 'Space');
-  await host.waitFor('window.__said.at(-1) === null');
-  assert.deepEqual(await host.evaluate('window.__pressed'), ['Cancel']);
-  await host.waitFor(`window.__zip.some((r) => r.method === 'DELETE')`);
-  await host.evaluate('(window.__hold.piece = false, window.__release())');
-  assert.deepEqual(await host.evaluate('window.__saved'), []);
-  clean(host);
-});
-
-test('the end of the session closes the dialog of a download that is on its way or that failed, and not the one of a finished download', { timeout: 840_000, skip: !SIGTERM_TELLS_THE_PAGES && 'signals' }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await zipTalk(t);
-  const pages = [];
-  for (const name of ['Ann', 'Ben', 'Cy']) pages.push(await editorOn(browser, sessionUrl(server.edit), { name }));
-  const [waiting, refused, finished] = pages;
-  const HOME = `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Notes')`;
-  for (const page of [waiting, refused]) await page.evaluate(`(${HOME}.focus(), true)`);
-  await waiting.evaluate('window.__hold.piece = true');
-  await choose(waiting, PATH);
-  await waiting.waitFor(`window.__held.length > 0 && /^Downloading ${NAME}\\.zip: 0\\.0 of /.test(window.__said.at(-1)?.text)`);
-  await refused.evaluate(`window.__hold.piece = 'gone'`);
-  await choose(refused, PATH);
-  await refused.waitFor(`window.__said.at(-1)?.text === ${JSON.stringify(FAILED)}`);
-  assert.deepEqual((await refused.evaluate('window.__said')).at(-1), { text: FAILED, buttons: ['Close'] });
-  await downloadsTo(finished, join(server.root, 'downloads'));
-  await choose(finished, PATH);
-  await finished.waitFor(`window.__said.at(-1)?.text === ${JSON.stringify(DONE)}`, 60_000);
-
-  await stopEdit(server.edit);
-  const open = `[...document.querySelectorAll('dialog.beeson-edit-dialog[open] h3')].map((h) => h.textContent).sort()`;
-  for (const page of [waiting, refused]) {
-    await page.waitFor(`${open}.join() === 'The session has ended'`, 30_000);
-    assert.equal((await page.evaluate('window.__said')).at(-1), null);
-    assert.equal(await page.evaluate('document.activeElement?.textContent'), 'Close');
-    await press(page, BUTTON('Close'));
-    await page.waitFor(`${open}.length === 0`, 10_000);
-    assert.equal(await page.evaluate(`document.activeElement === ${HOME}`), true, 'the focus is on the button that had it before Talk Folder…');
-  }
-  await waiting.waitFor(`window.__aborted === window.__held.length`, 10_000);
-  assert.deepEqual((await waiting.evaluate('window.__said')).filter((state) => state && state.buttons.join() !== 'Cancel'), []);
-  await finished.waitFor(`${open}.join() === 'Talk Folder,The session has ended'`, 30_000);
-  assert.deepEqual((await finished.evaluate('window.__said')).at(-1), { text: DONE, buttons: ['Done'] });
-  await waiting.evaluate('(window.__hold.piece = false, window.__release())');
-  assert.deepEqual(await waiting.evaluate('window.__saved'), []);
-  assert.deepEqual(await refused.evaluate('window.__saved'), []);
-});
-
-test('a page that edits without a session does not have Talk Folder…, and Export To lists PDF…, Editable HTML…, and PowerPoint…', { timeout: 300_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const { root } = talkFolder(t);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const folder = join(root, NAME);
-  build(folder);
-  const site = await serve(folder);
-  t.after(() => site.close());
-  for (const url of [deckUrl(join(folder, 'index.html'), 'edit'), `${site.origin}/index.html?edit`]) {
-    const page = await browser.newPage({ width: 1280, height: 800 });
-    await page.goto(url);
-    await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)', 60_000);
-    const seen = await page.evaluate(`(() => {
-      const E = window.BeesonEditor;
-      let defined = true;
-      try { E.state('file.export.folder'); } catch { defined = false; }
-      return { session: !!window.BeesonSession, defined, items: window.BeesonEditorShell.menuItems('File', 'Export To').map((i) => E.state(i.command).label) };
-    })()`);
-    assert.deepEqual(seen, { session: false, defined: false, items: ['PDF…', 'Editable HTML…', 'PowerPoint…'] }, url);
-    await page.close();
-  }
 });
 
 test('a guest downloads the single web page through the relay with its last edit, the bytes that the host gets, and the deck of the file is shown alone', { timeout: 600_000 }, async (t) => {

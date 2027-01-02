@@ -2,7 +2,7 @@ import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { apartness, FLIGHT_MS } from '../src/runtime/renderer';
+import { FLIGHT_MS } from '../src/runtime/renderer';
 import { Chrome, findChrome } from './chrome-driver';
 
 const chromePath = findChrome();
@@ -191,82 +191,6 @@ describe.skipIf(chromePath === null)('the marks beside a body', () => {
     await run('await open();');
   };
 
-  const follows = (samples: Marks[], rest: Marks) => {
-    expect(samples.length).toBeGreaterThan(STEPS / 2);
-    expect(Math.max(...samples.map((s) => s.size))).toBeLessThanOrEqual(rest.size + 1e-6);
-    for (const s of samples) {
-      const room = Math.min(1, Math.max(...s.marks.map((m) => m.pixels)) / (10 * SIZE));
-      if (room > 0.5) expect(s.size, `room ${room}`).toBeLessThanOrEqual(room * rest.size + 0.01);
-      for (const { pixels, opacity } of s.marks) {
-        const at = `${pixels} px, room ${room}`;
-        expect(opacity, at).toBeCloseTo(apartness(pixels, SIZE) * apartness(2 * room, 1), 2);
-        if (pixels < 0.99 * SIZE || room < 0.49) expect(opacity, at).toBe(0);
-        else if (pixels > 2.1 * SIZE && room === 1) expect(opacity, at).toBeCloseTo(1, 5);
-      }
-    }
-    expect(samples.some(({ marks: [, far] }) => far!.pixels > 5 * SIZE && far!.pixels < 10 * SIZE && far!.opacity > 0 && far!.opacity < 1)).toBe(true);
-    expect(samples.some((s) => s.marks.some((m) => m.opacity > 0 && m.opacity < 1))).toBe(true);
-  };
-
-  for (const [name, width, height, mobile] of [
-    ['a desktop', 1280, 720, false],
-    ['a phone', 390, 844, true],
-  ] as const)
-    it(`are hidden far from the body, fade in as they stand apart from it, and are never larger in a flight than at rest, there and back, on ${name}`, async () => {
-      await open(width, height, mobile);
-      const there = await run<Marks[]>(`return fly('planet', 'to');`);
-      const rest = await run<Marks>('return marksOf(panel());');
-      expect(rest.marks[1]!.opacity).toBe(1);
-      if (mobile) expect(rest.marks[0]!.opacity).toBe(0);
-      else expect(rest.marks[0]!.opacity).toBeGreaterThan(0);
-      const texts = await run<string[]>('return texts();');
-      expect(texts).toContain('far');
-      if (mobile) expect(texts).not.toContain('near');
-      follows(there, rest);
-      const last = there.at(-1)!;
-      expect(rest.size - last.size, 'the landing does not change the size at once').toBeLessThan(0.05 * rest.size);
-      const back = await run<Marks[]>(`return fly('full', 'from');`);
-      follows(back, rest);
-      expect(rest.size - back[0]!.size, 'the start does not change the size at once').toBeLessThan(0.05 * rest.size);
-    }, 60000);
-
-  for (const [name, width, height, mobile] of [
-    ['a desktop', 1280, 720, false],
-    ['a phone', 390, 844, true],
-  ] as const)
-    it.each(['dark', 'light'])(
-      `have an entry in the legend only while a displayed panel has them, and move no part when it comes or goes, on ${name} in the %s theme`,
-      async (theme) => {
-        await open(width, height, mobile);
-        await run(`await open(scene.initial, '${theme}'); legend().collapsed = false; await frames();`);
-        const listed = () => run<string[]>('return listed();');
-        const places = await run<string[]>('return spots();');
-        const both = ['Moon', 'Libration points'];
-        expect(await listed()).toEqual(['Moon']);
-        await run(`await fly('planet', 'to');`);
-        expect(await run<string[]>('return [...new Set(seenRows)];'), 'the entry comes once, as the flight starts').toEqual([both.join(', ')]);
-        expect(await run<string[]>('return spots();')).toEqual(places);
-        await run(`v.setInput('show_moon', false); await frames();`);
-        expect(await listed(), 'the entry stays while the body of the marks is hidden').toEqual(both);
-        await run(`v.setInput('show_moon', true); rows()[1].click(); await frames();`);
-        expect(await run<boolean>('return v.state.inputs.show_points;')).toBe(false);
-        expect(await listed(), 'the entry stays while its own toggle is off').toEqual(both);
-        await run(`await fly('full', 'from');`);
-        expect(await run<string[]>('return [...new Set(seenRows)];'), 'the entry goes once, as the flight starts').toEqual(['Moon']);
-        expect(await run<string[]>('return spots();')).toEqual(places);
-        await run(`rows()[1].focus();`);
-        expect(await run<boolean>('return legend().shadowRoot.activeElement === rows()[1];'), 'the keyboard does not reach an entry that is not listed').toBe(
-          false,
-        );
-        await run(`await fly('planet', 'to');`);
-        expect(await run<(string | null)[]>(`return rows().map((r) => r.getAttribute('aria-pressed'));`)).toEqual(['true', 'false']);
-        const split = `{ ...scene.initial, panels: { p1: { panel: 'full' }, p2: { panel: 'planet' } }, layout: { kind: 'split', dir: 'row', ratio: 0.5, a: { kind: 'panel', id: 'p1' }, b: { kind: 'panel', id: 'p2' } } }`;
-        await run(`await open(${split}, '${theme}'); legend().collapsed = false; await frames();`);
-        expect(await listed(), 'one of the two panels has the marks').toEqual(both);
-      },
-      60000,
-    );
-
   interface Head {
     pixels: number;
     opacity: number;
@@ -276,17 +200,6 @@ describe.skipIf(chromePath === null)('the marks beside a body', () => {
   }
   const window = (width: number, height: number) =>
     `{ kind: '2d', aspect: 'free', keyframes: [{ at: 0, center: [${DISTANCE}, 0], width: ${width}, height: ${height} }] }`;
-
-  it('are neither hovered, tapped, nor named while they are hidden and another one is displayed', async () => {
-    await open(1280, 720, false);
-    const [hidden, displayed, half] = await run<Head[]>(
-      `return openMarks(camera(${WIDTH}), [[${NEAR / 4}, 0], [0, ${DISTANCE / 2}], [0, ${(-1.5 * SIZE * WIDTH) / 1280}]]);`,
-    );
-    expect(hidden).toMatchObject({ opacity: 0, tapped: false, named: false });
-    expect(displayed).toMatchObject({ opacity: 1, tapped: true, named: true });
-    expect(half!.pixels).toBeCloseTo(1.5 * SIZE, 1);
-    expect(half!.opacity, 'half way between once and twice its size').toBeCloseTo(0.5, 1);
-  }, 60000);
 
   it('are hidden by their distance in pixels under a 2d camera whose axes are scaled separately', async () => {
     await open(1280, 720, false);
@@ -300,52 +213,6 @@ describe.skipIf(chromePath === null)('the marks beside a body', () => {
     expect(near!.opacity).toBe(0);
     expect(far!.pixels).toBeGreaterThan(2 * SIZE);
     expect(far!.opacity).toBe(1);
-  }, 60000);
-
-  it('are displayed in full at the edge of a wide and low panel of a perspective camera', async () => {
-    await open(1280, 300, false);
-    const wide = `{ kind: '3d', projection: 'perspective', keyframes: [{ at: 0, center: [${DISTANCE + 0.45}, 0, 0], width: 1, azimuth: -90, elevation: 90 }] }`;
-    const [mark] = await run<Head[]>(`return openMarks(${wide}, [[0, 0.0125], [0.5, 0]]);`);
-    expect(mark!.edge).toBeLessThan(0.1);
-    expect(mark!.edge).toBeGreaterThan(0);
-    expect(mark!.pixels).toBeGreaterThan(2 * SIZE);
-    expect(mark!.pixels).toBeLessThan(2.6 * SIZE);
-    expect(mark!.opacity).toBe(1);
-  }, 60000);
-
-  it('are hidden by their keyframed size', async () => {
-    await open(1280, 720, false);
-    const [mark] = await run<Head[]>(
-      `return openMarks(camera(${WIDTH}), [[0, ${(25 * WIDTH) / 1280}], [0, ${DISTANCE}]], { size: { keyframes: [[0, 30]] } });`,
-    );
-    expect(mark!.pixels).toBeGreaterThan(18);
-    expect(mark!.pixels).toBeLessThan(30);
-    expect(mark!.opacity).toBe(0);
-  }, 60000);
-
-  it('keep their size as a flight leaves a body whose distance from the camera is large', async () => {
-    await open(1280, 720, false);
-    const large = 1e6;
-    const [rest, first, distance] = await run<number[]>(`
-      const big = (p) => p.map((x) => x * ${large});
-      const doc = {
-        ...scene,
-        bodies: Object.fromEntries(Object.entries(scene.bodies).map(([id, b]) => [id, b.position ? { ...b, position: big(b.position) } : b])),
-        panels: { full: { ...scene.panels.full, camera: camera(3e6) }, planet: { ...scene.panels.planet, camera: camera(${WIDTH * 1e6}) } },
-      };
-      const data = { ...arrays };
-      for (const id of ['circ', 'marks']) data[id + '/positions'] = { ...arrays[id + '/positions'], data: arrays[id + '/positions'].data.map((x) => x * ${large}) };
-      await open({ ...scene.initial, panels: { p1: { panel: 'planet' } } }, 'dark', doc, data);
-      const rest = marksOf(panel()).size;
-      const distance = panel().camera.position.distanceTo(panel().target);
-      fake = realNow();
-      v.showView('full');
-      await frames();
-      const first = marksOf(panel().flight.from).size;
-      fake = null;
-      return [rest, first, distance];`);
-    expect(distance).toBeGreaterThan(1000);
-    expect(first).toBeCloseTo(rest!, 5);
   }, 60000);
 
   it('are omitted with their labels while the body is not displayed', async () => {

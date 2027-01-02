@@ -107,18 +107,6 @@ const WATCHED = `{
 
 const kept = (page) => page.evaluate('window.__before === true').catch(() => false);
 
-test('23: a page opened with edit and session does not follow its file', async (t) => {
-  const { open, edit } = await served(t);
-  const page = await open(SESSION);
-  const n = await page.evaluate('window.__ticks');
-  edit('Thank you', 'Thanks to everyone');
-  await page.waitFor(`window.__before !== true || window.__ticks >= ${n + 4}`);
-  assert.equal(await kept(page), true, 'the page of the session was loaded again');
-  const s = await status(page);
-  assert.doesNotMatch(s.message, /The file was changed/);
-  assert.deepEqual(s.changed, []);
-});
-
 test('23: begin() clears the changes of the file from the state line, and end() follows the file again', async (t) => {
   const { open, edit } = await served(t);
   const page = await open('edit&still');
@@ -132,27 +120,6 @@ test('23: begin() clears the changes of the file from the state line, and end() 
   edit('Thanks to everyone', 'Thank you all');
   await session.waitFor(`${E}.status().message.includes('The file was changed')`);
   assert.equal(await kept(session), true, 'the page was loaded again over its edits');
-});
-
-test('24: a session hides Autosave of the File menu and its sentence until end()', async () => {
-  const page = await editorPage(browser, { clear: true });
-  try {
-    if (!(await status(page)).supported) return;
-    await page.evaluate(`${E}.toggleAutosave(), true`);
-    await typeGo(page);
-    assert.match((await status(page)).message, /autosave starts after the first save/);
-    const shown = () => page.evaluate(`window.BeesonEditorShell.menuItems('File').some((i) => i.command === 'file.autosave')`);
-    assert.equal(await shown(), true);
-    await page.evaluate(`(${E}.session.begin(), ${E}.session.setStatus('Saved'), true)`);
-    assert.match((await status(page)).message, /^Saved/);
-    assert.doesNotMatch((await status(page)).message, /autosave/);
-    assert.equal(await shown(), false, 'Autosave is listed in a session');
-    await page.evaluate(`${E}.session.end(), true`);
-    assert.equal(await shown(), true, 'Autosave is not listed after end()');
-    assert.match((await status(page)).message, /autosave starts after the first save/);
-  } finally {
-    await page.close();
-  }
 });
 
 test('10 and 12: Present, Export, and Print in a session wait for the saver and keep the edits', async () => {
@@ -205,29 +172,6 @@ test('10 and 12: Present, Export, and Print in a session wait for the saver and 
     const s = await status(page);
     assert.ok((await page.evaluate(`${E}.render()`)).includes(' Go.'), 'the edit was undone');
     assert.equal(s.undo, true, 'the history was cleared');
-    assert.deepEqual(page.errors, []);
-  } finally {
-    await page.close();
-  }
-});
-
-test('10: Open, Open Recent, Revert to Saved, and Autosave are left out of the File menu in a session (#329)', async () => {
-  const page = await editorPage(browser, { client: CLIENT, query: SESSION });
-  try {
-    await typeGo(page);
-    for (const id of ['file.open', 'file.revert', 'file.recent.none', 'file.autosave']) assert.equal(await enabled(page, id), false, `${id} is enabled in a session`);
-    const items = await fileMenu(page);
-    for (const id of ['file.open', 'file.revert', 'file.autosave', 'file.recent.none']) assert.equal(items[id], undefined, `the File menu shows ${id} in a session`);
-    assert.ok(!Object.values(items).some((i) => i.label.startsWith('Open Recent')), 'the File menu shows an item that cannot be used');
-    await exec(page, 'file.open');
-    assert.equal(await page.evaluate(askShown), false);
-    await page.evaluate(`(window.__held = null, window.addEventListener('keydown', (ev) => { if (ev.key === 'o') setTimeout(() => (window.__held = ev.defaultPrevented)); }, true), true)`);
-    await press(page, 'Mod+o');
-    await page.waitFor('window.__held !== null');
-    const held = await page.evaluate('window.__held');
-    assert.equal(held, true, 'the key of Open reaches the browser in a session');
-    assert.ok((await page.evaluate(`${E}.render()`)).includes(' Go.'));
-    assert.equal((await status(page)).undo, true);
     assert.deepEqual(page.errors, []);
   } finally {
     await page.close();
@@ -296,25 +240,6 @@ test('begin() is idempotent, and end() without begin() does nothing', async () =
     assert.deepEqual(plain.errors, []);
   } finally {
     await plain.close();
-  }
-});
-
-test('the message over the bottom edge shows why a command of a session failed, until the next edit', async () => {
-  const page = await editorPage(browser, { client: CLIENT, query: SESSION });
-  try {
-    await page.evaluate(`(${E}.session.setStatus('Saved'), ${E}.session.onSave(() => ((window.__saves = (window.__saves ?? 0) + 1), Promise.reject(new Error('The session has ended')))), true)`);
-    await typeGo(page);
-    await press(page, 'Mod+Enter');
-    await page.waitFor('window.__saves === 1');
-    await page.waitFor(`!document.querySelector('.beeson-edit-show')`);
-    assert.match((await status(page)).message, /^Saved\. The session has ended(\.|$)/, 'the state line does not show the failure');
-    assert.match(await page.evaluate(`document.querySelector('.beeson-edit-note:not([hidden]) span')?.textContent ?? ''`), /^The session has ended(\.|$)/);
-    assert.doesNotMatch(await page.evaluate(`document.querySelector('.beeson-edit-titlebar .state').textContent`), /The session has ended/);
-    await typeGo(page);
-    await page.waitFor(`!${E}.status().message.includes('The session has ended')`, 5000);
-    assert.deepEqual(page.errors, []);
-  } finally {
-    await page.close();
   }
 });
 

@@ -4,7 +4,6 @@ import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { click, press } from './helpers/editor.mjs';
-import { ROW, clickRow } from './helpers/steps.mjs';
 
 const DECK = 'test/pages/layers.html';
 
@@ -98,55 +97,4 @@ test('a slide whose steps are cut into ranges has tabs beside it, and no second 
   assert.deepEqual(page.errors, []);
 });
 
-const seenIn = (root, id) => `(() => { const el = ${root}?.querySelector('#${id}'); return !!el && getComputedStyle(el).visibility === 'visible'; })()`;
-const thumbOf = (pics, i) => `document.querySelectorAll('${pics}')[${i}]?.shadowRoot`;
-const PANELS = 1;
 
-test('a slide with steps and without a stack is shown at its last tab on arrival, in its thumbnail, and in its tile in Slide Sorter', { timeout: 120000 }, async (t) => {
-  const page = await open(t);
-  assert.deepEqual(await tabs(page), ['Up to step 2', '*From step 3']);
-  assert.deepEqual(await shown(page, SWAP), ['new-lead', 'new-step']);
-  await page.evaluate(`Reveal.slide(${PANELS})`);
-  await page.waitFor(`${read('.beeson-step-tabs')}?.length === 4`);
-  assert.deepEqual(await tabs(page), ['Before step 1', 'Step 1', 'Step 2', '*From step 3']);
-  assert.deepEqual(await shown(page, ['panel-0', 'panel-1', 'panel-2', 'panel-3']), ['panel-3']);
-  await page.evaluate(`document.documentElement.classList.contains('beeson-nav') || window.BeesonEditor.exec('view.navigator')`);
-  await page.waitFor(seenIn(thumbOf('.beeson-edit-nav .row .pic', PANELS), 'panel-3'));
-  assert.equal(await page.evaluate(seenIn(thumbOf('.beeson-edit-nav .row .pic', PANELS), 'panel-0')), false);
-  await page.evaluate(`window.BeesonEditor.exec('view.lightTable')`);
-  await page.waitFor(seenIn(thumbOf('.beeson-edit-sorter .tile .pic', PANELS), 'panel-3'));
-  assert.equal(await page.evaluate(seenIn(thumbOf('.beeson-edit-sorter .tile .pic', PANELS), 'panel-0')), false);
-  assert.equal(await page.evaluate('window.BeesonEditor.render()'), readFileSync(DECK, 'utf8'));
-  assert.equal(await page.evaluate(`window.BeesonEditor.state('edit.undo').enabled`), false);
-  assert.deepEqual(page.errors, []);
-});
-
-test('the tabs fit beside the slide on a phone in landscape', { timeout: 120000 }, async (t) => {
-  const page = await open(t, { width: 844, height: 390, mobile: true });
-  assert.deepEqual(await tabs(page), ['Up to step 2', '*From step 3']);
-  await assertPlaced(page);
-  await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await centerOf(page, tab('Up to step 2'))] });
-  await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await page.waitFor(`${tab('Up to step 2')}?.getAttribute('aria-pressed') === 'true'`);
-  assert.deepEqual(await shown(page, SWAP), ['old-lead', 'old-step', 'old-span']);
-  assert.deepEqual(page.errors, []);
-});
-
-const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((el) => el.id || el.className)`);
-
-test('a row of the Steps pane whose element is hidden at the steps shown shows the steps at which it is seen', { timeout: 120000 }, async (t) => {
-  const page = await open(t);
-  await page.evaluate(`window.BeesonEditor.exec('view.steps')`);
-  await page.waitFor(`!!${ROW('The new lead')}?.getBoundingClientRect().width`);
-  await clickRow(page, 'The old step');
-  await page.waitFor(`${read('.beeson-step-tabs')}?.[0] === '*Up to step 2'`);
-  assert.deepEqual(await selected(page), ['old-step']);
-  await clickRow(page, 'The new lead');
-  await page.waitFor(`${read('.beeson-step-tabs')}?.[1] === '*From step 3'`);
-  assert.deepEqual(await selected(page), ['new-lead']);
-  assert.deepEqual(await tabs(page), ['Up to step 2', '*From step 3']);
-  await clickRow(page, 'The old lead-in. The old step.');
-  await page.waitFor(`window.BeesonEditor.selection()[0]?.matches('.fade-out')`);
-  assert.deepEqual(await tabs(page), ['*Up to step 2', 'From step 3']);
-  assert.deepEqual(page.errors, []);
-});

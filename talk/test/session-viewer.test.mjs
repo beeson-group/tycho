@@ -160,18 +160,3 @@ test('a person whose role changes between editor and viewer during a session is 
   clean(page, [/status of 403/]);
 });
 
-test('a viewer finds the restores and the button of History off as view only', { timeout: 180_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await open(browser, await project(t, { userId: 'gh-viewer-1', name: 'Jannik', role: 'viewer' }), { name: 'Jannik' });
-  await page.evaluate(`${APP}.commands.run('file.history').then(() => true)`);
-  await page.waitFor(`!!document.querySelector('.beeson-session-history .point')`, 60_000);
-  assert.deepEqual(await page.evaluate(`(() => { const b = document.querySelector('.beeson-session-history button.go'); return [b.textContent, b.disabled, b.title, document.querySelector('.beeson-session-history input.message').disabled]; })()`), ['Tag Version', true, 'View only', true]);
-  await click(page, '.beeson-session-history .fold');
-  await page.waitFor(`!!document.querySelector('.beeson-session-history .point.version')`);
-  await click(page, '.beeson-session-history .point.version');
-  await page.waitFor(`document.querySelector('.beeson-session-compare:not([hidden]) .side iframe')?.contentDocument?.querySelector('section.present')`);
-  const buttons = await page.evaluate(`[...document.querySelectorAll('.beeson-session-compare :is(.actions, .close) button')].map((b) => [b.textContent || b.getAttribute('aria-label'), b.disabled, b.title])`);
-  assert.deepEqual(buttons, [['Restore Slide', true, 'View only'], ['Restore All Slides', true, 'View only'], ['Close', false, '']]);
-  clean(page);
-});

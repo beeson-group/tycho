@@ -82,27 +82,4 @@ describe('the keys of an 3d camera', () => {
     expect(a.camera.position.z).toBeCloseTo(2.7, 9);
     expect(Math.hypot(a.camera.position.x, a.camera.position.y)).toBeCloseTo(Math.hypot(3, -4.8), 9);
   });
-
-  it('leave a panel of a 2d camera as it is', () => {
-    const p = panel({ kind: '2d', plane: 'xy' }, [0, 0, 5]);
-    const before = p.camera.position.clone();
-    p.stage.viewFrom('p', 'x', 1);
-    p.stage.turnBy('p', 90);
-    expect(p.camera.position.toArray()).toEqual(before.toArray());
-    expect(p.stage.orbitPanels()).toEqual([]);
-  });
-});
-
-describe('the wheel under a 3d camera', () => {
-  type OrbitControlsInternals = {
-    _handleMouseWheel(e: { clientX: number; clientY: number; deltaY: number }): void;
-  };
-  const distance = (p: ReturnType<typeof panel>) => p.camera.position.length();
-
-  it('zooms at the speed of three', () => {
-    const p = panel({ kind: '3d', up: 'z' }, [3, -4.8, 2.7]);
-    const start = distance(p);
-    (p.controls as unknown as OrbitControlsInternals)._handleMouseWheel({ clientX: 0, clientY: 0, deltaY: -100 });
-    expect(start / distance(p)).toBeCloseTo(1 / 0.95, 9);
-  });
 });

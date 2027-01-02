@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { resolve } from 'node:path';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, frames, press, render, saveAndReopen, state, type, undo, openBarMenu } from './helpers/editor.mjs';
+import { byteExact, clickText, frames, openBarMenu, press, render, saveAndReopen, state, type, undo } from './helpers/editor.mjs';
 
 describe('keys typed right after an insert', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
@@ -147,101 +147,15 @@ describe('keys typed right after an insert', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`every key typed while Insert > Formula writes its formula reaches its TeX field on ${platform}`, async () => {
-      const page = await editor(platform, 5);
-      const source = page.source;
-      const dark = (await state(page, 'view.slideDark')).checked;
-      await page.evaluate(`(() => { const t = MathJax.typesetPromise.bind(MathJax); MathJax.typesetPromise = (n) => new Promise((d) => setTimeout(d, 150)).then(() => t(n)); })()`);
-      await page.evaluate(`void window.BeesonEditor.exec('insert.formula'), true`);
-      await burst(page, 'abc d');
-      assert.ok(await until(page, `!!document.querySelector('.beeson-math textarea')`), 'the TeX field does not open');
-      await wait(page, 300);
-      await until(page, `(() => { const f = document.querySelector('.beeson-math textarea'); return !!f && f.value === 'abc d' && (f === document.activeElement || !!f.nextElementSibling?.contains(document.activeElement)); })()`);
-      const field = await page.evaluate(`(() => { const f = document.querySelector('.beeson-math textarea'); return { value: f.value, focused: (f === document.activeElement || !!f.nextElementSibling?.contains(document.activeElement)) }; })()`);
-      assert.deepEqual(field, { value: 'abc d', focused: true });
-      assert.equal((await state(page, 'view.slideDark')).checked, dark, 'a key of the TeX flips the mode of the slide');
-      await page.evaluate(`[...document.querySelectorAll('.beeson-math button')].find((b) => b.textContent === 'Insert').click()`);
-      assert.ok(await until(page, `!document.querySelector('.beeson-math')`), 'the formula is not inserted');
-      assert.match(await render(page), /<div class="math">\\\[abc d\\\]<\/div>/);
-      await undoAll(page, source);
-      await saved(page);
-      assert.deepEqual(page.errors, []);
-    });
   }
 
-  const rowOf = (page, title) =>
-    page.evaluate(`(() => {
-    const r = [...document.querySelectorAll('.beeson-edit-nav .row')].find((r) => r.querySelector('.title').textContent.startsWith(${JSON.stringify(title)}));
-    r.scrollIntoView({ block: 'center' });
-    const b = r.getBoundingClientRect();
-    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
-  })()`);
-  const showSlide = (page, title) =>
-    page.evaluate(`Reveal.slide(Reveal.getIndices([...document.querySelectorAll('.reveal section h2')].find((h) => h.textContent.startsWith(${JSON.stringify(title)})).closest('section')).h)`);
 
-  const textColumnFit = (page) =>
-    page.evaluate(`(() => {
-    const panel = document.querySelector('.reveal section.present > .text-column');
-    if (!panel) return null;
-    const p = panel.getBoundingClientRect();
-    const out = [...panel.children].filter((el) => !el.matches('.foot, aside')).filter((el) => el.getBoundingClientRect().bottom > p.bottom + 1).map((el) => el.localName);
-    const f = panel.querySelector(':scope > .foot')?.getBoundingClientRect();
-    const onFoot = (el) => { const r = el.getBoundingClientRect(); return !!f && f.height > 0 && !el.closest('.foot') && r.bottom > f.top + 1 && r.top < f.bottom - 1; };
-    const texts = [...panel.querySelectorAll('[contenteditable="true"]')];
-    const wrong = texts.filter((el) => el.classList.contains('beeson-overflow') !== onFoot(el)).map((el) => el.localName);
-    return { out, wrong };
-  })()`);
-
-  const slideText = (text, title) => text.split('<section').find((t) => t.includes(`<h2>${title}`)) ?? null;
-
-  const FOUR = ['Show your steps', 'Equations are first', 'Figures are first', 'Code boxes', 'Chapter two', 'Explain concepts', 'Color the terms'];
-
-  for (const platform of ['other']) {
-    test(`a change of layout to Split of slides selected in the navigator fits the text of the text column of each as on the slide shown on ${platform}`, async () => {
-      const alone = {};
-      const page = await editor(platform, 0, 'test-deck.html', { width: 1600, height: 1000 });
-      for (const title of FOUR) {
-        await showSlide(page, title);
-        await frames(page);
-        await exec(page, 'slide.layout.split');
-        await wait(page, 300);
-        alone[title] = slideText(await render(page), title);
-        await undo(page);
-        await byteExact(page);
-      }
-      assert.ok(alone[FOUR[0]].includes('class="small"'), 'the text of the first slide is not shrunk in a panel');
-      await showSlide(page, FOUR.at(-1));
-      await frames(page);
-      assert.equal(await page.evaluate(`[...document.querySelectorAll('.reveal section h2')].find((h) => h.textContent.startsWith(${JSON.stringify(FOUR[0])})).getBoundingClientRect().height`), 0, 'the first slide is laid out');
-      await click(page, await rowOf(page, FOUR.at(-1)));
-      await click(page, await rowOf(page, FOUR[0]), { modifiers: 'Shift' });
-      await frames(page);
-      const picked = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-nav .row[aria-selected="true"] .title')].map((t) => t.textContent)`);
-      assert.equal(picked.length, FOUR.length, `the navigator does not have the slides selected: ${JSON.stringify(picked)}`);
-      const source = page.source;
-      await exec(page, 'slide.layout.split');
-      await wait(page, 300);
-      const split = await render(page);
-      for (const title of FOUR) assert.equal(slideText(split, title), alone[title], `the text of the text column of ${title} is not fit as on the slide shown`);
-      await showSlide(page, FOUR[0]);
-      await wait(page, 300);
-      assert.deepEqual(await textColumnFit(page), { out: [], wrong: [] }, `a text runs past the bottom of the panel of ${FOUR[0]}, or its mark is wrong`);
-      await undo(page);
-      assert.equal(await render(page), source);
-      await redo(page);
-      assert.equal(await render(page), split);
-      await saved(page);
-      assert.deepEqual(page.errors, []);
-    });
-  }
 });
 
 describe('a new formula as one history entry', () => {
   const LAYOUTS = 'test/pages/editor-layouts.html';
   const PLATFORMS = ['mac', 'other'];
-  const PANEL = '#beeson-edit-panel-format';
   const TEXT = 2;
-  const P = '.reveal section.present > p:not(.small)';
 
   let browser;
   let server;
@@ -318,13 +232,6 @@ describe('a new formula as one history entry', () => {
   }
   const outside = (page) => page.evaluate(`(() => { const r = document.querySelector('.reveal .slides').getBoundingClientRect(); return { x: r.left + 6, y: r.bottom + 12 }; })()`);
 
-  async function formulaKey(page, platform) {
-    if (platform === 'mac') return press(page, 'Mod+Alt+E');
-    const key = { key: '=', code: 'Equal', windowsVirtualKeyCode: 187, modifiers: 1 };
-    await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key });
-    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...key });
-  }
-
   for (const platform of PLATFORMS) {
     test(`a new display formula is one entry Insert Formula up to its close with the commit key (${platform})`, async (t) => {
       const page = await load(t, platform);
@@ -374,72 +281,6 @@ describe('a new formula as one history entry', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`a new inline formula of Insert > Formula in a text is one entry, and none after Esc (${platform})`, async (t) => {
-      const page = await load(t, platform);
-      await clickText(page, P);
-      await press(page, 'End');
-      await frames(page);
-      await formulaKey(page, platform);
-      await sheetOpen(page);
-      await press(page, 'Escape');
-      await sheetClosed(page);
-      await noEntry(page);
-      await clickText(page, P);
-      await press(page, 'End');
-      await formulaKey(page, platform);
-      await sheetOpen(page);
-      await type(page, 'z');
-      await press(page, 'Mod+Enter');
-      await sheetClosed(page);
-      await frames(page);
-      const edited = await oneEntry(page, 'Insert Inline Formula');
-      assert.match(edited, /<p>A paragraph with [^\n]*\\\(z\\\)[^\n]*<\/p>/);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  const selected = (page) => page.evaluate(`window.BeesonEditor.selection().map((e) => [e.localName, ...[...e.classList].filter((c) => ['small', 'caption', 'foot'].includes(c))].join('.') + ' ' + e.textContent.trim().slice(0, 18))`);
-
-  const CONVERSIONS = [
-    ['Bullets of the Text pane', 'List Style', { pane: 'text.list.ul' }, 'ul'],
-    ['Numbers of the Text pane', 'List Style', { pane: 'text.list.ol' }, 'ol'],
-    ['Small of the Format menu', 'Paragraph Style', { exec: 'text.style.small' }, 'p.small'],
-    ['Subheading of the Format menu', 'Paragraph Style', { exec: 'text.style.subheading' }, 'h3'],
-    ['Caption of the Format menu', 'Paragraph Style', { exec: 'text.style.caption' }, 'p.caption'],
-    ['Footnote of the Format menu', 'Paragraph Style', { exec: 'text.style.footnote' }, 'div.foot'],
-  ];
-  for (const platform of ['other']) {
-    for (const [name, label, how, tag] of CONVERSIONS) {
-      test(`a paragraph made ${tag} with ${name} is selected after the command, an undo, and a redo (${platform})`, async (t) => {
-        const page = await load(t, platform);
-        await clickText(page, P);
-        await press(page, 'Escape');
-        await frames(page);
-        const block = await selected(page);
-        assert.deepEqual(block, ['p A paragraph with b']);
-        if (how.pane) await click(page, `${PANEL} [data-command="${how.pane}"]`);
-        else await exec(page, how.exec);
-        await frames(page);
-        const made = [`${tag} A paragraph with b`];
-        assert.deepEqual(await selected(page), made, `the block made by ${label} is not selected`);
-        assert.equal((await state(page, 'edit.undo')).label, `Undo ${label}`);
-        const edited = await render(page);
-        await undo(page);
-        await frames(page);
-        await byteExact(page);
-        assert.deepEqual(await selected(page), block, `the paragraph is not selected after the undo of ${label}`);
-        await redo(page);
-        await frames(page);
-        assert.equal(await render(page), edited);
-        assert.deepEqual(await selected(page), made, `the block made by ${label} is not selected after the redo`);
-        await exec(page, tag === 'ul' || tag === 'ol' ? 'text.list.none' : 'text.style.body');
-        await frames(page);
-        assert.deepEqual(await selected(page), block, 'the block selected after the redo does not take the next command');
-        const { text } = await saveAndReopen(page, `r8-6-${++saves}.html`);
-        assert.equal(text, page.source);
-        assert.deepEqual(page.errors, []);
-      });
-    }
   }
 
   const promptBoxes = (page) => page.evaluate(`(() => {

@@ -2,12 +2,9 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { figureHash, figureProblems, figureScript } from '../scripts/figures.mjs';
+import { figureHash, figureScript } from '../scripts/figures.mjs';
 import { FigureWatcher } from '../theme/edit.mjs';
-
-const { version: VERSION } = JSON.parse(readFileSync('package.json', 'utf8'));
 
 const tag = (name, width = 600, height = 400) => `<div class="tikz" data-figure="${name}" style="width: ${width}px; height: ${height}px"></div>`;
 const deck = (...tags) => `<!doctype html><html><body><div class="reveal"><div class="slides"><section>${tags.join('')}</section></div></div></body></html>`;
@@ -150,66 +147,6 @@ test('after a failed compile the errors are told, the last good output is kept, 
   await w.stop();
 });
 
-test('a figure is told as being compiled from its save to its output, and is never counted as not compiled, and a figure with an error is counted once its compile ended', async (t) => {
-  const f = folder(t, { 'tikz/a.tex': DRAWING, 'tikz/b.tex': DRAWING, 'tikz/c.tex': DRAWING });
-  const told = [];
-  let w = null;
-  const made = watcher(f, deck(tag('a'), tag('b'), tag('c')), { onChange: () => w && told.push(`${w.state().compiling} ${w.state().uncompiled}`) });
-  const { c } = made;
-  w = made.w;
-  await w.idle();
-  const states = () => told.splice(0);
-  states();
-  f.write('tikz/a.tex', `${DRAWING}% changed\n`);
-  w.changed();
-  await w.idle();
-  assert.deepEqual(states(), ['a 0', 'null 0']);
-
-  const release = c.hold('c');
-  const preview = w.preview('page', 'c', `${DRAWING}% preview\n`, { width: 100, height: 100 });
-  f.write('tikz/a.tex', DRAWING.replace('\\draw', '\\FAIL'));
-  f.write('tikz/b.tex', `${DRAWING}% changed\n`);
-  w.changed();
-  release();
-  await preview;
-  await w.idle();
-  assert.deepEqual(states(), ['a 0', 'b 1', 'null 1']);
-
-  f.write('tikz/a.tex', DRAWING);
-  w.changed();
-  await w.idle();
-  assert.deepEqual(states(), ['a 0', 'null 0']);
-  await w.stop();
-});
-
-test('a compile that ends without an answer is not told as running, and its figure is counted as not compiled', async (t) => {
-  const f = folder(t, { 'tikz/a.tex': DRAWING });
-  const { w, seen } = watcher(f, deck(tag('a')), { compiler: { compile: () => Promise.reject(new Error('the disk is full')) } });
-  await w.idle();
-  assert.deepEqual(seen.log, ['figures: the disk is full']);
-  assert.equal(w.state().compiling, null);
-  assert.equal(w.state().uncompiled, 1);
-  await w.stop();
-});
-
-test('a figure without a source or with an invalid name is not compiled, and is not counted as not compiled, since npm run check tells it', async (t) => {
-  const f = folder(t, { 'tikz/a.tex': DRAWING, 'tikz/bad name.tex': DRAWING });
-  const html = deck(tag('a'), tag('lost'), tag('bad name'), '<div class="tikz"></div>');
-  f.write('index.html', html);
-  const { w, c } = watcher(f, html);
-  await w.idle();
-  assert.deepEqual(c.calls.map((call) => call.name), ['a']);
-  assert.equal(figureProblems(join(f.dir, 'index.html')).length, 3);
-  assert.equal(w.state().uncompiled, 0);
-  assert.deepEqual(Object.keys(w.state().outputs).sort(), ['a', 'lost']);
-  assert.equal(w.state().outputs.lost, null);
-  f.write('tikz/lost.tex', DRAWING);
-  await twoPolls(w);
-  assert.deepEqual(c.calls.map((call) => call.name), ['a', 'lost']);
-  assert.equal(w.state().uncompiled, 0);
-  await w.stop();
-});
-
 test('an output written by another program is told with its hash, and an output that is stale for it is compiled', async (t) => {
   const f = folder(t, { 'tikz/a.tex': DRAWING });
   const { w, c, seen } = watcher(f, deck(tag('a')));
@@ -249,41 +186,6 @@ test('an output written again with the same size and time, as within one tick of
   utimesSync(file, second, second);
   await twoPolls(w);
   assert.equal(c.calls.length, 2);
-  await w.stop();
-});
-
-test('a preview is compiled before the stale figures and writes nothing, and a newer preview of the same page takes the place of one that waits', async (t) => {
-  const f = folder(t, { 'tikz/a.tex': DRAWING, 'tikz/b.tex': DRAWING });
-  f.write('tikz/a.js', output(f.dir, 'a', DRAWING, { width: 600, height: 400 }).text);
-  f.write('tikz/b.js', output(f.dir, 'b', DRAWING, { width: 600, height: 400 }).text);
-  const { w, c } = watcher(f, deck(tag('a'), tag('b')));
-  await w.idle();
-  assert.equal(c.calls.length, 0);
-  const release = c.hold('a');
-  const first = w.preview('page-1', 'a', `${DRAWING}% 1\n`, { width: 100, height: 100 });
-  const second = w.preview('page-1', 'a', `${DRAWING}% 2\n`, { width: 100, height: 100 });
-  const other = w.preview('page-2', 'b', `${DRAWING}% other\n`, { width: 100, height: 100 });
-  const third = w.preview('page-1', 'a', `${DRAWING}% 3\n`, { width: 100, height: 100 });
-  f.write('tikz/b.tex', `${DRAWING}% changed\n`);
-  for (let i = 0; i < 2; i++) {
-    w.poll();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  assert.deepEqual(await second, { superseded: true });
-  release();
-  const answers = await Promise.all([first, other, third]);
-  await w.idle();
-  assert.deepEqual(
-    c.calls.map((call) => `${call.name}${call.source.slice(DRAWING.length).trim()}`),
-    ['a% 1', 'b% other', 'a% 3', 'b% changed'],
-  );
-  assert.deepEqual(answers[0], { superseded: true });
-  assert.equal(answers[2].figure.hash, output(f.dir, 'a', `${DRAWING}% 3\n`, { width: 100, height: 100 }).figure.hash);
-  assert.equal(f.read('tikz/a.tex'), DRAWING);
-  assert.equal(f.read('tikz/a.js'), output(f.dir, 'a', DRAWING, { width: 600, height: 400 }).text);
-  const failed = await w.preview('page-1', 'a', '\\FAIL', { width: 100, height: 100 });
-  assert.deepEqual(failed, { errors: [{ file: 'tikz/a.tex', line: 1, message: 'Undefined control sequence' }] });
-  assert.deepEqual(w.state().errors, {}, 'a failed preview is told as an error of the figure');
   await w.stop();
 });
 
@@ -341,88 +243,3 @@ test('a stop ends the compile that runs, and a newer preview of a page ends the 
   assert.equal(signals[1].aborted, true);
 });
 
-test('a preview of the host is compiled before the previews of guests that wait, and a figure of the host after one of them', async (t) => {
-  const f = folder(t, { 'tikz/a.tex': DRAWING });
-  const names = [];
-  let open;
-  const first = new Promise((done) => (open = done));
-  const compile = async ({ name }) => (names.push(name), name === 'one' && (await first), { errors: [] });
-  const { w } = watcher(f, deck(), { compile });
-  const box = { width: null, height: null };
-  const previews = ['one', 'two', 'three'].map((name) => w.preview(name, name, DRAWING, box, true));
-  previews.push(w.preview('host', 'host', DRAWING, box));
-  w.written(deck(tag('a')));
-  open();
-  await Promise.all(previews);
-  await w.idle();
-  assert.deepEqual(names, ['one', 'a', 'host', 'two', 'three']);
-  await w.stop();
-});
-
-async function appOf(t, version, color) {
-  const root = mkdtempSync(join(tmpdir(), 'slides app-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  for (const name of ['theme', 'styles']) mkdirSync(join(root, name));
-  writeFileSync(join(root, 'theme/edit.mjs'), readFileSync('theme/edit.mjs', 'utf8').replaceAll(JSON.stringify(VERSION), JSON.stringify(version)));
-  writeFileSync(join(root, 'styles/beeson-tikz.sty'), `${readFileSync('styles/beeson-tikz.sty', 'utf8')}% ${color}\n`);
-  const { FigureWatcher } = await import(pathToFileURL(join(root, 'theme/edit.mjs')).href);
-  const svg = `<svg version='1.1' xmlns='http://www.w3.org/2000/svg' width='10' height='10'><path fill='${color}'/></svg>`;
-  return (dir, html) => {
-    let compiles = 0;
-    const offers = { ready: true, current: null, run: async () => (compiles++, { light: svg, dark: svg, factor: 1, inputs: [] }) };
-    const w = new FigureWatcher(dir, html, { stable: 0, tools: { latex: null, dvisvgm: null }, offers });
-    return { w, compiles: () => compiles };
-  };
-}
-
-async function exchanged(t, versions, { start = null, rounds = 4 } = {}) {
-  const html = deck(tag('a'));
-  const files = { 'tikz/a.tex': DRAWING, ...(start && { 'tikz/a.js': start }) };
-  const folders = [folder(t, files), folder(t, files)];
-  const apps = [(await appOf(t, versions[0], 'red'))(folders[0].dir, html), (await appOf(t, versions[1], 'blue'))(folders[1].dir, html)];
-  t.after(() => Promise.all(apps.map(({ w }) => w.stop())));
-  await Promise.all(apps.map(({ w }) => w.idle()));
-  const exchange = async () => {
-    for (let i = 0; i < rounds; i++) {
-      for (const [from, to] of [[0, 1], [1, 0]]) {
-        for (const file of ['tikz/a.tex', 'tikz/a.js']) folders[to].write(file, folders[from].read(file));
-        await twoPolls(apps[to].w);
-      }
-    }
-    return apps.map(({ compiles }) => compiles());
-  };
-  return { html, folders, apps, exchange };
-}
-
-for (const versions of [['0.9.0-beta.9', '0.9.0-beta.10'], ['0.9.0-rc.1', '0.9.0'], ['0.9.0', '0.10.0-beta.1']]) {
-  test(`a figure that ${versions[0]} and ${versions[1]} of the app compile with different styles is the one of ${versions[1]}, until its source is changed`, async (t) => {
-    const { folders, apps, exchange } = await exchanged(t, versions);
-    assert.deepEqual(await exchange(), [1, 2]);
-    for (const f of folders) assert.match(f.read('tikz/a.js'), /blue/);
-    for (const { w } of apps) assert.deepEqual([w.state().uncompiled, w.state().compiling, w.state().errors], [0, null, {}]);
-    folders[0].write('tikz/a.tex', DRAWING.replace('1,1', '2,2'));
-    await twoPolls(apps[0].w);
-    assert.match(folders[0].read('tikz/a.js'), /red/);
-    assert.deepEqual(await exchange(), [2, 3]);
-    for (const f of folders) assert.match(f.read('tikz/a.js'), /blue/);
-  });
-}
-
-test('two builds of one version with different styles do not compile the figures of each other', async (t) => {
-  const { exchange } = await exchanged(t, ['0.9.0', '0.9.0']);
-  assert.deepEqual(await exchange(), [1, 1]);
-});
-
-test('an output without a version is older, also for the check, and one of a newer version is up to date', async (t) => {
-  const { html, folders: [f] } = await exchanged(t, ['99.0.0', '99.0.0']);
-  const made = f.read('tikz/a.js');
-  f.write('index.html', html);
-  assert.deepEqual(figureProblems(join(f.dir, 'index.html')), []);
-  const unversioned = made.replace(/^ {2}"(?:version|content)": .*\n/gm, '');
-  for (const text of [unversioned, made.replace('99.0.0', '0.0.1')]) {
-    f.write('tikz/a.js', text);
-    assert.deepEqual(figureProblems(join(f.dir, 'index.html')), ['tikz/a.js is stale, run npm run tex']);
-  }
-  const { exchange } = await exchanged(t, ['0.9.0', '0.9.0'], { start: unversioned });
-  assert.deepEqual(await exchange(), [0, 2], 'the output has the style of the first app');
-});

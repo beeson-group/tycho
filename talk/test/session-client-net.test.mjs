@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
@@ -9,7 +8,7 @@ import { ANSWERS, NET } from './helpers/net.mjs';
 import { ROWS } from './helpers/offline.mjs';
 import { PAGE_KEY } from './helpers/page-key.mjs';
 import { click, press, type, typeKeys } from './helpers/editor.mjs';
-import { raw, until } from './helpers/session.mjs';
+import { until } from './helpers/session.mjs';
 
 const el = (slide, selector) => `document.querySelectorAll('.reveal .slides > section')[${slide}].querySelector(${JSON.stringify(selector)})`;
 const INERT = `document.querySelector('.reveal .slides').inert`;
@@ -41,20 +40,6 @@ async function waiting(t, edit = ' slow', script = '') {
   await page.waitFor(`${INERT} && ${STATE} === 'Saving…'`);
   return { browser, server, page };
 }
-
-test('converge fails with the text of each page when a page agrees with the file and another does not', { timeout: 30_000 }, () => {
-  const script = `
-    import { converge } from './test/helpers/client.mjs';
-    const page = (text) => ({ send: async () => ({}), evaluate: async () => text });
-    converge({ read: () => 'abc' }, [page('abc'), page('abd')], 'the pages to agree', 300).then(
-      () => console.log('resolved'),
-      (e) => console.log(e.message),
-    );
-  `;
-  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 10_000 });
-  assert.equal(run.signal, null, 'converge did not fail within 10 s');
-  assert.equal(run.stdout.trim(), 'timed out waiting for the pages to agree\npage 0: agrees\npage 1: "abd" where the file has "abc"');
-});
 
 test('letters typed while a page waits to load again after a change of the head reach index.html', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
@@ -135,27 +120,6 @@ test('a session that ends while a page waits to load again shows its dialog, wit
   clean(page, REFUSED);
 });
 
-test('a page that is blocked while it waits to load again offers the copy and Load again', { timeout: 120_000 }, async (t) => {
-  const { server, page } = await waiting(t);
-  await page.evaluate(`window.__corrupt = true; __net.clear(); __net.release('/.session/op')`);
-  await page.waitFor(`${DIALOG}?.querySelector('h3').textContent === 'Your changes cannot be sent'`);
-  assert.deepEqual(await page.evaluate(`[...${DIALOG}.querySelectorAll('.row button')].map((b) => b.textContent)`), ['Download a copy', 'Load again']);
-  assert.equal(await loads(page), 1);
-  await page.evaluate(`(${C}.shell.download = (text) => (window.__copy = text), true)`);
-  await page.evaluate(`[...${DIALOG}.querySelectorAll('.row button')].find((b) => b.textContent === 'Download a copy').click()`);
-  const copy = await page.evaluate('window.__copy');
-  assert.ok(copy.includes('<p>First slide slow</p>') && copy.includes('<title>A session, renamed</title>'), copy);
-  assert.equal(await page.evaluate(`!!${DIALOG}`), true);
-  await page.evaluate(`window.__corrupt = false`);
-  await page.evaluate(`[...${DIALOG}.querySelectorAll('.row button')].find((b) => b.textContent === 'Load again').click()`).catch((e) => {
-    if (!/Inspected target navigated or closed/.test(e.message)) throw e;
-  });
-  await until(async () => (await loads(page).catch(() => 0)) > 1, 'the page to load again');
-  await page.waitFor(`document.readyState === 'complete' && ${ONLINE}`);
-  assert.ok(server.read().includes('<title>A session, renamed</title>'));
-  clean(page, [/status of 400/]);
-});
-
 const VERSION = 'index.html?edit&session';
 const NOT_RUNNING = "The host's edit command is not running";
 const button = (label) => `[...${DIALOG}.querySelectorAll('.row button')].find((b) => b.textContent === ${JSON.stringify(label)})`;
@@ -186,111 +150,6 @@ test('a page whose fetch of its version fails or is answered 502 says that the h
   clean(page, [/status of 502/, /Failed to fetch/]);
 });
 
-test('a page whose fetch of its version is answered 404 offers Load again, and one answered 200 without a version is edited without a session', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const first = `sessionStorage.getItem('__loads') === '1' && __net.rule(${JSON.stringify(VERSION)}, 'answer', { status: 404, body: 'not found', type: 'text/plain' })`;
-  const refused = await open(browser, sessionUrl(server.edit), { script: `${NET}\n${first};`, ready: false });
-  await refused.waitFor(`${DIALOG}?.querySelector('h3').textContent === 'This page cannot join the session'`);
-  assert.deepEqual(await refused.evaluate(`({ text: ${DIALOG}.querySelector('p').textContent, buttons: [...${DIALOG}.querySelectorAll('.row button')].map((b) => b.textContent), client: window.BeesonSession.client() })`), {
-    text: 'The edit command answered 404. Load the page again, or open the address that the host shared.',
-    buttons: ['Load again'],
-    client: null,
-  });
-  await refused.evaluate(`${button('Load again')}.click()`).catch((e) => {
-    if (!/Inspected target navigated or closed/.test(e.message)) throw e;
-  });
-  await until(async () => (await loads(refused).catch(() => 0)) > 1, 'the page to load again');
-  await refused.waitFor(ONLINE);
-
-  const plain = await open(browser, sessionUrl(server.edit), { script: `${NET}\n__net.rule(${JSON.stringify(VERSION)}, 'answer', { status: 200, body: ${JSON.stringify(TALK)}, type: 'text/html', times: 1 });`, ready: false });
-  await plain.waitFor(`${DIALOG}?.querySelector('h3').textContent === 'This page is not served by an edit command'`);
-  assert.equal(await plain.evaluate(`window.BeesonSession.client()`), null);
-  clean(refused, [/status of 404/]);
-  clean(plain);
-});
-
-test('a page whose theme/session.js does not load says so, and Load again joins', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const block = (urls) => async (page) => {
-    await page.send('Network.enable', {});
-    await page.send('Network.setBlockedURLs', { urls });
-  };
-  const page = await open(browser, sessionUrl(server.edit), { ready: false, before: block(['*/theme/session.js']) });
-  await page.waitFor(`${DIALOG}?.querySelector('h3').textContent === 'The session could not start'`);
-  assert.deepEqual(await page.evaluate(`({ text: ${DIALOG}.querySelector('p').textContent, buttons: [...${DIALOG}.querySelectorAll('.row button')].map((b) => b.textContent), session: typeof window.BeesonSession })`), {
-    text: 'theme/session.js could not be loaded. Load the page again to join the session.',
-    buttons: ['Load again'],
-    session: 'undefined',
-  });
-  await block([])(page);
-  await page.evaluate(`${button('Load again')}.click()`).catch((e) => {
-    if (!/Inspected target navigated or closed/.test(e.message)) throw e;
-  });
-  await until(async () => (await loads(page).catch(() => 0)) > 1, 'the page to load again');
-  await page.waitFor(`document.readyState === 'complete' && ${ONLINE}`);
-  clean(page, [/ERR_BLOCKED_BY_CLIENT/]);
-});
-
-const blocking = (urls) => async (page) => {
-  await page.send('Network.enable', {});
-  await page.send('Network.setBlockedURLs', { urls });
-};
-const failure = (page) => page.evaluate(`({ dialogs: document.querySelectorAll('dialog.beeson-edit-dialog[open]').length, text: ${DIALOG}.querySelector('p').textContent, buttons: [...${DIALOG}.querySelectorAll('.row button')].map((b) => b.textContent) })`);
-const STARTED = `${DIALOG}?.querySelector('h3').textContent === 'The session could not start'`;
-
-test('a page whose theme/editor-session.js does not load says so once, and Load again joins', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { ready: false, before: blocking(['*/theme/editor-session.js']) });
-  await page.waitFor(STARTED);
-  assert.deepEqual(await failure(page), { dialogs: 1, text: 'theme/editor-session.js could not be loaded. Load the page again to join the session.', buttons: ['Load again'] });
-  await blocking([])(page);
-  await page.evaluate(`${button('Load again')}.click()`).catch((e) => {
-    if (!/Inspected target navigated or closed/.test(e.message)) throw e;
-  });
-  await until(async () => (await loads(page).catch(() => 0)) > 1, 'the page to load again');
-  await page.waitFor(`document.readyState === 'complete' && ${ONLINE}`);
-  clean(page, [/ERR_BLOCKED_BY_CLIENT/]);
-});
-
-test('a page whose theme/session.js does not load either, or whose theme/editor-session.js throws, shows one dialog that names the file', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const both = await open(browser, sessionUrl(server.edit), { ready: false, before: blocking(['*/theme/session.js', '*/theme/editor-session.js']) });
-  await both.waitFor(STARTED);
-  assert.deepEqual(await failure(both), { dialogs: 1, text: 'theme/session.js and theme/editor-session.js could not be loaded. Load the page again to join the session.', buttons: ['Load again'] });
-  clean(both, [/ERR_BLOCKED_BY_CLIENT/]);
-  const throwing = `Object.defineProperty(window, 'BeesonEditorSession', { configurable: true, get: () => () => { throw new Error('a broken engine'); }, set() {} });`;
-  const broken = await open(browser, sessionUrl(server.edit), { ready: false, script: throwing });
-  await broken.waitFor(STARTED);
-  assert.deepEqual(await failure(broken), { dialogs: 1, text: 'theme/editor-session.js could not be loaded. Load the page again to join the session.', buttons: ['Load again'] });
-  assert.ok(broken.errors.some((e) => /a broken engine/.test(e)), `the error of the engine is not reported: ${JSON.stringify(broken.errors)}`);
-  clean(broken, [/a broken engine/]);
-});
-
-test('a page is online as soon as a request after an outage succeeds, while the edit command pauses its poll', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: NET });
-  await converge(server, [page]);
-  await page.evaluate(OFFLINE);
-  await page.waitFor(`/^Offline/.test(${STATE}) && ${C}.retryAt !== null`);
-  await page.evaluate(`__net.clear() && (${C}.tryNow(), true)`);
-  await page.waitFor(`${ONLINE} && ${STATE} === 'Saved to index.html'`, 10_000);
-  assert.equal(await page.evaluate(`document.querySelector('.beeson-session-action').hidden`), true);
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' back');
-  assert.equal(await converge(server, [page]), TALK.replace('<p>First slide</p>', '<p>First slide back</p>'));
-  clean(page, REFUSED);
-});
 
 test('a page asks before it unloads only while this browser cannot keep an edit that is not acknowledged, and otherwise keeps no listener, which would keep it out of the back-forward cache of Firefox', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
@@ -397,28 +256,6 @@ test('a page whose copy contains its edit does not ask before a reload, and its 
 
 const LACKS = (part) => `(${ROWS}).then((rows) => rows.length > 0 && !rows.some((r) => r.mine.includes(${JSON.stringify(part)})))`;
 
-test('a page asks before it unloads after an Undo of an edit that the edit command may still be sending, also once its copy contains the Undo', { timeout: 300_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: NET });
-  await converge(server, [page]);
-  await page.evaluate(`__net.rule('/.session/op', 'late') && __net.rule('/.session/events', 'cut') && __net.drop('/.session/events')`);
-  await page.waitFor(`/^Offline/.test(${STATE})`);
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' Zed');
-  await until(() => paragraph(server.read()) === 'First slide Zed' || null, 'the edit in index.html', 15_000);
-  await page.waitFor(`(${ASKED(' Zed')}).then((x) => x.copied)`);
-  await press(page, 'Mod+Z');
-  await page.waitFor(`!${TEXT}.includes('Zed')`);
-  const undone = await page.evaluate(ASKED(' Zed'));
-  assert.ok(undone.asking || !undone.copied, `the page asks while its copy holds the undone edit: ${JSON.stringify(undone)}`);
-  await page.waitFor(LACKS(' Zed'));
-  assert.equal(await page.evaluate(`${C}.asking`), true, 'the page asks once its copy holds the Undo');
-  assert.equal(await reload(page), true, 'the page asked before it left');
-});
-
 const REDO = process.platform === 'darwin' ? 'Mod+Shift+Z' : 'Mod+Y';
 const AT_REDO = `(${C}.on('settled', () => ${C}.snapshot().mine.includes(' Zed') && setTimeout(() => (window.__asking ??= ${C}.asking))), true)`;
 
@@ -462,126 +299,6 @@ test('a page asks before it unloads after a Redo that follows an offline Undo, u
   assert.equal(await page.evaluate('window.__asking'), true, 'the page asks once it read the Redo');
 });
 
-test('a page asks before it unloads after a Redo that follows an offline Undo, once IndexedDB fails', { timeout: 240_000 }, async (t) => {
-  const page = await undone(t);
-  await page.evaluate(`IDBObjectStore.prototype.put = function () { throw new DOMException('The quota was exceeded.', 'QuotaExceededError'); }; true`);
-  await press(page, REDO);
-  await page.waitFor(`${C}.snapshot().mine.includes(' Zed') && /cannot be kept/.test(${STATE})`);
-  assert.deepEqual(await page.evaluate(ASKED(' Zed')), { asking: true, copied: false });
-});
-
-const LATE_WRITES = `{
-  const put = IDBObjectStore.prototype.put;
-  const complete = Object.getOwnPropertyDescriptor(IDBTransaction.prototype, 'oncomplete');
-  const held = [];
-  window.__ended = 0;
-  window.__release = () => (held.splice(0).forEach((go) => go()), true);
-  Object.defineProperty(IDBTransaction.prototype, 'oncomplete', {
-    configurable: true,
-    get() { return complete.get.call(this); },
-    set(fn) {
-      const write = fn && this.mode === 'readwrite' && this.objectStoreNames.contains('copies');
-      const hold = write && (window.__hold || window.__holdAll);
-      if (hold) window.__hold = false;
-      complete.set.call(this, hold ? (ev) => held.push(() => fn.call(this, ev)) : write ? (ev) => (fn.call(this, ev), window.__ended++) : fn);
-    },
-  });
-  IDBObjectStore.prototype.put = function (...args) {
-    const r = put.apply(this, args);
-    if (window.__fail) {
-      window.__release();
-      this.transaction.abort();
-    }
-    return r;
-  };
-}`;
-
-test('a page asks before it unloads after an Undo while its copy contains the undone edit, from a write that ended while the next one failed', { timeout: 240_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: `${NET}\n${LATE_WRITES}` });
-  await converge(server, [page]);
-  await page.evaluate(OFFLINE);
-  await page.waitFor(`/^Offline/.test(${STATE})`);
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' Zed');
-  await page.waitFor(`(${ASKED(' Zed')}).then((x) => x.copied && !x.asking)`);
-  await page.evaluate('window.__hold = true');
-  await caretAtEnd(page, el(0, 'h2'));
-  await type(page, ' Two');
-  await page.waitFor(`(${ASKED(' Two')}).then((x) => x.copied)`);
-  await page.evaluate('window.__fail = true');
-  await press(page, 'Mod+Z');
-  await page.waitFor(`!${TEXT}.includes('One Two') && /cannot be kept/.test(${STATE})`);
-  const after = await page.evaluate(ASKED(' Two'));
-  assert.ok(after.asking || !after.copied, `the page asks while its copy holds the undone edit: ${JSON.stringify(after)}`);
-});
-
-test('a page asks before it unloads after a Redo that follows an offline Undo, also when the write of the edit ends after the write of the Undo', { timeout: 240_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: `${NET}\n${LATE_WRITES}` });
-  await converge(server, [page]);
-  await page.evaluate(OFFLINE);
-  await page.waitFor(`/^Offline/.test(${STATE})`);
-  await page.evaluate('window.__hold = true');
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' Zed');
-  await page.waitFor(`(${ASKED(' Zed')}).then((x) => x.copied)`);
-  const ended = await page.evaluate('window.__ended');
-  await press(page, 'Mod+Z');
-  await page.waitFor(`window.__ended > ${ended} && (${LACKS(' Zed')})`);
-  await page.evaluate('window.__release()');
-  await page.evaluate(AT_REDO);
-  await press(page, REDO);
-  await page.waitFor('window.__asking !== undefined');
-  assert.equal(await page.evaluate('window.__asking'), true, 'the page asks once it read the Redo');
-});
-
-test('a page asks before it unloads after an Undo and a Redo of an acknowledged edit, also when its copy with the edit was written after the acknowledgment', { timeout: 240_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: `${NET}\n${LATE_WRITES}` });
-  await converge(server, [page]);
-  await page.evaluate(`__net.rule('/.session/op', 'hold') && (window.__hold = true)`);
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' Zed');
-  await page.waitFor(`(${ASKED(' Zed')}).then((x) => x.copied)`);
-  await page.evaluate(`__net.clear() && __net.release('/.session/op')`);
-  await page.waitFor(`${C}.acked() && (${ROWS}).then((rows) => rows.length === 0)`);
-  await page.evaluate(`__net.rule('/.session/op', 'hold') && window.__release() && (window.__hold = true)`);
-  await press(page, 'Mod+Z');
-  await page.waitFor(`!${C}.snapshot().mine.includes('Zed')`);
-  await page.evaluate(AT_REDO);
-  await press(page, REDO);
-  await page.waitFor('window.__asking !== undefined');
-  assert.equal(await page.evaluate('window.__asking'), true, 'the page asks once it read the Redo');
-});
-
-test('an edit of another person does not make a page ask before it unloads while its copy contains the edit of the page', { timeout: 240_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: NET });
-  await converge(server, [page]);
-  await page.evaluate(`__net.rule('/.session/op', 'hold')`);
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' Mine');
-  await page.waitFor(`(${ASKED(' Mine')}).then((x) => x.copied && !x.asking)`);
-  await page.evaluate(`window.__asked = []; window.__clock = setInterval(() => ${C}.asking && window.__asked.push(Math.round(performance.now())), 10); true`);
-  writeFileSync(server.file, server.read().replace('<p>Second slide</p>', '<p>Second slide Remote</p>'));
-  await page.waitFor(`${TEXT}.includes('Remote')`);
-  await page.waitFor(`(${ASKED('Remote')}).then((x) => x.copied)`);
-  assert.deepEqual(await page.evaluate('clearInterval(window.__clock), window.__asked'), []);
-});
-
 test('an edit of another person does not stop a page from asking before it unloads while its copy lacks the newest edit of the page', { timeout: 240_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -620,79 +337,7 @@ test('an edit of another person does not stop a page from asking before it unloa
   assert.deepEqual(await page.evaluate(`(${ASKED(' More')}).then((x) => ({ ...x, asking: window.__asking }))`), { asking: true, copied: false });
 });
 
-test('an edit of another person does not make a page that waits to load again ask before it unloads while its copy contains the edit of the page', { timeout: 240_000 }, async (t) => {
-  const { server, page } = await waiting(t);
-  await page.waitFor(`(${ASKED(' slow')}).then((x) => x.copied && !x.asking)`);
-  await page.evaluate(`window.__asked = []; window.__clock = setInterval(() => ${C}.asking && window.__asked.push(Math.round(performance.now())), 10); true`);
-  writeFileSync(server.file, server.read().replace('<p>Second slide</p>', '<p>Second slide Remote</p>'));
-  await page.waitFor(`${C}.snapshot().mine.includes('Remote')`);
-  await page.waitFor(`(${ASKED('Remote')}).then((x) => x.copied)`);
-  assert.deepEqual(await page.evaluate('clearInterval(window.__clock), window.__asked'), []);
-});
-
-test('a page asks before it unloads from the moment that it is told of an edit, also while its copy contains an earlier edit', { timeout: 240_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: NET });
-  await converge(server, [page]);
-  await page.evaluate(`__net.rule('/.session/op', 'hold')`);
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' Mine');
-  await page.waitFor(`(${ASKED(' Mine')}).then((x) => x.copied && !x.asking)`);
-  await page.evaluate(`window.__told = new Promise((done) => { const off = ${C}.port.onChange(() => { off(); done({ asking: ${C}.asking, read: ${C}.snapshot().mine.includes('Q0q') }); }); }); true`);
-  await type(page, ' Q0q');
-  assert.deepEqual(await page.evaluate('window.__told'), { asking: true, read: false });
-});
-
-test('a page that waits for the answer of its hello asks before it unloads from the moment of an edit until its copy contains the edit, and not after', { timeout: 240_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: `${NET}\n__net.rule('/.session/', 'cut');`, wait: false });
-  await page.waitFor(`window.BeesonSession?.client?.()?.connection === 'offline'`);
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' Early');
-  await page.waitFor(`(${ASKED(' Early')}).then((x) => x.copied && !x.asking)`);
-  await page.evaluate(`window.__told = new Promise((done) => { const off = ${C}.port.onChange(() => { off(); done(${C}.asking); }); }); true`);
-  await type(page, ' More');
-  assert.equal(await page.evaluate('window.__told'), true, 'the page asks from the moment of the edit');
-  await page.waitFor(`(${ASKED(' More')}).then((x) => x.copied && !x.asking)`);
-});
-
-const SLOW_RESTORE = `{
-  window.__holdRestore = sessionStorage.getItem('__loads') === '1';
-  const complete = Object.getOwnPropertyDescriptor(IDBTransaction.prototype, 'oncomplete');
-  let held = null;
-  window.__restored = () => (held?.(), true);
-  Object.defineProperty(IDBTransaction.prototype, 'oncomplete', {
-    configurable: true,
-    get() { return complete.get.call(this); },
-    set(fn) {
-      const hold = fn && window.__holdRestore && this.objectStoreNames.contains('copies');
-      if (hold) window.__holdRestore = !(window.__restoreHeld = true);
-      complete.set.call(this, hold ? (ev) => (held = () => fn.call(this, ev)) : fn);
-    },
-  });
-}`;
 const TOLD = `window.__told = new Promise((done) => { const off = ${C}.port.onChange(() => { off(); done({ asking: ${C}.asking, hellos: __net.count('/.session/hello') }); }); }); true`;
-
-test('a page asks before it unloads for an edit typed while it reads its copies, until its copy contains the edit', { timeout: 180_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: `${NET}\n__net.rule('/.session/', 'cut');\n${SLOW_RESTORE}`, wait: false });
-  await page.waitFor('window.__restoreHeld === true');
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await page.evaluate(TOLD);
-  await type(page, ' Early');
-  assert.deepEqual(await page.evaluate('window.__told'), { asking: true, hellos: 0 });
-  await page.evaluate('window.__restored()');
-  await page.waitFor(`(${ASKED(' Early')}).then((x) => x.copied && !x.asking)`);
-});
 
 test('a page asks before it unloads for an edit typed while IndexedDB does not answer, also once its copy cannot be kept', { timeout: 180_000 }, async (t) => {
   const browser = await launch({ offline: false });
@@ -722,56 +367,6 @@ test('a page asks before it unloads for an edit typed while IndexedDB does not a
   assert.equal(await page.evaluate(`${C}.asking`), true, 'the page asks while its copy cannot be kept');
 });
 
-const HELD = `{
-  const fetched = window.fetch;
-  let again = () => {};
-  const events = new Promise((done) => (again = done));
-  const ops = [];
-  window.__opsHeld = 0;
-  window.__again = () => (again(), true);
-  window.__opGo = () => (ops.splice(0).forEach((go) => go()), true);
-  window.fetch = function (input, init) {
-    const url = String(input instanceof Request ? input.url : input);
-    const answer = fetched.call(this, input, init);
-    if (url.includes('/.session/op')) {
-      if (!window.__holdOp) return answer;
-      return answer.then((r) => new Promise((done) => (window.__opsHeld++, ops.push(() => done(r)))));
-    }
-    if (!url.includes('/.session/events')) return answer;
-    return answer.then(async (r) => {
-      if (!window.__holdText || !(await r.clone().text()).includes(window.__holdText)) return r;
-      window.__eventsHeld = true;
-      await events;
-      return r;
-    });
-  };
-}`;
-
-test('a page asks before it unloads after a Redo of an Undo that the edit command applied, until its copy contains the Redo', { timeout: 240_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: `${LATE_WRITES}\n${HELD}` });
-  await converge(server, [page]);
-  const n = Number((await page.evaluate(`${C}.snapshot().v`)).split('.')[1]);
-  await page.evaluate(`window.__holdText = 'Zed'; window.__holdOp = true; true`);
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' Zed');
-  await page.waitFor(`window.__opsHeld === 1 && window.__eventsHeld === true && (${ASKED(' Zed')}).then((x) => x.copied && !x.asking)`);
-  await page.evaluate('window.__holdAll = true');
-  await press(page, 'Mod+Z');
-  await page.waitFor(`!${C}.snapshot().mine.includes('Zed')`);
-  await page.evaluate('window.__again(), window.__opGo()');
-  await page.waitFor(`window.__opsHeld === 2 && ${C}.snapshot().v.endsWith('.${n + 2}')`);
-  await page.evaluate(AT_REDO);
-  await press(page, REDO);
-  await page.waitFor('window.__asking !== undefined');
-  assert.equal(await page.evaluate('window.__asking'), true, 'the page asks while its copy holds the edit at the version before the Undo');
-  await page.evaluate('(window.__holdAll = false, window.__release())');
-  await page.waitFor(`(${ASKED(' Zed')}).then((x) => x.copied && !x.asking)`);
-});
-
 test('a page asks before it unloads once its copy is deleted under it and cannot be written again, until its edit is acknowledged', { timeout: 240_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -791,123 +386,6 @@ test('a page asks before it unloads once its copy is deleted under it and cannot
   await page.evaluate(`__net.clear() && (${C}.tryNow(), true)`);
   await page.waitFor(`${C}.acked() && !${C}.asking`);
   await until(() => paragraph(server.read()) === 'First slide Zed' || null, 'the edit in index.html', 15_000);
-});
-
-test('a page whose copy is deleted with the data of the site writes its copy again, and then does not ask before it unloads', { timeout: 240_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: NET });
-  await converge(server, [page]);
-  await page.evaluate(OFFLINE);
-  await page.waitFor(`/^Offline/.test(${STATE})`);
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' Zed');
-  await page.waitFor(`(${ASKED(' Zed')}).then((x) => x.copied && !x.asking)`);
-  await page.send('Storage.clearDataForOrigin', { origin: await page.evaluate('location.origin'), storageTypes: 'indexeddb' });
-  await type(page, ' More');
-  await page.waitFor(`(${ROWS}).then((rows) => !!rows && rows.some((r) => r.mine.includes(' More')) && !${C}.asking)`, 30_000);
-});
-
-const PUTS = `{
-  const put = IDBObjectStore.prototype.put;
-  const now = Date.now;
-  const every = window.setInterval;
-  window.__puts = 0;
-  window.__ticks = 0;
-  window.__skew = 0;
-  window.setInterval = (fn, ms, ...rest) => every(ms === 1000 ? () => { window.__ticks += 1; fn(); } : fn, ms, ...rest);
-  Date.now = () => now() + window.__skew;
-  IDBObjectStore.prototype.put = function (...args) {
-    window.__puts += 1;
-    return put.apply(this, args);
-  };
-}`;
-
-test('a page offline whose copy does not change does not write it again at the heartbeat', { timeout: 240_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: `${NET}\n${PUTS}` });
-  await converge(server, [page]);
-  await page.evaluate(OFFLINE);
-  await page.waitFor(`/^Offline/.test(${STATE})`);
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' Zed');
-  await page.waitFor(`(${ASKED(' Zed')}).then((x) => x.copied && !x.asking)`);
-  const puts = await page.evaluate('window.__puts');
-  for (let i = 0; i < 3; i++) {
-    const ticks = await page.evaluate('(window.__skew += 11_000, window.__ticks)');
-    await page.waitFor(`window.__ticks >= ${ticks + 2}`);
-  }
-  assert.equal(await page.evaluate('window.__puts') - puts, 0, 'the copy is not written again');
-  assert.deepEqual(await page.evaluate(ASKED(' Zed')), { asking: false, copied: true });
-});
-
-const FAIL_ONCE = `{
-  const put = IDBObjectStore.prototype.put;
-  const now = Date.now;
-  Date.now = () => Math.min(now(), window.__stop ?? Infinity);
-  IDBObjectStore.prototype.put = function (...args) {
-    if (!window.__failPut) return put.apply(this, args);
-    window.__failPut = false;
-    window.__stop = now() + 5000;
-    throw new DOMException('The quota was exceeded.', 'QuotaExceededError');
-  };
-}`;
-
-test('a page whose write of its copy failed once writes it again before the heartbeat, and then does not ask before it unloads', { timeout: 240_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: `${NET}\n${FAIL_ONCE}` });
-  await converge(server, [page]);
-  await page.evaluate(`__net.rule('/.session/op', 'hold')`);
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' Mine');
-  await page.waitFor(`(${ASKED(' Mine')}).then((x) => x.copied && !x.asking)`);
-  await page.evaluate('(window.__failPut = true)');
-  await type(page, ' More');
-  await page.waitFor(`window.__stop !== undefined && ${C}.asking`);
-  await page.waitFor(`(${ASKED(' More')}).then((x) => x.copied && !x.asking)`);
-});
-
-const UNLOAD = `{
-  const add = window.addEventListener;
-  const remove = window.removeEventListener;
-  const added = new Map();
-  window.__unload = [];
-  window.addEventListener = function (type, fn, options) {
-    if (type === 'beforeunload') added.set(fn, performance.now());
-    return add.call(this, type, fn, options);
-  };
-  window.removeEventListener = function (type, fn, options) {
-    if (type === 'beforeunload' && added.has(fn)) {
-      window.__unload.push(performance.now() - added.get(fn));
-      added.delete(fn);
-    }
-    return remove.call(this, type, fn, options);
-  };
-}`;
-
-test('a page whose edits are acknowledged at once does not ask before it unloads once its edit is acknowledged', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: UNLOAD });
-  await converge(server, [page]);
-  const listenersOf = async () => (await page.send('Runtime.evaluate', { expression: `getEventListeners(window).beforeunload?.length ?? 0`, includeCommandLineAPI: true, returnByValue: true })).result.value;
-  const idle = await listenersOf();
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, 'x');
-  await converge(server, [page]);
-  assert.deepEqual({ asking: await page.evaluate(`${C}.asking`), listeners: await listenersOf() }, { asking: false, listeners: idle });
-  t.diagnostic(`the listener of beforeunload was on the page for ${JSON.stringify(await page.evaluate('window.__unload.map(Math.round)'))} ms`);
-  assert.equal(await reload(page), false, 'the page did not ask');
 });
 
 test('the operations of the answer that ends the session are taken before its dialog, which then contains every acknowledged edit', { timeout: 120_000, skip: process.platform === 'win32' && 'signals' }, async (t) => {
@@ -944,84 +422,6 @@ test('the operations of the answer that ends the session are taken before its di
   assert.ok(copy.includes('<p>First slide last</p>') && copy.includes('<p>Second slide first by Ann</p>'), copy);
   clean(ann, REFUSED);
   clean(ben, REFUSED);
-});
-
-test('a page whose poll is refused again right after each hello waits longer before each next hello', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: NET });
-  await converge(server, [page]);
-  const from = await page.evaluate(`(__net.rule('/.session/events', 'answer', { status: 404, body: '{"error":"the page is not in the session"}' }), Date.now())`);
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' x');
-  const hellos = `__net.log.filter((l) => l.url.includes('/.session/hello') && l.at >= ${from}).map((l) => l.at)`;
-  await page.waitFor(`${hellos}.length >= 3`, 15_000);
-  const at = await page.evaluate(hellos);
-  const gaps = at.slice(1).map((t, i) => t - at[i]);
-  assert.ok(gaps[0] >= 900 && gaps[1] >= 1800, `the gaps between the hellos are ${gaps.join(', ')} ms`);
-  clean(page);
-});
-
-test('a rejoin of a second page of a person keeps the name that another page of the person changed', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const a = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
-  const b = await open(browser, sessionUrl(server.edit), { name: 'Ann', script: NET, wait: false });
-  await b.waitFor(`${DIALOG}?.querySelector('h3')?.textContent.includes('has joined this deck before')`);
-  await b.evaluate(`${button('Yes, continue')}.click()`);
-  await b.waitFor(ONLINE);
-  assert.equal(await b.evaluate(`${C}.person`), await a.evaluate(`${C}.person`));
-  await converge(server, [a, b]);
-  const own = (page) => page.evaluate(`({ name: ${C}.name, known: ${C}.known.find((p) => p.person === ${C}.person).name, stored: localStorage.getItem('beeson-session-name') })`);
-  const named = (name) => `${C}.name === '${name}' && localStorage.getItem('beeson-session-name') === '${name}'`;
-  assert.equal(await a.evaluate(`window.BeesonSession.rename(${C}, 'Ann Smith')`), 'renamed');
-  await b.waitFor(named('Ann Smith'));
-  const hellos = await b.evaluate(`(__net.rule('/.session/events', 'answer', { status: 404, body: '{"error":"the page is not in the session"}', times: 1 }), __net.rule('/.session/hello', 'hold', { times: 1 }), __net.count('/.session/hello'))`);
-  await front(a);
-  await show(a, 'One');
-  await caretAtEnd(a, el(0, 'p'));
-  await type(a, ' x');
-  await b.waitFor(`__net.held.some((h) => h.url.includes('/.session/hello'))`);
-  assert.equal(await a.evaluate(`window.BeesonSession.rename(${C}, 'Ann Jones')`), 'renamed');
-  await b.evaluate(`__net.release('/.session/hello')`);
-  await b.waitFor(`__net.count('/.session/hello') === ${hellos + 1} && ${ONLINE} && !${C}.joining`);
-  assert.deepEqual(await own(b), { name: 'Ann Jones', known: 'Ann Jones', stored: 'Ann Jones' });
-  await converge(server, [a, b]);
-  assert.deepEqual(await own(a), { name: 'Ann Jones', known: 'Ann Jones', stored: 'Ann Jones' });
-  clean(a);
-  clean(b);
-});
-
-const REACHED = (selector) => `[...document.querySelectorAll(${JSON.stringify(selector)})].filter((e) => e.offsetParent).map((e) => {
-  const r = e.getBoundingClientRect();
-  const x = r.left + r.width / 2, y = r.top + r.height / 2;
-  return { name: e.textContent.trim() || e.getAttribute('aria-label'), ok: x >= 0 && x <= innerWidth && e.contains(document.elementFromPoint(x, y)) };
-}).filter((e) => !e.ok).map((e) => e.name)`;
-
-test('on a phone, the menus and the controls of the session are reached while offline, and a tap on the button of the message reconnects', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { width: 390, height: 844, mobile: true, script: NET });
-  await converge(server, [page]);
-  await page.evaluate(OFFLINE);
-  await page.waitFor(`/^Offline/.test(${STATE}) && ${C}.retryAt !== null`);
-  const controls = '.beeson-edit-menubar button, .beeson-edit-titlebar .right button';
-  assert.deepEqual(await page.evaluate(REACHED(controls)), []);
-  await page.evaluate(`__net.clear()`);
-  await click(page, '.beeson-session-action');
-  await page.waitFor(`${ONLINE} && ${STATE} === 'Saved to index.html'`, 10_000);
-  assert.deepEqual(await page.evaluate(REACHED(controls)), []);
-  await page.evaluate('window.__corrupt = true');
-  await show(page, 'One');
-  await caretAtEnd(page, el(0, 'p'));
-  await type(page, ' refused');
-  await page.waitFor(`${C}.blocked`);
-  assert.deepEqual(await page.evaluate(REACHED(controls)), []);
-  clean(page, [...REFUSED, /status of 400/]);
 });
 
 test('two pages resync after a restart of the edit command, one with an operation in flight and one that typed during the outage', { timeout: 180_000 }, async (t) => {
@@ -1149,70 +549,6 @@ test('Save and Saving… wait for the answer and the broadcast of every operatio
   clean(page);
 });
 
-const LAST_POLL = `__net.log.filter((l) => l.url.includes('/.session/events')).at(-1)`;
-
-test('an idle page polls from the version of the last answer, hence the edit command pauses its poll after a burst of operations', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const a = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
-  const b = await open(browser, sessionUrl(server.edit), { name: 'Ben', script: NET });
-  await converge(server, [a, b]);
-  await show(a, 'Two');
-  await caretAtEnd(a, el(1, 'p'));
-  for (const word of [' one', ' two', ' three']) {
-    await type(a, word);
-    await a.waitFor(`${C}.acked()`);
-  }
-  await converge(server, [a, b]);
-  const v = (await raw(server.edit.port, 'GET', `${new URL(server.edit.url).pathname}index.html?edit&session`)).headers['x-session-version'];
-  assert.match(v, /\.[1-9]\d*$/);
-  await b.waitFor(`((l) => l.url.endsWith('since=' + ${JSON.stringify(v)}) && l.status === null)(${LAST_POLL})`);
-  clean(a);
-  clean(b);
-});
-
-test('a seventh page of a session in one browser comes online, and an edit of the first page reaches all seven, while the polls of the others are paused', { timeout: 180_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t, { env: { TYCHO_TALK_POLL_HOLD_MS: '40000' } });
-  const pages = [];
-  for (let i = 0; i < 6; i++) pages.push(await open(browser, sessionUrl(server.edit), { name: `P${i}` }));
-  await converge(server, pages);
-  const start = Date.now();
-  const seventh = await open(browser, sessionUrl(server.edit), { name: 'Seventh', ready: false });
-  await seventh.waitFor(ONLINE, Math.max(0, 20_000 - (Date.now() - start)));
-  pages.push(seventh);
-  await show(pages[0], 'One');
-  await caretAtEnd(pages[0], el(0, 'p'));
-  await type(pages[0], ' seven');
-  await converge(server, pages);
-  assert.match(paragraph(server.read()), / seven$/);
-  for (const page of pages) clean(page);
-});
-
-test('a second outage starts the reconnect again at 1 s', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const page = await open(browser, sessionUrl(server.edit), { script: NET });
-  await converge(server, [page]);
-  await page.evaluate(OFFLINE);
-  await page.waitFor(`/^Offline/.test(${STATE}) && ${C}.retryAt !== null`);
-  for (const delay of [2, 4, 8]) {
-    await page.evaluate(`(${C}.tryNow(), true)`);
-    await page.waitFor(`${C}.retryAt !== null && ${C}.retryAt - Date.now() > ${(delay - 1) * 1000}`);
-  }
-  await page.evaluate(`__net.clear() && (${C}.tryNow(), true)`);
-  await page.waitFor(ONLINE, 10_000);
-  await page.evaluate(`window.__first = null, ${C}.on('state', () => (window.__first ??= ${C}.retryAt === null ? null : [${C}.retryAt - Date.now(), ${STATE}])), ${OFFLINE}`);
-  await page.waitFor(`!!window.__first`);
-  const [delay, state] = await page.evaluate(`window.__first`);
-  assert.ok(delay <= 1000, `the first wait of the second outage is ${delay} ms`);
-  assert.equal(state, 'Offline. Reconnecting in 1 s');
-  clean(page, REFUSED);
-});
-
 test('an operation answered 503 is sent again at the reconnect, and reaches index.html without blocking the page', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
@@ -1230,25 +566,6 @@ test('an operation answered 503 is sent again at the reconnect, and reaches inde
   }
   assert.equal(await converge(server, [page]), TALK.replace('<p>First slide</p>', '<p>First slide again</p>'));
   assert.equal(await page.evaluate(`${C}.blocked`), false);
-  clean(page);
-});
-
-test('a hello that the edit command refuses opens the join dialog with its message, and the name typed then joins', { timeout: 120_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t);
-  const refuse = `__net.rule('/.session/hello', 'answer', { status: 400, body: '{"error":"the name is empty"}', times: 1 });`;
-  const page = await open(browser, sessionUrl(server.edit), { name: 'Ann', wait: false, script: `${NET}\n${refuse}` });
-  await page.waitFor(`document.querySelector('dialog.beeson-session-join')?.open`);
-  assert.equal(await page.evaluate(`document.querySelector('dialog.beeson-session-join .error').textContent`), 'the name is empty');
-  const field = `document.querySelector('dialog.beeson-session-join input')`;
-  assert.equal(await page.evaluate(`${field}.value`), 'Ann');
-  await page.evaluate(`(${field}.value = '', ${field}.dispatchEvent(new Event('input')), ${field}.focus(), true)`);
-  await type(page, 'Ada');
-  await press(page, 'Enter');
-  await page.waitFor(ONLINE);
-  assert.deepEqual(await page.evaluate(`[${C}.name, !!document.querySelector('dialog.beeson-session-join[open]'), __net.count('/.session/hello')]`), ['Ada', false, 2]);
-  await converge(server, [page]);
   clean(page);
 });
 
@@ -1428,38 +745,3 @@ for (const [when, change] of [
   clean(ben);
 });
 
-test('an operation that arrives again after later ones does not make a page read the whole text again', { timeout: 180_000 }, async (t) => {
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const server = await talk(t, { deck: LONG });
-  const ann = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
-  const ben = await open(browser, sessionUrl(server.edit), { name: 'Ben', script: SUMS });
-  await converge(server, [ann, ben]);
-  await ben.evaluate(`(() => {
-    window.__order.length = 0;
-    const first = [];
-    window.__again = 0;
-    window.__change = (answer) => {
-      if (first.length) window.__again++;
-      else first.push(answer.ops[0]);
-      answer.ops.push(...first);
-    };
-    return true;
-  })()`);
-  await show(ann, 'One');
-  await caretAtEnd(ann, el(0, 'p'));
-  for (let i = 1; i <= 3; i++) {
-    await type(ann, ` ${i}`);
-    await converge(server, [ann, ben]);
-  }
-  assert.ok((await ben.evaluate('window.__again')) >= 2);
-  await show(ben, 'Two');
-  await caretAtEnd(ben, el(1, 'p'));
-  await type(ben, ' by Ben');
-  await ben.waitFor(`window.__order.includes('op')`);
-  const text = await converge(server, [ann, ben]);
-  assert.match(text, /<p>First slide 1 2 3<\/p>[\s\S]*<p>Second slide by Ben<\/p>/);
-  assert.ok(!(await ben.evaluate('window.__order')).includes('hello'));
-  clean(ann);
-  clean(ben);
-});

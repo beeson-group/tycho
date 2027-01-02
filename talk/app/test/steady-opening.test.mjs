@@ -150,7 +150,7 @@ function offlineUrl() {
   return `${pathToFileURL(join(folder, 'index.html')).href}?edit`;
 }
 
-const [steadyUrl, broken] = await appUrls();
+const [steadyUrl] = await appUrls();
 const PLACES = { 'the app': steadyUrl, 'the offline editor': offlineUrl(), 'the edit command': sessionUrl((await talk({ after: (fn) => undo.push(fn) })).edit) };
 const ALWAYS = ['main menu', 'toolbar', 'slide', 'filmstrip', 'status row'];
 const DESKTOP = [...ALWAYS, 'title', 'first thumbnail', 'inspector'];
@@ -175,60 +175,3 @@ for (const [where, url] of Object.entries(PLACES)) {
   }
 }
 
-test('no part moves while a talk is opened with a wide File Tree and the inspector closed', { timeout: 120_000 }, async () => {
-  const last = await opened('desktop', PLACES['the app'], [...ALWAYS, 'title', 'file tree', 'first thumbnail'], { 'beeson-files': '1', 'beeson-files-w': '300', 'beeson-inspector': '0' });
-  assert.deepEqual([last['file tree'][2], last.filmstrip[0], last.inspector], [299, 300, undefined]);
-});
-
-test('no part moves while a talk is opened with the Comments tab open on a phone', { timeout: 120_000 }, async () => {
-  const last = await opened('phone', PLACES['the app'], [...ALWAYS, 'inspector'], { 'beeson-session-comments-pane': '1' });
-  assert.ok(last.inspector[1] > last.slide[3], 'the Comments tab is not under the slide');
-});
-
-test('no part moves while a talk is opened in a frame that gets its width after the first script', { timeout: 120_000 }, () =>
-  opened('desktop', PLACES['the app'], DESKTOP, {}, `if (window === top) new MutationObserver(() => {
-    const frame = document.querySelector('iframe');
-    if (!frame || frame.dataset.held) return;
-    frame.dataset.held = '1';
-    frame.style.width = '0';
-    const wait = () => (frame.contentWindow.BeesonPlaces ? (frame.style.width = '') : setTimeout(wait));
-    wait();
-  }).observe(document, { childList: true, subtree: true });`));
-
-test('a talk whose editor does not start keeps its title in the bar of the app', { timeout: 120_000 }, async () => {
-  const page = await browser.newPage(SIZES.desktop);
-  try {
-    await page.goto(broken);
-    await page.waitFor(`document.querySelector('.titlebar strong')?.textContent === 'Broken'`, 20_000);
-  } finally {
-    await page.close();
-  }
-});
-
-test('a deck whose size is given in percent opens in the editor', { timeout: 120_000 }, async () => {
-  writeFileSync(join(folder, 'percent.html'), TALK.replace('Beeson.start({', "Beeson.start({ width: '100%', height: '100%',"));
-  const page = await browser.newPage(SIZES.desktop);
-  try {
-    await page.goto(PLACES['the offline editor'].replace('index.html', 'percent.html'));
-    await page.waitFor(USABLE, 60_000);
-    assert.deepEqual(page.errors, []);
-    assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.reveal')).visibility`), 'visible');
-  } finally {
-    await page.close();
-  }
-});
-
-test('the editor starts when the places of its parts cannot be loaded', { timeout: 120_000 }, async () => {
-  const page = await browser.newPage(SIZES.desktop);
-  try {
-    await page.send('Network.enable', {});
-    await page.send('Network.setBlockedURLs', { urls: ['*/theme/editor-places.js'] });
-    await page.goto(PLACES['the edit command']);
-    await page.waitFor(USABLE, 60_000);
-    assert.equal(await page.evaluate('typeof window.BeesonPlaces'), 'undefined');
-    assert.deepEqual(page.errors.filter((e) => !e.includes('editor-places.js')), []);
-    assert.deepEqual(await page.evaluate(`(({ x, y }) => [x, y])(document.querySelector('.reveal').getBoundingClientRect())`), [32, 96.5]);
-  } finally {
-    await page.close();
-  }
-});

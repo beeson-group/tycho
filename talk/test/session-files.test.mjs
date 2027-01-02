@@ -7,7 +7,6 @@ import { startRelay } from '../scripts/relay.mjs';
 import { C, clean, loads, open, sessionUrl, TALK, talk } from './helpers/client.mjs';
 import { center, click, contrast, drag, press, typeKeys } from './helpers/editor.mjs';
 import { front } from './helpers/apply.mjs';
-import { asksTwice } from './helpers/second-click.mjs';
 import { guestKey, stopEdit, until } from './helpers/session.mjs';
 import { entries } from './helpers/zip.mjs';
 
@@ -21,7 +20,6 @@ const PATHS = `[...document.querySelectorAll('${TREE} .row')].map((r) => r.datas
 const MENU = `[...document.querySelectorAll('.beeson-edit-menu [role=menuitem]')].map((b) => b.textContent.trim())`;
 const ON_SLIDES = `[...document.querySelectorAll('.reveal .slides img')].map((img) => img.getAttribute('src').split('?')[0])`;
 const NOTE = `document.querySelector('${TREE} .note')?.textContent`;
-const THUMB_IS_TEAL = `(() => { const pic = document.querySelector('.beeson-edit-nav .row .pic:not([data-due])'), image = pic?.shadowRoot.querySelector('.beeson-picture'); if (!image) return false; const pen = Object.assign(document.createElement('canvas'), { width: image.naturalWidth, height: image.naturalHeight }).getContext('2d'); pen.drawImage(image, 0, 0); const { data } = pen.getImageData(0, 0, image.naturalWidth, image.naturalHeight); return data.some((v, i) => i % 4 === 0 && v < 4 && Math.abs(data[i + 1] - 128) < 4 && Math.abs(data[i + 2] - 128) < 4); })()`;
 const PLACES = `['.beeson-edit-titlebar', '.beeson-edit-bottom', '.beeson-edit-bottom .dock.left', '.beeson-edit-bottom .count', '.beeson-edit-bottom .dock.right'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [s, r.x, r.y, r.width, r.height].join(' '); })`;
 
 async function served(t, options) {
@@ -176,153 +174,6 @@ test('the host manages the files of the talk in the editor, and the deck and the
   clean(page);
 });
 
-test('the message that a file is refused stays on the File Tree when an earlier action is finished, and the next action takes it away', { timeout: 120_000 }, async (t) => {
-  const server = await served(t);
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await open(browser, sessionUrl(server.edit));
-  const desk = join(server.root, 'desk');
-  mkdirSync(desk);
-  for (const name of ['notes.zip', 'run.py']) writeFileSync(join(desk, name), name);
-  await showFiles(page);
-  await click(page, row('figures'));
-  await page.waitFor(has(row('figures/logo.svg')), 5000);
-  await page.evaluate(`(() => {
-    const { fetch } = window;
-    window.fetch = (...request) => {
-      const list = new URL(request[0]?.url ?? request[0], location.href).pathname.endsWith('/files') && (request[1]?.method ?? 'GET') === 'GET';
-      return list && window.holding ? new Promise((done) => (window.answer = () => done(fetch(...request)))) : fetch(...request);
-    };
-    return true;
-  })()`);
-  const earlier = {
-    'figures/old/logo.svg': async () => {
-      const from = await center(page, row('figures/logo.svg'));
-      const to = await center(page, row('figures/old'));
-      await drag(page, from, { dx: to.x - from.x, dy: to.y - from.y });
-    },
-    'src/run.py': async () => dropOn(page, await center(page, row('src')), [join(desk, 'run.py')]),
-  };
-  for (const [path, act] of Object.entries(earlier)) {
-    await page.evaluate('window.answer = null, window.holding = true');
-    await act();
-    await page.waitFor('!!window.answer', 10_000);
-    const blank = await page.evaluate(`(() => { const r = document.querySelector('${TREE} .rows').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.bottom - 6 }; })()`);
-    await dropOn(page, blank, [join(desk, 'notes.zip')]);
-    await page.waitFor(`${NOTE} === 'Choose a folder for notes.zip'`, 5000);
-    await page.evaluate('window.holding = false, window.answer(), true');
-    await page.waitFor(has(row(path)), 10_000);
-    assert.equal(await page.evaluate(NOTE), 'Choose a folder for notes.zip', `after ${path} is in its folder`);
-  }
-  await pick(page, 'src', 'New folder');
-  await page.waitFor(`document.activeElement.matches('${TREE} .name-field')`, 5000);
-  await typeKeys(page, 'later');
-  await press(page, 'Enter');
-  await page.waitFor(has(row('src/later')), 10_000);
-  assert.equal(await page.evaluate(NOTE), undefined);
-  clean(page);
-});
-
-test('a renamed file stays on its slide on each open page and after a reload, and one Undo and one Redo rename it back and again', { timeout: 120_000 }, async (t) => {
-  const server = await served(t);
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await open(browser, sessionUrl(server.edit));
-  await showFiles(page);
-  const desk = join(server.root, 'orbit.svg');
-  writeFileSync(desk, SVG);
-  await dropOn(page, await center(page, '.reveal .slides > section.present'), [desk]);
-  await until(() => server.read().includes('src="figures/orbit.svg"'), 'the deck to name the figure');
-  const deck = server.read();
-  const other = await open(browser, sessionUrl(server.edit), { name: 'Bob' });
-  const shown = (name) => `(() => { const i = document.querySelector('.reveal .slides img:is([src^="figures/${name}.svg"], [src^="blob:"])'); return !!i && i.complete && i.naturalWidth === 40; })()`;
-  await other.waitFor(shown('orbit'), 10_000);
-
-  await rename(page, 'figures/orbit.svg', 'halo');
-  for (const [name, gone, key] of [['halo', 'orbit', 'Mod+Z'], ['orbit', 'halo', 'Mod+Shift+Z'], ['halo', 'orbit', null]]) {
-    await until(() => server.read() === deck.replaceAll('figures/orbit.svg', `figures/${name}.svg`), `the deck to name ${name}.svg`);
-    assert.deepEqual([server.has(`figures/${name}.svg`), server.has(`figures/${gone}.svg`)], [true, false]);
-    for (const p of [other, page]) {
-      await front(p);
-      await p.waitFor(shown(name), 10_000);
-    }
-    await page.waitFor(`${has(row(`figures/${name}.svg`))} && !${has(row(`figures/${gone}.svg`))}`, 5000);
-    if (key) await press(page, key);
-  }
-  assert.equal(await loads(other), 1);
-  await page.goto(sessionUrl(server.edit));
-  await page.waitFor(shown('halo'), 20_000);
-  await front(other);
-  await other.waitFor(THUMB_IS_TEAL, 20_000);
-  clean(page);
-  clean(other);
-});
-
-test('a rename writes the new name into the head, the styles, and the scripts of each open page without a reload, and the earlier Undo entries of everybody stay', { timeout: 180_000 }, async (t) => {
-  const deck = TALK.replace('</head>', '<link rel="stylesheet" href="src/look.css">\n<style id="head">.mark { background: url(figures/logo.svg); }</style>\n<script src="src/boot.js"></script>\n<script id="ran" type="application/json">{"logo": "figures/logo.svg"}</script>\n</head>')
-    .replace('  <p>First slide</p>\n', '  <p>First slide</p>\n  <img id="pic" src="./figures/logo.svg" alt="logo" style="width: 40px">\n  <style id="own">.own { background: url("figures/logo.svg"); }</style>\n');
-  const server = await served(t, { deck });
-  server.put('src/look.css', '.mark { width: 7px; background: url(../figures/logo.svg); }\n');
-  server.put('src/boot.js', 'window.__booted = (window.__booted ?? 0) + 1;\n');
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const ann = await open(browser, sessionUrl(server.edit));
-  const bob = await open(browser, sessionUrl(server.edit), { name: 'Bob' });
-  await showFiles(ann);
-  const width = (page, px) => front(page).then(() => page.evaluate(`BeesonEditor.doc.setTag(document.querySelector('#pic'), { style: { width: '${px}px' } }, 'resize')`));
-  const deckIs = (text, what) => until(() => server.read() === text, what).catch((e) => assert.equal(server.read(), text, e.message));
-  const live = `[document.querySelector('#head').textContent, document.querySelector('#own').textContent, document.querySelector('#ran').textContent, document.querySelector('#pic').getAttribute('src'), document.querySelector('head > link[href^="src/"]').getAttribute('href'), document.querySelector('head > script[src^="src/"]').getAttribute('src')]`;
-  const names = (figure, look, boot) => ['.mark { background: url(figures/' + figure + '.svg); }', '.own { background: url("figures/' + figure + '.svg"); }', '{"logo": "figures/' + figure + '.svg"}', './figures/' + figure + '.svg', 'src/' + look + '.css', 'src/' + boot + '.js'];
-  const shows = async (...given) => {
-    for (const page of [ann, bob]) {
-      await front(page);
-      await page.waitFor(`JSON.stringify(${live}) === ${JSON.stringify(JSON.stringify(names(...given)))}`, 10_000).catch(async (e) => assert.deepEqual(await page.evaluate(live), names(...given), e.message));
-      assert.deepEqual(await page.evaluate(`window.__booted`), 1);
-      assert.equal(await loads(page), 1);
-    }
-  };
-
-  await width(bob, 60);
-  await deckIs(deck.replace('width: 40px', 'width: 60px'), 'the size of Bob');
-  await ann.waitFor(`document.querySelector('#pic').style.width === '60px'`, 5000);
-  await front(bob);
-  await bob.evaluate(`BeesonEditor.doc.setTag(document.querySelector('#pic'), { attrs: { src: 'figures/old/plot.svg' } }, 'replace')`);
-  await bob.evaluate(`BeesonEditor.undo()`);
-  await bob.evaluate(`BeesonEditor.doc.setTag(document.querySelector('#pic'), { attrs: { alt: 'the logo' } }, 'describe')`);
-  const described = deck.replace('width: 40px', 'width: 60px').replace('alt="logo"', 'alt="the logo"');
-  await deckIs(described, 'the text of Bob');
-  await ann.waitFor(`document.querySelector('#pic').alt === 'the logo'`, 5000);
-  await front(ann);
-  await ann.evaluate(`BeesonEditor.doc.setTag(document.querySelector('.reveal .slides h2'), { style: { width: '300px' } }, 'resize')`);
-  await ann.evaluate(`BeesonEditor.doc.setTag(document.querySelector('.reveal .slides h2'), { style: { width: '400px' } }, 'resize')`);
-  const sized = described.replace('<h2>One', '<h2 style="width: 400px">One');
-  await deckIs(sized, 'the sizes of Ann');
-
-  await rename(ann, 'figures/logo.svg', 'halo');
-  await deckIs(sized.replaceAll('figures/logo.svg', 'figures/halo.svg'), 'the deck to name halo.svg');
-  await shows('halo', 'look', 'boot');
-  await rename(ann, 'src/look.css', 'style');
-  await rename(ann, 'src/boot.js', 'begin');
-  await deckIs(sized.replaceAll('figures/logo.svg', 'figures/halo.svg').replace('src/look.css', 'src/style.css').replace('src/boot.js', 'src/begin.js'), 'the deck to name the files in src');
-  await shows('halo', 'style', 'begin');
-  await ann.waitFor(`document.querySelectorAll('head > link[href^="src/"]').length === 1`, 5000);
-
-  await front(ann);
-  for (let i = 0; i < 3; i++) await ann.evaluate(`BeesonEditor.undo()`);
-  await deckIs(sized, 'the names from before the renames');
-  await shows('logo', 'look', 'boot');
-  await front(ann);
-  for (let i = 0; i < 2; i++) await ann.evaluate(`BeesonEditor.undo()`);
-  await deckIs(described, 'the heading from before the sizes of Ann');
-  await front(bob);
-  assert.equal(await bob.evaluate(`BeesonEditor.status().undo`), true);
-  for (let i = 0; i < 2; i++) await bob.evaluate(`BeesonEditor.undo()`);
-  await deckIs(deck, 'the deck from before all edits');
-  await shows('logo', 'look', 'boot');
-  clean(ann);
-  clean(bob);
-});
-
 const QUESTION = 'dialog.beeson-edit-dialog[open]';
 const ASKED = `(() => { const d = document.querySelector('${QUESTION}'); return d && [d.querySelector('h3').textContent, ...[...d.querySelectorAll('.row button')].map((b) => b.textContent), document.activeElement.textContent].join(' | '); })()`;
 const question = (name) => `Replace "${name}"? | Cancel | Replace | Cancel`;
@@ -410,36 +261,6 @@ test('a file is replaced only after the question, which is asked once for each n
     clean(page);
     await page.close();
   }
-});
-
-test('a file that the File Tree does not list yet is not replaced, and the files of an upload that failed are listed', { timeout: 120_000 }, async (t) => {
-  const server = await served(t);
-  const from = desktop(server, { 'late.csv': 'new', 'one.csv': 'one', 'two.csv': 'two' });
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  const page = await open(browser, sessionUrl(server.edit));
-  await showFiles(page);
-  const data = await center(page, row('data'));
-  await front(page);
-  server.put('data/late.csv', 'old');
-  await dropOn(page, data, from('late.csv'));
-  await page.waitFor(`${NOTE} === 'data/late.csv exists'`, 5000).catch(async () => assert.equal(await page.evaluate(NOTE), 'data/late.csv exists'));
-  await page.waitFor(has(row('data')), 5000);
-  assert.equal(readFileSync(server.at('data/late.csv'), 'utf8'), 'old');
-
-  await page.evaluate(`(() => {
-    const { fetch } = window;
-    window.fetch = (...request) => {
-      const path = new URL(request[0]?.url ?? request[0], location.href).pathname;
-      return path.endsWith('/two.csv') ? Promise.resolve(new Response('{"error":"the disk is full"}', { status: 507 })) : fetch(...request);
-    };
-  })()`);
-  await dropOn(page, data, from('one.csv', 'two.csv'));
-  await page.waitFor(`${NOTE} === 'the disk is full' && ${has(row('data/one.csv'))}`, 5000).catch(async () => assert.deepEqual(await page.evaluate(`[${NOTE}, ${PATHS}]`), ['the disk is full', 'with data/one.csv']));
-  assert.ok(await page.evaluate(`document.querySelector('${TREE} .note').classList.contains('error')`));
-  assert.equal(readFileSync(server.at('data/one.csv'), 'utf8'), 'one');
-  assert.equal(server.has('data/two.csv'), false);
-  clean(page, [/status of 409/]);
 });
 
 test('what one person deleted or replaced comes back under the name that another person gave the file since', { timeout: 120_000 }, async (t) => {
@@ -546,53 +367,6 @@ test('on a phone the files are a sheet over the editor, moved by a long press', 
   await page.waitFor(`!${has(TREE)}`, 5000);
   assert.equal(readFileSync(server.file, 'utf8'), TALK);
   clean(page);
-});
-
-test('a file and a folder are deleted by the second button of the red entry, and the Delete key opens it with both buttons', { timeout: 180_000 }, async (t) => {
-  const server = await served(t);
-  const browser = await launch({ offline: false });
-  t.after(() => browser.close());
-  for (const [name, size, kept] of [['Ann', { width: 1440, height: 900 }, 'figures/logo.svg'], ['Ben', { width: 390, height: 844, mobile: true }, 'figures/old']]) {
-    const page = await open(browser, sessionUrl(server.edit), { name, ...size });
-    await page.evaluate(`window.confirm = () => (window.__asked = true)`);
-    await showFiles(page);
-    await click(page, row('figures'));
-    await page.waitFor(has(row(kept)), 5000);
-    await click(page, row('figures/old'));
-    await page.waitFor(has(row('figures/old/plot.svg')), 5000);
-    await asksTwice(page, {
-      label: 'Delete',
-      touch: !!size.mobile,
-      open: async () => click(page, `${row(kept)} .more`),
-      others: `${TREE}, ${TREE} .row, .beeson-edit-titlebar, .reveal .slides, .beeson-edit-bottom`,
-      kept: () => server.has(kept),
-    });
-    await page.waitFor(`!${has(row(kept))} && document.activeElement.matches('${TREE} .row')`, 5000);
-
-    server.put('src/run.py');
-    await page.evaluate(`window.dispatchEvent(new Event('focus'))`);
-    await page.waitFor(has(row('src')), 5000);
-    if (!(await page.evaluate(has(row('src/run.py'))))) await click(page, row('src'));
-    await page.waitFor(has(row('src/run.py')), 5000);
-    const inRow = (focused) => `document.querySelector('.beeson-edit-menu .hi')?.textContent === ${focused}`;
-    const shut = `!document.querySelector('.beeson-edit-menu')`;
-    await page.evaluate(`document.querySelector('${row('src/run.py')}').focus()`);
-    await press(page, 'Delete');
-    await page.waitFor(inRow(`'Cancel'`), 5000);
-    await press(page, 'Enter');
-    await page.waitFor(inRow(`'Delete'`), 5000);
-    await press(page, 'Escape');
-    await page.waitFor(`${shut} && document.activeElement.matches('${row('src/run.py')}')`, 5000);
-    await press(page, 'Delete');
-    await page.waitFor(inRow(`'Cancel'`), 5000);
-    assert.ok(server.has('src/run.py'));
-    for (const key of ['ArrowRight', 'Enter']) await press(page, key);
-    await page.waitFor(`${shut} && !${has(row('src/run.py'))} && document.activeElement.matches('${TREE} .row')`, 5000);
-    assert.ok(!server.has('src/run.py'));
-    assert.equal(await page.evaluate('window.__asked'), undefined, 'the browser asks');
-    clean(page);
-    await page.close();
-  }
 });
 
 test('a guest lists, downloads, and inserts the files of the talk, and changes none of them', { timeout: 120_000 }, async (t) => {

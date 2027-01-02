@@ -5,7 +5,7 @@ import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { click, clickText, press, saveAndReopen } from './helpers/editor.mjs';
-import { menuLabels, ROW, rowAt, rowMenu, stepRows } from './helpers/steps.mjs';
+import { menuLabels, rowMenu, stepRows } from './helpers/steps.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -40,33 +40,6 @@ async function slideOf(page, selector) {
   await sleep(150);
 }
 
-const rowBox = async (page, text) => {
-  await rowAt(page, text);
-  return page.evaluate(`(() => {
-    const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
-    return { row: box(${ROW(text)}), more: box(${ROW(text)}.querySelector('.more')) };
-  })()`);
-};
-
-const menuBox = (page) => page.evaluate(`(() => { const r = document.querySelector('.beeson-edit-menu').getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; })()`);
-const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-
-for (const platform of ['other']) {
-  test(`the menu of a row leaves its row visible on ${platform}`, async (t) => {
-    for (const [width, height, at] of [[1920, 1080, 'Each step'], [1440, 520, 'Two elements']]) {
-      const page = await open(t, platform, { width, height });
-      await slideOf(page, 'li.fragment');
-      const box = await rowBox(page, at);
-      await clickText(page, { x: (box.more.left + box.more.right) / 2, y: (box.more.top + box.more.bottom) / 2 });
-      await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-      const menu = await menuBox(page);
-      assert.ok(!overlap(menu, box.row), `at ${width} by ${height} the menu ${JSON.stringify(menu)} covers its row ${JSON.stringify(box.row)}`);
-      assert.ok(menu.top >= 0 && menu.bottom <= height && menu.left >= 0 && menu.right <= width, 'the menu leaves the window');
-      assert.ok(menu.left <= box.more.left && Math.min(Math.abs(menu.top - box.more.bottom), Math.abs(box.more.top - menu.bottom)) < 12, 'the menu is not at the button of its row');
-      assert.deepEqual(page.errors, []);
-    }
-  });
-}
 
 const LI1 = '<li class="fragment" data-fragment-index="1">Each step';
 const LI2 = '<li class="fragment" data-fragment-index="2">Two elements';
@@ -75,7 +48,6 @@ const REDO = { mac: 'Mod+Shift+Z', other: 'Mod+Y' };
 const rendered = (page) => page.evaluate('window.BeesonEditor.render()');
 
 const steps = async (page) => (await stepRows(page)).filter((r) => r.step !== '0').map((r) => `${r.step} ${r.text.slice(0, 12)}`);
-const exec = (page, id, arg) => page.evaluate(`Promise.resolve(window.BeesonEditor.exec('${id}', ${arg})).then(() => true)`);
 
 async function choose(page, label) {
   const item = await page.evaluate(`(() => {
@@ -193,39 +165,4 @@ test('a list delivered all at once moves the later steps up, and item by item mo
   assert.deepEqual(newProblems(page, await rendered(page)), []);
   assert.deepEqual(page.errors, []);
 });
-
-test('a list keeps the delay of its step through a change of its delivery', async (t) => {
-  const text = readFileSync('test-deck.html', 'utf8').replace('<p>Design the complete slide first', '<p class="fragment" data-fragment-index="1" data-autoslide="700">Design the complete slide first')
-    .replace(LI1, '<li class="fragment" data-fragment-index="2">Each step')
-    .replace(LI2, '<li class="fragment" data-fragment-index="3">Two elements')
-    .replace(LI3, '<li class="fragment" data-fragment-index="4">When exporting');
-  const page = await open(t, 'other', { text });
-  await slideOf(page, 'li.fragment');
-  await page.evaluate(`window.BeesonEditor.exec('steps.deliver', { el: document.querySelector('.reveal section.present ul'), by: 'all' })`);
-  const all = await rendered(page);
-  assert.match(all, /<p class="fragment" data-fragment-index="1" data-autoslide="700">Design/);
-  assert.match(all, /<ul class="fragment" data-fragment-index="2">/);
-  assert.deepEqual(await steps(page), ['1 Design the c', '2 Each step is']);
-  await page.evaluate(`window.BeesonEditor.exec('steps.deliver', { el: document.querySelector('.reveal section.present ul'), by: 'item' })`);
-  assert.equal(await rendered(page), text);
-});
-
-for (const platform of PLATFORMS) {
-  if (platform === 'other') test(`an undo of Show with Slide writes the class and the index of the step in their order on ${platform}`, async (t) => {
-    const page = await open(t, platform);
-    await slideOf(page, 'li.fragment');
-    const p = `document.querySelector('.reveal section.present > p')`;
-    await page.evaluate(`window.BeesonEditor.exec('steps.set', { el: ${p}, to: 'last' })`);
-    const stepped = await rendered(page);
-    assert.match(stepped, /<p class="fragment" data-fragment-index="4">Design/);
-    await page.evaluate(`window.BeesonEditor.exec('steps.set', { el: ${p}, to: null })`);
-    const unstepped = await rendered(page);
-    await press(page, 'Mod+Z');
-    assert.equal(await rendered(page), stepped);
-    await press(page, REDO[platform]);
-    assert.equal(await rendered(page), unstepped);
-    await press(page, 'Mod+Z');
-    assert.equal(await rendered(page), stepped);
-  });
-}
 

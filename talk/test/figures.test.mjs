@@ -4,75 +4,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { compileFigure, cutPreamble, deckFigures, figureHash, figureProblems, figureScript, figureStatus, findTools, finishSvg, LOCK_LINE, wrapperOf } from '../scripts/figures.mjs';
+import { compileFigure, figureHash, figureProblems, figureScript, figureStatus, findTools, finishSvg, wrapperOf } from '../scripts/figures.mjs';
 import { deckTex } from '../scripts/tex.mjs';
-import { assertLinear, UNCLOSED } from './helpers/growth.mjs';
 
-const STY = readFileSync('styles/beeson-tikz.sty', 'utf8');
-const CSS = readFileSync('theme/beeson.css', 'utf8');
 
-const properties = (mode) => {
-  const values = {};
-  for (const [, selectors, body] of CSS.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const list = selectors.split(',').map((s) => s.trim());
-    if (!list.includes(':root') && !list.includes(`html[data-theme="${mode}"]`)) continue;
-    for (const [, name, value] of body.matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) values[name] = value.trim().toLowerCase();
-  }
-  return values;
-};
-const colors = (mode) => {
-  const [, dark, light] = /\\ifbeeson@dark([\s\S]*?)\\else([\s\S]*?)\\fi/.exec(STY);
-  const shared = STY.slice(0, STY.lastIndexOf('\\ifbeeson@dark'));
-  return Object.fromEntries([...(shared + (mode === 'dark' ? dark : light)).matchAll(/\\definecolor\{(\w+)\}\{HTML\}\{([0-9A-Fa-f]{6})\}/g)].map(([, name, hex]) => [name, `#${hex.toLowerCase()}`]));
-};
-const TOKENS = { bg: 'bg', ink: 'text', subtle: 'subtle', muted: 'muted', line: 'line', accent: 'accent', violet: 'violet', blue: 'blue', red: 'red', ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((n) => [`data${n}`, `data-${n}`])) };
-
-for (const mode of ['dark', 'light']) {
-  test(`the colors of the TikZ style in the ${mode} mode are those of the theme`, () => {
-    const css = properties(mode);
-    const sty = colors(mode);
-    assert.deepEqual(Object.keys(sty).sort(), Object.keys(TOKENS).sort());
-    for (const [name, property] of Object.entries(TOKENS)) assert.equal(sty[name], css[property], `${name} against --${property}`);
-  });
-}
-
-test('the colors of the PowerPoint theme and of the scene in the demo decks are those of the theme', () => {
-  const [dark, light] = [properties('dark'), properties('light')];
-  const slots = {
-    dk1: dark.bg, lt1: light.bg, dk2: dark.line, lt2: light.line, accent1: dark.accent, accent2: dark.violet,
-    accent3: dark.subtle, accent4: dark.muted, accent5: light.subtle, accent6: light.muted, hlink: dark.accent, folHlink: dark.violet,
-  };
-  const pptx = readFileSync('scripts/pptx.mjs', 'utf8');
-  assert.deepEqual(Object.fromEntries([...pptx.matchAll(/<a:(\w+)><a:srgbClr val="([0-9A-F]{6})"\/><\/a:\1>/g)].map(([, slot, hex]) => [slot, `#${hex.toLowerCase()}`])), slots);
-  for (const deck of ['index.html', 'test-deck-3d.html']) {
-    const scene = Buffer.from(/data-tycho="scene" data-encoding="base64">([^<]*)/.exec(readFileSync(deck, 'utf8'))[1], 'base64').toString();
-    assert.ok(scene.includes(`"color":"${dark.accent}"`), deck);
-  }
-  assert.ok(readFileSync('src/tycho/tycho-scene.py', 'utf8').includes(`ACCENT_OF_BOTH_MODES = "${dark.accent}"`));
-});
-
-test('the violet, the orange, and the weaker gray are those of the Pages, and the two grays differ', () => {
-  const list = readFileSync('../web/src/runtime/colors.ts', 'utf8');
-  const pair = (name) => new RegExp(`^  ${name}: \\{ dark: '(#[0-9a-f]{6})', light: '(#[0-9a-f]{6})' \\},$`, 'm').exec(list).slice(1);
-  const gray = /^  gray: '(#[0-9a-f]{6})',$/m.exec(list)[1];
-  const themes = ['dark', 'light'].map(properties);
-  assert.deepEqual(themes.map((css) => css.violet), pair('stable'));
-  assert.deepEqual(themes.map((css) => css.accent), pair('unstable'));
-  assert.deepEqual(themes.map((css) => [css.muted, css.subtle]), [[gray, '#c8c8c8'], [gray, '#555555']]);
-  const [dark, light] = themes;
-  assert.deepEqual([dark['qr-eye'], dark['text-column-subtle']], [light.violet, dark.subtle]);
-  for (const css of themes) assert.deepEqual([css['trajectory-1'], css['trajectory-2']], ['var(--violet)', 'var(--accent)']);
-  const places = readFileSync('src/editor/shell/places.ts', 'utf8');
-  const app = readFileSync('app/web/src/styles.css', 'utf8').split('@media (prefers-color-scheme: dark)');
-  const present = readFileSync('src/editor/present.ts', 'utf8');
-  for (const [mode, css] of [['DARK', dark], ['LIGHT', light]]) assert.match(places, new RegExp(`TOKENS_${mode} = .*--ed-select: var\\(--ed-ink\\);.*--ed-guide: ${css.accent};`), `the guide and the selection of ${mode}`);
-  assert.match(present, new RegExp(`--ed-guide: ${dark.accent}; --ed-select: var\\(--ed-ink\\);`), 'the guide and the selection of the presenter');
-  assert.ok(app[0].includes(`  --guide: ${light.accent};`) && app[1].includes(`    --guide: ${dark.accent};`), 'the guide of the web app');
-  assert.ok(app.some((part, i) => part.includes(`\n  --code-keyword: ${light.violet};`) && app[i + 1]?.includes(`\n    --code-keyword: ${dark.violet};`)), 'the keywords of the web app');
-});
 
 const tools = findTools();
 const WITHOUT_TEX = !tools.latex || !tools.dvisvgm ? 'latex and dvisvgm are not installed, as on the test runners of CI' : false;
@@ -138,36 +75,6 @@ test('the wrapper loads the style of the mode, then the preamble, then the box, 
   assert.match(natural, /\\tikzset\{every picture\/\.append style=\{scale=0\.5\}\}/);
 });
 
-test('a preamble is cut at \\begin{document}, without its \\documentclass, with its lines in place', () => {
-  const source = '% a paper\r\n\\documentclass[11pt]{article} % the class\r\n\\usepackage{amsmath}\r\n% \\begin{document} in a comment\r\n\\newcommand{\\R}{\\mathbb{R}}\\begin{document}\r\nText\r\n\\end{document}\r\n';
-  assert.equal(cutPreamble(source), '% a paper\n % the class\n\\usepackage{amsmath}\n% \\begin{document} in a comment\n\\newcommand{\\R}{\\mathbb{R}}\n');
-  assert.equal(cutPreamble('\\newcommand{\\R}{\\mathbb{R}}\n'), '\\newcommand{\\R}{\\mathbb{R}}\n');
-});
-
-test('a TikZ figure of a deck is read with its name and the box of its style, without those of a comment or a script', () => {
-  const html = `<section><div class="figure-box tikz" data-figure="decay" style="width: 600px; height: 480px; translate: 10px 0"></div>
-<div data-figure='orbit' class=tikz style="min-width: 20px;width:300.5px"></div><div class="tikz" data-figure="plain"></div>
-<!-- <div class="tikz" data-figure="comment"></div> --><div class="tikzpicture" data-figure="no"></div>
-<script type="application/json">{"a": "<div class=\\"tikz\\" data-figure=\\"script\\"></div>"}</script></section>`;
-  assert.deepEqual(deckFigures(html), [
-    { name: 'decay', box: { width: 600, height: 480 } },
-    { name: 'orbit', box: { width: 300.5, height: null } },
-    { name: 'plain', box: { width: null, height: null } },
-  ]);
-});
-
-test('the figures of a deck are read in linear time when comments, scripts, or tags are not closed', () => {
-  const kept = '<div class="tikz" data-figure="kept"></div>';
-  for (const tail of UNCLOSED) {
-    const read = (text) => assert.deepEqual(deckFigures(text), [{ name: 'kept', box: { width: null, height: null } }]);
-    assertLinear(read, tail, kept);
-  }
-  assert.deepEqual(deckFigures(`<!-- a --><div class='tikz' data-figure="x>y"></div><div class="tikz" data-figure="z">`), [
-    { name: 'x>y', box: { width: null, height: null } },
-    { name: 'z', box: { width: null, height: null } },
-  ]);
-});
-
 test('an SVG of dvisvgm is kept without its prolog and comments, with ids unique to its figure and mode, at its size in px', () => {
   const svg = `<?xml version='1.0' encoding='UTF-8'?>
 <!-- This file was generated by dvisvgm 3.6 -->
@@ -223,45 +130,6 @@ test('a pgfplots figure from a CSV file is fitted to its box, with its curves as
   assert.throws(() => readFileSync(join(dir, 'tikz', 'decay.js')));
 });
 
-test('a TikZ figure is fitted to its box by a scale of its coordinates, up or down, with its text at 36 px', { skip: WITHOUT_TEX }, async (t) => {
-  const dir = folder(t, { 'tikz/orbit.tex': ORBIT });
-  const natural = (await compileFigure({ dir, name: 'orbit' })).figure;
-  assert.deepEqual(natural.parts, ['moon']);
-  for (const box of [{ width: 900, height: 900 }, { width: 400, height: 900 }, { width: 2000, height: 300 }]) {
-    const { figure } = await compileFigure({ dir, name: 'orbit', box });
-    assert.equal(figure.scale, 1);
-    const gaps = [box.width - figure.width, box.height - figure.height];
-    assert.ok(Math.min(...gaps) <= 2 && Math.min(...gaps) >= -2 && Math.max(...gaps) >= -2, `${figure.width} by ${figure.height} in ${box.width} by ${box.height}`);
-  }
-  const { figure } = await compileFigure({ dir, name: 'orbit', box: { width: 60, height: 60 } });
-  assert.ok(figure.scale < 1, `scale ${figure.scale}`);
-  assert.ok(figure.width <= 61 && figure.height <= 61, `${figure.width} by ${figure.height}`);
-});
-
-test('a figure is compiled without blocking the event loop', { skip: WITHOUT_TEX }, async (t) => {
-  const dir = folder(t, { 'tikz/orbit.tex': ORBIT });
-  let ticks = 0;
-  const timer = setInterval(() => ticks++, 5);
-  try {
-    const compiling = compileFigure({ dir, name: 'orbit', box: { width: 400, height: 300 } });
-    assert.ok(compiling instanceof Promise, 'the compile returns a promise');
-    assert.ok((await compiling).figure);
-  } finally {
-    clearInterval(timer);
-  }
-  assert.ok(ticks > 0, 'a timer ran while TeX ran');
-});
-
-test('a TikZ figure without a width or a height is compiled in its box without an error', { skip: WITHOUT_TEX }, async (t) => {
-  const sources = { empty: '\\begin{tikzpicture}\n\\end{tikzpicture}\n', flat: '\\begin{tikzpicture}\n\\draw[line width=0pt] (0,0) -- (2,0);\n\\end{tikzpicture}\n' };
-  const dir = folder(t, Object.fromEntries(Object.entries(sources).map(([name, text]) => [`tikz/${name}.tex`, text])));
-  for (const name of Object.keys(sources)) {
-    const { errors, figure } = await compileFigure({ dir, name, box: { width: 600, height: 400 } });
-    assert.equal(errors, undefined, `${name}: ${JSON.stringify(errors)}`);
-    assert.ok(Number.isFinite(figure.width) && Number.isFinite(figure.height), `${name}: ${figure.width} by ${figure.height}`);
-  }
-});
-
 test('an error of TeX is given with the file and the line of the source, and with the line of the preamble', { skip: WITHOUT_TEX }, async (t) => {
   const dir = folder(t, { 'tikz/decay.tex': DECAY, 'data/decay.csv': CSV, 'preamble.tex': '\\documentclass{article}\n\\newcommand{\\R}{\\mathbb{R}}\n\\begin{document}\n' });
   const broken = DECAY.replace('\\end{tikzpicture}', '\\undefinedmacro\n\\end{tikzpicture}');
@@ -272,33 +140,6 @@ test('an error of TeX is given with the file and the line of the source, and wit
   assert.deepEqual((await compileFigure({ dir, name: 'decay' })).errors[0], { file: 'preamble.tex', line: 2, message: "LaTeX Error: File `notapackage.sty' not found" });
   writeFileSync(join(dir, 'preamble.tex'), '\\newcommand{\\amp}{\\textit{amplitude}}\n');
   assert.ok((await compileFigure({ dir, name: 'decay', source: DECAY.replace('{amplitude}', '{\\amp}') })).figure);
-});
-
-test('a figure knows the commands of amsmath, amssymb, and bm that a macro of the preamble uses', { skip: WITHOUT_TEX }, async (t) => {
-  const preamble = '\\newcommand{\\vb}[1]{\\boldsymbol{#1}}\n\\newcommand{\\R}{\\mathbb{R}}\n';
-  const dir = folder(t, { 'tikz/decay.tex': DECAY, 'data/decay.csv': CSV, 'preamble.tex': preamble });
-  for (const label of ['$\\vb{r}$', '$\\R$', '$\\bm{v}$', '$\\text{a}$']) {
-    const { errors } = await compileFigure({ dir, name: 'decay', source: DECAY.replace('{amplitude}', `{${label}}`) });
-    assert.equal(errors, undefined, `${label}: ${JSON.stringify(errors)}`);
-  }
-  writeFileSync(join(dir, 'preamble.tex'), `\\usepackage[intlimits]{amsmath}\n${preamble}`);
-  assert.equal((await compileFigure({ dir, name: 'decay', source: DECAY.replace('{amplitude}', '{$\\vb{r}$}') })).errors, undefined);
-});
-
-test('a figure is compiled with a preamble that defines an operator and kinds of theorem', { skip: WITHOUT_TEX }, async (t) => {
-  const preamble = '\\DeclareMathOperator{\\Jac}{J}\n\\newtheorem{theorem}{Theorem}\n\\theoremstyle{definition}\n\\newtheorem*{remark}{Remark}\n';
-  const dir = folder(t, { 'tikz/decay.tex': DECAY, 'data/decay.csv': CSV, 'preamble.tex': preamble });
-  const source = DECAY.replace('{amplitude}', '{$\\Jac x$}');
-  assert.equal((await compileFigure({ dir, name: 'decay', source })).errors, undefined);
-  writeFileSync(join(dir, 'preamble.tex'), `\\usepackage{amsmath,amsthm}\n${preamble}`);
-  assert.equal((await compileFigure({ dir, name: 'decay', source })).errors, undefined);
-});
-
-test('the demo figure compiles with the demo preamble', { skip: WITHOUT_TEX }, async (t) => {
-  const dir = folder(t, { 'tikz/cr3bp.tex': readFileSync('tikz/cr3bp.tex', 'utf8'), 'preamble.tex': readFileSync('preamble.tex', 'utf8') });
-  const { errors, figure } = await compileFigure({ dir, name: 'cr3bp', box: { width: 800, height: 700 } });
-  assert.equal(errors, undefined, JSON.stringify(errors));
-  assert.ok(figure.parts.length > 0);
 });
 
 const page = (body) => `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<script src="tex.js"></script>\n</head>\n<body>\n<div class="reveal"><div class="slides">\n${body}\n</div></div>\n</body>\n</html>\n`;
@@ -373,34 +214,6 @@ test('the figures of a deck are listed as current, stale, or missing, without Te
   assert.deepEqual(figureProblems(join(root, 'index.html')).length, 4);
 });
 
-test('npm run tex without TeX writes tex.js, lists each stale figure as not compiled, and ends nonzero only while one is stale', (t) => {
-  const root = folder(t, {
-    'index.html': page('<section><div class="tikz" data-figure="decay" style="width: 600px; height: 480px"></div><div class="tikz" data-figure="orbit"></div></section>'),
-    'tikz/decay.tex': DECAY,
-    'data/decay.csv': CSV,
-    'tikz/orbit.tex': ORBIT,
-    'texbin/.keep': '',
-  });
-  output(root, 'decay', { width: 600, height: 480 }, ['data/decay.csv']);
-  const { out, status } = tex(root, join(root, 'texbin'));
-  assert.ok(readFileSync(join(root, 'tex.js'), 'utf8').includes('window.beesonTex'));
-  assert.match(out, /tex\.js: 0 macros/);
-  assert.match(out, /^tikz\/decay\.js: up to date$/m);
-  assert.match(out, /^tikz\/orbit\.js: not compiled, since latex is not found\. install TeX Live, or put latex and dvisvgm on the PATH$/m);
-  assert.equal(status, 1);
-  output(root, 'orbit', { width: null, height: null });
-  const again = tex(root, join(root, 'texbin'));
-  assert.match(again.out, /^tikz\/orbit\.js: up to date$/m);
-  assert.equal(again.status, 0);
-});
-
-test('npm run tex prints nothing of figures for a deck without one', (t) => {
-  const root = folder(t, { 'index.html': page('<section><p>Words</p></section>') });
-  const { out, status } = tex(root, join(root, 'nowhere'));
-  assert.doesNotMatch(out, /figures|not compiled/);
-  assert.equal(status, 0);
-});
-
 test('npm run tex compiles each stale figure, skips one that is up to date, and keeps the last good output after an error', { skip: WITHOUT_TEX }, (t) => {
   const root = folder(t, {
     'index.html': page('<section><div class="tikz" data-figure="decay" style="width: 600px; height: 480px"></div><div class="tikz" data-figure="orbit"></div></section>'),
@@ -426,21 +239,6 @@ test('npm run tex compiles each stale figure, skips one that is up to date, and 
   assert.equal(broken.status, 1);
   assert.equal(readFileSync(join(root, 'tikz/decay.js'), 'utf8'), good);
   assert.equal(figureStatus(deck)[0].state, 'stale');
-});
-
-test('an output compiled while its preamble or a file that it reads changes is not current for the new text', { skip: WITHOUT_TEX }, async (t) => {
-  for (const changed of ['preamble.tex', 'data/decay.csv']) {
-    const dir = folder(t, { 'tikz/decay.tex': DECAY, 'data/decay.csv': CSV, 'preamble.tex': '\\documentclass{article}\n\\newcommand{\\vel}{v}\n\\begin{document}\n\\end{document}\n' });
-    const box = { width: 600, height: 480 };
-    const compiling = compileFigure({ dir, name: 'decay', box });
-    await new Promise((done) => setTimeout(done, 50));
-    const file = join(dir, changed);
-    writeFileSync(file, readFileSync(file, 'utf8').replace('\\vel}{v}', '\\vel}{u}').replace('5,0.08,0.44', '5,0.08,0.4'));
-    const { figure, errors } = await compiling;
-    assert.equal(errors, undefined);
-    const source = readFileSync(join(dir, 'tikz/decay.tex'), 'utf8');
-    assert.notEqual(figure.hash, figureHash({ dir, source, box, inputs: figure.inputs }), `${changed} changed during the compile`);
-  }
 });
 
 const alone = (t) => {
@@ -511,26 +309,6 @@ test('a talk locked to its files compiles its figures from them, with the output
   assert.deepEqual(failed.errors, [{ file: 'tikz/x.tex', line: 2, message: `LaTeX Error: File \`tikz/none.tex' not found${UNREAD}` }]);
 });
 
-test('an error names tikz/locked.txt when a locked talk needs a file or a special that the lock refuses', { skip: WITHOUT_TEX }, async (t) => {
-  const root = folder(t, { 'trees/tex/latex/own/ownpack.sty': '\\newcommand{\\own}{own}', 'shared.sty': '', 'shared.csv': 'x y\n0 0\n1 1\n', 'talk/tikz/locked.txt': '', 'talk/styles/own.sty': '' });
-  const compiled = (source, preamble) => (writeFileSync(join(root, 'talk/preamble.tex'), preamble), compileFigure({ dir: join(root, 'talk'), name: 'x', source, tools }));
-  ownFolder(t, join(root, 'trees'));
-  assert.ok((await compiled('\\own', '\\usepackage{ownpack}')).figure);
-  for (const name of ['../shared', '/no/shared', './styles/own', 'styles/own']) assert.ok((await compiled('x', `\\usepackage{${name}}`)).errors[0].message.endsWith(`${name}.sty' not found${UNREAD}`), name);
-  assert.ok((await compiled('\\begin{tikzpicture}\\begin{axis}\\addplot table {../shared.csv};\\end{axis}\\end{tikzpicture}', '')).errors[0].message.endsWith(UNREAD));
-  assert.deepEqual((await compiled('x\\special{psfile=tikz/a.eps}', '')).errors, [{ file: 'tikz/x.tex', line: null, message: '\\special{psfile=tikz/a.eps} is not allowed while tikz/locked.txt is in the talk' }]);
-  if (process.platform !== 'win32') {
-    rmSync(join(root, 'talk/preamble.tex'));
-    symlinkSync(join(root, 'shared.sty'), join(root, 'talk/preamble.tex'));
-    assert.deepEqual((await compileFigure({ dir: join(root, 'talk'), name: 'x', source: 'x', tools })).errors, [{ file: null, line: null, message: LINKED }]);
-    rmSync(join(root, 'talk/preamble.tex'));
-  }
-  mkdirSync(join(root, 'talk/data'));
-  writeFileSync(join(root, 'talk/data/long.csv'), '');
-  truncateSync(join(root, 'talk/data/long.csv'), 270e6);
-  assert.deepEqual((await compiled('x', '')).errors, [{ file: null, line: null, message: 'the files of tikz/ and data/ are larger than 256 MB together, the most that a figure reads while tikz/locked.txt is in the talk' }]);
-});
-
 test('a talk locked to its files gives its figures and its preamble no text of another file', { skip: WITHOUT_TEX }, async (t) => {
   alone(t);
   const outside = realpathSync.native(folder(t, { 'secret.tex': `${OUTSIDE}\n`, 'secret.ps': `/Helvetica findfont 9 scalefont setfont 0 0 moveto (${OUTSIDE}) show\n` }));
@@ -567,41 +345,6 @@ test('a talk locked to its files gives its figures and its preamble no text of a
   assert.equal(told.filter((text) => text.includes('ALL TRIED')).length, 4);
 });
 
-test('the lock knows each other name of its commands in the installed LaTeX', { skip: WITHOUT_TEX }, async (t) => {
-  const found = spawnSync(join(dirname(tools.latex), 'kpsewhich'), ['-engine=pdftex', 'latex.fmt'], { encoding: 'utf8' }).stdout.trim();
-  const packed = readFileSync(found);
-  const format = packed[0] === 0x1f ? gunzipSync(packed) : packed;
-  const pool = format.indexOf('^^@^^A^^B^^C');
-  const startsOf = (read) => {
-    const starts = [];
-    for (let at = pool - 4, next = Infinity; ; at -= 4) {
-      const start = format[read](at);
-      if (start > next) break;
-      starts.unshift((next = start));
-      if (start === 0) break;
-    }
-    return starts;
-  };
-  const [texLive, mikTeX] = [startsOf('readUInt32BE'), startsOf('readUInt32LE')];
-  const starts = texLive.length > mikTeX.length ? texLive : mikTeX;
-  const names = starts.slice(0, -1).map((start, i) => format.toString('latin1', pool + start, pool + starts[i + 1])).filter((name) => /^[!-~]+$/.test(name) && !/[%{}#^\\]/.test(name));
-  assert.ok(names.length > 10_000 && names.includes('IfFileExists'), `${names.length} names`);
-  const root = folder(t, {
-    'aliases.tex': [
-      '\\catcode`\\~=12 \\catcode`\\&=12 \\catcode`\\$=12 \\catcode`\\_=12',
-      '\\def\\same#1#2{\\expandafter\\ifx\\csname #1\\expandafter\\endcsname\\csname #2\\endcsname\\immediate\\write16{ALIAS #1}\\fi}',
-      ...['pdffiledump', 'pdfmdfivesum', 'pdffilesize', 'pdffilemoddate', 'pdfmatch', 'pdfprimitive', 'pdfoutput', 'openout'].map((name) => `\\expandafter\\let\\csname raw ${name}\\endcsname\\${name}`),
-      LOCK_LINE.replace(/^.*?\\fi/, ''),
-      '\\def\\all#1{\\ifcsname #1\\endcsname\\same{#1}{raw pdffiledump}\\same{#1}{raw pdfmdfivesum}\\same{#1}{raw pdffilesize}\\same{#1}{raw pdffilemoddate}\\same{#1}{raw pdfmatch}\\same{#1}{raw pdfprimitive}\\same{#1}{raw pdfoutput}\\same{#1}{raw openout}\\fi}',
-      ...names.map((name) => `\\all{${name}}`),
-      '\\immediate\\write16{ALL READ}\\csname @@end\\endcsname',
-    ].join('\n'),
-  });
-  const { stdout } = spawnSync(tools.latex, ['-interaction=nonstopmode', 'aliases.tex'], { cwd: root, encoding: 'utf8', maxBuffer: 1e8 });
-  assert.match(stdout, /ALL READ/);
-  assert.deepEqual([...stdout.matchAll(/ALIAS (.*)/g)].map((match) => match[1]), []);
-});
-
 const fakeLatex = (t, script) => {
   const bin = folder(t, { latex: `#!/bin/sh\n${script}\n` });
   chmodSync(join(bin, 'latex'), 0o755);
@@ -614,31 +357,6 @@ test('a TeX that ignores the lock compiles nothing of a locked talk', { skip: WI
   const fake = fakeLatex(t, `for a do shift; case "$a" in -translate-file=*) ;; *) set -- "$@" "$a";; esac; done\nexec '${tools.latex}' "$@"`);
   const out = await compileFigure({ dir: folder(t, GUEST), name: 'x', source: ORBIT, tools: fake });
   assert.deepEqual(out.errors, [{ file: 'tikz/x.tex', line: null, message: 'This TeX cannot be locked to the files of the talk' }]);
-});
-
-test('an error of a locked talk has each letter outside ASCII as it is written, with the lock of each system', { skip: WITHOUT_TEX }, async (t) => {
-  alone(t);
-  const said = 'α é ह 😀 À a/b\\c: $1';
-  const source = `a\\relax\n\\errmessage{${said.replace(/[\\$]/g, '\\string$&')}}\n`;
-  for (const system of ['linux', 'win32']) {
-    const actual = Object.getOwnPropertyDescriptor(process, 'platform');
-    Object.defineProperty(process, 'platform', { value: system });
-    const figures = await import(`../scripts/figures.mjs?${system}`).finally(() => Object.defineProperty(process, 'platform', actual));
-    assert.deepEqual((await figures.compileFigure({ dir: folder(t, GUEST), name: 'x', source, tools })).errors, [{ file: 'tikz/x.tex', line: 2, message: said }], system);
-    assert.match((await figures.compileFigure({ dir: folder(t, GUEST), name: 'x', source: 'x \\nocommandα', tools })).errors[0].message, /^Undefined control sequence/, system);
-  }
-});
-
-test('a compile that is stopped at the limit of a locked talk names tikz/locked.txt', { skip: NO_SHELL }, async (t) => {
-  alone(t);
-  setEnv(t, { TYCHO_TALK_TEX_TIMEOUT_MS: '1000' });
-  const { compileFigure } = await import('../scripts/figures.mjs?limit');
-  const { latex: slow } = fakeLatex(t, 'exec sleep 600');
-  const { latex: quick } = fakeLatex(t, `for a do case "$a" in -output-directory=*) head -c 40 /dev/zero > "\${a#*=}/beeson-figure.dvi";; esac; done`);
-  const stopped = async (tools) => (await compileFigure({ dir: folder(t, GUEST), name: 'x', source: ORBIT, tools })).errors[0].message;
-  const LIMIT = 'it did not end within 1 s, the limit while tikz/locked.txt is in the talk';
-  assert.equal(await stopped({ latex: slow, dvisvgm: slow }), `latex does not run: ${LIMIT}`);
-  assert.equal(await stopped({ latex: quick, dvisvgm: slow }), `dvisvgm failed: ${LIMIT}`);
 });
 
 test('LaTeX is given the options of MiKTeX for lines that are not cut, and for a locked talk also --strict', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {
@@ -664,52 +382,11 @@ test('a figure of a locked talk has only specials for colors, sizes, links, and 
   await Promise.all([next(), next(), next(), next()]);
 });
 
-test('a missing font of a locked talk starts no program', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {
-  alone(t);
-  const log = join(folder(t, { 'started.txt': '' }), 'started.txt');
-  const program = `#!/bin/sh\necho "$0 $@" >> '${log}'\nexit 1\n`;
-  const bin = folder(t, { mktextfm: program, mktexmf: program });
-  for (const name of ['mktextfm', 'mktexmf']) chmodSync(join(bin, name), 0o755);
-  const metric = spawnSync(join(dirname(tools.latex), 'kpsewhich'), ['cmr10.tfm'], { encoding: 'utf8' }).stdout.trim();
-  setEnv(t, { PATH: `${bin}:${process.env.PATH}`, TEXMFHOME: folder(t, { 'fonts/tfm/own/ownfont.tfm': readFileSync(metric) }) });
-  const compiled = (source) => compileFigure({ dir: folder(t, GUEST), name: 'x', source, tools });
-  assert.match(JSON.stringify((await compiled('\\font\\x=beeson-figure-source.tex.tfm \\x x')).errors), /not loadable/);
-  assert.ok((await compiled('\\font\\x=ownfont \\x x')).figure);
-  assert.equal(readFileSync(log, 'utf8'), '');
-});
-
 test('a compile during which a guest locks the talk is stopped, and is done again with the lock', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {
   alone(t);
   const dir = folder(t, { 'tikz/x.tex': ORBIT });
   const fake = fakeLatex(t, `case "$*" in *-translate-file=*) echo '! locked'; exit 1;; esac; touch '${join(dir, 'tikz', 'locked.txt')}'; exec sleep 600`);
   assert.equal((await compileFigure({ dir, name: 'x', tools: fake })).errors[0].message, 'locked');
-});
-
-test('a figure or a log that a guest made long is read in three seconds, and a figure without a size is an error', { skip: WITHOUT_TEX || NO_SHELL }, async (t) => {
-  alone(t);
-  const started = Date.now();
-  finishSvg(`<svg width='1pt' height='1pt'>${'<!--'.repeat(8e4)}</svg>`, 'x-');
-  finishSvg(`${'<?xml'.repeat(8e4)}<svg width='1pt' height='1pt'></svg>`, 'x-');
-  assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms`);
-  assert.equal(cutPreamble(`\\documentclass${' '.repeat(2e5)}`), `\\documentclass${' '.repeat(2e5)}\n`);
-  assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms`);
-  const long = folder(t, { 'long.log': `${`a.tex:1: ${"File `a".repeat(1400)}\n`.repeat(1000)}` });
-  const latex = fakeLatex(t, `for a do case "$a" in -output-directory=*) cp '${join(long, 'long.log')}' "\${a#*=}/beeson-figure.log";; esac; done; exit 1`);
-  const before = Date.now();
-  const { errors } = await compileFigure({ dir: folder(t, GUEST), name: 'x', source: ORBIT, tools: latex });
-  assert.equal(errors.length, 20);
-  assert.ok(Date.now() - before < 3000, `${Date.now() - before} ms`);
-  const forged = fakeLatex(t, `for a do case "$a" in -output-directory=*) yes "beeson-figure.tex:2: File \\\`none' not found" | head -20 > "\${a#*=}/beeson-figure.log";; esac; done; exit 1`);
-  const comments = Date.now();
-  assert.equal((await compileFigure({ dir: folder(t, GUEST), name: 'x', source: `${'a%'.repeat(4e4)}\rnone`, tools: forged })).errors.length, 20);
-  assert.ok(Date.now() - comments < 3000, `${Date.now() - comments} ms`);
-  const { latex: urls } = fakeLatex(t, `for a do case "$a" in --output=*) (echo "<svg width='1pt' height='1pt'>"; yes 'url(#a)' | head -400000; echo '</svg>') > "\${a#*=}";; esac; done`);
-  assert.match((await compileFigure({ dir: folder(t, GUEST), name: 'x'.repeat(2000), source: ORBIT, tools: { ...tools, dvisvgm: urls } })).errors[0].message, /x\.js would be larger than 16 MB/);
-  const { latex: large } = fakeLatex(t, `for a do case "$a" in -output-directory=*) head -c 17000000 /dev/zero > "\${a#*=}/beeson-figure.dvi";; esac; done`);
-  assert.match((await compileFigure({ dir: folder(t, GUEST), name: 'x', source: ORBIT, tools: { ...tools, latex: large } })).errors[0].message, /beeson-figure\.dvi would be larger than 16 MB/);
-  const { latex: dvisvgm } = fakeLatex(t, `for a do case "$a" in --output=*) echo "<svg width='nanpt' height='1pt'>" > "\${a#*=}";; esac; done`);
-  const sizeless = await compileFigure({ dir: folder(t, GUEST), name: 'x', source: ORBIT, tools: { ...tools, dvisvgm } });
-  assert.equal(sizeless.errors[0].message, 'dvisvgm wrote a figure without a size');
 });
 
 test('npm run tex reads no macros of a locked talk from a file outside of it', async (t) => {

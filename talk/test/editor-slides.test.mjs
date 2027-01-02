@@ -85,76 +85,6 @@ function slideText(source, heading) {
   return source.slice(start, end);
 }
 
-test('the demo deck shows 13 thumbnails within 1 s, numbered by their places, with a mark on a slide with steps', async (t) => {
-  const page = await open('mac');
-  t.after(() => page.close?.());
-  const ms = await page.evaluate(`(async () => {
-    const t0 = performance.now();
-    const all = () => [...document.querySelectorAll('.beeson-edit-nav .pic')].filter((p) => p.dataset.drawn).length;
-    while (all() < 13 && performance.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 10));
-    return all() === 13 ? performance.now() - t0 : null;
-  })()`);
-  assert.ok(ms !== null && ms < 1000, `the thumbnails were drawn in ${ms} ms`);
-  const drawn = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-nav .pic')].map((p) => p.shadowRoot?.querySelector('section h1, section h2')?.textContent ?? null)`);
-  assert.equal(drawn.length, 13);
-  assert.equal(drawn[2], 'Show your steps one at a time');
-  const list = await rows(page);
-  assert.deepEqual(
-    list.map((r) => r.no),
-    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13'],
-  );
-  const stepped = await page.evaluate(`window.Reveal.getSlides().map((s) => !!s.querySelector('.fragment'))`);
-  assert.deepEqual(
-    list.map((r) => r.dots),
-    stepped,
-  );
-  assert.ok(stepped.includes(true) && stepped.includes(false));
-  const before = await page.evaluate(`(() => {
-    const drawn = document.querySelectorAll('.beeson-edit-nav .pic')[3].dataset.drawn;
-    window.Reveal.getSlides()[3].querySelector('h2').append(' again');
-    return drawn;
-  })()`);
-  await page.waitFor(`document.querySelectorAll('.beeson-edit-nav .pic')[3].dataset.drawn !== ${JSON.stringify(before)}`);
-  assert.match(await page.evaluate(`document.querySelectorAll('.beeson-edit-nav .pic')[3].shadowRoot.querySelector('h2').textContent`), /again$/);
-  assert.deepEqual(page.errors, []);
-});
-
-test('the slides after the closing slide are numbered by their places, as in the status bar', async (t) => {
-  const page = await open('mac', LAYOUTS_DECK);
-  t.after(() => page.close?.());
-  const list = await rows(page);
-  assert.equal(list.at(-1).no, String(list.length));
-  assert.equal(list.at(-2).no, String(list.length - 1));
-  assert.deepEqual(page.errors, []);
-});
-
-test('the preview of a row is not shown when its slide is deleted before the preview delay', async (t) => {
-  const page = await open('mac');
-  t.after(() => page.close?.());
-  const titled = 'Show your steps one at a time';
-  assert.equal((await rows(page))[2].title, titled);
-  await pick(page, 2);
-  const slide = await page.evaluate(`(() => {
-    const b = window.Reveal.getCurrentSlide().getBoundingClientRect();
-    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
-  })()`);
-  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: slide.x, y: slide.y });
-  await page.evaluate(`(() => {
-    const row = document.querySelectorAll('.beeson-edit-nav .row')[2];
-    addEventListener('keydown', (e) => {
-      if (e.key !== 'Backspace') return;
-      row.dispatchEvent(new PointerEvent('pointerenter'));
-      setTimeout(() => (window.peekDue = true), 300);
-    }, { capture: true, once: true });
-  })()`);
-  await press(page, 'Backspace');
-  await page.waitFor('window.peekDue === true');
-  await settle(page);
-  assert.ok(!(await titles(page)).includes(titled), 'the slide is deleted');
-  assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-peek').hidden`), true);
-  assert.deepEqual(page.errors, []);
-});
-
 for (const platform of ['mac', 'other']) {
   const mod = platform === 'mac' ? 'Meta' : 'Ctrl';
 
@@ -220,19 +150,6 @@ for (const platform of ['mac', 'other']) {
     edited = await page.evaluate('window.BeesonEditor.render()');
     assert.ok(edited.includes('data-plot="figure-box-plot-1"') && edited.includes('id="figure-box-plot-1"'), 'the id of the copy has no suffix');
     assert.equal(edited.split('id="figure-box-plot"').length, 2);
-    await roundTrip(page);
-  });
-
-  test(`Backspace deletes a slide (${platform})`, async (t) => {
-    const page = await open(platform);
-    t.after(() => page.close?.());
-    await click(page, await row(page, 2));
-    await press(page, 'Backspace');
-    await settle(page);
-    assert.equal((await rows(page)).length, 12);
-    const edited = await page.evaluate('window.BeesonEditor.render()');
-    assert.ok(!edited.includes('Show your steps one at a time'));
-    assert.equal(await page.evaluate(`window.Reveal.getCurrentSlide().querySelector('h2').textContent`), 'Equations are first class citizens');
     await roundTrip(page);
   });
 

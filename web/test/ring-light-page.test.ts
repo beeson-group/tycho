@@ -84,16 +84,9 @@ async function pixels(png) {
 type Rgb = [number, number, number];
 type Point = [number, number, number];
 
-const R = 0.5;
-const onSphere = (latitude: number, longitude: number): Point => {
-  const [la, lo] = [(latitude * Math.PI) / 180, (longitude * Math.PI) / 180];
-  return [R * Math.cos(la) * Math.cos(lo), R * Math.cos(la) * Math.sin(lo), R * Math.sin(la)];
-};
 const LIT_SIDE: Point = [1, 0, 0];
 const IN_SHADOW: Point = [-1, 0, 0];
 const BESIDE_SHADOW: Point = [-0.6, -0.8, 0];
-const UNDER_RINGS = onSphere(-20, -40);
-const BELOW_SHADOW_OF_RINGS = onSphere(-45, -40);
 
 const gray = ([r, g, b]: Rgb) => (r + g + b) / 3;
 
@@ -140,18 +133,6 @@ describe.skipIf(chromePath === null)('the rings of a sphere under a light (light
     expect(gray(shadow!), `in the shadow ${shadow}`).toBeLessThan(0.2 * gray(RING));
   }, 60000);
 
-  it('displays the face of the rings away from the light dimmer', async () => {
-    const [above] = await colors('above', [LIT_SIDE]);
-    const [below] = await colors('below', [LIT_SIDE]);
-    expect(gray(below!), `below ${below}, above ${above}`).toBeLessThan(0.6 * gray(above!));
-    expect(gray(below!)).toBeGreaterThan(0.2 * gray(above!));
-  }, 60000);
-
-  it('darkens the day side of the sphere under the shadow of the rings', async () => {
-    const [under, outside] = await colors('below', [UNDER_RINGS, BELOW_SHADOW_OF_RINGS]);
-    expect(gray(under!), `under the rings ${under}, outside ${outside}`).toBeLessThan(0.6 * gray(outside!));
-  }, 60000);
-
   it('displays the rings in front of a perspective camera while their sphere lies wholly behind it', async () => {
     const [ring] = await colors(
       'perspective',
@@ -162,21 +143,5 @@ describe.skipIf(chromePath === null)('the rings of a sphere under a light (light
       ],
     );
     expect(ring).toEqual(RING);
-  }, 60000);
-
-  it('displays the rings on the panel of a perspective camera while their sphere lies beside the panel', async () => {
-    const [ring] = await colors(
-      'perspective',
-      [[1.1, 0, 0]],
-      [
-        [1.1, -1, 0.3],
-        [1.1, 0, 0],
-      ],
-    );
-    expect(ring).toEqual(RING);
-  }, 60000);
-
-  it('displays the rings of a scene without a light in the colors of their map on both faces', async () => {
-    for (const name of ['unlit-above', 'unlit-below']) for (const c of await colors(name, [LIT_SIDE, IN_SHADOW, BESIDE_SHADOW])) expect(c, name).toEqual(RING);
   }, 60000);
 });

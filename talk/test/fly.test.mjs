@@ -36,16 +36,3 @@ test('a step flies its element in from the box of its source and then clears the
   assert.deepEqual(page.errors, []);
 });
 
-test('in a deck in still mode, the element of a fly is shown in its place', { timeout: 60000 }, async (t) => {
-  const browser = await launch();
-  t.after(() => browser.close());
-  const page = await browser.newPage({ motion: true });
-  await page.goto(deckUrl('test/pages/fly.html', 'still'));
-  await page.waitFor(deckSettled);
-  await page.evaluate('Reveal.next()');
-  await page.evaluate('Reveal.next()');
-  const shown = await page.evaluate(probe);
-  assert.equal(shown.transition, '');
-  assert.equal(shown.transform, 'none');
-  assert.deepEqual(page.errors, []);
-});

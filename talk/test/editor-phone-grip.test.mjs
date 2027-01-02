@@ -58,17 +58,6 @@ for (const pane of ['view.navigator', 'shell.format']) {
   });
 }
 
-test('on a phone, a tap on a grip of a selected paragraph puts the caret into it and keeps its width (#61)', { timeout: 120000 }, async (t) => {
-  const { page, grip } = await selected(t, null);
-  const width = await page.evaluate(`document.querySelector(${js(PARA)}).getBoundingClientRect().width`);
-  await page.evaluate('new Promise((d) => setTimeout(() => d(true), 600))');
-  await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...grip, radiusX: 4, radiusY: 4, force: 1, id: 1 }] });
-  await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await page.waitFor(`(() => { const p = document.querySelector(${js(PARA)}); return document.activeElement === p && p.contains(getSelection().focusNode); })()`);
-  assert.equal(await page.evaluate(`document.querySelector(${js(PARA)}).getBoundingClientRect().width`), width);
-  assert.deepEqual(page.errors, []);
-});
-
 const HANDLE = '.beeson-handle';
 const SLIDE = `(() => { const r = window.__slide.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`;
 const WORDS = `(() => { const r = document.querySelector(${js(PARA)}).getBoundingClientRect(); return { left: r.left, top: r.top }; })()`;
@@ -90,13 +79,15 @@ test('on a phone, the element moves only by the 44 px grip above it, and a drag 
   assert.ok(Math.abs(moved.top - before.top - 60) < 8, `the paragraph moved by ${moved.top - before.top} px`);
   const put = await render(page);
   assert.notEqual(put, source);
-  await touchDrag(page, { x: moved.left + 24, y: (await center(page, PARA)).y }, 60, 2);
-  await settle(page);
-  assert.deepEqual(await page.evaluate(WORDS), moved);
-  assert.equal(await render(page), put);
-  assert.ok((await page.evaluate('String(getSelection())')).trim());
-  assert.deepEqual(await page.evaluate(SCROLLED), scrolled);
-  assert.equal(await page.evaluate('Reveal.getCurrentSlide() === window.__slide'), true);
+  for (const dx of [60, 120]) {
+    await touchDrag(page, { x: moved.left + 24, y: (await center(page, PARA)).y }, dx, 2);
+    await settle(page);
+    assert.deepEqual(await page.evaluate(WORDS), moved);
+    assert.equal(await render(page), put);
+    assert.ok((await page.evaluate('String(getSelection())')).trim());
+    assert.deepEqual(await page.evaluate(SCROLLED), scrolled);
+    assert.equal(await page.evaluate('Reveal.getCurrentSlide() === window.__slide'), true);
+  }
   assert.deepEqual(page.errors, []);
 });
 

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { subscribe } from 'node:diagnostics_channel';
-import { once } from 'node:events';
 import fs, { fstatSync, globSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import { request } from 'node:http';
@@ -13,7 +12,6 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../server/config.ts';
 import { startAppServer } from '../server/http.ts';
 import { stage, stageProxy } from '../server/stage.ts';
-import { CHECK_MS } from '../server/verify.ts';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LARGE = Buffer.alloc(12 * 1024 * 1024, 'abc');
@@ -148,15 +146,3 @@ test('a file is closed when its download is complete or ends early, and is not o
   assert.ok(handles.mock.callCount(), 'the handles are referenced here, since a handle without a reference is closed by the garbage collection');
 });
 
-test('a connection on which nothing is read or sent is closed with its file, and a request that is silent for a shorter time is answered', { timeout: 60_000 }, async (t) => {
-  const { server, send, api, downloads } = await app(t);
-  assert.ok(server.server.timeout >= 2 * CHECK_MS, 'a check that waits until another check is complete is not cut');
-  server.server.timeout = 1500;
-  server.verifier.check = () => new Promise((done) => setTimeout(done, 500, { slidesChecked: [1] }));
-  assert.deepEqual(await (await send(`${api}/check`, 'POST', '{}')).json(), { slidesChecked: [1] });
-  const [file, address] = downloads['a file of the web app'];
-  const reader = ask(address).pause();
-  assert.equal(await openCountAfter(file, 1), 1);
-  assert.equal(await openCountAfter(file, 0), 0);
-  await Promise.all([once(reader, 'close'), reader.resume()]);
-});

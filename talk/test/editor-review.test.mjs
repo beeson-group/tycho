@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync,  } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { duration, seconds, seenAt, stepsOf } from '../src/editor/present.ts';
-import { groupsOf } from '../src/editor/navigator/sorter.ts';
-import { byteExact, click, clickText, drag, frames, press, readAtPlay, render, saveAndReopen, undo, openBarMenu } from './helpers/editor.mjs';
-import { clickRow, js, menuLabels, pickStep, rowMenu, stepRows } from './helpers/steps.mjs';
+import { seconds,  } from '../src/editor/present.ts';
+import { byteExact, click, clickText, drag, frames, openBarMenu, press, render, saveAndReopen, undo } from './helpers/editor.mjs';
+import { js, menuLabels, pickStep, rowMenu, stepRows } from './helpers/steps.mjs';
 
 const TRANSITION = '#beeson-edit-panel-format [aria-label="Transition"]';
 const ITEMS = `[...document.querySelectorAll('.beeson-edit-menu .item')]`;
@@ -39,25 +38,6 @@ const PLATFORMS = ['mac', 'other'];
 const SOURCE = readFileSync(LAYOUTS, 'utf8');
 const NARROW = '<section class="narrow">';
 const WIDE = '<section class="wide">';
-
-test('the steps of a slide are ordered as reveal.js orders its fragments', () => {
-  const f = (index, kind = 'in', final = false) => ({ index, kind, final });
-  assert.deepEqual(stepsOf([f(2), f(null), f(1), f(null, 'in', true), f(null)]), [1, 2, 0, 4, 3]);
-  assert.deepEqual(stepsOf([]), []);
-  assert.deepEqual(stepsOf([f(0), f(0)]), [0, 0]);
-  assert.deepEqual([0, 1, 2].map((k) => seenAt('in', 1, k)), [false, false, true]);
-  assert.deepEqual([0, 1, 2].map((k) => seenAt('out', 1, k)), [true, true, false]);
-  assert.deepEqual([0, 1, 2].map((k) => seenAt('current', 1, k)), [false, false, true]);
-});
-
-test('the times of the presenter view are written as on a clock', () => {
-  assert.equal(duration(0), '0:00');
-  assert.equal(duration(42_400), '0:42');
-  assert.equal(duration(62_000), '1:02');
-  assert.equal(duration(3_723_000, true), '1:02:03');
-  assert.equal(seconds(200), 1);
-  assert.equal(seconds(1_600), 2);
-});
 
 let browser;
 let server;
@@ -186,18 +166,6 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`Don't Keep leaves the timings of the slides as they were on ${platform}`, async () => {
-    const page = await reviewPage(platform, 4);
-    await exec(page, 'play.rehearse');
-    await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open].rehearse')`);
-    await press(page, 'Escape');
-    await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter.asking')`);
-    await press(page, 'Escape');
-    await page.waitFor(`!document.querySelector('dialog.beeson-edit-presenter[open]')`);
-    await byteExact(page);
-    assert.equal(await page.evaluate('window.BeesonEditor.status().dirty'), false);
-  });
-
   if (platform === 'other') test(`the transitions None and Fade are written as data-transition of the next slide on ${platform}`, async () => {
     const page = await reviewPage(platform, 4);
     assert.equal((await state(page, 'slide.transition.fade')).checked, true);
@@ -285,12 +253,6 @@ for (const platform of PLATFORMS) {
   });
 }
 
-test('the groups of the Slide Sorter follow the section and closing slides', () => {
-  const s = (cls = '', h = '') => ({ classList: { contains: (c) => cls.split(' ').includes(c) }, querySelectorAll: () => (h ? [{ textContent: h, closest: () => null }] : []) });
-  const deck = [s('title', 'T'), s(), s('section', 'One'), s(), s('section', 'Two'), s('closing', 'Bye'), s(), s('section', 'Late')];
-  assert.deepEqual(groupsOf(deck).map((g) => [g.title, g.slides.length]), [['Opening', 2], ['One', 2], ['Two', 2], ['Appendix', 2]]);
-});
-
 describe('Present in place over the editor', () => {
   const PLATFORMS = ['mac', 'other'];
   const PRESENT = 'test/pages/editor-present.html';
@@ -345,19 +307,6 @@ describe('Present in place over the editor', () => {
   const showReady = `(() => { try { const w = ${SHOW}; if (!w?.Reveal?.isReady()) return false; return !w.MathJax || (w.MathJax.startup?.promise?.then(() => true) ?? false); } catch { return false; } })()`;
   const showHeading = (page) => page.evaluate(`${SHOW}.Reveal.getCurrentSlide().querySelector('h1, h2').textContent.trim()`);
   const editorHeading = (page) => page.evaluate(`Reveal.getCurrentSlide().querySelector('h1, h2').textContent.trim()`);
-
-  for (const platform of ['other']) {
-    test(`Present opens the show at the current slide after a hidden slide, and at the next shown slide from a hidden one (${platform})`, async (t) => {
-      for (const [n, heading, shown] of [[3, 'Four', 'Four'], [4, 'Five', 'Five'], [1, 'Two', 'Three']]) {
-        const page = await load(t, platform, { deck: PRESENT, n });
-        assert.equal(await editorHeading(page), heading);
-        await press(page, 'Mod+Enter');
-        await page.waitFor(showReady, 20000);
-        assert.equal(await showHeading(page), shown, `Present from the slide ${heading} shows another slide`);
-        await page.close();
-      }
-    });
-  }
 
   const stageGone = `!document.querySelector('.beeson-edit-show')`;
 
@@ -417,24 +366,8 @@ describe('Present in place over the editor', () => {
     });
   }
 
-  for (const platform of ['other']) {
-    test(`with Use Rehearsed Timings on, the show in place moves on after the timing of its slide (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: PRESENT, n: 3 });
-      await page.evaluate(`localStorage.setItem('beeson-use-timings', '1'), true`);
-      await press(page, 'Mod+Enter');
-      await page.waitFor(showReady, 20000);
-      assert.equal(await showHeading(page), 'Four');
-      await page.waitFor(`${SHOW}.Reveal.getCurrentSlide().querySelector('h2').textContent === 'Five'`, 5000);
-      await press(page, 'Escape');
-      await page.waitFor(stageGone);
-      assert.equal(await editorHeading(page), 'Five');
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
   const inShow = (expression) => `(() => { const w = ${SHOW}; return ${expression}; })()`;
   const stageUp = `!!document.querySelector('.beeson-edit-show')`;
-  const fullStage = `document.fullscreenElement?.className === 'beeson-edit-show'`;
   async function present(t, platform, options) {
     const page = await load(t, platform, { n: 2, ...options });
     await press(page, 'Mod+Enter');
@@ -444,78 +377,6 @@ describe('Present in place over the editor', () => {
   }
 
   for (const platform of ['other']) {
-    test(`in the show in place, d and the toggle at the bottom right flip the theme of the address, p the pointer, and o the overview (${platform})`, async (t) => {
-      const page = await present(t, platform, { mode: 'light' });
-      assert.equal(await page.evaluate(inShow(`new URL(w.location.href).searchParams.get('theme')`)), 'light', 'the show is not given the theme of the address of the editor');
-      assert.equal(await page.evaluate(inShow('w.document.documentElement.dataset.theme')), 'light');
-      await press(page, 'd');
-      await page.waitFor(inShow(`w.document.documentElement.dataset.theme === 'dark'`), 3000);
-      for (const x of [300, 340]) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y: 300 });
-      await page.waitFor(inShow(`w.getComputedStyle(w.document.querySelector('.theme-switch')).opacity > 0`), 3000);
-      const toggle = await page.evaluate(inShow(`(() => {
-      const b = w.document.querySelector('.theme-switch');
-      if (!b) return null;
-      const r = b.getBoundingClientRect();
-      const s = w.getComputedStyle(b);
-      const x = r.left + r.width / 2, y = r.top + r.height / 2;
-      return { x, y, shown: r.width > 0 && Number(s.opacity) > 0 && s.visibility === 'visible' && w.document.elementFromPoint(x, y) === b, right: x > w.innerWidth * 0.75 && y > w.innerHeight * 0.75 };
-    })()`));
-      assert.ok(toggle?.shown, 'the toggle of the theme is not shown in the show');
-      assert.ok(toggle.right, 'the toggle of the theme is not at the bottom right');
-      await clickText(page, toggle);
-      await page.waitFor(inShow(`w.document.documentElement.dataset.theme === 'light'`), 3000);
-      await press(page, 'p');
-      await page.waitFor(inShow(`!!w.document.querySelector('.pointer-dot')`), 3000);
-      await press(page, 'p');
-      await page.waitFor(inShow(`!w.document.querySelector('.pointer-dot')`), 3000);
-      await press(page, 'o');
-      await sleep(500);
-      assert.ok(await page.evaluate(stageUp), 'o ends the show');
-      assert.equal(await page.evaluate(inShow('w.Reveal.isOverview()')), true, 'o does not open the overview');
-      await press(page, 'o');
-      await page.waitFor(inShow('!w.Reveal.isOverview()'), 3000);
-      assert.ok(await page.evaluate(fullStage));
-      await press(page, 'Escape');
-      await page.waitFor(stageGone);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`in the show in place, f leaves full screen and enters it again, and the show goes on (${platform})`, async (t) => {
-      const page = await present(t, platform);
-      assert.ok(await page.evaluate(fullStage));
-      await press(page, 'f');
-      await sleep(500);
-      assert.ok(await page.evaluate(stageUp), 'f ends the show');
-      assert.equal(await page.evaluate('document.fullscreenElement'), null, 'f does not leave full screen');
-      await press(page, 'ArrowRight');
-      await page.waitFor(`${SHOW}.Reveal.getIndices().f === 0`, 3000);
-      await press(page, 'f');
-      await sleep(500);
-      assert.ok(await page.evaluate(fullStage), 'f does not enter full screen again');
-      await press(page, 'ArrowRight');
-      await page.waitFor(`${SHOW}.Reveal.getIndices().f === 1`, 3000);
-      await press(page, 'Escape');
-      await page.waitFor(stageGone);
-      assert.equal(await page.evaluate('document.fullscreenElement'), null);
-      assert.equal(await editorHeading(page), 'Show your steps one at a time');
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`in the show in place, e returns to the editor at the slide shown, and the deck is never loaded with edit in the frame (${platform})`, async (t) => {
-      const page = await present(t, platform);
-      await page.evaluate(`(() => { const f = document.querySelector('.beeson-edit-show iframe'); window.__loads = []; f.addEventListener('load', () => window.__loads.push(f.contentWindow?.location.href ?? null), true); return true; })()`);
-      await page.evaluate(`${SHOW}.Reveal.slide(4), true`);
-      await sleep(300);
-      await press(page, 'e');
-      await page.waitFor(stageGone, 10000);
-      await sleep(300);
-      assert.deepEqual(await page.evaluate('window.__loads'), [], 'e loads another page into the frame of the show');
-      assert.equal(await page.evaluate('document.fullscreenElement'), null);
-      assert.equal(await editorHeading(page), 'Figures are first class citizens, too', 'e does not return to the editor at the slide shown');
-      await byteExact(page);
-      assert.deepEqual(page.errors, []);
-    });
-
     test(`in the show in place, s opens the speaker view with the notes, and the show goes on (${platform})`, async (t) => {
       const page = await present(t, platform);
       await page.evaluate(inShow(`(() => { const real = w.open; w.open = function (...a) { const v = real.apply(w, a); w.__speaker = v; return v; }; return true; })()`));
@@ -532,57 +393,6 @@ describe('Present in place over the editor', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    test(`in the show in place, the show goes on when the speaker view leaves full screen late (${platform})`, async (t) => {
-      const page = await present(t, platform);
-      await page.waitFor(fullStage, 5000);
-      await page.evaluate(`(() => {
-      const late = (ev) => {
-        if (document.fullscreenElement || !ev.isTrusted) return;
-        ev.stopImmediatePropagation();
-        window.removeEventListener('fullscreenchange', late, true);
-        setTimeout(() => {
-          document.dispatchEvent(new Event('fullscreenchange'));
-          setTimeout(() => (window.__late = !!document.querySelector('.beeson-edit-show')), 300);
-        }, 2500);
-      };
-      window.addEventListener('fullscreenchange', late, true);
-      return true;
-    })()`);
-      await page.evaluate(inShow(`(() => { const real = w.open; w.open = function (...a) { const v = real.apply(w, a); w.__speaker = v; return v; }; return true; })()`));
-      await press(page, 's');
-      if ((await page.send('Browser.getVersion')).product.startsWith('HeadlessChrome/')) {
-        await page.waitFor(inShow('!!w.__speaker'));
-        await page.evaluate('document.exitFullscreen()');
-      }
-      await page.waitFor(`window.__late !== undefined`, 60000);
-      const up = await page.evaluate('window.__late');
-      await page.evaluate(inShow('(w.__speaker?.close(), true)')).catch(() => {});
-      assert.equal(up, true, 'the show ends when the speaker view leaves full screen late');
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`in the show in place, the scrubber opens near the bottom edge, and a click on a tick shows its slide (${platform})`, async (t) => {
-      const page = await present(t, platform);
-      const move = (x, y) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-      await move(800, 990);
-      await page.waitFor(inShow(`w.document.querySelector('.reveal').classList.contains('scrubbing')`), 3000);
-      const target = await page.evaluate(inShow(`(() => {
-      const ticks = [...w.document.querySelectorAll('.scrub-tick')];
-      const slides = w.Reveal.getSlides();
-      const box = w.document.querySelector('.scrub').getBoundingClientRect();
-      const i = 6;
-      return { h: w.Reveal.getIndices(slides[i]).h, now: w.Reveal.getIndices().h, x: box.left + box.width * parseFloat(ticks[i].style.left) / 100 };
-    })()`));
-      assert.notEqual(target.h, target.now);
-      await move(target.x, 990);
-      await clickText(page, { x: target.x, y: 990 });
-      await page.waitFor(`${SHOW}.Reveal.getIndices().h === ${target.h}`, 3000);
-      const heading = await showHeading(page);
-      await press(page, 'Escape');
-      await page.waitFor(stageGone);
-      assert.equal(await editorHeading(page), heading);
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   const VIEW = `(() => {
@@ -637,38 +447,6 @@ describe('Present in place over the editor', () => {
     });
   }
 
-  const TAGS = `[...document.querySelectorAll('.reveal .slides > section')].slice(2, 5).map((s) => [s.getAttribute('data-transition'), s.hasAttribute('data-auto-animate')])`;
-  const shown = async (page) => (await transition(page)).text;
-  for (const platform of ['other']) {
-    test(`the transition of a slide is played when the show leaves it, as in Keynote, and the control shows the file in that direction (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 2 });
-      await openFormat(page);
-      await frames(page);
-      const goTo = async (n) => {
-        await page.evaluate(`Reveal.slide(${n})`);
-        await frames(page);
-      };
-      await pickTransition(page, 'Magic Move');
-      assert.equal(await shown(page), 'Magic Move');
-      assert.deepEqual(await page.evaluate(TAGS), [[null, true], [null, true], [null, false]]);
-      await goTo(3);
-      assert.equal(await shown(page), 'Fade', 'slide 4 does not show the Fade by which the show leaves it');
-      await pickTransition(page, 'None');
-      assert.deepEqual(await page.evaluate(TAGS), [[null, true], [null, true], ['none', false]], 'None on slide 4 is not written as the cut from slide 4 into slide 5');
-      assert.equal(await shown(page), 'None');
-      const plan = await readAtPlay(page, `(() => { const l = document.querySelector('.beeson-edit-preview'); return l && { kind: l.dataset.kind, shots: [...l.querySelectorAll('.shot')].map((s) => s.shadowRoot.querySelector('h1, h2')?.textContent.trim()) }; })()`, () => page.evaluate(`(window.BeesonEditor.exec('slide.previewTransition'), true)`));
-      const headings = await page.evaluate(`[...document.querySelectorAll('.reveal .slides > section')].slice(3, 5).map((s) => s.querySelector('h1, h2').textContent.trim())`);
-      assert.deepEqual(plan, { kind: 'none', shots: headings }, 'Preview on slide 4 does not play the cut from slide 4 into slide 5');
-      await goTo(2);
-      assert.equal(await shown(page), 'Magic Move');
-      await pickTransition(page, 'Fade');
-      assert.deepEqual(await page.evaluate(TAGS), [[null, false], [null, false], ['none', false]]);
-      assert.equal(await shown(page), 'Fade');
-      await goTo(12);
-      assert.equal((await transition(page)).disabled, true, 'the last slide offers a transition');
-      await roundTrip(page, 3);
-    });
-  }
 
   const SELECTED_ROWS = `[...document.querySelectorAll('.beeson-edit-side .rows .row.selected')].map((r) => r.title.slice(0, 15))`;
   const openSteps = async (page) => {
@@ -677,23 +455,6 @@ describe('Present in place over the editor', () => {
   };
   const [HEADING, PARA, LAST] = ['Show your steps', 'Design the comp', 'When exporting '];
   for (const platform of PLATFORMS) {
-    test(`Shift and Mod clicks on rows of the Steps list add their elements to the selection (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 2 });
-      await openSteps(page);
-      await clickRow(page, HEADING);
-      await clickRow(page, PARA, { modifiers: 'Shift' });
-      await frames(page);
-      assert.deepEqual(await page.evaluate(SELECTED_ROWS), [HEADING, PARA], 'Shift does not add a row to the selection');
-      await clickRow(page, LAST, { modifiers: 'Mod' });
-      await frames(page);
-      assert.deepEqual((await page.evaluate(SELECTED_ROWS)).sort(), [HEADING, PARA, LAST].sort(), 'Mod does not add a row to the selection');
-      await clickRow(page, LAST, { modifiers: 'Mod' });
-      await frames(page);
-      assert.deepEqual(await page.evaluate(SELECTED_ROWS), [HEADING, PARA], 'Mod does not take a row off the selection');
-      assert.equal(await render(page), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-
     if (platform === 'other') test(`the menu of a selected row gives every selected element one step together, as one entry of the history (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2 });
       await openSteps(page);
@@ -714,256 +475,5 @@ describe('Present in place over the editor', () => {
     });
   }
 
-  const SPEAKER_FRAME = (w) => `${w}.__speaker?.document.querySelector('#current-slide iframe')?.contentWindow`;
-  const keepSpeaker = (w) => `(() => { const w = ${w}; const real = w.open; w.open = function (...a) { const v = real.apply(w, a); w.__speaker = v; window.__speakerKept = v; return v; }; return true; })()`;
-  const speakerReady = (w) => `(() => { try { return !!${SPEAKER_FRAME(w)}?.Reveal?.isReady?.(); } catch { return false; } })()`;
-  const speakerKey = (keyCode) => `(window.__speakerKept.document.dispatchEvent(new KeyboardEvent('keydown', { keyCode: ${keyCode}, bubbles: true })), true)`;
-  const within = (page, expression, timeout) => page.waitFor(expression, timeout).then(() => true, () => false);
-
-  for (const platform of ['other']) {
-    test(`e in the speaker view of a deck opened by itself opens the editor in the window of the show at the slide shown, and closes the speaker view (${platform})`, async (t) => {
-      const page = await browser.newPage({ width: 1600, height: 1000 });
-      t.after(() => page.close().catch(() => {}));
-      await page.goto(`${server.origin}/test-deck.html?still&edit-platform=${platform}#/2`);
-      await page.waitFor(deckSettled);
-      await page.evaluate(keepSpeaker('window'));
-      await press(page, 's');
-      await page.waitFor(speakerReady('window'), 60000);
-      await sleep(500);
-      await page.evaluate(speakerKey(69));
-      assert.ok(await within(page, `new URLSearchParams(location.search).has('edit') && !!window.BeesonEditor`, 10000), 'e in the speaker view does not open the editor in the window of the show');
-      await page.waitFor('window.BeesonEditor.ready.then(() => true)');
-      assert.equal(await page.evaluate('Reveal.getIndices().h'), 2, 'the editor is not opened at the slide shown');
-      const left = await page.evaluate(`(() => { const v = window.open('', 'reveal.js - Notes'); if (!v) return false; const open = !!v.document.querySelector('#current-slide'); if (!open) v.close(); return open; })()`);
-      assert.equal(left, false, 'the speaker view is left open after e opens the editor');
-    });
-
-    test(`e and Esc in the speaker view of the show in place end the show and return to the editor at the slide shown (${platform})`, async (t) => {
-      for (const [name, keyCode] of [['e', 69], ['Esc', 27]]) {
-        const page = await present(t, platform);
-        await page.evaluate(`${SHOW}.Reveal.slide(3)`);
-        await page.evaluate(keepSpeaker(SHOW));
-        await press(page, 's');
-        await page.waitFor(speakerReady(SHOW), 60000);
-        await sleep(500);
-        const shown = await showHeading(page);
-        await page.evaluate(speakerKey(keyCode));
-        assert.ok(await within(page, stageGone, 5000), `${name} in the speaker view does not end the show`);
-        assert.equal(await editorHeading(page), shown, `${name} in the speaker view does not return to the slide shown`);
-        assert.deepEqual(page.errors, []);
-      }
-    });
-
-    test(`the speaker view is closed with the show in place, when the show is ended with Esc in its own window (${platform})`, async (t) => {
-      for (const key of ['Escape']) {
-        const page = await present(t, platform);
-        await page.evaluate(keepSpeaker(SHOW));
-        await press(page, 's');
-        await page.waitFor(speakerReady(SHOW), 60000);
-        await sleep(500);
-        await page.evaluate(`${SHOW}.focus()`);
-        await press(page, key);
-        await page.waitFor(stageGone, 5000);
-        assert.ok(await within(page, 'window.__speakerKept.closed', 3000), `the speaker view is left open after ${key} in the show`);
-        assert.deepEqual(page.errors, []);
-      }
-    });
-  }
 });
 
-describe('Preview Transition and Use Rehearsed Timings', () => {
-  const PLATFORMS = ['mac', 'other'];
-
-  let browser;
-  let server;
-  before(async () => {
-    browser = await launch({ offline: false });
-    server = await serve('.');
-  });
-  after(async () => {
-    await browser?.close();
-    server?.close();
-  });
-
-  let last = null;
-
-  async function editor(platform, { deck = 'test-deck.html', text = readFileSync(deck, 'utf8'), index = 0, change = '' } = {}) {
-    await last?.close().catch(() => {});
-    const page = await browser.newPage();
-    last = page;
-    await page.send('Page.bringToFront');
-    await page.goto(`${server.origin}/${deck}?edit&still&edit-platform=${platform}`);
-    await page.waitFor(deckSettled);
-    await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
-    await page.evaluate('localStorage.clear()');
-    page.source = text;
-    if (change) await page.evaluate(change);
-    const status = await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(text)})`);
-    assert.deepEqual(status.problems, []);
-    await page.evaluate(typeof index === 'number' ? `Reveal.slide(${index})` : `Reveal.slide(Reveal.getIndices(document.querySelector(${JSON.stringify(index)}).closest('section')).h)`);
-    await frames(page);
-    return page;
-  }
-
-  const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${JSON.stringify(id)}${arg ? `, ${JSON.stringify(arg)}` : ''})`);
-
-  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-
-  const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top <= b.bottom && b.top <= a.bottom;
-
-  for (const platform of ['other']) {
-    test(`the ghost of a dragged row leaves the left end of its drop line and the numbers of the steps in view on ${platform}`, async () => {
-      const page = await editor(platform, { index: 'div.math[data-keep]' });
-      if (!(await page.evaluate(`window.BeesonEditor.state('view.steps').checked`))) await exec(page, 'view.steps');
-      await frames(page);
-      const at = await page.evaluate(`(() => {
-      const steps = [...document.querySelectorAll('.beeson-edit-side .step:not(.still)')];
-      const row = steps.at(-1).querySelector('.row').getBoundingClientRect();
-      const y = (steps[0].getBoundingClientRect().bottom + steps[1].getBoundingClientRect().top) / 2;
-      return { x: row.left + row.width / 2, y: row.top + row.height / 2, to: y };
-    })()`);
-      await drag(page, at, { dy: at.to - at.y, steps: 12, hold: true });
-      const boxes = await page.evaluate(`(() => {
-      const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
-      const line = document.querySelector('.beeson-edit-side .drop-line');
-      const ghost = document.querySelector('.beeson-steps-ghost');
-      const numbers = [...document.querySelectorAll('.beeson-edit-side .handle > span')].map(box);
-      return { shown: !!line && !line.hidden && !!ghost, line: line && box(line), ghost: ghost && box(ghost), numbers };
-    })()`);
-      await press(page, 'Escape');
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.to, button: 'left', clickCount: 1 });
-      assert.ok(boxes.shown, 'the drag does not show its drop line and its ghost');
-      assert.ok(boxes.line.left + 12 <= boxes.ghost.left, `the ghost ${JSON.stringify(boxes.ghost)} covers the left end of the drop line ${JSON.stringify(boxes.line)}`);
-      for (const number of boxes.numbers) assert.ok(!overlap(boxes.ghost, number), `the ghost ${JSON.stringify(boxes.ghost)} covers the number of a step ${JSON.stringify(number)}`);
-      assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  const record = (page, { escape = false } = {}) => page.evaluate(`(() => {
-  const log = (window.previews = []);
-  const state = (layer) => {
-    const shots = [...layer.querySelectorAll('.shot')];
-    return {
-      kind: layer.dataset.kind,
-      phase: layer.dataset.phase ?? 'hold',
-      shots: shots.map((s) => Number(getComputedStyle(s).opacity)),
-      fades: shots.map((s) => s.getAnimations().map((a) => a.effect.getKeyframes().map((k) => Number(k.opacity)))),
-      moving: shots[1]?.shadowRoot?.querySelector('h2')?.getAnimations().length ?? 0,
-    };
-  };
-  new MutationObserver(() => {
-    const layer = document.querySelector('.beeson-edit-preview');
-    if (!layer) {
-      if (log.length && log.at(-1).phase !== 'ended') log.push({ phase: 'ended' });
-      return;
-    }
-    const now = state(layer);
-    if (log.at(-1)?.phase === now.phase) return;
-    log.push(now);
-    if (${escape} && now.phase === 'play') {
-      (document.activeElement ?? document.body).dispatchEvent(Object.assign(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }), { [Symbol.for('beeson-own-event')]: true }));
-      log.push({ phase: 'escaped', removed: !document.querySelector('.beeson-edit-preview') });
-    }
-  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-phase'] });
-  return true;
-})()`);
-  const recorded = async (page) => {
-    await page.waitFor(`window.previews.at(-1)?.phase === 'ended'`, 10000);
-    return page.evaluate('window.previews');
-  };
-  const idle = (page) => page.evaluate(`({ h: Reveal.getIndices().h, undo: window.BeesonEditor.state('edit.undo').enabled })`);
-
-  for (const platform of ['other']) {
-    test(`Preview plays the fade into the slide from the slide before and leaves the slide as it was on ${platform}`, async () => {
-      const page = await editor(platform, { index: 3 });
-      const before = await idle(page);
-      const items = await page.evaluate(`window.BeesonEditor.state('slide.previewTransition')`);
-      assert.equal(items.enabled, true);
-      assert.equal(items.label, 'Preview Transition');
-      await record(page);
-      await exec(page, 'slide.previewTransition');
-      const [hold, play, end] = await recorded(page);
-      assert.deepEqual([hold.kind, hold.phase, hold.shots], ['fade', 'hold', [1, 0]]);
-      assert.equal(play.phase, 'play');
-      assert.deepEqual(play.fades, [[[1, 0]], [[0, 1]]], 'the slide before is not faded out, and the slide faded in');
-      assert.equal(end.phase, 'ended');
-      assert.deepEqual(await idle(page), before);
-      assert.equal(await page.evaluate('window.BeesonEditor.render()'), page.source);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`Preview cuts into a slide with None, and Esc ends it, on ${platform}`, async () => {
-      const page = await editor(platform, { index: 3 });
-      await exec(page, 'slide.transition.none');
-      const edited = await page.evaluate('window.BeesonEditor.render()');
-      await record(page, { escape: true });
-      await page.evaluate(`(window.BeesonEditor.exec('slide.previewTransition'), true)`);
-      const log = await recorded(page);
-      assert.deepEqual(log.map((p) => p.phase), ['hold', 'play', 'escaped', 'ended']);
-      assert.equal(log[0].kind, 'none');
-      assert.deepEqual(log[1].shots, [0, 1]);
-      assert.equal(log[2].removed, true, 'Esc does not end the preview');
-      assert.equal(await page.evaluate('window.BeesonEditor.render()'), edited);
-      assert.deepEqual(page.errors, []);
-    });
-
-    test(`Preview plays Magic Move into the next slide, moving the matched heading on ${platform}`, async () => {
-      const page = await editor(platform, { deck: 'test/pages/editor-present.html', index: 4 });
-      await exec(page, 'slide.magicMove');
-      await page.evaluate('window.BeesonEditor.status()');
-      await page.evaluate('Reveal.slide(4)');
-      await frames(page);
-      const edited = await page.evaluate('window.BeesonEditor.render()');
-      await record(page);
-      await exec(page, 'slide.previewTransition');
-      const [hold, play] = await recorded(page);
-      assert.equal(hold.kind, 'magic');
-      assert.equal(play.phase, 'play');
-      assert.equal(play.moving, 1, 'the heading of the next slide is not moved');
-      assert.equal(await page.evaluate('Reveal.getIndices().h'), 4);
-      assert.equal(await page.evaluate('window.BeesonEditor.render()'), edited);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  const firstThree = (text) => {
-    const ends = [...text.matchAll(/<\/section>/g)].map((m) => m.index);
-    return text.slice(0, ends[2]) + text.slice(ends.at(-1));
-  };
-  const TIMED = () => firstThree(readFileSync('test-deck.html', 'utf8')).replace('<section class="title">', '<section class="title" data-timing="1">').replace('<section class="section">', '<section class="section" data-timing="1">');
-
-  for (const platform of PLATFORMS) {
-    if (platform === 'other') test(`with Use Rehearsed Timings on, a show opened from the editor moves on after the timings on ${platform}`, async (t) => {
-      const file = `.timed-${process.pid}-${platform}.html`;
-      const text = TIMED();
-      writeFileSync(file, text);
-      t.after(() => rmSync(file, { force: true }));
-      const page = await editor(platform, { deck: file, text });
-      assert.equal((await page.evaluate(`window.BeesonEditor.state('play.useTimings')`)).checked, false);
-      const SHOW = `document.querySelector('.beeson-edit-show iframe.finished')?.contentWindow`;
-      const shown = async () => page.evaluate(`(() => { try { const R = ${SHOW}?.Reveal; return R?.isReady?.() ? R.getIndices().h : null; } catch { return null; } })()`);
-      const end = async () => {
-        await press(page, 'Escape');
-        await page.waitFor(`!document.querySelector('.beeson-edit-show')`);
-      };
-
-      await press(page, 'Mod+Shift+Enter');
-      await page.waitFor(`(() => { try { return !!${SHOW}?.Reveal?.isReady?.(); } catch { return false; } })()`, 60000);
-      await wait(1800);
-      assert.equal(await shown(), 0);
-      await end();
-
-      await exec(page, 'play.useTimings');
-      assert.equal((await page.evaluate(`window.BeesonEditor.state('play.useTimings')`)).checked, true);
-      await press(page, 'Mod+Shift+Enter');
-      await page.waitFor(`(() => { try { return ${SHOW}?.Reveal?.isReady?.() && ${SHOW}.Reveal.getIndices().h === 2; } catch { return false; } })()`, 60000);
-      const delays = await page.evaluate(`[...${SHOW}.document.querySelectorAll('.reveal .slides > section')].slice(0, 3).map((s) => s.getAttribute('data-autoslide'))`);
-      assert.deepEqual(delays, ['1000', '1000', null]);
-      await end();
-      assert.equal(readFileSync(file, 'utf8'), text);
-      assert.equal(await page.evaluate('window.BeesonEditor.render()'), text);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-});

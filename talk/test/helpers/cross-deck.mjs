@@ -91,8 +91,6 @@ export function withOrigin(text, change) {
   return text.replace(m[0], () => `<!--beeson-origin ${json}-->`);
 }
 
-export const POINTER = (kind) => `(() => { const real = window.matchMedia.bind(window); const answer = { '(any-pointer: fine)': false, '(any-pointer: coarse)': ${kind === 'touch'} }; window.matchMedia = (q) => (q in answer ? { matches: answer[q], media: q, addEventListener() {}, removeEventListener() {} } : real(q)); return true; })()`;
-
 export const BUSY = 'dialog.beeson-edit-dialog.paste-busy';
 export const BUSY_DRAWN = `(() => { const d = document.querySelector('${BUSY}[open]'); return !!d && getComputedStyle(d).opacity === '1'; })()`;
 

@@ -350,7 +350,7 @@ export function install(app: App): void {
     try {
       if (onTop && !apart) {
         keep = true;
-        await app.history.undo().finally(() => (keep = false));
+        await app.history.retract(p.entry).finally(() => (keep = false));
       }
       let made: Element[] = [];
       const body = async () => {

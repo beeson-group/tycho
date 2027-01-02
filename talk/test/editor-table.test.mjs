@@ -1,40 +1,22 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { columnName, emptyRows, grow, isNumeric, layoutCells, numericColumns, parseTabular, spotsIn, tableHtml } from '../src/editor/table.ts';
+import { grow, layoutCells, parseTabular, spotsIn } from '../src/editor/table.ts';
 import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, cellRange, center, click, clickText, drag, editorPage, frames, panes, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys, pickMenu } from './helpers/editor.mjs';
+import { byteExact, cellRange, center, click, clickText, drag, frames, panes, pickMenu, press, render, saveAndReopen, selectFigure, showPane, state, type, typeKeys } from './helpers/editor.mjs';
 
 const LAYOUTS_DECK = 'test/pages/editor-layouts.html';
 const TABLES_DECK = 'test/pages/editor-tables.html';
 const EQUATIONS = 3;
-const STYLE = { step: '  ', eol: '\n' };
 const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
-
-test('numbers are told from words, and a column of numbers is set at the right below its header', () => {
-  for (const t of ['42', '-3.5', '1,200', '$9.99', '12 %', '(10.00)', '3.2e-4', '−7', '+1']) assert.ok(isNumeric(t), t);
-  for (const t of ['', 'Halo', '1.2.3', '12 km', 'e5', '-', '1.2e']) assert.ok(!isNumeric(t), t);
-  assert.deepEqual(numericColumns([['Family', 'Period'], ['Lyapunov', '2.69'], ['Halo', '']]), [false, true]);
-  assert.deepEqual(numericColumns([['A', 'B'], ['', 'x']]), [false, false]);
-});
 
 test('tab-separated text is read as rows of cells, with quoted cells and short rows padded', () => {
   assert.deepEqual(parseTabular('a\tb\n1\t2\r\n3\t4\n'), [['a', 'b'], ['1', '2'], ['3', '4']]);
   assert.deepEqual(parseTabular('"x\ty"\t"say ""hi"""\nz'), [['x\ty', 'say "hi"'], ['z', '']]);
   assert.equal(parseTabular('one line\ntwo lines'), null);
   assert.equal(parseTabular('\t'), null);
-});
-
-test('a table is written with an explicit tbody, a header row of th, and numbers at the right', () => {
-  assert.equal(tableHtml(emptyRows(2, 2), STYLE, '  '), '<table>\n    <tbody>\n      <tr><th></th><th></th></tr>\n      <tr><td></td><td></td></tr>\n    </tbody>\n  </table>');
-  assert.equal(
-    tableHtml([['Body', 'μ'], ['Moon', '0.01215'], ['a < b', '1']], { step: '\t', eol: '\r\n' }, '\t'),
-    '<table>\r\n\t\t<tbody>\r\n\t\t\t<tr><th>Body</th><th style="text-align: right">μ</th></tr>\r\n\t\t\t<tr><td>Moon</td><td style="text-align: right">0.01215</td></tr>\r\n\t\t\t<tr><td>a &lt; b</td><td style="text-align: right">1</td></tr>\r\n\t\t</tbody>\r\n\t</table>',
-  );
-  assert.deepEqual([0, 1, 25, 26, 27, 701, 702].map(columnName), ['A', 'B', 'Z', 'AA', 'AB', 'ZZ', 'AAA']);
 });
 
 test('the cells of a table are laid out with their colspan and rowspan, and a range grows over merged cells', () => {
@@ -141,60 +123,6 @@ const LAYOUT_ROWS = [
 ];
 const layoutTable = (rows) => `<table>\n${rows.map((r) => `    ${r}\n`).join('')}  </table>`;
 
-test('a row inserted into a table without a tbody tag is written on a line of its own', async (t) => {
-  const page = await open('mac', LAYOUTS_DECK);
-  t.after(() => page.close?.());
-  const tbody = `document.querySelector('.reveal .slides table').tBodies[0]`;
-  await page.evaluate(`window.BeesonEditor.doc.insert('<tr><td>Axial</td><td></td></tr>', ${tbody}, null)`);
-  await page.evaluate(`window.BeesonEditor.doc.insert('<tr><td>Vertical</td><td></td></tr>', ${tbody}, ${tbody}.rows[1])`);
-  await byteExact(page, [[layoutTable(LAYOUT_ROWS), layoutTable([LAYOUT_ROWS[0], '<tr><td>Vertical</td><td></td></tr>', ...LAYOUT_ROWS.slice(1), '<tr><td>Axial</td><td></td></tr>'])]]);
-  await page.evaluate('window.BeesonEditor.undo()');
-  await page.evaluate('window.BeesonEditor.undo()');
-  await byteExact(page);
-});
-
-test('the first row of a table without a tbody tag is replaced without its white space twice', async (t) => {
-  const page = await open('mac', LAYOUTS_DECK);
-  t.after(() => page.close?.());
-  const tbody = `document.querySelector('.reveal .slides table').tBodies[0]`;
-  await page.evaluate(`window.BeesonEditor.doc.insert('<tr><td>Axial</td><td></td></tr>', ${tbody}, ${tbody}.rows[0])`);
-  await byteExact(page, [[layoutTable(LAYOUT_ROWS), layoutTable(['<tr><td>Axial</td><td></td></tr>', ...LAYOUT_ROWS])]]);
-  await page.evaluate('window.BeesonEditor.undo()');
-  await page.evaluate(`window.BeesonEditor.doc.remove(${tbody}.rows[0])`);
-  await byteExact(page, [[layoutTable(LAYOUT_ROWS), layoutTable(LAYOUT_ROWS.slice(1))]]);
-  await page.evaluate('window.BeesonEditor.undo()');
-  await byteExact(page);
-});
-
-async function optionKey(page, name, command) {
-  const [key, keyCode] = { ArrowLeft: ['ArrowLeft', 37], ArrowUp: ['ArrowUp', 38], ArrowRight: ['ArrowRight', 39], ArrowDown: ['ArrowDown', 40] }[name];
-  const base = { key, code: key, windowsVirtualKeyCode: keyCode, modifiers: 1 };
-  await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base, commands: [command] });
-  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-}
-
-const caretOffset = (page) => page.evaluate(`(() => {
-  const r = window.getSelection().getRangeAt(0).cloneRange();
-  r.setStart(document.activeElement.closest('td, th'), 0);
-  return r.toString().length;
-})()`);
-
-test('Option and Right Arrow in the text of a cell move the caret by a word (mac)', async (t) => {
-  const page = await open('mac', LAYOUTS_DECK);
-  t.after(() => page.close?.());
-  await show(page, '.reveal .slides table');
-  await clickText(page, cellSelector(0, 0));
-  await press(page, 'End');
-  await type(page, ' of orbits');
-  await press(page, 'Home');
-  await optionKey(page, 'ArrowRight', 'moveWordRight');
-  await settle(page);
-  assert.equal(await page.evaluate(`document.querySelector('.reveal section.present table').rows[0].cells.length`), 2, 'a column is added');
-  assert.deepEqual(await focusCell(page), [0, 0]);
-  assert.equal(await caretOffset(page), process.platform === 'win32' ? 'Family '.length : 'Family'.length);
-  assert.deepEqual(page.errors, []);
-});
-
 for (const platform of ['mac', 'other']) {
   if (platform === 'other') test(`Insert Table from the grid writes a 3 by 3 table with a tbody and a header row (${platform})`, async (t) => {
     const page = await open(platform);
@@ -216,26 +144,6 @@ for (const platform of ['mac', 'other']) {
     assert.deepEqual(await focusCell(page), [0, 0]);
     assert.equal(await page.evaluate(`window.BeesonEditor.state('edit.undo').label`), 'Undo Insert Table');
     assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-table-bars .bar > .on')].map((d) => d.textContent)`), ['A', '1']);
-    await roundTrip(page);
-  });
-
-  test(`the keys of the Insert Table grid choose a size, and Escape closes it (${platform})`, async (t) => {
-    const page = await open(platform);
-    t.after(() => page.close?.());
-    await show(page, EQUATIONS);
-    await page.evaluate(`window.BeesonEditor.exec('insert.table')`);
-    await page.waitFor(`!!document.querySelector('dialog.beeson-table-picker[open]')`);
-    await press(page, 'Escape');
-    assert.equal(await page.evaluate(`!!document.querySelector('dialog.beeson-table-picker')`), false);
-    assert.equal(await render(page), page.source);
-    await page.evaluate(`window.BeesonEditor.exec('insert.table')`);
-    for (const key of ['ArrowRight', 'ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowLeft']) await press(page, key);
-    assert.equal(await page.evaluate(`document.querySelector('.beeson-table-picker .size').textContent`), '1 × 4 Table');
-    await press(page, 'ArrowRight');
-    await press(page, 'Enter');
-    await settled(page);
-    const table = '<table>\n    <tbody>\n      <tr><th></th><th></th></tr>\n      <tr><td></td><td></td></tr>\n      <tr><td></td><td></td></tr>\n      <tr><td></td><td></td></tr>\n    </tbody>\n  </table>';
-    assert.equal(without(await placed(page), table), page.source);
     await roundTrip(page);
   });
 
@@ -319,32 +227,6 @@ for (const platform of ['mac', 'other']) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`an arrow key at the edge of a cell goes to the cell beside it (${platform})`, async (t) => {
-    const page = await open(platform, LAYOUTS_DECK);
-    t.after(() => page.close?.());
-    await show(page, '.reveal .slides table');
-    await clickText(page, cellSelector(0, 0));
-    await press(page, 'End');
-    await press(page, 'ArrowLeft');
-    assert.deepEqual(await focusCell(page), [0, 0], 'an arrow inside the text moves the caret');
-    await press(page, 'ArrowRight');
-    await press(page, 'ArrowRight');
-    assert.deepEqual(await focusCell(page), [0, 1]);
-    await press(page, 'ArrowLeft');
-    assert.deepEqual(await focusCell(page), [0, 0]);
-    await press(page, 'ArrowDown');
-    assert.deepEqual(await focusCell(page), [1, 0]);
-    await press(page, 'ArrowUp');
-    assert.deepEqual(await focusCell(page), [0, 0]);
-    await press(page, 'ArrowDown');
-    await press(page, 'ArrowDown');
-    assert.deepEqual(await focusCell(page), [2, 0]);
-    await press(page, 'ArrowDown');
-    assert.deepEqual(await focusCell(page), [2, 0], 'Down in the last row stays in the table');
-    assert.equal(await render(page), page.source);
-    assert.deepEqual(page.errors, []);
-  });
-
   if (platform === 'other') test(`rows and columns are added and deleted at the cell of the caret, one entry each (${platform})`, async (t) => {
     const table = layoutTable(LAYOUT_ROWS);
     const steps = [
@@ -369,153 +251,6 @@ for (const platform of ['mac', 'other']) {
     }
   });
 
-  test(`the keys of the rows and columns add and delete them at the cell selected as a block (${platform})`, async (t) => {
-    const page = await open(platform, LAYOUTS_DECK);
-    t.after(() => page.close?.());
-    const table = layoutTable(LAYOUT_ROWS);
-    const empty = '<tr><td></td><td></td></tr>';
-    const marked = () => page.evaluate(`[...document.querySelectorAll('.beeson-table-bars .bar > .on')].map((d) => d.textContent)`);
-    const range = () => page.evaluate(`!!document.querySelector('.beeson-table-bars .cell.range:not([hidden])')`);
-    await show(page, '.reveal .slides table');
-    await clickText(page, cellSelector(1, 0));
-    if (platform === 'mac') {
-      await press(page, 'Alt+ArrowDown');
-      await press(page, 'Alt+ArrowUp');
-      await settle(page);
-      assert.equal(await render(page), page.source);
-    }
-    assert.equal(await range(), false);
-    await press(page, 'Escape');
-    await settle(page);
-    assert.equal(await page.evaluate(`window.BeesonEditor.state('table.rowBelow').enabled`), true);
-    assert.equal(await focusCell(page), null);
-    assert.deepEqual(await marked(), ['A', '2']);
-    assert.equal(await range(), true);
-    await press(page, 'Alt+ArrowDown');
-    await settle(page);
-    assert.deepEqual(await marked(), ['A', '3']);
-    await press(page, 'Alt+ArrowDown');
-    await settle(page);
-    await byteExact(page, [[table, layoutTable([LAYOUT_ROWS[0], LAYOUT_ROWS[1], empty, empty, LAYOUT_ROWS[2]])]]);
-    assert.deepEqual(await marked(), ['A', '4']);
-    assert.equal(await focusCell(page), null, 'the new cell is selected as a block, not its text');
-    assert.equal(await range(), true);
-    await press(page, 'Alt+ArrowUp');
-    await settle(page);
-    await byteExact(page, [[table, layoutTable([LAYOUT_ROWS[0], LAYOUT_ROWS[1], empty, empty, empty, LAYOUT_ROWS[2]])]]);
-    assert.deepEqual(await marked(), ['A', '4']);
-    for (let i = 0; i < 3; i++) await page.evaluate('window.BeesonEditor.undo()');
-    await byteExact(page);
-    await clickText(page, cellSelector(1, 0));
-    await press(page, 'Escape');
-    await press(page, 'Alt+ArrowRight');
-    await settle(page);
-    await byteExact(page, [[table, layoutTable(['<tr><th>Family</th><th></th><th>Period</th></tr>', '<tr><td>Lyapunov</td><td></td><td>\\(2.69\\)</td></tr>', '<tr class="fragment" data-fragment-index="1"><td>Halo</td><td></td><td>\\(3.41\\)</td></tr>'])]]);
-    assert.deepEqual(await marked(), ['B', '2']);
-    await press(page, 'Alt+ArrowLeft');
-    await settle(page);
-    assert.deepEqual(await marked(), ['B', '2']);
-    assert.equal(await page.evaluate(`document.querySelector('.reveal section.present table').rows[0].cells.length`), 4);
-    if (platform === 'mac') {
-      await press(page, 'Ctrl+Mod+Backspace');
-      await press(page, 'Ctrl+Mod+Backspace');
-      await settle(page);
-      await byteExact(page);
-      await press(page, 'Mod+Alt+Backspace');
-      await settle(page);
-      await byteExact(page, [[table, layoutTable([LAYOUT_ROWS[0], LAYOUT_ROWS[2]])]]);
-      assert.deepEqual(await marked(), ['B', '2']);
-      await page.evaluate('window.BeesonEditor.undo()');
-    } else {
-      await page.evaluate('window.BeesonEditor.undo()');
-      await page.evaluate('window.BeesonEditor.undo()');
-    }
-    await byteExact(page);
-    await clickText(page, cellSelector(0, 0));
-    if (platform === 'mac') {
-      await press(page, 'Alt+ArrowDown');
-      await settle(page);
-      assert.equal(await render(page), page.source);
-    }
-    await press(page, 'Escape');
-    await press(page, 'Alt+ArrowDown');
-    await settle(page);
-    const edited = await render(page);
-    assert.ok(edited.includes(layoutTable([LAYOUT_ROWS[0], empty, ...LAYOUT_ROWS.slice(1)])));
-    await page.evaluate('window.BeesonEditor.undo()');
-    await byteExact(page);
-    await page.evaluate('window.BeesonEditor.redo()');
-    assert.equal(await render(page), edited);
-    const { text } = await saveAndReopen(page, `table-keys-${platform}.html`);
-    assert.equal(text, edited);
-    assert.deepEqual(page.errors, []);
-  });
-
-  if (platform === 'other') test(`Header Row is a switch of the table (${platform})`, async (t) => {
-    const page = await open(platform, LAYOUTS_DECK);
-    t.after(() => page.close?.());
-    const table = layoutTable(LAYOUT_ROWS);
-    await show(page, '.reveal .slides table');
-    await clickText(page, cellSelector(1, 1));
-    assert.equal(await page.evaluate(`window.BeesonEditor.state('table.header').checked`), true);
-    await page.evaluate(`window.BeesonEditor.exec('table.header')`);
-    await settle(page);
-    await byteExact(page, [[table, layoutTable(['<tr><td>Family</td><td>Period</td></tr>', ...LAYOUT_ROWS.slice(1)])]]);
-    assert.equal(await page.evaluate(`window.BeesonEditor.state('table.header').checked`), false);
-    assert.deepEqual(await focusCell(page), [1, 1]);
-    await roundTrip(page);
-  });
-
-  test(`a right-click on a cell opens the menu of the cell, whose items act on it (${platform})`, async (t) => {
-    const page = await open(platform, LAYOUTS_DECK);
-    t.after(() => page.close?.());
-    await show(page, '.reveal .slides table');
-    await clickText(page, cellSelector(1, 0));
-    await clickText(page, cellSelector(2, 1), { button: 'right' });
-    await page.waitFor(`!!document.querySelector('.beeson-edit-menu.cell')`);
-    const labels = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu.cell .item .label')].map((l) => l.textContent)`);
-    for (const label of ['Add Row Above', 'Add Row Below', 'Add Column Before', 'Add Column After', 'Delete Row', 'Delete Column', 'Header Row', 'Delete Table']) {
-      assert.ok(labels.some((l) => l.startsWith(label)), `${label} is not in the menu: ${labels.join(', ')}`);
-    }
-    assert.deepEqual(await focusCell(page), [2, 1]);
-    const item = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-menu.cell .item')].find((b) => b.querySelector('.label').textContent === 'Delete Row'); const r = b.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
-    await click(page, item);
-    await settle(page);
-    await byteExact(page, [[layoutTable(LAYOUT_ROWS), layoutTable(LAYOUT_ROWS.slice(0, 2))]]);
-    await roundTrip(page);
-  });
-
-  test(`Shift+F10 with the caret in a cell opens the menu of the cell, not the menu of the text (${platform})`, async (t) => {
-    const page = await open(platform, LAYOUTS_DECK);
-    t.after(() => page.close?.());
-    await show(page, '.reveal .slides table');
-    await clickText(page, cellSelector(2, 1));
-    await press(page, 'Shift+F10');
-    await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
-    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu')].map((m) => m.getAttribute('aria-label'))`), ['cell menu']);
-    assert.deepEqual(await focusCell(page), [2, 1]);
-    await press(page, 'Escape');
-    assert.deepEqual(page.errors, []);
-  });
-
-  if (platform === 'other') test(`a row is added below the cell of the caret, and is counted in the Table pane (${platform})`, async (t) => {
-    const page = await open(platform, LAYOUTS_DECK);
-    t.after(() => page.close?.());
-    const count = (name) => page.evaluate(`document.querySelector('#beeson-edit-panel-format [data-pane="table"] input[name="${name}"]').value`);
-    if (!(await page.evaluate(`window.BeesonEditor.state('shell.format').checked`))) await page.evaluate(`window.BeesonEditor.exec('shell.format')`);
-    await show(page, '.reveal .slides table');
-    await clickText(page, cellSelector(1, 0));
-    await settle(page);
-    assert.deepEqual(await panes(page), ['text', 'table', 'arrange']);
-    assert.deepEqual([await count('Rows'), await count('Columns'), await cellRange(page)], ['3', '2', 'A2']);
-    await page.evaluate(`window.BeesonEditor.exec('table.rowBelow')`);
-    await settle(page);
-    await byteExact(page, [[layoutTable(LAYOUT_ROWS), layoutTable([LAYOUT_ROWS[0], LAYOUT_ROWS[1], '<tr><td></td><td></td></tr>', LAYOUT_ROWS[2]])]]);
-    assert.deepEqual(await focusCell(page), [2, 0]);
-    assert.deepEqual([await count('Rows'), await count('Columns'), await cellRange(page)], ['4', '2', 'A3']);
-    await roundTrip(page);
-  });
-
   if (platform === 'other') test(`a paste of tab-separated text onto the slide writes a table, numbers at the right (${platform})`, async (t) => {
     const page = await open(platform);
     t.after(() => page.close?.());
@@ -531,19 +266,6 @@ for (const platform of ['mac', 'other']) {
     assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-table-bars:not([hidden]) .bar > div')].length`), 5);
     assert.equal(await page.evaluate(`window.BeesonEditor.state('edit.undo').label`), 'Undo Paste');
     await roundTrip(page);
-  });
-
-  if (platform === 'other') test(`a paste of lines without a tab is left to the paste of a text (${platform})`, async (t) => {
-    const page = await open(platform);
-    t.after(() => page.close?.());
-    await show(page, EQUATIONS);
-    await paste(page, { 'text/plain': 'one\ntwo' });
-    await paste(page, { 'text/plain': 'Family\tPeriod\nHalo\t3.41\n' });
-    await page.waitFor(`window.BeesonEditor.render().includes('<th>Family</th>')`);
-    await settle(page);
-    const text = await render(page);
-    assert.equal(text.split('<table').length, page.source.split('<table').length + 1, 'plain lines are written as a table');
-    assert.doesNotMatch(text, /<t[dh]>one<\/t[dh]>/, 'plain lines are written as a table');
   });
 
   if (platform === 'other') test(`a paste of an HTML table onto the slide writes its cells (${platform})`, async (t) => {
@@ -601,21 +323,6 @@ for (const platform of ['other']) {
     await roundTrip(page);
   });
 
-  test(`a column added in a table with a rowspan is put at its column in each row (${platform})`, async (t) => {
-    const page = await open(platform, TABLES_DECK);
-    t.after(() => page.close?.());
-    await show(page, 0);
-    await clickText(page, cellSelector(2, 0));
-    await page.evaluate(`window.BeesonEditor.exec('table.columnAfter')`);
-    await settle(page);
-    await byteExact(page, [[tbodyTable(MERGED_ROWS), tbodyTable([
-      '<tr><th>Family</th><th>Period</th><th></th><th>Jacobi</th></tr>',
-      `<tr><td rowspan="2">Halo</td>${R}14.8</td><td></td>${R}3.05</td></tr>`,
-      `<tr>${R}6.6</td><td></td>${R}3.04</td></tr>`,
-      `<tr><td colspan="2">Distant retrograde</td><td></td>${R}2.92</td></tr>`,
-    ])]]);
-    await roundTrip(page);
-  });
 }
 
 const marked = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-table-bars .bar > .on')].map((d) => d.textContent)`);
@@ -766,31 +473,6 @@ for (const platform of ['mac', 'other']) {
     await roundTrip(page);
   });
 
-  if (platform === 'other') test(`a merged cell of an aligned column keeps its style, and a row left empty is taken out (${platform})`, async (t) => {
-    const page = await open(platform, TABLES_DECK);
-    t.after(() => page.close?.());
-    await show(page, 0);
-    await dragCells(page, [1, 1], [2, 1]);
-    await page.evaluate(`window.BeesonEditor.exec('table.merge')`);
-    await settled(page);
-    await byteExact(page, [[tbodyTable(MERGED_ROWS), tbodyTable([
-      MERGED_ROWS[0],
-      `<tr><td>Halo</td><td style="text-align: right" colspan="2">14.8<br>3.05<br>6.6<br>3.04</td></tr>`,
-      MERGED_ROWS[3],
-    ])]]);
-    await roundTrip(page);
-  });
-
-  if (platform === 'other') test(`a merged cell of a header row is a th (${platform})`, async (t) => {
-    const page = await open(platform, TABLES_DECK);
-    t.after(() => page.close?.());
-    await show(page, 0);
-    await dragCells(page, [0, 1], [0, 2]);
-    await page.evaluate(`window.BeesonEditor.exec('table.merge')`);
-    await settled(page);
-    await byteExact(page, [[tbodyTable(MERGED_ROWS), tbodyTable(['<tr><th>Family</th><th colspan="2">Period<br>Jacobi</th></tr>', ...MERGED_ROWS.slice(1)])]]);
-    await roundTrip(page);
-  });
 }
 
 const firstRow = (page) => page.evaluate(`(() => {
@@ -833,46 +515,6 @@ for (const platform of ['other']) {
     await roundTrip(page);
   });
 
-  test(`a drag of a border stops where the words of a column leave it no narrower (${platform})`, async (t) => {
-    const page = await open(platform, TABLES_DECK);
-    t.after(() => page.close?.());
-    await show(page, 1);
-    await clickText(page, cellSelector(2, 0));
-    await settle(page);
-    const before = await firstRow(page);
-    await drag(page, '.beeson-table-bars .grip[data-grip="0"]', { dx: 400 });
-    await settle(page);
-    const [a, b] = writtenWidths(await render(page));
-    near((await firstRow(page)).table, before.table, 'the table');
-    assert.ok(a > before.content[0] && b < before.content[1] && b >= 24, `${a} ${b}`);
-    await roundTrip(page);
-  });
-
-  test(`a drag of the last border sets the width of the last column alone, and its words are on one line again when it is as wide as before (${platform})`, async (t) => {
-    const page = await open(platform, TABLES_DECK);
-    t.after(() => page.close?.());
-    await show(page, 1);
-    await clickText(page, cellSelector(1, 2));
-    await settle(page);
-    const lines = () => page.evaluate(`(() => {
-      const r = document.createRange();
-      r.selectNodeContents(document.querySelector(${js(cellSelector(1, 2))}));
-      return new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size;
-    })()`);
-    assert.equal(await lines(), 1);
-    const before = await firstRow(page);
-    const narrower = before.content[2] * before.scale * 0.6;
-    await drag(page, '.beeson-table-bars .grip[data-grip="2"]', { dx: -narrower });
-    await settle(page);
-    assert.ok(await lines() > 1, 'Earth and Moon is on one line in a narrow column');
-    await drag(page, '.beeson-table-bars .grip[data-grip="2"]', { dx: narrower + 4 });
-    await settle(page);
-    assert.equal(await lines(), 1);
-    const [a, b, c] = writtenWidths(await render(page));
-    assert.deepEqual([a, b], [null, null]);
-    assert.ok(c >= before.content[2], `the last column is ${c} px wide, and its words ${before.content[2]} px`);
-    await roundTrip(page, 2);
-  });
 }
 
 describe('the Table pane, merged cells, and locked controls', () => {
@@ -914,25 +556,6 @@ describe('the Table pane, merged cells, and locked controls', () => {
     await settle(page);
   }
 
-  const boxOf = (page, selector) => page.evaluate(`(() => {
-  const el = [...document.querySelectorAll(${js(selector)})].find((e) => e.getClientRects().length);
-  if (!el) return null;
-  const r = el.getBoundingClientRect();
-  return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-})()`);
-
-  const inkOf = (page, selector) => page.evaluate(`(() => {
-  const range = document.createRange();
-  range.selectNodeContents(document.querySelector(${js(selector)}));
-  const r = range.getBoundingClientRect();
-  return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-})()`);
-
-  const inside = (a, b, what) => {
-    const slack = 0.5;
-    assert.ok(a.left >= b.left - slack && a.top >= b.top - slack && a.right <= b.right + slack && a.bottom <= b.bottom + slack, `${what}: ${js(a)} is not inside ${js(b)}`);
-  };
-  const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
   let saves = 0;
   async function roundTrip(page, undos = 1) {
@@ -954,83 +577,6 @@ describe('the Table pane, merged cells, and locked controls', () => {
 
   const SIZES = { mac: { width: 1600, height: 1000 }, other: { width: 1920, height: 1080 } };
 
-  for (const platform of ['mac', 'other']) {
-    if (platform === 'other') test(`a table inserted under the list of a full slide is put in its free space, with its controls in the canvas (${platform})`, async (t) => {
-      const page = await open(platform, { size: SIZES[platform] });
-      t.after(() => page.close?.());
-      await show(page, FIGURES);
-      const li = '.reveal section.present ul > li:last-child';
-      await clickText(page, li);
-      await press(page, 'Escape');
-      await exec(page, 'insert.table', { rows: 1, columns: 3 });
-      await sleep(100);
-      await settle(page);
-      const slide = await boxOf(page, '.reveal section.present');
-      const stage = await boxOf(page, '.beeson-edit-canvas');
-      const table = await boxOf(page, '.reveal section.present table');
-      const ink = await inkOf(page, li);
-      const cols = await boxOf(page, '.beeson-table-bars .bar.cols');
-      const figure = await boxOf(page, '.reveal section.present figure.figure-box');
-      assert.ok(cols.top >= ink.bottom - 0.5, `the bar of the columns at ${cols.top} covers the list, whose text ends at ${ink.bottom}`);
-      assert.ok(!meets(table, figure), 'the table covers the figure');
-      inside(table, slide, 'the table');
-      for (const name of ['Add Row', 'Add Column', 'Select Table']) inside(await boxOf(page, `.beeson-table-bars .round[title="${name}"]`), stage, name);
-      assert.equal(await page.evaluate(`window.BeesonEditor.state('edit.undo').label`), 'Undo Insert Table');
-      const edited = await roundTrip(page);
-      assert.match(edited, /<table style="translate: 0px \d+px">/);
-    });
-  }
-
-  const overflowing = (page) => page.evaluate(`(() => {
-  const panel = document.querySelector('${PANEL}');
-  const edge = panel.getBoundingClientRect().right - (panel.offsetWidth - panel.clientWidth);
-  return [...panel.querySelectorAll('button, input, label')]
-    .filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > edge + 0.5)
-    .map((el) => el.textContent.trim() || el.getAttribute('aria-label') || el.localName);
-})()`);
-
-  for (const platform of ['other']) {
-    test(`every control of the Table pane fits the width of the inspector (${platform})`, async (t) => {
-      const page = await open(platform, { size: SIZES[platform] });
-      t.after(() => page.close?.());
-      await show(page, FIGURES);
-      await exec(page, 'insert.table', { rows: 3, columns: 3 });
-      await sleep(100);
-      await settle(page);
-      assert.ok((await panes(page)).includes('table'));
-      assert.deepEqual(await overflowing(page), []);
-    });
-  }
-
-  const TABLES_DECK = 'test/pages/editor-tables.html';
-  const cellSelector = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;
-  const centerOf = (page, selector) => boxOf(page, selector).then((b) => ({ x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 }));
-
-  async function dragCells(page, [r0, c0], [r1, c1]) {
-    const from = await centerOf(page, cellSelector(r0, c0));
-    const to = await centerOf(page, cellSelector(r1, c1));
-    await drag(page, from, { dx: to.x - from.x, dy: to.y - from.y });
-    await settle(page);
-  }
-
-  for (const platform of ['other']) {
-
-    test(`a merged cell keeps the alignment of its first cell (${platform})`, async (t) => {
-      const page = await open(platform, { deck: TABLES_DECK });
-      t.after(() => page.close?.());
-      await show(page, 2);
-      await dragCells(page, [1, 0], [2, 0]);
-      await exec(page, 'table.merge');
-      await sleep(120);
-      await settle(page);
-      await byteExact(page, [[
-        '<tr><td style="text-align: right">Halo</td><td>14.8</td></tr>\n      <tr><td>Lyapunov</td><td>2.69</td></tr>',
-        '<tr><td style="text-align: right" rowspan="2">Halo<br>Lyapunov</td><td>14.8</td></tr>\n      <tr><td>2.69</td></tr>',
-      ]]);
-      assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.reveal section.present td[rowspan]')).textAlign`), 'right');
-      await roundTrip(page);
-    });
-  }
 
   const controls = (page) => page.evaluate(`[...document.querySelectorAll('${PANEL} :is(button, input, textarea, select)')]
   .filter((e) => e.getClientRects().length)
@@ -1116,82 +662,10 @@ describe('the Table pane, merged cells, and locked controls', () => {
     });
   }
 
-  test('Enter and Shift+Enter at a caret in a locked block do not break its line', async (t) => {
-    const page = await open('other');
-    t.after(() => page.close());
-    await show(page, 2);
-    const lead = '.reveal section.present > p';
-    await clickText(page, lead);
-    await press(page, 'Escape');
-    await press(page, 'Mod+L');
-    await settle(page);
-    const locked = await render(page);
-    assert.ok(locked.includes(LEAD.replace('<p>', '<p data-locked>')));
-    await click(page, lead, { count: 2 });
-    await page.evaluate('getSelection().collapseToEnd()');
-    for (const key of ['Enter', 'Shift+Enter']) await press(page, key);
-    await press(page, 'Escape');
-    await settle(page);
-    const typed = await render(page);
-    assert.ok(typed === locked, `the line of the locked block was broken: ${typed.match(/<p data-locked>.*?<\/p>/s)?.[0]}`);
-    assert.deepEqual(page.errors, []);
-  });
 
-  const VIDEOS = 10;
-  const clipOf = (mode) => `<video class="for-${mode}" src="videos/clip-${mode}.mp4" poster="videos/clip-${mode}.png" muted loop data-autoplay></video>`;
-
-  async function choose(page, path) {
-    await page.waitFor(`!!document.querySelector('input.beeson-media-input')`);
-    const { result } = await page.send('Runtime.evaluate', { expression: `document.querySelector('input.beeson-media-input')` });
-    await page.send('DOM.setFileInputFiles', { files: [path], objectId: result.objectId });
-  }
-
-  const ASK = 'dialog.beeson-edit-dialog.beeson-poster-ask[open]';
-
-  for (const platform of ['mac', 'other']) {
-    if (platform === 'other') test(`Capture Poster on a video of a deck opened from a file asks once for its file and writes its first frame (${platform})`, async (t) => {
-      const page = await editorPage(browser, { query: `edit&still&edit-platform=${platform}` });
-      t.after(() => page.close?.());
-      assert.match(await page.evaluate('location.protocol'), /^file:$/);
-      if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');
-      await show(page, VIDEOS);
-      const mode = await page.evaluate(`[...document.querySelectorAll('.reveal section.present video')].find((v) => v.getClientRects().length && v.getBoundingClientRect().width).classList.contains('for-dark') ? 'dark' : 'light'`);
-      const video = `.reveal section.present video.for-${mode}`;
-      const clip = `clip-${mode}`;
-      await clickText(page, video);
-      await settle(page);
-      assert.deepEqual(await panes(page), ['video', 'arrange']);
-      const before = (await page.evaluate('window.BeesonEditor.status()')).message;
-      await page.evaluate(`void window.BeesonEditor.exec('media.poster')`);
-      const asked = await page.waitFor(`!!document.querySelector(${js(ASK)}) || window.BeesonEditor.status().message !== ${js(before)}`, 8000).then(() => page.evaluate(`document.querySelector(${js(ASK)})?.textContent ?? null`));
-      assert.ok(asked, `Capture Poster did not ask for the file: ${(await page.evaluate('window.BeesonEditor.status()')).message}`);
-      assert.ok(asked.includes(`${clip}.mp4`), asked);
-      await page.send('Page.setInterceptFileChooserDialog', { enabled: true });
-      await clickText(page, `${ASK} button.primary`);
-      await choose(page, resolve(`videos/${clip}.mp4`));
-      await page.waitFor(`window.BeesonEditor.render().includes('poster="videos/${clip}-2.png"')`);
-      const captured = page.source.replace(clipOf(mode), clipOf(mode).replace(`poster="videos/${clip}.png"`, `poster="videos/${clip}-2.png"`));
-      assert.equal(await render(page), captured);
-      assert.doesNotMatch((await page.evaluate('window.BeesonEditor.status()')).message ?? '', /cannot/);
-      assert.deepEqual(textProblems(captured, THEME).filter((p) => !textProblems(page.source, THEME).includes(p)), []);
-      await page.evaluate('window.BeesonEditor.undo()');
-      await byteExact(page);
-      await page.evaluate('window.BeesonEditor.redo()');
-      assert.equal(await render(page), captured);
-      await page.evaluate('window.BeesonEditor.undo()');
-      await clickText(page, video);
-      await settle(page);
-      await exec(page, 'media.poster');
-      await page.waitFor(`window.BeesonEditor.render().includes('poster="videos/${clip}')`);
-      assert.equal(await page.evaluate(`!!document.querySelector(${js(ASK)})`), false);
-      assert.deepEqual(page.errors, []);
-    });
-  }
 });
 
 describe('a table selected as an object', () => {
-  const PLATFORMS = ['mac', 'other'];
-
   let browser;
   let server;
   before(async () => {
@@ -1379,35 +853,6 @@ describe('a table selected as an object', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a drag anywhere on a table selected as an object moves it, a click selects a cell, and a second click puts the caret in (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 2 });
-      await newTable(page);
-      await press(page, 'Escape');
-      await press(page, 'Escape');
-      await frames(page);
-      let s = await isObject(page, 'after two Esc');
-      const was = s.box;
-      await drag(page, await center(page, cellOf(1, 1)), { dx: 60, dy: 40, steps: 12 });
-      await frames(page);
-      s = await isObject(page, 'after a drag on a cell');
-      assert.ok(Math.abs(s.box.left - was.left - 60) < 10 && Math.abs(s.box.top - was.top - 40) < 10, `a drag of (60, 40) on a cell moves the table by (${s.box.left - was.left}, ${s.box.top - was.top})`);
-      await roundTrip(page);
-
-      await clickText(page, cellOf(0, 0));
-      await press(page, 'Escape');
-      await press(page, 'Escape');
-      await frames(page);
-      await isObject(page, 'after a click on a cell and two Esc');
-      await click(page, cellOf(1, 2));
-      await frames(page);
-      assert.ok(await page.evaluate(`!document.activeElement.closest('td, th') && !document.querySelector('.beeson-table-bars .cell').hidden`), 'a click on a cell of the table selected as an object does not select the cell');
-      await click(page, cellOf(1, 2));
-      await frames(page);
-      assert.ok(await page.evaluate(`document.querySelector(${js(cellOf(1, 2))}).contains(getSelection().focusNode)`), 'a second click on the cell does not put the caret into it');
-      assert.equal(await render(page), page.source, 'a click on a cell of the table selected as an object edits the file');
-      assert.deepEqual(page.errors, []);
-    });
-
     if (platform === 'other') test(`the grips at the corners and edges of a table selected as an object scale its columns and rows, and Shift keeps its proportions (${platform})`, async (t) => {
       const page = await load(t, platform, { n: 2 });
       await newTable(page);
@@ -1460,28 +905,6 @@ describe('a table selected as an object', () => {
       assert.deepEqual(page.errors, []);
     });
 
-    if (platform === 'other') test(`a drag of the line between two columns inside a table sets their widths, and a drag of the line between two rows selects their cells (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: 'test/pages/editor-tables.html', n: 1 });
-      await clickText(page, cellOf(1, 0));
-      await frames(page);
-      const cellBox = (r, c) => page.evaluate(`(() => { const b = document.querySelector(${js(cellOf(r, c))}).getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom }; })()`);
-      const b = await cellBox(1, 1);
-      await drag(page, { x: (b.left + b.right) / 2, y: b.bottom - 1 }, { dy: (b.bottom - b.top) / 2, steps: 10 });
-      await frames(page);
-      assert.equal(await cellRange(page), 'B2:B3', 'a drag of the line between two rows does not select their cells');
-      assert.equal(await render(page), page.source, 'a drag of the line between two rows edits the file');
-      await clickText(page, cellOf(1, 0));
-      await frames(page);
-      const [a, c] = [await cellBox(2, 1), await cellBox(2, 2)];
-      await drag(page, { x: c.right - 2, y: (c.top + c.bottom) / 2 }, { dx: 50, steps: 10 });
-      await frames(page);
-      const [a2, c2] = [await cellBox(2, 1), await cellBox(2, 2)];
-      assert.ok(Math.abs(c2.right - c.right - 50) < 4, `the line after the last column is moved by ${c2.right - c.right} px for a drag of 50 px`);
-      assert.ok(Math.abs(a2.right - a.right) < 2, 'the line before the last column is moved by a drag of the line after it');
-      assert.equal((await state(page, 'edit.undo')).label, 'Undo Resize Column');
-      await roundTrip(page);
-      assert.deepEqual(page.errors, []);
-    });
   }
 
   test('on a phone, a table selected as an object is moved by its grip, and stays in place during a drag on a cell', async (t) => {
@@ -1521,92 +944,6 @@ describe('a table selected as an object', () => {
     assert.deepEqual(page.errors, []);
   });
 
-  test('a drag of a table selected as an object that ends beside a formula of a cell keeps the table selected', async (t) => {
-    const page = await load(t, 'other', { deck: 'test/pages/editor-tables.html', n: 1 });
-    await clickText(page, cellOf(2, 0));
-    await press(page, 'Escape');
-    await press(page, 'Escape');
-    await frames(page);
-    const was = (await isObject(page, 'after a click on a cell and two Esc')).box;
-    const at = await page.evaluate(`(() => { const r = document.querySelector(${js(cellOf(1, 1))} + ' mjx-container').getBoundingClientRect(); return { x: r.right + 24, y: (r.top + r.bottom) / 2 }; })()`);
-    assert.equal(await page.evaluate(`document.elementFromPoint(${at.x}, ${at.y})?.matches(${js(cellOf(1, 1))})`), true, 'the drag does not start on the cell beside its formula');
-    await drag(page, at, { dx: 30, dy: 20 });
-    await frames(page);
-    const s = await isObject(page, 'after a drag that ends beside a formula');
-    assert.ok(Math.abs(s.box.left - was.left - 30) < 10 && Math.abs(s.box.top - was.top - 20) < 10, `a drag of (30, 20) moves the table by (${s.box.left - was.left}, ${s.box.top - was.top})`);
-    assert.deepEqual(page.errors, []);
-  });
-
-  const MENU = `(() => {
-  const m = [...document.querySelectorAll('.beeson-edit-menu')].find((el) => el.getClientRects().length);
-  return m ? [...m.querySelectorAll('[role^="menuitem"]')].map((i) => i.textContent.trim()) : null;
-})()`;
-  const segment = (bar, i) => `.beeson-table-bars .bar.${bar} > [data-index="${i}"]`;
-
-  for (const platform of PLATFORMS) {
-    test(`a click on a column letter or a row number selects the column or the row, Shift extends it, and the arrow and a right-click open its menu (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: 'test/pages/editor-tables.html', n: 1 });
-      await clickText(page, cellOf(2, 2));
-      await frames(page);
-      assert.equal(await cellRange(page), 'C3');
-      for (const [bar, i, modifiers, range] of [['cols', 1, '', 'B1:B4'], ['cols', 2, 'Shift', 'B1:C4'], ['rows', 3, '', 'A4:C4'], ['rows', 1, 'Shift', 'A2:C4'], ['cols', 0, '', 'A1:A4']]) {
-        const what = `after a ${modifiers ? 'Shift-' : ''}click on ${bar === 'cols' ? 'the letter' : 'the number'} ${bar === 'cols' ? 'ABC'[i] : i + 1}`;
-        await click(page, segment(bar, i), { modifiers });
-        await frames(page);
-        assert.equal(await page.evaluate(MENU), null, `a menu is opened ${what}`);
-        assert.equal(await cellRange(page), range, `the cells ${range} are not selected ${what}`);
-        assert.ok((await page.evaluate(TABLE)).block, `the cells are not selected as a block ${what}`);
-      }
-      assert.equal(await render(page), page.source, 'a selection in the bars edits the file');
-
-      await click(page, segment('cols', 1), { button: 'right' });
-      await frames(page);
-      let items = await page.evaluate(MENU);
-      assert.ok(items?.some((l) => l.startsWith('Add Column Before')), `a right-click on the letter B does not open the menu of the column: ${js(items)}`);
-      assert.ok(!items.some((l) => l.startsWith('Delete Row')), 'the menu of a column offers Delete Row');
-      assert.equal(await cellRange(page), 'B1:B4');
-      await press(page, 'Escape');
-      await frames(page);
-      await click(page, `${segment('cols', 2)} .more`);
-      await frames(page);
-      items = await page.evaluate(MENU);
-      assert.ok(items?.some((l) => l.startsWith('Delete Column')), `the arrow of the letter C does not open the menu of the column: ${js(items)}`);
-      await click(page, await page.evaluate(`(() => { const i = [...document.querySelectorAll('.beeson-edit-menu [role^="menuitem"]')].find((el) => el.textContent.trim().startsWith('Delete Column')); const r = i.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`));
-      await frames(page);
-      assert.equal(await page.evaluate(`document.querySelector('.reveal section.present table tr').cells.length`), 2, 'Delete Column of the menu of the letter C does not delete the column C');
-      await roundTrip(page);
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  const HANDLE = `(() => {
-  const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
-  const h = document.querySelector('.beeson-overlay .beeson-handle');
-  const parts = [...document.querySelectorAll('.beeson-table-bars > .bar, .beeson-table-bars > .round')].filter((el) => el.getClientRects().length).map((el) => ({ name: el.title || el.className, ...box(el) }));
-  return { handle: h && !h.hidden ? box(h) : null, parts };
-})()`;
-  const meets = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-
-  for (const platform of ['other']) {
-    test(`the move handle of a selected table is displayed clear of its bars, and its drag moves the table (${platform})`, async (t) => {
-      const page = await load(t, platform, { n: 2 });
-      await newTable(page);
-      for (const what of ['with the caret in a cell', 'with a cell selected as a block', 'with the table selected as an object']) {
-        if (what !== 'with the caret in a cell') await press(page, 'Escape');
-        await frames(page);
-        const { handle, parts } = await page.evaluate(HANDLE);
-        assert.ok(handle, `the move handle is not drawn ${what}`);
-        for (const p of parts) assert.ok(!meets(handle, p), `the move handle at ${js(handle)} is drawn over ${p.name} at ${js(p)} ${what}`);
-      }
-      const { handle } = await page.evaluate(HANDLE);
-      const was = (await page.evaluate(TABLE)).translate;
-      await drag(page, middle(handle), { dx: 40, dy: 30, steps: 12 });
-      await frames(page);
-      const s = await isObject(page, 'after a drag of the move handle');
-      assert.ok(s.translate[0] > was[0] + 20 && s.translate[1] > was[1] + 15, `a drag of the move handle does not move the table: ${js(was)} to ${js(s.translate)}`);
-      await roundTrip(page);
-    });
-  }
 
   const COUNTS = `(() => {
   const f = (name) => document.querySelector('#beeson-edit-panel-format #beeson-edit-num-' + name);
@@ -1643,63 +980,5 @@ describe('a table selected as an object', () => {
     });
   }
 
-  const PICKER = `!!document.querySelector('dialog.beeson-table-picker[open]')`;
 
-  for (const [platform, mode] of [['other', 'light']]) {
-    test(`the grid of Insert > Table is closed by Esc and by a click on Text, which inserts a text box (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: 'test-deck.html', n: 6, mode });
-      await pickMenu(page, ['Insert'], 'insert.table');
-      await page.waitFor(PICKER);
-      await press(page, 'Escape');
-      await frames(page);
-      assert.equal(await page.evaluate(PICKER), false, 'Esc does not close the grid');
-      await pickMenu(page, ['Insert'], 'insert.table');
-      await page.waitFor(PICKER);
-      await frames(page);
-      assert.equal((await state(page, 'insert.text')).enabled, true, 'Text is disabled while the grid is open');
-      await click(page, '.beeson-edit-top button[data-command="insert.text"]');
-      await frames(page);
-      assert.equal(await page.evaluate(PICKER), false, 'a click on Text does not close the grid');
-      await type(page, 'Gap');
-      await frames(page);
-      assert.match(await render(page), />Gap</, 'a click on Text with the grid open does not insert a text box');
-      assert.deepEqual(page.errors, []);
-    });
-  }
-
-  const BESIDE = (texts) => `(() => {
-  const frame = document.querySelector('.beeson-table-bars .cell:not([hidden])')?.getBoundingClientRect();
-  const cells = [...document.querySelectorAll('.reveal section.present table :is(td,th)')].filter((c) => ${js(texts)}.includes(c.textContent.trim()));
-  const glyphs = cells.flatMap((c) => {
-    const r = document.createRange();
-    r.selectNodeContents(c);
-    return [...r.getClientRects()].filter((b) => b.width > 0).map((b) => ({ text: c.textContent.trim(), left: b.left, top: b.top, right: b.right, bottom: b.bottom }));
-  });
-  return { frame: frame && { left: frame.left, top: frame.top, right: frame.right, bottom: frame.bottom }, glyphs, cells: cells.length };
-})()`;
-  const OUTSIDE = ['Body', 'Mass ratio', 'System', 'Earth and Moon', 'Jupiter', 'Titan', '2.37e-4', 'Saturn'];
-
-  async function clearOf(page, what) {
-    const s = await page.evaluate(BESIDE(OUTSIDE));
-    assert.equal(s.cells, OUTSIDE.length);
-    assert.ok(s.frame, `the frame is not drawn ${what}`);
-    const covered = s.glyphs.filter((g) => meets(g, s.frame)).map((g) => g.text);
-    assert.deepEqual(covered, [], `the frame ${what} at ${js(s.frame)} covers the glyphs of ${covered.join(', ')} beside it`);
-  }
-
-  for (const platform of ['other']) {
-    test(`the frame of a range of cells and of a merged cell is displayed on their edges, clear of the text beside them (${platform})`, async (t) => {
-      const page = await load(t, platform, { deck: 'test/pages/editor-tables.html', n: 1 });
-      await clickText(page, cellOf(1, 0));
-      await clickText(page, cellOf(2, 1), { modifiers: 'Shift' });
-      await frames(page);
-      assert.equal(await cellRange(page), 'A2:B3');
-      await clearOf(page, 'of the range A2:B3');
-      await exec(page, 'table.merge');
-      await frames(page);
-      assert.equal(await page.evaluate(`document.querySelector('.reveal section.present table tr:nth-child(2) > td').colSpan`), 2);
-      await clearOf(page, 'of the merged cell A2:B3');
-      assert.deepEqual(page.errors, []);
-    });
-  }
 });

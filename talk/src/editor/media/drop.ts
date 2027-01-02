@@ -55,7 +55,7 @@ async function take(app: App, { files, folders }: Dropped, at: Point): Promise<v
   if (!t) return;
   const problems = [...folders.map((f) => notMedia(f.name)), ...others.map(refusal)];
   if ('cell' in t) await insertInCell(app, t.cell, taken[0]);
-  else if ('replace' in t && taken.length === 1 && !figures.length) await replaceFile(app, t.replace, taken[0]);
+  else if ('replace' in t && taken.length === 1 && !figures.length) await app.history.expect(() => replaceFile(app, t.replace, taken[0]));
   else if (taken.length) problems.push(...(await addFiles(app, taken, slotOf(t), 'add' in t ? at : null)));
   for (const [i, file] of figures.entries()) {
     const first = !i && !taken.length;

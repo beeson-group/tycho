@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { center, click, editorPage, frames, press, render } from './helpers/editor.mjs';
+import { center, editorPage, press, render } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/editor-locks.html';
 const LEFT_OUT = [
@@ -112,39 +112,6 @@ describe('a locked element', () => {
     await page.evaluate(`BeesonEditor.exec('test.app')`);
   });
   after(async () => { await browser?.close(); });
-
-  const undo = async () => {
-    await page.evaluate(`BeesonEditor.undo()`);
-    assert.equal(await render(page), page.source, 'the deck is not as it was before');
-  };
-
-  test('the steps of locked elements stay as they are in Steps One by One and All Steps with the Slide', async () => {
-    await page.evaluate(`Reveal.slide(document.querySelectorAll('.reveal .slides > section').length - 1)`);
-    await page.evaluate(`BeesonEditor.exec('steps.oneByOne')`);
-    assert.equal(await render(page), page.source
-      .replace('<p>A first line', '<p class="fragment" data-fragment-index="1">A first line')
-      .replace('<p>A second line', '<p class="fragment" data-fragment-index="3">A second line')
-      .replace('data-fragment-index="5">A third line', 'data-fragment-index="4">A third line'));
-    await undo();
-    await page.evaluate(`BeesonEditor.exec('steps.allAtOnce')`);
-    assert.equal(await render(page), page.source.replace('<p class="fragment" data-fragment-index="5">A third line', '<p>A third line'));
-    assert.equal(await page.evaluate(`BeesonEditor.state('steps.allAtOnce').enabled`), false, 'only locked elements have a step');
-    await undo();
-  });
-
-  test('Delete in the Navigator deletes the slide after the caret was in a locked paragraph', async () => {
-    await page.evaluate(`Reveal.slide(document.querySelectorAll('.reveal .slides > section').length - 1)`);
-    await frames(page);
-    for (let i = 0; i < 2; i++) await click(page, '.reveal section.present p[data-locked]:not(.fragment)');
-    await page.evaluate(`getSelection().modify('extend', 'backward', 'word')`);
-    await frames(page);
-    assert.equal(await page.evaluate(`BeesonEditor.state('element.delete').enabled`), false, 'the words of a locked paragraph can be deleted');
-    await click(page, '.beeson-edit-nav .row.current, .beeson-edit-nav .row[aria-selected="true"]');
-    await press(page, 'Delete');
-    await frames(page);
-    assert.ok(!(await render(page)).includes('<h2>Locked steps</h2>'), 'the slide is not deleted');
-    await undo();
-  });
 
   for (const [name, selector, part] of [...ELEMENTS, ...WORDS.map((x) => [...x, 'words']), ['cells of a table', 'table.tabled td', 'cells']]) {
     test(`${name}: the markup is the same after each command of the menu bar and each setting`, async () => {

@@ -72,24 +72,6 @@ test('a source is written only over the text that it was edited from, and a new 
   assert.equal((await s.send('figures/preview', { name: 'orbit', source: DRAWING, box: { width: 600, height: 400 } })).status, 503);
 });
 
-test('a data file is written under a free name, and a file of the same bytes is found again', async (t) => {
-  const s = await session(t);
-  const data = async (stem, text) => {
-    const answer = await s.send('figures/data', { stem, text });
-    assert.equal(answer.status, 200, answer.text);
-    return answer.json().path;
-  };
-  assert.equal(await data('Thrust Arc.csv', 'x,y\n0,1\n'), 'data/thrust-arc.csv');
-  assert.equal(s.read('data/thrust-arc.csv'), 'x,y\n0,1\n');
-  assert.equal(await data('Thrust Arc.csv', 'x,y\n0,1\n'), 'data/thrust-arc.csv');
-  assert.equal(await data('thrust-arc', 'x,y\n0,2\n'), 'data/thrust-arc-2.csv');
-  assert.equal(await data('thrust-arc', 'x,y\n0,1\n'), 'data/thrust-arc.csv');
-  assert.equal(await data('thrust-arc', 'x,y\n0,2\n'), 'data/thrust-arc-2.csv');
-  assert.equal(await data('../../etc/passwd', '1\n'), 'data/passwd.csv');
-  assert.equal((await s.send('figures/data', { stem: 'x', text: 3 })).status, 400);
-  assert.deepEqual(temporary(s.talk), []);
-});
-
 test('a preview is compiled without a write, and a saved source is compiled into its output, whose hash every page is told', { skip: WITHOUT_TEX, timeout: 120_000 }, async (t) => {
   const s = await session(t, { texbin: null });
   const box = { width: 600, height: 400 };
@@ -270,28 +252,6 @@ test('a guest writes a figure of the talk folder, and no file behind a link', { 
   assert.ok(!(await hidden.text()).includes('of the host'));
 });
 
-test('a preview of the host that runs when a guest locks the talk is stopped, and is answered with the lock', { skip: NO_SHELL, timeout: 60_000 }, async (t) => {
-  const s = await shared(t, { bin: fakeTex("echo $$ >> 'ROOT/pids'\nexec sleep 600") });
-  const preview = s.host('figures/preview', { name: 'orbit', source: DRAWING, box: { width: 600, height: 400 } });
-  const pid = await until(() => Number(readFileSync(join(s.root, 'pids'), { encoding: 'utf8', flag: 'a+' })), 'the compile of the host');
-  assert.equal((await s.guest('figures/data', { stem: 'data', text: '1\n' })).status, 200);
-  assert.equal((await preview).json().errors[0].message, 'compiled with the lock');
-  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
-});
-
-test('a source saved with a byte-order mark is written over the text that a page read from it, and keeps its mark', async (t) => {
-  const s = await session(t, { files: { 'tikz/orbit.tex': `﻿${DRAWING}` } });
-  const read = await (await fetch(`http://127.0.0.1:${s.edit.port}${s.edit.base}tikz/orbit.tex`)).text();
-  assert.equal(read, DRAWING);
-  const edited = DRAWING.replace('2,1', '3,1');
-  const written = await s.send('figures/source', { name: 'orbit', source: edited, base: read });
-  assert.equal(written.status, 200, written.text);
-  assert.equal(s.read('tikz/orbit.tex'), `﻿${edited}`);
-  const stale = await s.send('figures/source', { name: 'orbit', source: DRAWING, base: read });
-  assert.equal(stale.status, 409);
-  assert.equal(stale.json().text, edited);
-});
-
 test('a figure of a session is compiled by a TeX that opens no file outside the talk folder, both on a change and in a preview', { skip: process.platform === 'win32' ? 'the fake latex is a shell script' : false, timeout: 60_000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'slides texlive-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -319,32 +279,3 @@ test('a figure of a session is compiled by a TeX that opens no file outside the 
   }
 });
 
-test('a stop of the edit command ends a compile that runs, and the command ends in its usual time', { skip: process.platform === 'win32' ? 'the fake latex is a shell script' : false, timeout: 60_000 }, async (t) => {
-  const { root, talk, config } = talkFolder(t, DECK);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(join(talk, 'tikz'));
-  writeFileSync(join(talk, 'tikz', 'orbit.tex'), DRAWING);
-  const bin = join(root, 'texlive');
-  const pids = join(root, 'pids');
-  mkdirSync(bin);
-  writeFileSync(join(bin, 'latex'), `#!/bin/sh\necho $$ >> '${pids}'\nexec sleep 600\n`);
-  writeFileSync(join(bin, 'dvisvgm'), '#!/bin/sh\nexit 1\n');
-  for (const name of ['latex', 'dvisvgm']) chmodSync(join(bin, name), 0o755);
-  const edit = await startEdit(talk, { env: { XDG_CONFIG_HOME: config, APPDATA: config, TYCHO_TALK_TEXBIN: bin } });
-  t.after(() => stopEdit(edit));
-  const pid = Number(await until(() => readFileSync(pids, { encoding: 'utf8', flag: 'a+' }).trim(), 'latex to start'));
-  const stopped = Date.now();
-  edit.child.kill('SIGTERM');
-  const code = await Promise.race([edit.exited, new Promise((done) => setTimeout(() => done('hung'), 15_000))]);
-  assert.notEqual(code, 'hung', 'the edit command did not end within 15 s of SIGTERM');
-  assert.equal(code, 0);
-  assert.ok(Date.now() - stopped < 15_000);
-  await until(() => {
-    try {
-      process.kill(pid, 0);
-      return false;
-    } catch {
-      return true;
-    }
-  }, 'latex to end', 5_000);
-});

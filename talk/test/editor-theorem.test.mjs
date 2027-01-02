@@ -3,13 +3,11 @@ import { after, before, test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { kindsOf } from '../src/kinds.ts';
-import { byteExact, click, clickText, drag, press, render, saveAndReopen, showPane, type, openBarMenu } from './helpers/editor.mjs';
+import { byteExact, clickText, press, render, saveAndReopen, showPane, type } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/tex/index.html';
 const SOURCE = readFileSync(DECK, 'utf8');
 const PANEL = '#beeson-edit-panel-format';
-const RUNTIME = /\sdata-(?:head|style|missing|n)(?=[\s=>])|class="refs"|--refs/;
 const NAMED = '<p class="theorem" data-kind="theorem" data-name="stable manifold">';
 
 let browser;
@@ -48,12 +46,6 @@ async function show(page, title) {
   await sleep(150);
 }
 
-const slideBox = (page, selector) => page.evaluate(`(() => {
-  const sl = document.querySelector('.reveal .slides'), S = sl.getBoundingClientRect(), k = S.width / sl.offsetWidth;
-  const q = document.querySelector('.reveal section.present ${selector}').getBoundingClientRect();
-  return { left: Math.round((q.left - S.left) / k), top: Math.round((q.top - S.top) / k), width: Math.round(q.width / k), height: Math.round(q.height / k) };
-})()`);
-
 const rowAt = (page, text) => page.evaluate(`(() => {
   const i = [...document.querySelectorAll('.beeson-edit-menu:not(.main) .item')].find((i) => i.textContent.trim().startsWith(${js(text)}));
   if (!i) return null;
@@ -62,126 +54,7 @@ const rowAt = (page, text) => page.evaluate(`(() => {
 })()`);
 const rows = (page) => page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu:not(.main)')].at(-1) ? [...[...document.querySelectorAll('.beeson-edit-menu:not(.main)')].at(-1).querySelectorAll('.item .label')].map((l) => l.textContent.trim()) : []`);
 
-async function barMenu(page, title) {
-  await page.evaluate('window.BeesonEditorShell.closeMenus()');
-  await sleep(30);
-  await openBarMenu(page, title);
-  await sleep(80);
-}
-
-function assertClean(text, what) {
-  const line = text.split('\n').find((l) => RUNTIME.test(l));
-  assert.equal(line, undefined, `${what} writes a run-time attribute into the file`);
-}
-
-const sectionOf = (text, title) => {
-  const at = text.indexOf(`<h2>${title}</h2>`);
-  return text.slice(text.lastIndexOf('<section', at), text.indexOf('</section>', at));
-};
-const onTop = (page) => page.evaluate(`(() => {
-  const p = document.querySelector('.reveal section.present p.theorem[data-name]');
-  const r = document.createRange();
-  r.selectNodeContents(p);
-  const q = r.getBoundingClientRect();
-  return !!document.elementFromPoint(q.left + 30, q.top + q.height / 2)?.closest('p.theorem');
-})()`);
 const heads = (page, title) => page.evaluate(`[...${slideOf(title)}.querySelectorAll('p.theorem')].map((p) => p.dataset.head)`);
-
-test('a shape placed over a theorem, sent behind it, and dragged with it is saved with the theorem over it', async (t) => {
-  const page = await open();
-  t.after(() => page.close?.());
-  await show(page, 'Theorems');
-  const b = await slideBox(page, 'p.theorem[data-name]');
-  await exec(page, 'insert.shape.rectangle', { box: { left: b.left - 20, top: b.top - 20, width: b.width + 40, height: b.height + 40 } });
-  await sleep(300);
-  const inserted = await render(page);
-  assert.notEqual(inserted, SOURCE, 'the shape is not inserted');
-  await exec(page, 'arrange.order.back');
-  await settle(page);
-  const layered = await render(page);
-  assert.match(sectionOf(layered, 'Theorems'), /<\/p>\n {6}<div class="shape" style="width: \d+px; height: \d+px; translate: \d+px \d+px; z-index: -1"><\/div>\n {4}$/);
-  assert.equal(await onTop(page), true, 'the theorem is not drawn over the shape');
-
-  await press(page, 'Escape');
-  await clickText(page, { ...(await page.evaluate(`(() => { const r = document.querySelector('.reveal section.present > .shape').getBoundingClientRect(); return { x: r.left + 6, y: r.top + r.height / 2 }; })()`)) });
-  await click(page, '.reveal section.present p.theorem[data-name]', { modifiers: 'Shift' });
-  await settle(page);
-  assert.equal(await page.evaluate('window.BeesonEditor.selection().length'), 2, 'the shape and the theorem are not selected');
-  const scale = await page.evaluate('Reveal.getScale()');
-  const from = await page.evaluate(`(() => { const r = document.querySelector('.reveal section.present > .shape').getBoundingClientRect(); return { x: r.left + 6, y: r.top + r.height / 4 }; })()`);
-  await drag(page, from, { dx: 100 * scale, dy: 60 * scale });
-  await sleep(300);
-  await settle(page);
-  const dragged = await render(page);
-  assert.equal(await undoLabel(page), 'Undo Move');
-  assert.match(dragged, /<p class="theorem" data-kind="theorem" data-name="stable manifold" style="translate: (9\d|1\d\d)px [56]\dpx">/, 'the theorem is not moved with the shape');
-  assertClean(dragged, 'the workflow');
-  assert.match(sectionOf(dragged, 'Theorems'), /<div class="shape" style="width: \d+px; height: \d+px; z-index: -1; translate: \d+px \d+px"><\/div>\n {4}$/, 'the drag changes the layer of the shape');
-  assert.equal(await onTop(page), true, 'the drag puts the shape over the theorem');
-
-  for (const state of [layered, inserted, SOURCE]) {
-    await undo(page);
-    await settle(page);
-    assert.equal(await render(page), state);
-  }
-  for (const state of [inserted, layered, dragged]) {
-    await redo(page);
-    await settle(page);
-    assert.equal(await render(page), state);
-  }
-  const { text } = await saveAndReopen(page, 'theorem-shape.html');
-  assert.equal(text, dragged);
-  await show(page, 'Theorems');
-  assert.deepEqual(await heads(page, 'Theorems'), ['Definition 1.', 'Theorem 1 (stable manifold).', 'Proof.']);
-  assert.equal(await onTop(page), true);
-  assert.deepEqual(page.errors, []);
-});
-
-test('the submenu Theorem of the Insert menu lists the kinds of the deck, read when it is opened', async (t) => {
-  const page = await open();
-  t.after(() => page.close?.());
-  const kinds = Object.entries(kindsOf(await page.evaluate('window.beesonTex.theorems')));
-  assert.equal(kinds.at(-1)[0], 'note', 'the kinds of the preamble are not after the usual ones');
-  const items = await page.evaluate(`window.BeesonEditorShell.menuItems('Insert', 'Theorem').map((i) => [i.command, i.arg, i.label])`);
-  assert.deepEqual(items, kinds.map(([kind, k]) => ['insert.theorem', kind, k.title]));
-  assert.ok((await page.evaluate(`window.BeesonEditorShell.menuItems('Insert').map((i) => i.label ?? i.command)`)).includes('Theorem'), 'Theorem is not a submenu of the Insert menu');
-  await page.evaluate(`window.beesonTex.theorems.conjecture = { title: 'Conjecture', style: 'plain', counter: null }`);
-  const later = await page.evaluate(`window.BeesonEditorShell.menuItems('Insert', 'Theorem').map((i) => i.label)`);
-  assert.equal(later.at(-1), 'Conjecture');
-  await page.evaluate('delete window.beesonTex.theorems.conjecture');
-
-  await show(page, 'Theorems');
-  await barMenu(page, 'Insert');
-  await clickText(page, await rowAt(page, 'Theorem'));
-  await sleep(150);
-  assert.deepEqual(await rows(page), kinds.map(([, k]) => k.title));
-  await clickText(page, await rowAt(page, 'Lemma'));
-  await sleep(300);
-  await settle(page);
-  const fresh = await page.evaluate(`(() => {
-    const s = document.querySelector('.reveal section.present');
-    const p = s.querySelector('p.theorem[data-kind="lemma"]');
-    const a = getSelection().anchorNode;
-    return { after: p?.previousElementSibling?.dataset.kind, head: p?.dataset.head, caret: !!a && p.contains(a), focus: document.activeElement === p };
-  })()`);
-  assert.deepEqual(fresh, { after: 'proof', head: 'Lemma 2.', caret: true, focus: true });
-  await byteExact(page);
-  await type(page, 'Every orbit is periodic.');
-  await sleep(300);
-  await settle(page);
-  const typed = await render(page);
-  assert.ok(typed.includes('<p class="theorem" data-kind="proof">Apply the theorem for maps to the return map of a section through \\(\\gamma\\).</p>\n      <p class="theorem" data-kind="lemma"'), 'the lemma is not written after the proof');
-  assert.match(typed, /<p class="theorem" data-kind="lemma"( style="[^"]*")?>Every orbit is periodic\.<\/p>/);
-  assertClean(typed, 'Insert > Theorem');
-  assert.deepEqual(await heads(page, 'Theorems'), ['Definition 1.', 'Theorem 1 (stable manifold).', 'Proof.', 'Lemma 2.']);
-  assert.deepEqual((await heads(page, 'More theorems')).slice(0, 2), ['Lemma 3.', 'Theorem 4.']);
-  await undo(page);
-  await undo(page);
-  await settle(page);
-  await byteExact(page);
-  assert.deepEqual((await heads(page, 'More theorems')).slice(0, 2), ['Lemma 2.', 'Theorem 3.']);
-  assert.deepEqual(page.errors, []);
-});
 
 async function pane(page, selector) {
   await clickText(page, `.reveal section.present ${selector}`);

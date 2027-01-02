@@ -89,9 +89,7 @@ describe('shapes made by Insert > Shape', () => {
       assert.ok(/<div class="shape[^\n]*<\/div>\n\s*<aside class="notes">Notes of the empty slide/.test(text));
       assert.equal((await state(page, 'edit.undo')).label, 'Undo Insert Shape');
       const sub = await page.evaluate(`window.BeesonEditorShell.menuItems('Insert', 'Shape').filter((i) => i.command).map((i) => i.command)`);
-      assert.deepEqual(sub, ['rounded', 'rectangle', 'ellipse', 'triangle', 'arrow', 'arrow-both', 'brace', 'plus', 'equals'].map((k) => `insert.shape.${k}`));
-      const top = await page.evaluate(`window.BeesonEditorShell.menuItems('Insert').map((i) => i.command ?? i.label ?? '|')`);
-      assert.equal(top[top.indexOf('insert.line') - 1], 'Shape', top.join(' '));
+      assert.deepEqual(sub, ['rounded', 'rectangle', 'ellipse', 'triangle', 'arrow', 'arrow-both', 'brace', 'plus', 'equals'].map((k) => `insert.shape.${k}`).concat(['line', 'arrow', 'curve', 'elbow'].map((k) => `insert.${k}`)));
       const rect = await page.evaluate(`(() => { const el = Reveal.getCurrentSlide().querySelector('.shape'); const s = document.querySelector('.reveal .slides'); const k = s.getBoundingClientRect().width / s.offsetWidth; const r = el.getBoundingClientRect(), o = s.getBoundingClientRect(); return [Math.round((r.left - o.left) / k), Math.round((r.top - o.top) / k), Math.round(r.width / k), Math.round(r.height / k)]; })()`);
       assert.deepEqual(rect, [300, 400, 500, 200]);
       if (!(await state(page, 'shell.format')).checked) await exec(page, 'shell.format');

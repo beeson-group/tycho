@@ -3,6 +3,7 @@ import { capacity } from '../../qr.ts';
 import { QR_MAX, bytesOf, paneImageOf, paneVideoOf, qrOf } from '../commands/figure.ts';
 import { posterTime, setPosterTime } from '../media/actions.ts';
 import { media } from '../media/store.ts';
+import { isPoster } from '../poster.ts';
 import { make, injectStyle } from '../ui/dom.ts';
 import { icon } from '../ui/icons.ts';
 import { checkbox, choice, kept, numberField, rows, shownWhen, textField, warning, type Control, type Run } from './controls.ts';
@@ -173,10 +174,12 @@ export function videoPane(app: App, run: Run): Control[] {
   return [
     rows([
       frameSlider(app, run, video),
-      checkbox(app, run, 'figure.autoplay', 'Autoplay'),
-      checkbox(app, run, 'figure.startOnClick', 'Start on a click'),
-      checkbox(app, run, 'figure.loop', 'Loop'),
-      checkbox(app, run, 'figure.muted', 'Muted'),
+      ...(isPoster() ? [] : [
+        checkbox(app, run, 'figure.autoplay', 'Autoplay'),
+        checkbox(app, run, 'figure.startOnClick', 'Start on a click'),
+        checkbox(app, run, 'figure.loop', 'Loop'),
+        checkbox(app, run, 'figure.muted', 'Muted'),
+      ]),
       shownIn(app, video),
     ]),
   ];

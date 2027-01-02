@@ -13,11 +13,12 @@ import { checkOverlaps } from '../overflow.ts';
 import { overShapes } from './order.ts';
 import { deckKinds } from './text.ts';
 import { liveSubmenu } from '../ui/menu.ts';
+import { isPoster } from '../poster.ts';
 
 const CSS = `
-html.beeson-editor .reveal .slides .beeson-pending:not(.foot):not(.figure-box > .caption) { position: relative; }
+html.beeson-editor :where(body:not([data-paper])) .reveal .slides .beeson-pending:not(.foot):not(.figure-box > .caption) { position: relative; }
 html.beeson-editor .reveal .slides .beeson-pending { min-height: 1.4em; min-width: 8em; }
-html.beeson-editor .reveal .slides p.beeson-pending:not(:first-child):not(.caption) { margin-top: 24px; }
+html.beeson-editor :where(body:not([data-paper])) .reveal .slides p.beeson-pending:not(:first-child):not(.caption) { margin-top: 24px; }
 html.beeson-editor .reveal .slides section:is(.title, .closing) .title-text > p.beeson-pending { margin-top: 0; }
 html.beeson-editor .reveal .slides .foot.beeson-pending { min-width: 13em; }
 html.beeson-editor .reveal .slides .beeson-pending[data-prompt][contenteditable]:empty::before { content: attr(data-prompt); position: absolute; left: 0; top: 0; color: var(--muted, #888); white-space: nowrap; pointer-events: none; }
@@ -144,7 +145,7 @@ function centerIfOut(app: App, el: Element, floor = FLOOR): void {
   const w = slide?.offsetWidth || 1920;
   const h = slide?.offsetHeight || 1080;
   const narrow = el instanceof HTMLElement && el.matches('.math, .qr') ? el : undefined;
-  if (b.bottom <= Math.min(floor, h) && b.top >= 0 && b.right <= w) return placeNew(app, el, narrow);
+  if (b.bottom <= (isPoster() ? h : Math.min(floor, h)) && b.top >= 0 && b.right <= w) return placeNew(app, el, narrow);
   const figureBox = slide ? freeFigureBox(app, slide, el) : null;
   const fits = figureBox && b.right - b.left <= figureBox.right - figureBox.left && b.bottom - b.top <= figureBox.bottom - figureBox.top;
   const [cx, cy] = fits ? [(figureBox.left + figureBox.right) / 2, (figureBox.top + figureBox.bottom) / 2] : [w / 2, h / 2];
@@ -565,7 +566,7 @@ export function install(app: App): void {
   };
 
   const insertMenu = (order: number) => ({ bar: 'Insert', group: 'element', order });
-  const tool = (order: number, icon: string, more: { label?: string; split?: string } = {}) => ({ group: 'insert', order, icon, ...more });
+  const tool = (order: number, icon: string, more: { label?: string } = {}) => ({ group: 'insert', order, icon, ...more });
   c.define({
     id: 'insert.text',
     label: 'Text Box',

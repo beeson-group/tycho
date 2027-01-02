@@ -3,15 +3,33 @@ import { make, store, stored } from '../ui/dom.ts';
 import { pageKey } from '../../session/client/page-key.ts';
 import { Dialog } from '../ui/dialog.ts';
 import { canWrite, download, fileName, folder, pickTarget, write } from './files.ts';
+import { run } from './recent.ts';
 
 type Draft = { at: number; text: string };
+type Row = { at: number; text: Blob };
 
 const DRAFT_KEY = `beeson-draft:${pageKey()}`;
 const EARLIER_KEY = `beeson-draft:${location.href.split(/[?#]/)[0]}`;
-const DRAFT_DELAY = 1000;
+const DROPPED_KEY = `beeson-draft-dropped:${pageKey()}`;
+const DRAFT_DELAY = 900;
+const PIECE = 1_000_000;
 
-function readDraft(): Draft | null {
-  const raw = stored(DRAFT_KEY);
+const splitsPair = (text: string, at: number): boolean => (text.charCodeAt(at - 1) & 0xfc00) === 0xd800;
+
+async function inPieces(text: string, current: () => boolean): Promise<Blob | null> {
+  const pieces: Blob[] = [];
+  for (let at = 0; at < text.length; ) {
+    const end = at + PIECE + (splitsPair(text, at + PIECE) ? 1 : 0);
+    if (!document.hidden) await new Promise((done) => setTimeout(done));
+    if (!current()) return null;
+    pieces.push(new Blob([text.slice(at, end)]));
+    at = end;
+  }
+  return new Blob(pieces);
+}
+
+function readLocal(): Draft | null {
+  const raw = stored(DRAFT_KEY) ?? stored(EARLIER_KEY);
   if (!raw) return null;
   try {
     const draft = JSON.parse(raw) as Partial<Draft>;
@@ -21,15 +39,16 @@ function readDraft(): Draft | null {
   }
 }
 
-function moveEarlier(): void {
-  const earlier = stored(EARLIER_KEY);
-  if (earlier === null) return;
-  if (stored(DRAFT_KEY) === null) store(DRAFT_KEY, earlier);
-  store(EARLIER_KEY, null);
+function clearLocal(): void {
+  for (const key of [DRAFT_KEY, EARLIER_KEY, DROPPED_KEY]) store(key, null);
+}
+
+async function readRow(): Promise<Row | null> {
+  const row = await run<Row | undefined>('readonly', (s) => s.get(DRAFT_KEY));
+  return row && row.at > Number(stored(DROPPED_KEY)) ? row : null;
 }
 
 export function install(app: App): void {
-  moveEarlier();
   const fail = (e: unknown) => app.fail(e);
   const actions: Record<string, () => unknown> = { restore: () => restore(), copy: () => copy(), discard: () => discard() };
 
@@ -48,31 +67,88 @@ export function install(app: App): void {
   });
 
   let draftTimer = 0;
+  let turn = 0;
+  let has = false;
+  let unread = false;
+  let last: Promise<unknown> = Promise.resolve();
+  let asked: Promise<void> = Promise.resolve();
 
-  function keepDraft(): void {
-    if (!app.dirty || !app.source || !app.pairing || app.session) return;
-    let text: string;
-    try {
-      text = app.files.render();
-    } catch (e) {
-      app.note = { text: `Your edits could not be kept in your browser: ${e instanceof Error ? e.message : String(e)}`, warn: true };
-      app.report();
-      return;
+  function next<T>(step: () => Promise<T>): Promise<T> {
+    const done = last.then(step);
+    last = done.catch(() => {});
+    return done;
+  }
+
+  const found = next(async () => (has = (readLocal() ?? (await readRow())) !== null)).catch(() => true);
+
+  function tell(e: unknown): void {
+    app.note = { text: `Your edits could not be kept in your browser: ${e instanceof Error ? e.message : String(e)}`, warn: true };
+    app.report();
+  }
+
+  async function keepDraft(): Promise<void> {
+    await asked;
+    if (unread) {
+      unread = false;
+      await (asked = offer().catch(() => {}));
     }
-    store(DRAFT_KEY, JSON.stringify({ at: Date.now(), text } satisfies Draft));
+    if (!app.dirty || !app.source || !app.pairing || app.session || !recover.el.hidden) return;
+    const mine = ++turn;
+    const current = () => mine === turn;
+    try {
+      const text = app.files.render();
+      const blob = await inPieces(text, current);
+      await next(async () => {
+        if (!blob || !current()) return;
+        const at = Date.now();
+        const kept = await run('readwrite', (s) => s.put({ at, text: blob } satisfies Row, DRAFT_KEY)).then(() => true, () => false);
+        if (!current()) return;
+        if (kept) clearLocal();
+        else localStorage.setItem(DRAFT_KEY, JSON.stringify({ at, text } satisfies Draft));
+        has = true;
+      });
+    } catch (e) {
+      tell(e);
+    }
   }
 
-  function drop(): void {
+  async function readDraft(): Promise<Draft | null> {
+    const local = readLocal();
+    try {
+      const row = await next(readRow);
+      if (row && row.at > (local?.at ?? 0)) return { at: row.at, text: await row.text.text() };
+    } catch (e) {
+      if (!local) throw e;
+    }
+    return local;
+  }
+
+  function stop(): void {
     window.clearTimeout(draftTimer);
-    store(DRAFT_KEY, null);
+    turn++;
   }
 
-  function offer(): void {
+  function drop(): Promise<void> {
+    stop();
+    has = false;
+    clearLocal();
+    store(DROPPED_KEY, String(Date.now()));
+    const mine = turn;
+    return next(async () => {
+      await run('readwrite', (s) => s.delete(DRAFT_KEY));
+      if (mine === turn) store(DROPPED_KEY, null);
+    }).catch(() => undefined);
+  }
+
+  async function offer(): Promise<void> {
     if (app.session) return;
-    const draft = readDraft();
-    if (!draft || !app.source || draft.text === app.source.text) {
-      if (draft) drop();
+    const source = app.source;
+    const draft = await readDraft();
+    if (app.session || app.source !== source) return;
+    if (!draft || !source || draft.text === source.text) {
+      if (draft) void drop();
       recover.close(null);
+      if (app.dirty) keepSoon();
       return;
     }
     const when = new Date(draft.at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -81,7 +157,7 @@ export function install(app: App): void {
   }
 
   async function restore(): Promise<void> {
-    const draft = readDraft();
+    const draft = await readDraft();
     if (!draft) {
       recover.close(null);
       return;
@@ -89,45 +165,56 @@ export function install(app: App): void {
     if (!app.handle && canWrite() && !(await pickTarget(app))) return;
     if (app.handle) {
       await write(app.handle, draft.text);
-      drop();
+      await drop();
       location.reload();
       return;
     }
-    copy();
+    await copy();
   }
 
-  function copy(): void {
-    const draft = readDraft();
+  async function copy(): Promise<void> {
+    const draft = await readDraft();
     if (draft) download(fileName(), draft.text);
-    drop();
-    recover.close(null);
+    forget();
     app.note = { text: `A copy of ${fileName()} with the edits is in your downloads. Replace ${fileName()} in ${folder()} with it and open it again`, warn: false };
     app.report();
   }
 
   function discard(): void {
-    drop();
-    recover.close(null);
+    forget();
     app.report();
   }
 
+  function forget(): void {
+    void drop();
+    recover.close(null);
+    if (app.dirty) keepSoon();
+  }
+
+  function keepSoon(): void {
+    window.clearTimeout(draftTimer);
+    if (!app.session) draftTimer = window.setTimeout(() => void keepDraft(), DRAFT_DELAY);
+  }
+
   const drafts: Drafts = {
-    keepSoon: () => {
-      window.clearTimeout(draftTimer);
-      if (app.session) return;
-      draftTimer = window.setTimeout(keepDraft, DRAFT_DELAY);
-    },
+    keepSoon,
     drop,
-    hasDraft: () => readDraft() !== null,
-    offer,
+    found,
+    hasDraft: () => has,
+    offer: () => {
+      asked = offer().catch((e) => {
+        unread = true;
+        tell(e);
+      });
+    },
     offered: () => !recover.el.hidden,
     restore,
   };
   app.drafts = drafts;
-  app.listen('dirty', drafts.keepSoon);
+  app.listen('dirty', keepSoon);
   app.listen('session', () => {
     if (!app.session) return;
-    window.clearTimeout(draftTimer);
+    stop();
     recover.close(null);
   });
 }

@@ -4,6 +4,7 @@ import { download, fileName } from '../file/files.ts';
 import { changedSlides, onSlides, slidesAt } from '../file/follow.ts';
 import { media } from '../media/store.ts';
 import { treeHooks } from '../media/tree.ts';
+import { sidePanels } from '../shell/shell.ts';
 import { Dialog, modePicker } from '../ui/dialog.ts';
 import { icon } from '../ui/icons.ts';
 import { openMenu } from '../ui/menu.ts';
@@ -55,8 +56,7 @@ export function load(app: App, port: Port): () => Promise<boolean> {
       void new Dialog({ title: 'The session could not start', text: `${failed} could not be loaded. Reload the page to join the session.`, buttons: [{ label: 'Reload', value: 'reload', primary: true }], dismissable: false, onButton: () => location.reload() }).open('reload');
       return new Promise(() => {});
     }
-    const bar = document.querySelector<HTMLElement>('.beeson-edit-titlebar .right') ?? document.body;
-    const lead = document.querySelector<HTMLElement>('.beeson-edit-titlebar .lead') ?? document.body;
-    return entry.start({ app, port, dialog: (o) => new Dialog(o), modePicker, icon, bar, lead, download: (text) => void downloadFull(app, text), define: (command) => (app.commands.extend(command), app.invalidate()), menu: (items, options) => openMenu(app, items, options), slidesAt, changedSlides, onSlides, media, tree: treeHooks(app), presence: hooks(app), slides: slideHooks(app), history: historyShell(app), comments: commentsShell(app) });
+    const bar = document.querySelector<HTMLElement>('.beeson-edit-titlebar .people') ?? document.body;
+    return entry.start({ app, port, dialog: (o) => new Dialog(o), modePicker, icon, bar, files: sidePanels.files!, download: (text) => void downloadFull(app, text), define: (command) => (app.commands.extend(command), app.invalidate()), menu: (items, options) => openMenu(app, items, options), slidesAt, changedSlides, onSlides, media, tree: treeHooks(app), presence: hooks(app), slides: slideHooks(app), history: historyShell(app), comments: commentsShell(app) });
   };
 }

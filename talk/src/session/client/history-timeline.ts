@@ -61,7 +61,8 @@ export class Timeline {
     const signature = JSON.stringify([entries.map((e) => (e.kind === 'day' ? dayLabel(e.time) : e)), selected, note, [...this.opened], known, people.map((p) => [p.person, p.name, p.color]), color]);
     if (signature === this.shown) return;
     this.shown = signature;
-    const scroller = this.el.parentElement;
+    const list = this.el.parentElement;
+    const scroller = list && getComputedStyle(list).overflowY === 'visible' ? list.parentElement : list;
     const top = scroller?.getBoundingClientRect().top ?? 0;
     const first = scroller && scroller.scrollTop > 0 ? [...this.el.querySelectorAll<HTMLElement>('[data-key]')].find((el) => el.getBoundingClientRect().bottom > top) : undefined;
     const was = first && { key: first.dataset.key!, top: first.getBoundingClientRect().top };

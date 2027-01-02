@@ -147,7 +147,7 @@ test('an editor open past the life of its project cookie is given a new cookie b
   const id = await page.evaluate(`fetch('/api/projects', { method: 'POST', headers: { 'content-type': 'application/json', 'x-slides-app': '1' }, body: JSON.stringify({ title: 'Long day' }) }).then((r) => r.json()).then((d) => d.project.id)`);
   await page.goto(`${running.url}/project/${encodeURIComponent(id)}`);
   const inDeck = await deckFrame(page, deck);
-  await until(() => inDeck(`document.readyState === 'complete' && !!document.querySelector('.beeson-edit-titlebar .lead .beeson-session-back:not([hidden])')`), 'the editor to join its session');
+  await until(() => inDeck(`document.readyState === 'complete' && !!document.querySelector('.beeson-edit-bottom .dock.left:not(.waiting)')`), 'the editor to join its session');
   await inMainWorld(inDeck, `{ const mark = () => { if (BeesonSession.client().connection === 'online') document.documentElement.dataset.joined = '1'; }; BeesonSession.client().on('state', mark); mark(); }`);
   await until(() => inDeck(`document.documentElement.dataset.joined === '1'`), 'the session to be online');
   await new Promise((done) => setTimeout(done, ttl + 1000));

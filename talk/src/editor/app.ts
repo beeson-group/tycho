@@ -71,7 +71,8 @@ export interface Follow {
 
 export interface Drafts {
   keepSoon(): void;
-  drop(): void;
+  drop(): Promise<void>;
+  found: Promise<boolean>;
   hasDraft(): boolean;
   offer(): void;
   offered(): boolean;
@@ -112,7 +113,6 @@ export interface Selector {
 export interface Pane {
   readonly pane: HTMLElement;
   readonly shown: boolean;
-  readonly seen?: boolean;
   toggle(): void;
   refresh(): void;
 }

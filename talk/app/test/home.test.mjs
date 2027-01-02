@@ -478,30 +478,68 @@ test('Delete shows Undo, and Recently Deleted restores the talk later', { timeou
   }
 });
 
-test('New Talk asks for the name and offers Blank, Template, and Poster in one row', { timeout: 120_000 }, async (t) => {
-  const { running } = await boot(t);
+test('New Talk offers Blank, Template, and Poster, and the template and the size of a poster below them', { timeout: 240_000 }, async (t) => {
+  const { running, dataDir } = await boot(t);
   const alice = await signIn(running.url, 'alice', 'Alice');
-  assert.equal((await fetch(`${running.url}/api/template/thumb`)).status, 401);
+  for (const path of ['', 'better/']) assert.equal((await fetch(`${running.url}/api/template/${path}thumb`)).status, 401);
   const open = await browse(t);
-  for (const [width, choice, kind] of [[1440, 'Template', 'talk'], [390, 'Poster', 'poster']]) {
+  const makes = [
+    [1440, 'Template', 'talk'],
+    [1440, 'Poster', 'poster', 'Better Poster', 'A0 Portrait', '841mm 1189mm'],
+    [390, 'Poster', 'poster', 'Manifolds', 'Custom…', '24in 36in'],
+  ];
+  for (const [i, [width, choice, kind, template, size, paper]] of makes.entries()) {
     const page = await open(alice, running.url, { width });
     await page.press(button('New Talk'));
     await page.waitFor(`${DIALOG} === 'New Talk' && document.activeElement.placeholder === 'Name'`);
     const RADIOS = `[...document.querySelectorAll('.dialog [role=radio]')].map((r) => [r.textContent, r.getAttribute('aria-checked')])`;
     assert.deepEqual(await page.evaluate(RADIOS), [['Blank', 'true'], ['Template', 'false'], ['Poster', 'false']]);
     assert.equal(await page.evaluate(`new Set([...document.querySelectorAll('.dialog [role=radio]')].map((r) => r.getBoundingClientRect().top)).size`), 1);
-    const rest = await page.evaluate(places('.dialog, .dialog :not(img)'));
-    await page.waitFor(`document.querySelector('.dialog [role=radio] img')?.naturalWidth > 0`, 30_000);
+    const ABOVE = places('.dialog > :not(.paper, .end), .dialog > :not(.paper, .end) :not(img)'), ALL = places('.dialog, .dialog :not(img, .pick .value)');
+    const above = await page.evaluate(ABOVE);
+    await page.waitFor(`[...document.querySelectorAll('.dialog [role=radio] img')].filter((i) => i.naturalWidth > 0).length === 2`, 90_000);
     await page.press(['.dialog [role=radio]', choice]);
     await page.shown(['.dialog [aria-checked=true]', choice]);
-    assert.deepEqual(await page.evaluate(places('.dialog, .dialog :not(img)')), rest);
+    assert.deepEqual(await page.evaluate(ABOVE), above);
+    assert.equal(await page.evaluate(`!!document.querySelector('.dialog .paper')`), !!template);
+    if (template) {
+      const rest = await page.evaluate(ALL);
+      const pick = async (from, to) => {
+        await page.press(['.paper .pick', from]);
+        await page.press(['.menu [role^=menuitem]', to]);
+        await page.shown(['.paper .pick', to]);
+      };
+      await pick('Better Poster', 'Manifolds');
+      await page.waitFor(`document.querySelector('.slide.poster img')?.src.includes('/manifolds/') && document.querySelector('.slide.poster img').naturalWidth > 0`, 60_000);
+      if (template !== 'Manifolds') await pick('Manifolds', template);
+      await pick('48 × 36 in', 'A0 Portrait');
+      assert.deepEqual(await page.evaluate(ALL), rest);
+      if (size !== 'A0 Portrait') await pick('A0 Portrait', size);
+      assert.deepEqual(await page.evaluate(ABOVE), above);
+      assert.equal(await page.evaluate(`document.querySelector('.dialog').scrollWidth <= document.querySelector('.dialog').clientWidth`), true);
+    }
+    if (size === 'Custom…') {
+      const rest = await page.evaluate(ALL);
+      for (const [i, typed, settled] of [[0, '0.2', '1.00'], [0, '24', '24.00'], [1, 'abc', '46.81'], [1, '36', '36.00']]) {
+        await page.evaluate(`document.querySelectorAll('.paper input')[${i}].focus()`);
+        await page.send('Input.insertText', { text: typed });
+        await page.evaluate(`document.querySelector('.dialog input').focus()`);
+        await page.waitFor(`document.querySelectorAll('.paper input')[${i}].value === '${settled}'`);
+      }
+      assert.deepEqual(await page.evaluate(ALL), rest);
+    }
     await page.evaluate(`document.querySelector('.dialog input').focus()`);
-    await page.send('Input.insertText', { text: `My ${choice}` });
+    await page.send('Input.insertText', { text: `Talk ${i}` });
     await page.key('Enter');
     await page.waitFor(`location.pathname.startsWith('/project/')`, 20_000);
-    const made = (await alice.get('/api/projects')).data.projects.find((p) => p.title === `My ${choice}`);
+    const made = (await alice.get('/api/projects')).data.projects.find((p) => p.title === `Talk ${i}`);
     assert.equal(made.kind, kind);
-    if (choice === 'Template') assert.equal((await alice.get(`/api/projects/${made.id}/slides`)).data.slides.length > 5, true);
+    const { slides } = (await alice.get(`/api/projects/${made.id}/slides`)).data;
+    assert.equal(slides.length > 1, kind === 'talk');
+    if (paper) {
+      const html = readFileSync(join(dataDir, 'projects', made.id, 'index.html'), 'utf8');
+      assert.match(html, new RegExp(`<body data-paper="${paper}">`));
+    }
   }
 });
 

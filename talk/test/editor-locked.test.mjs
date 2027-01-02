@@ -49,7 +49,7 @@ const WITHOUT_WEBGL = `{
 const IN_PAGE = `window.locks = {
   ids() {
     const walk = (items) => items.flatMap((i) => ('command' in i ? [i.command] : 'items' in i ? walk(typeof i.items === 'function' ? i.items() : i.items) : []));
-    const bar = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].flatMap((m) => walk(BeesonEditorShell.menuItems(m.textContent.trim())));
+    const bar = BeesonEditor.menuBar.read().flatMap((m) => walk(BeesonEditorShell.menuItems(m.label)));
     return [...new Set([...bar, ...app.commands.list().map((c) => c.id).filter((id) => ${SETTING}.test(id))])];
   },
   dialog: () => [...document.querySelectorAll('dialog, [role=dialog]')].some((el) => el.checkVisibility()),

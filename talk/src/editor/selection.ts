@@ -53,6 +53,12 @@ export function placeCaretAt(host: Element, x: number, y: number): void {
   if (at && host.contains(at.node)) getSelection()?.setBaseAndExtent(at.node, at.offset, at.node, at.offset);
 }
 
+export function extendTo(host: Element, x: number, y: number): void {
+  const r = host.getBoundingClientRect(), s = getSelection();
+  const at = caretAt(Math.min(Math.max(x, r.left + 1), r.right - 1), Math.min(Math.max(y, r.top + 1), r.bottom - 1));
+  if (at && s?.anchorNode && host.contains(at.node) && host.contains(s.anchorNode)) s.extend(at.node, at.offset);
+}
+
 function wordAround(node: Text, offset: number): [number, number] | null {
   const words = [...new Intl.Segmenter(document.documentElement.lang || undefined, { granularity: 'word' }).segment(node.data)].filter((w) => w.isWordLike);
   const w = words.find((x) => x.index <= offset && offset < x.index + x.segment.length) ?? words.find((x) => x.index + x.segment.length === offset);

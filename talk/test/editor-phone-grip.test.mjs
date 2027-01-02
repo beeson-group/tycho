@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
-import { center, editorPage } from './helpers/editor.mjs';
+import { center, editorPage, render } from './helpers/editor.mjs';
 
 let browser;
 before(async () => {
@@ -58,3 +58,60 @@ for (const pane of ['view.navigator', 'shell.format']) {
   });
 }
 
+const HANDLE = '.beeson-handle';
+const SLIDE = `(() => { const r = window.__slide.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; })()`;
+const WORDS = `(() => { const r = document.querySelector(${js(PARA)}).getBoundingClientRect(); return { left: r.left, top: r.top }; })()`;
+const HANDLED = `(() => { const h = [...document.querySelectorAll(${js(HANDLE)})].find((n) => n.getClientRects().length); if (!h) return null; const r = h.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, width: r.width, height: r.height, bottom: r.bottom }; })()`;
+const SCROLLED = `[scrollX, scrollY, document.documentElement.scrollTop, document.body.scrollTop, visualViewport.offsetTop]`;
+const settle = (page) => page.evaluate('new Promise((d) => setTimeout(() => d(true), 700))');
+
+test('on a phone, the element moves only by the 44 px grip above it, and a drag on its words selects text, and moves and scrolls nothing (#1173)', { timeout: 120000 }, async (t) => {
+  const { page } = await selected(t, null);
+  const scrolled = await page.evaluate(SCROLLED);
+  const before = await page.evaluate(WORDS);
+  const grip = await page.evaluate(HANDLED);
+  assert.deepEqual([grip.width, grip.height], [44, 44]);
+  assert.ok(grip.bottom <= before.top + 1, `the grip ends at ${grip.bottom} px and the paragraph starts at ${before.top} px`);
+  const source = await render(page);
+  await touchDrag(page, grip, 12, 60);
+  await settle(page);
+  const moved = await page.evaluate(WORDS);
+  assert.ok(Math.abs(moved.top - before.top - 60) < 8, `the paragraph moved by ${moved.top - before.top} px`);
+  const put = await render(page);
+  assert.notEqual(put, source);
+  for (const dx of [60, 120]) {
+    await touchDrag(page, { x: moved.left + 24, y: (await center(page, PARA)).y }, dx, 2);
+    await settle(page);
+    assert.deepEqual(await page.evaluate(WORDS), moved);
+    assert.equal(await render(page), put);
+    assert.ok((await page.evaluate('String(getSelection())')).trim());
+    assert.deepEqual(await page.evaluate(SCROLLED), scrolled);
+    assert.equal(await page.evaluate('Reveal.getCurrentSlide() === window.__slide'), true);
+  }
+  assert.deepEqual(page.errors, []);
+});
+
+test('on a phone, one finger pans a zoomed slide and keeps it, and two fingers zoom it (#1173)', { timeout: 120000 }, async (t) => {
+  const { page } = await selected(t, null);
+  const fit = await page.evaluate(SLIDE);
+  const pinch = async (from, to) => {
+    const at = (gap) => [{ x: 195 - gap, y: 330, radiusX: 4, radiusY: 4, force: 1, id: 1 }, { x: 195 + gap, y: 330, radiusX: 4, radiusY: 4, force: 1, id: 2 }];
+    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(from).slice(0, 1) });
+    await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(from) });
+    for (let k = 1; k <= 8; k++) await page.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(from + ((to - from) * k) / 8) });
+    await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await settle(page);
+  };
+  await pinch(40, 120);
+  const zoomed = await page.evaluate(SLIDE);
+  assert.ok(Math.abs(zoomed.width / fit.width - 3) < 0.3, `two fingers that part from 80 to 240 px scale the slide by ${zoomed.width / fit.width}`);
+  await touchDrag(page, { x: 250, y: 330 }, -90, 0);
+  await settle(page);
+  const panned = await page.evaluate(SLIDE);
+  assert.ok(Math.abs(panned.left - zoomed.left + 90) < 8, `the slide moved by ${panned.left - zoomed.left} px`);
+  assert.equal(panned.width, zoomed.width);
+  assert.equal(await page.evaluate('Reveal.getCurrentSlide() === window.__slide'), true, 'the pan changes the slide');
+  await pinch(120, 20);
+  assert.ok(Math.abs((await page.evaluate(SLIDE)).width - fit.width) < 1, 'the slide does not return to Fit');
+  assert.deepEqual(page.errors, []);
+});

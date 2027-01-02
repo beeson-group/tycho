@@ -70,14 +70,11 @@ export function install(app: App): void {
     id: 'view.navigator',
     label: 'Navigator',
     menu: pane(10),
-    checked: (a) => a.nav.seen ?? a.nav.shown,
-    run: (a) => {
-      a.nav.toggle();
-      if (a.nav.shown && !a.nav.seen) a.nav.toggle();
-    },
+    checked: (a) => a.nav.shown,
+    run: (a) => a.nav.toggle(),
   });
   c.define({ id: 'view.notes', label: 'Notes', ...PANE_KEYS(3), menu: pane(13), checked: (a) => a.notes.shown(), run: (a) => a.notes.toggle() });
-  c.define({ id: 'view.steps', label: 'Steps', ...PANE_KEYS(2), menu: pane(12), toolbar: { group: 'inspector', order: 61, icon: 'steps' }, checked: (a) => a.steps.shown, run: (a) => a.steps.toggle() });
+  c.define({ id: 'view.steps', label: 'Steps', ...PANE_KEYS(2), menu: pane(12), checked: (a) => a.steps.shown, run: (a) => a.steps.toggle() });
   c.define({
     id: 'view.slideDark',
     label: 'Slide in Dark Mode',

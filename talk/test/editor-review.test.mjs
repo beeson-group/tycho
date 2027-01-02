@@ -4,7 +4,7 @@ import { after, before, describe, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { seconds,  } from '../src/editor/present.ts';
-import { byteExact, click, clickText, drag, frames, press, render, saveAndReopen, undo } from './helpers/editor.mjs';
+import { byteExact, click, clickText, drag, frames, openBarMenu, press, render, saveAndReopen, undo } from './helpers/editor.mjs';
 import { js, menuLabels, pickStep, rowMenu, stepRows } from './helpers/steps.mjs';
 
 const TRANSITION = '#beeson-edit-panel-format [aria-label="Transition"]';
@@ -90,24 +90,21 @@ async function saved(page) {
 }
 
 async function menuOf(page, name) {
-  await click(page, await page.evaluate(`(() => {
-    const t = [...document.querySelectorAll('.beeson-edit-header [aria-haspopup="menu"]')].find((b) => b.textContent === ${JSON.stringify(name)});
-    const r = t.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`));
+  await page.evaluate('window.BeesonEditorShell.closeMenus()');
+  await openBarMenu(page, name);
   await frames(page);
-  return page.evaluate(`[...document.querySelectorAll('[role="menu"] .item')].map((i) => i.textContent.trim())`);
+  return page.evaluate(`[...document.querySelectorAll('[role="menu"]:not(.main) .item')].map((i) => i.textContent.trim())`);
 }
 
 for (const platform of PLATFORMS) {
   test(`the Play menu contains Present and the presenter view, and Mod+Enter plays the saved deck in place at the current slide on ${platform}`, async () => {
     const page = await reviewPage(platform, 4);
-    const titles = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menubar [aria-haspopup="menu"]')].map((b) => b.textContent)`);
+    const titles = await page.evaluate(`window.BeesonEditor.menuBar.read().map((m) => m.label)`);
     assert.deepEqual(titles.slice(-3), ['View', 'Play', 'Help']);
     const items = await menuOf(page, 'Play');
     for (const name of ['Present', 'Present from Start', 'Presenter View', 'Rehearse Timings', 'Clear Timings']) assert.ok(items.some((i) => i.startsWith(name)), `the Play menu does not have ${name}`);
     assert.ok(!(await menuOf(page, 'File')).some((i) => i.startsWith('Present')), 'Present is still in the File menu');
-    await press(page, 'Escape');
+    await page.evaluate('window.BeesonEditorShell.closeMenus()');
     await page.evaluate(`window.open = (url) => { window.__opened = url; return null; }`);
     await press(page, 'Mod+Enter');
     await page.waitFor(`!!document.querySelector('.beeson-edit-show iframe')?.getAttribute('src')`);
@@ -193,7 +190,7 @@ for (const platform of PLATFORMS) {
     assert.deepEqual(page.errors, []);
   });
 
-  if (platform === 'other') test(`Magic Move writes data-auto-animate on both slides and the same data-id on the heading and the figure on ${platform}`, async () => {
+  if (platform === 'other') test(`Magic Move writes data-auto-animate and shared data-id on heading, text, list, and figure on ${platform}`, async () => {
     const page = await reviewPage(platform, 3);
     const count = await page.evaluate(`document.querySelectorAll('.reveal .slides > section').length`);
     await exec(page, 'slide.magicMove');
@@ -204,8 +201,12 @@ for (const platform of PLATFORMS) {
     const occurrences = (s) => text.split(s).length - 1;
     const heading = '<h2 data-id="magic-1">Math, an ordered list, and a zone</h2>';
     assert.equal(occurrences(`<section data-auto-animate>\n  ${heading}`), 2);
-    assert.equal(occurrences('<figure class="figure-box fragment" data-fragment-index="2" data-id="magic-3">'), 2);
-    assert.equal(occurrences('data-id="magic-2"'), 2);
+    assert.equal(occurrences('<p data-id="magic-2">The lead-in of a display</p>'), 2);
+    assert.equal(occurrences('data-id="magic-3"'), 2);
+    assert.equal(occurrences('data-id="magic-4"'), 2);
+    assert.equal(occurrences('<ol data-id="magic-5">'), 2);
+    assert.equal(occurrences('<figure class="figure-box fragment" data-fragment-index="2" data-id="magic-6">'), 2);
+    assert.doesNotMatch(text, /<li[^>]*data-id=/);
     assert.equal(await page.evaluate(`window.BeesonEditor.state('slide.transition.magic').checked`), false, 'the check is not on the copy');
     await page.evaluate('Reveal.slide(3)');
     await frames(page);

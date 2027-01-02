@@ -20,7 +20,7 @@ const PAD = { top: 10, side: 16 };
 const CSS = `
 html.beeson-editor body > .beeson-edit-pane { display: none; }
 html.beeson-editor.beeson-notes body > .beeson-edit-pane { display: block; }
-html.beeson-editor .beeson-edit-resize { position: fixed; left: var(--ed-nav-col); right: var(--ed-insp-col); height: 8px; z-index: 56; display: none; cursor: row-resize; touch-action: none; }
+html.beeson-editor .beeson-edit-resize { position: fixed; left: var(--ed-files-col); right: var(--ed-insp-col); height: 8px; z-index: 56; display: none; cursor: row-resize; touch-action: none; }
 html.beeson-editor.beeson-notes .beeson-edit-resize { display: block; }
 html.beeson-resizing-rows .beeson-cursor-shield { display: block; cursor: row-resize; }
 html.beeson-editor .beeson-edit-resize::after { content: ''; position: absolute; left: 50%; top: 2px; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--ed-faint); opacity: 0.6; }
@@ -34,6 +34,11 @@ html.beeson-editor .beeson-edit-notes-zoom button:hover { background: var(--ed-h
 html.beeson-editor .beeson-edit-notes-zoom button:disabled { color: var(--ed-faint); }
 html.beeson-editor .beeson-edit-notes-zoom button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -1px; }
 html.beeson-editor .beeson-edit-notes-zoom .value { min-width: 34px; text-align: center; }
+@media (pointer: coarse) {
+  html.beeson-editor .beeson-edit-resize::before { content: ''; position: absolute; left: 50%; top: -26px; width: 88px; height: 44px; margin-left: -44px; }
+  html.beeson-editor .beeson-edit-notes-zoom button { position: relative; }
+  html.beeson-editor .beeson-edit-notes-zoom button::after { content: ''; position: absolute; inset: -13px -12px; }
+}
 html.beeson-editor.beeson-notes .reveal .slides section.present { overflow: visible; clip-path: var(--ed-notes-clip, none); }
 html.beeson-editor.beeson-notes .reveal .slides section.present > aside.notes { display: block; position: absolute; left: var(--ed-notes-x, 0px); top: var(--ed-notes-y, 100%); width: var(--ed-notes-w, 100%); height: var(--ed-notes-h, 200px); right: auto; bottom: auto; z-index: 100; box-sizing: border-box; margin: 0; padding: var(--ed-notes-pad-t, 10px) var(--ed-notes-pad-r, 16px) var(--ed-notes-pad-t, 10px) var(--ed-notes-pad-s, 16px); --text: var(--ed-text); --subtle: var(--ed-muted); --muted: var(--ed-muted); --line: var(--ed-line); --accent: var(--ed-guide); --violet: var(--ed-select); font-family: var(--ed-font); font-size: var(--ed-notes-font, 13px); font-weight: 400; line-height: 1.5; letter-spacing: normal; text-align: left; color: var(--ed-text); background: var(--ed-panel); box-shadow: inset 0 var(--ed-notes-hair, 1px) var(--ed-line); overflow: auto; overscroll-behavior: contain; outline: var(--ed-notes-hair, 1px) solid transparent; outline-offset: calc(-1 * var(--ed-notes-hair, 1px)); cursor: text; }
 html.beeson-editor.beeson-notes .reveal .slides section.present > aside.notes:empty::before { content: 'Click to add notes'; color: var(--ed-muted); }

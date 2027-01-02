@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
-import { deckFigures, figureHash, figureScript, figureStates, insideReader, parseFigure, readFigure } from '../../scripts/figures.mjs';
+import { deckFigures, figureScript, figureStates, insideReader, parseFigure, readFigure, rehashed } from '../../scripts/figures.mjs';
 import { pdfSlug, renderTail } from '../files/tree.ts';
 import { folderRefusal, inLayout, outsideLayout, ROLE_FOLDERS } from '../layout.mjs';
 import { figureName, follow, followBack, movedPath, movesBack, refers, type Move } from '../references.ts';
@@ -98,9 +98,9 @@ export async function followMoves(root: string, moves: Move[], session: Told, by
       const current = figures.find((f) => f.name === name);
       const inputs = figure.inputs?.map((input) => movedPath(input, all) ?? input);
       const source = textOf(`${ROLE_FOLDERS.tikz}/${next}.tex`);
-      const hash = current && source !== null ? figureHash({ dir: real, source, box: current.box, inputs, reader }) : figure.hash;
+      const made = current && source !== null ? rehashed(figure, { dir: real, source, box: current.box, inputs, reader }) : figure;
       const ids = (mode: 'dark' | 'light') => figure[mode].replaceAll(`tikz-${name}-${mode}-`, `tikz-${next}-${mode}-`);
-      const text = figureScript(next, { ...figure, hash, ...(inputs ? { inputs } : {}), dark: ids('dark'), light: ids('light') });
+      const text = figureScript(next, { ...made, ...(inputs ? { inputs } : {}), dark: ids('dark'), light: ids('light') });
       if (text !== old) await write(outputOf(next), text);
     }
     const deck = session.authority.text;

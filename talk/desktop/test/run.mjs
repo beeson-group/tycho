@@ -60,7 +60,7 @@ async function signedInElsewhere() {
   };
 }
 const program = packaged ? programOf(packageApp(dir, { main: 'desktop/test/app/start.ts', more: ['desktop/test', 'desktop/publish.mjs'] })) : electron;
-const env = { TYCHO_DESKTOP_TEST_DIR: dir, TYCHO_DESKTOP_TEST_PICTURES: pictures, TYCHO_DESKTOP_TEST_TALK: talk && resolve(talk) };
+const env = { TYCHO_DESKTOP_TEST_DIR: dir, TYCHO_TALK_TEXBIN: dir, TYCHO_DESKTOP_TEST_PICTURES: pictures, TYCHO_DESKTOP_TEST_TALK: talk && resolve(talk) };
 if (!talk) {
   Object.assign(env, await signedInElsewhere());
   const test = { after: (end) => ends.unshift(end) };

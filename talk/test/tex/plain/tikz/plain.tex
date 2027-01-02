@@ -1,0 +1,10 @@
+\begin{tikzpicture}
+  \shade[ball color=accent] (0,0) circle (0.8);
+  \shade[left color=blue, right color=violet] (1.2,-0.8) rectangle (2.8,0.8);
+  \fill[blue, path fading=north] (3.2,-0.8) rectangle (4.8,0.8);
+  \fill[red, path fading=ball] (6,0) circle (0.8);
+  \fill[ink, path fading=east, fading angle=30] (7.2,-0.8) rectangle (8.8,0.8);
+  \node[circular drop shadow, fill=bg, circle, draw] (a) at (1,-2) {$x^2$};
+  \node[text=accent] (b) at (4,-2) {Orbit};
+  \draw[-Stealth, line width=1pt] (a) -- ($(a)!0.9!(b.west)$);
+\end{tikzpicture}

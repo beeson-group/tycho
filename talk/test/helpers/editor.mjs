@@ -20,6 +20,13 @@ export const VALUE = '.ed-drop .value, .ed-drop:not(:has(> .label))';
 
 export const withoutHover = (page) => page.evaluate(`matchMedia('(hover: none)').matches`);
 
+export const cellRange = (page) => page.evaluate(`(() => {
+  const [columns, rows] = ['cols', 'rows'].map((bar) => [...document.querySelectorAll('.beeson-table-bars .' + bar + ' > .on')].map((el) => el.textContent));
+  return [...new Set([columns[0] + rows[0], columns.at(-1) + rows.at(-1)])].join(':');
+})()`);
+
+export const LAYOUT = `(() => { const b = document.querySelector('.beeson-edit-inspector [aria-label="Layout"]'); return b && (b.title || b.textContent); })()`;
+
 export async function choose(page, name, label) {
   await click(page, `.beeson-edit-inspector .ed-drop [aria-label="${name}"]`);
   await page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item')].find((i) => (i.getAttribute('aria-label') ?? i.querySelector('.label').textContent) === ${JSON.stringify(label)}).click()`);

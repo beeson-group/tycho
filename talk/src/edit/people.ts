@@ -216,6 +216,10 @@ export class People {
     return this.members.has(client);
   }
 
+  isHost(client: string): boolean {
+    return this.members.get(client)?.host === true;
+  }
+
   clientOf(token: unknown): string | null {
     return isToken(token) ? (this.tokens.get(token) ?? null) : null;
   }

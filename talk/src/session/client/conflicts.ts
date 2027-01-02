@@ -467,13 +467,13 @@ export function install(client: Client): void {
     st.armed = false;
     const { conflicts, theirs } = sync.conflicts(whole, ops);
     if (!conflicts.length) return 'ours';
-    if (!client.managed) return askSummary(client, sync.base, sync.mine, theirs);
+    if (!client.managed) return askSummary(client, sync.agreed, sync.mine, theirs);
     return openTab(client, st, sync, () => sync.conflicts(latest ? latest() : whole, latestOps ? latestOps() : ops).theirs, theirs);
   };
 }
 
 async function openTab(client: Client, st: { armed: boolean }, sync: Sync, latest: () => string, theirs: string): Promise<Side | null> {
-  const out = await decide(client, sync.base, sync.mine, theirs, latest);
+  const out = await decide(client, sync.agreed, sync.mine, theirs, latest);
   if (!out) {
     st.armed = true;
     return null;

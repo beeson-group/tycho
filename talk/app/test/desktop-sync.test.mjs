@@ -503,6 +503,26 @@ test('talks arrive in the order of their last edit, and arriving ends once all a
   assert.equal(b.news, 4);
 });
 
+test('at the sign-in the talks of the other device arrive before the newer talks of this device are sent', async (t) => {
+  const server = await syncServer(t);
+  const { boot } = await devicesOf(t, server);
+  const a = await boot('a');
+  for (const title of ['One', 'Two']) await a.create(title);
+  await a.settled();
+  const b = await boot('b', { signedIn: false });
+  for (const title of ['Three', 'Four', 'Five']) await b.create(title);
+  await b.signIn();
+  const sent = [];
+  const { arrive } = b.sync;
+  b.sync.arrive = async (info) => {
+    sent.push(rows(server, 'SELECT id FROM talks').length - 2);
+    await arrive.call(b.sync, info);
+  };
+  await b.settled();
+  assert.deepEqual(b.records().map(({ title }) => title).sort(), ['Five', 'Four', 'One', 'Three', 'Two']);
+  assert.deepEqual(sent, [0, 0]);
+});
+
 test('a device that only receives edits leaves the time of the last edit as it is', async (t) => {
   const { server, a, b } = await pair(t);
   await a.create('Second');

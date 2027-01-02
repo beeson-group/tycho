@@ -292,16 +292,22 @@ export async function startDesktop(system: System): Promise<Desktop> {
 
   let unsaved = 0;
   let retrying: NodeJS.Timeout | undefined;
-  talk.on('did-navigate', () => (unsaved = 0));
-  talk.on('will-prevent-unload', (event) => {
-    if (++unsaved > UNSAVED_TRIES) return event.preventDefault();
-    loading = false;
-    clearTimeout(retrying);
-    retrying = setTimeout(() => {
+  const retry = () => {
+    retrying ??= setTimeout(() => {
+      retrying = undefined;
       if (quitting) return app.quit();
       asked ||= unsaved > 0 && !loading;
       loadNext();
     }, UNSAVED_MS);
+  };
+  talk.on('did-navigate', () => (unsaved = 0));
+  talk.on('will-prevent-unload', (event) => {
+    if (++unsaved > UNSAVED_TRIES) return event.preventDefault();
+    loading = false;
+    retry();
+  });
+  talk.on('did-stop-loading', () => {
+    if (unsaved > 0) retry();
   });
 
   window.on('close', (event) => {

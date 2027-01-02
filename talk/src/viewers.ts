@@ -13,7 +13,6 @@ const running = new WeakSet<Viewer>();
 const turns = new WeakMap<Viewer, number>();
 let turn = 0;
 const loads = new WeakMap<Element, Promise<void>>();
-let lastPrepared = Promise.resolve();
 
 const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -58,42 +57,6 @@ export function whenLoaded(v: Element): Promise<void> {
     loads.set(v, load);
   }
   return load;
-}
-
-const onScreen = (v: Element) =>
-  new Promise<void>((done) => {
-    new IntersectionObserver((entries, observer) => {
-      if (!entries.at(-1)!.isIntersecting) return;
-      observer.disconnect();
-      done();
-    }).observe(v);
-  });
-
-const moving = () =>
-  document.getAnimations().some((a) => a.playState === 'running') ||
-  [...document.querySelectorAll('video')].some((video) => !video.paused) ||
-  [...document.querySelectorAll<Viewer>('tycho-viewer')].some((v) => v.playing);
-
-const frame = () => new Promise((done) => requestAnimationFrame(done));
-
-async function drawEnd(v: Viewer, shown: () => boolean): Promise<void> {
-  while (!shown() && moving()) await sleep(100);
-  if (shown()) return;
-  const cover = v.animate({ opacity: [0, 0] }, 1);
-  cover.pause();
-  v.seek(Number.MAX_VALUE);
-  await frame();
-  await frame();
-  if (!running.has(v)) v.seek(0);
-  await frame();
-  cover.cancel();
-}
-
-async function prepare(v: Viewer, shown: () => boolean): Promise<void> {
-  await whenLoaded(v);
-  if (!loaded(v)) return;
-  await onScreen(v);
-  lastPrepared = lastPrepared.then(() => drawEnd(v, shown));
 }
 
 const plays = (v: Element, slide: Element) => {
@@ -167,9 +130,7 @@ export function rewindViewers(slide: Element): void {
 export function initViewers(deck: Deck): void {
   for (const v of document.querySelectorAll<Viewer>('.reveal .slides tycho-viewer')) {
     const slide = v.closest('section');
-    if (!slide || !plays(v, slide)) continue;
-    hold(v);
-    if (!deck.isSpeakerNotes()) void prepare(v, () => deck.getCurrentSlide() === slide);
+    if (slide && plays(v, slide)) hold(v);
   }
   const previewed = () => deck.isSpeakerNotes() || deck.isOverview();
   const sync = () => {

@@ -58,7 +58,7 @@ function entriesOf(app: App, items: MenuItem[], path: string, usable: boolean): 
   });
 }
 
-export function menuOf(app: App, name: string, usable = !covered()): BarEntry & { submenu: NonNullable<BarEntry['submenu']> } {
+function menuOf(app: App, name: string, usable: boolean): BarEntry & { submenu: NonNullable<BarEntry['submenu']> } {
   const submenu = entriesOf(app, menuItems(app, name), name, usable);
   return { id: name, label: name, enabled: submenu.length > 0, checked: null, submenu };
 }

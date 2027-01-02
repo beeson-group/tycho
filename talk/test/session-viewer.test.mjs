@@ -57,6 +57,12 @@ test('a viewer of a managed project gets no editable text, no Format panel, and 
     return { disabled: tab.disabled, title: tab.title, hidden: document.getElementById('beeson-edit-panel-format').hidden, format: document.documentElement.classList.contains('beeson-format') };
   })()`), { disabled: true, title: 'View only', hidden: true, format: false });
   assert.notEqual(await page.evaluate(`localStorage.getItem('beeson-inspector')`), '0');
+  await click(page, '.beeson-edit-bottom .dock.right');
+  assert.deepEqual(await page.evaluate(`(() => {
+    const has = (name) => document.documentElement.classList.contains(name);
+    return { format: has('beeson-format'), steps: has('beeson-steps'), comments: has('beeson-comments') };
+  })()`), { format: false, steps: false, comments: true });
+  await click(page, '.beeson-edit-bottom .dock.right');
   assert.deepEqual(await page.evaluate(`(() => {
     const c = ${APP}.commands;
     const of = (id) => { const s = c.state(id); return [s.enabled, s.why ?? null]; };

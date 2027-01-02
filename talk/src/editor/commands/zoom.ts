@@ -36,6 +36,20 @@ export function install(app: App): void {
     checked: (a) => a.stage.zoom !== null && Math.abs(a.stage.zoom - z) < 0.005,
     run: (a) => a.stage.setZoom(z),
   }));
+  const between = () => {
+    const z = app.stage?.zoom ?? null;
+    return z === null || ZOOMS.some((level) => Math.abs(z - level) < 0.005) ? null : z;
+  };
+  c.define({
+    id: 'zoom.current',
+    label: () => `${Math.round((between() ?? 1) * 100)}%`,
+    get menu() {
+      const z = between();
+      return z === null ? undefined : menu('percent', 25 + (ZOOMS.filter((level) => level < z).length - 0.5) / 100);
+    },
+    checked: () => true,
+    run: () => {},
+  });
   c.define({
     id: 'zoom.in',
     label: 'Zoom In',

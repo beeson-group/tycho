@@ -15,7 +15,8 @@ const RETRIES = 4;
 const USES: Record<Choice, 'github' | 'current'> = { other: 'github', mine: 'current' };
 
 const STYLE = `
-html.beeson-history :is(.beeson-edit-titlebar .beeson-edit-top, .beeson-edit-menubar, .beeson-edit-pane, .beeson-edit-sorter, .beeson-edit-objects, .beeson-edit-bottom) { opacity: 0.45; }
+html.beeson-history :is(.beeson-edit-titlebar .beeson-edit-top, .beeson-edit-titlebar .primary, .beeson-edit-menubar, .beeson-edit-pane, .beeson-edit-objects, .beeson-edit-bottom) { opacity: 0.45; }
+html.beeson-history .beeson-edit-sorter { visibility: hidden; }
 :is(.beeson-session-history, .beeson-session-compare, .beeson-edit-nav .row[data-history]) { --ed-changed: #b97a08; --ed-added: #2b8a3e; }
 @media (prefers-color-scheme: dark) { :is(.beeson-session-history, .beeson-session-compare, .beeson-edit-nav .row[data-history]) { --ed-changed: #e5a53a; --ed-added: #57c26a; } }
 .beeson-session-history { flex: 1; min-height: 0; display: flex; flex-direction: column; color: var(--ed-text); font: 12px/18px var(--ed-font); }

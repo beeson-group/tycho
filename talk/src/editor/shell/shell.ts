@@ -158,7 +158,20 @@ export function install(app: App): void {
     return { el: b, show };
   };
   const treeButton = dockButton('left', 'Files', () => setTree(!treeShown()));
-  const paneButton = dockButton('right', 'Inspector', () => (tab ? collapse() : show(last)));
+  const syncTabs = () => {
+    for (const [id, command] of [['format', 'shell.format'], ['steps', 'view.steps']] as const) {
+      const { name, button } = views[id];
+      const s = app.commands.get(command) ? app.commands.state(command) : null;
+      button.disabled = !!s && !s.enabled;
+      button.title = s?.why ?? name;
+    }
+  };
+  const reopen = () => {
+    syncTabs();
+    const usable = (['format', 'steps', 'comments', 'history'] as const).filter((id) => !views[id].button.disabled && !views[id].button.hidden);
+    show(usable.includes(last) ? last : (usable[0] ?? null));
+  };
+  const paneButton = dockButton('right', 'Inspector', () => (tab ? collapse() : reopen()));
 
   function setTree(on: boolean): void {
     if (on === treeOn && on === treeShown()) return;
@@ -240,7 +253,7 @@ export function install(app: App): void {
   };
   const edges = [
     resizer('left', LEFT, 'Files', tree, treeShown, setTree),
-    resizer('right', RIGHT, 'Inspector', inspector, () => !!tab, (on) => (on ? show(last) : collapse())),
+    resizer('right', RIGHT, 'Inspector', inspector, () => !!tab, (on) => (on ? reopen() : collapse())),
   ];
 
   const show = (next: Pane | null) => {
@@ -365,12 +378,7 @@ export function install(app: App): void {
   matchMedia(SOLO).addEventListener('change', syncTree);
   app.listen('report', () => {
     if (tab === 'comments' && !app.session && !inSession() && !sidePanels.comments!.panel.hasChildNodes()) show(formatShown() ? 'format' : null);
-    for (const [id, command] of [['format', 'shell.format'], ['steps', 'view.steps']] as const) {
-      const { name, button } = views[id];
-      const s = app.commands.get(command) ? app.commands.state(command) : null;
-      button.disabled = !!s && !s.enabled;
-      button.title = s?.why ?? name;
-    }
+    syncTabs();
     if (tab && views[tab].button.disabled) show(null);
   });
   app.onRefresh(['selection', 'content', 'structure', 'slide', 'live'], () => tab === 'format' && fillFormat());

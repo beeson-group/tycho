@@ -42,7 +42,7 @@ const CSS = `
 .beeson-edit-note[hidden] { display: none; }
 `;
 
-export const HOME = 'app.home';
+const HOME = 'app.home';
 
 export function install(app: App): void {
   injectStyle('menubar', CSS);

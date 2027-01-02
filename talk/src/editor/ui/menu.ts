@@ -25,7 +25,6 @@ export type MenuOptions = {
   className?: string;
   columns?: number;
   onClose?: () => void;
-  onSibling?: (step: 1 | -1) => void;
 };
 
 export interface OpenMenu {
@@ -63,7 +62,6 @@ const CSS = `
 .beeson-edit-menu .note { max-width: 300px; padding: 3px 8px 2px 26px; color: var(--ed-faint); font-size: 12px; white-space: normal; }
 .beeson-edit-menu .item .label .path { margin-left: 8px; color: var(--ed-muted); font-size: 12px; }
 .beeson-edit-menu .item.hi .label .path { color: inherit; opacity: 0.8; }
-.beeson-edit-menu.help { min-width: 300px; max-width: 560px; }
 .beeson-edit-menu .search { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; margin: -5px -5px 4px; padding: 6px 6px 2px; background: var(--ed-menu); }
 .beeson-edit-menu .search .field { position: relative; flex: 1; display: flex; align-items: center; }
 .beeson-edit-menu .search svg { position: absolute; left: 8px; color: var(--ed-muted); pointer-events: none; }
@@ -255,6 +253,7 @@ class Menu {
     layer().append(this.el);
     this.place();
     if (options.owner) options.owner.setAttribute('aria-expanded', 'true');
+    if (!document.hasFocus()) window.focus();
     if (options.keyboard) {
       this.highlight(this.next(-1, 1));
       this.el.focus({ preventScroll: true });
@@ -335,6 +334,9 @@ class Menu {
       s.results.append(make('div', 'heading', 'Menu Items'));
       if (!s.rows.length) s.results.append(make('div', 'note', 'The search does not match any menu item'));
       for (const r of s.rows) s.results.append(r.el);
+      const rule = make('div', 'rule');
+      rule.setAttribute('role', 'separator');
+      s.results.append(rule);
     }
     this.rows = [...s.rows, ...this.rows];
     s.input.setAttribute('aria-expanded', String(s.rows.length > 0));
@@ -350,11 +352,13 @@ class Menu {
     let keys = '';
     let checked: boolean | null = null;
     let enabled = true;
+    let why: string | undefined;
     let submenu: Row['submenu'] = null;
     if ('command' in item) {
       const c = this.app.commands.get(item.command);
       label = item.label ?? this.app.commands.label(item.command);
       enabled = item.enabled ?? (!!c && this.app.commands.enabled(item.command));
+      why = c && this.app.commands.state(item.command).why;
       checked = item.checked !== undefined ? item.checked : c?.checked?.(this.app) ?? null;
       keys = this.app.commands.shortcuts(item.command)[0] ?? '';
       el.dataset.command = item.command;
@@ -372,7 +376,10 @@ class Menu {
     }
     el.setAttribute('role', checked === null ? 'menuitem' : 'menuitemcheckbox');
     if (checked !== null) el.setAttribute('aria-checked', String(checked));
-    if (!enabled) el.setAttribute('aria-disabled', 'true');
+    if (!enabled) {
+      el.setAttribute('aria-disabled', 'true');
+      if (why) el.title = why;
+    }
     if (submenu) el.setAttribute('aria-haspopup', 'menu');
     if (this.options.columns) {
       el.title = label;
@@ -627,14 +634,13 @@ class Menu {
       case 'ArrowRight':
         if (this.cancel) this.highlight(this.next(this.hi, 1));
         else if (row?.submenu && row.enabled) this.openChild(true);
-        else if (!this.parent) this.options.onSibling?.(1);
         return true;
       case 'ArrowLeft':
         if (this.cancel) this.highlight(this.next(this.hi, -1));
         else if (this.parent) {
           this.parent.closeChild();
           this.parent.el.focus({ preventScroll: true });
-        } else this.options.onSibling?.(-1);
+        }
         return true;
       case 'Enter':
       case ' ':

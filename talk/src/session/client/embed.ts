@@ -5,7 +5,7 @@ import { connectGit } from './history.ts';
 import { keepRename } from './renames.ts';
 
 const CSS = `
-.beeson-session-file .beeson-edit-titlebar .beeson-edit-top, .beeson-session-file .beeson-edit-bottom > :not(.dock.left) { opacity: 0.4; }
+.beeson-session-file .beeson-edit-titlebar :is(.beeson-edit-top, .primary), .beeson-session-file .beeson-edit-bottom > :not(.dock.left) { opacity: 0.4; }
 `;
 
 const RENEW_WAIT = 15_000;
@@ -126,7 +126,7 @@ export function install(client: Client): void {
     if (ev.data?.type === 'slides:files') {
       if (typeof ev.data.open === 'boolean') {
         document.documentElement.classList.toggle('beeson-session-file', ev.data.open);
-        for (const part of document.querySelectorAll<HTMLElement>('.beeson-edit-top, .beeson-edit-bottom > :not(.dock.left)')) part.inert = ev.data.open;
+        for (const part of document.querySelectorAll<HTMLElement>('.beeson-edit-top, .beeson-edit-titlebar .primary, .beeson-edit-bottom > :not(.dock.left)')) part.inert = ev.data.open;
       }
       if (typeof ev.data.shown === 'boolean') column.show(ev.data.shown);
       return;

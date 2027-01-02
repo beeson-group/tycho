@@ -237,9 +237,9 @@ export class Frames {
     return this.current() ?? (view.touch ? objectsOf(this.app, this.app.selection.elements()).find((el) => !el.hasAttribute('data-locked')) ?? null : null);
   }
 
-  private beside(r: Box): { left: number; top: number } {
+  private beside(r: Box, el: Element): { left: number; top: number } {
     const v = this.app.stage.viewport;
-    const up = r.top - TOUCH_GAP - TOUCH, down = r.top + r.height + TOUCH_GAP;
+    const up = r.top - TOUCH_GAP - TOUCH - (el.localName === 'table' ? ROW_BAR : 0), down = r.top + r.height + TOUCH_GAP;
     if (!view.moving) this.under = up < v.top && down + TOUCH <= v.bottom;
     const within = (at: number, from: number, to: number) => Math.max(from, Math.min(at, to - TOUCH));
     return { left: within(r.left + (r.width - TOUCH) / 2, v.left + TOUCH_GAP, v.right - TOUCH_GAP), top: within(this.under ? down : up, v.top + TOUCH_GAP, v.bottom - TOUCH_GAP) };
@@ -338,7 +338,7 @@ export class Frames {
         b.replaceChildren(icon(closed ? 'lock' : 'unlock', 16));
       }
       if (view.touch) {
-        const { left, top } = this.beside(f.at);
+        const { left, top } = this.beside(f.at, f.el);
         Object.assign(b.style, { left: `${left}px`, top: `${top}px` });
         return;
       }
@@ -361,8 +361,8 @@ export class Frames {
     if (hot && !framed && !view.moving) place(this.hoverFrame, grow(frameRect(hot), 6));
     this.handle.hidden = !hot || hot.hasAttribute('data-locked')
       || (view.touch ? hot.matches(`${LINE}, .backdrop`) || !selected.some((el) => el === hot || el.contains(hot)) : (hot.matches(BY_ITSELF) && !hot.matches('tycho-viewer')) || (!!this.gripsOf(hot) && !isTextSized(hot)));
-    if (!this.handle.hidden && view.touch) {
-      const { left, top } = this.beside(orients.map((o) => outline(o.box, o.deg)).reduce(joined));
+    if (!this.handle.hidden && view.touch && hot) {
+      const { left, top } = this.beside(orients.map((o) => outline(o.box, o.deg)).reduce(joined), hot);
       Object.assign(this.handle.style, { left: `${left}px`, top: `${top}px` });
     } else if (!this.handle.hidden && hot) {
       const o = orientOf(hot, scale);
@@ -447,6 +447,7 @@ export function install(app: App): void {
   window.addEventListener('pointerdown', (ev) => {
     pressed = ev.target instanceof Element ? ev.target : null;
     view.touch = ev.pointerType === 'touch';
+    if (view.touch) view.hover = null;
   }, true);
   window.addEventListener('dblclick', (ev) => {
     if (ev.target !== frames.shield.parentElement) return;

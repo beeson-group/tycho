@@ -51,6 +51,7 @@ export function install(app: App): void {
       return local({ bar: 'File', group: 'save', order: 22 });
     },
     enabled: (a) => canWrite() && !a.session,
+    why: () => (canWrite() ? null : 'Autosave is available where the file can be written in place, i.e. in Chrome or Edge'),
     checked: (a) => a.autosave,
     run: (a) => a.files.toggleAutosave(),
   });

@@ -754,6 +754,7 @@ export function install(app: App): void {
   };
 
   const hover = (ev: PointerEvent) => {
+    if (ev.pointerType === 'touch') return;
     const target = ev.target instanceof Element ? ev.target : null;
     if (target && (target === frames.handle || target.closest('.beeson-grip, .beeson-lock, .beeson-table-bars'))) return;
     const el = pickOf(app, target);

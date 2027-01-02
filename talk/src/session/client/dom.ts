@@ -7,6 +7,11 @@ export function make<K extends keyof HTMLElementTagNameMap>(tag: K, className = 
   return el;
 }
 
+export const handheld = (): boolean =>
+  (matchMedia('(any-pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches && !/Win/.test(navigator.platform)) ||
+  /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
 export const bdi = (name: string): HTMLElement => make('bdi', '', name);
 
 export const textOf = (line: (string | Node)[]): string => line.map((p) => (typeof p === 'string' ? p : p.textContent)).join('');

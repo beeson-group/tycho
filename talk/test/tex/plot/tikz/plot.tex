@@ -1,0 +1,6 @@
+\begin{tikzpicture}
+  \begin{axis}[xlabel={$t$ [TU]}, ylabel={$x$}, domain=0:6, samples=40, legend entries={$\sin t$, $e^{-t/2}$}]
+    \addplot {sin(deg(x))};
+    \addplot {exp(-x/2)};
+  \end{axis}
+\end{tikzpicture}

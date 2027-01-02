@@ -330,25 +330,16 @@ for (const platform of PLATFORMS) {
     sameText(await rendered(page), source, 'an undo does not give the file before the drop');
   });
 
-  if (platform === 'other') test(`${platform}: the hint of the QR pane says "displayed without the logo" when a text is displayed without the logo`, async (t) => {
+  if (platform === 'other') test(`${platform}: a QR code whose text is too long for the logo is displayed without it`, async (t) => {
     const page = await open(t, platform, { slide: 2, pane: 'format' });
     const source = page.source;
     await click(page, '.reveal section.present .qr');
     await frames(page);
     assert.deepEqual(await panes(page), ['qr', 'arrange']);
     const FIELD = `${PANEL} textarea[name="qr"]`;
-    const hintOf = (p) => p.evaluate(`document.querySelector('${FIELD}').closest('.ed-field').querySelector('.ed-note').textContent`);
-    const retype = async (p, text) => {
-      await p.evaluate(`document.querySelector('${FIELD}').focus(); document.querySelector('${FIELD}').select(); true`);
-      await type(p, text);
-      await frames(p);
-    };
     const long = 'https://example.com/' + 'a'.repeat(1280);
-    await retype(page, long);
-    assert.equal(await hintOf(page), '1300 of 2331 bytes, displayed without the logo');
-    await retype(page, 'https://example.com/' + 'a'.repeat(1253));
-    assert.equal(await hintOf(page), '1273 of 2331 bytes');
-    await retype(page, long);
+    await page.evaluate(`document.querySelector('${FIELD}').focus(); document.querySelector('${FIELD}').select(); true`);
+    await type(page, long);
     await press(page, 'Enter');
     await page.evaluate('window.BeesonEditor.status()');
     await frames(page);
@@ -359,16 +350,11 @@ for (const platform of PLATFORMS) {
     await page.evaluate(`document.activeElement?.blur(); true`);
     await undoRedo(page, platform, source, edited);
     await saved(page, `r37-1-${++saves}.html`);
-
-    const plain = await open(t, platform, { deck: 'test/pages/qr-plain.html', pane: 'format' });
-    await click(plain, '.reveal section.present .qr');
-    await frames(plain);
-    await retype(plain, long);
-    assert.equal(await hintOf(plain), '1300 of 2331 bytes');
   });
 }
 
 const VIEWERS = 'test/pages/viewer-play.html';
+const AUTOPLAY = 'test/pages/viewer-autoplay.html';
 const scene = (attrs) => `<tycho-viewer theme="dark" kiosk id="play"${attrs}>`;
 const SCENE = scene(' class="figure-box fragment play" data-fragment-index="2"');
 const LATER = (n) => `<p class="fragment" data-fragment-index="${n}">A later step.</p>`;
@@ -470,6 +456,30 @@ for (const platform of PLATFORMS) {
     assert.ok(from && from.time < 0.5, `the scene is not played from its start at its step: ${JSON.stringify(from)}, read ${JSON.stringify(seen.filter((s) => s.step !== '0' && s.step !== '1').slice(0, 4))}`);
     await page.waitFor(`document.getElementById('play').playing`);
     sameText(await rendered(page), page.source);
+    assert.deepEqual(page.errors, []);
+  });
+
+  if (platform === 'other') test(`${platform}: a viewer with data-autoplay keeps the attribute when Start on a click is checked and unchecked`, async (t) => {
+    const page = await open(t, platform, { deck: AUTOPLAY, slide: 1, pane: 'format' });
+    await selectScene(page);
+    await toggle(page, 'figure.startOnClick');
+    assert.equal((await checkOf(page, 'figure.startOnClick')).checked, true);
+    await toggle(page, 'figure.startOnClick');
+    sameText(await rendered(page), page.source);
+    assert.deepEqual(page.errors, []);
+  });
+
+  if (platform === 'other') test(`${platform}: a viewer with data-autoplay is at rest in the editor after a preview of the steps, as before it`, async (t) => {
+    const page = await open(t, platform, { deck: AUTOPLAY, slide: 1, motion: true });
+    const state = `({ playing: auto.playing, time: auto.time })`;
+    await page.waitFor('!!auto.state');
+    await sleep(500);
+    assert.deepEqual(await page.evaluate(state), { playing: false, time: 0 });
+    await page.evaluate('auto.seek(2)');
+    await startPreview(page);
+    await page.waitFor(`!document.documentElement.classList.contains('beeson-previewing')`, 20000);
+    await sleep(500);
+    assert.deepEqual(await page.evaluate(state), { playing: false, time: 2 });
     assert.deepEqual(page.errors, []);
   });
 

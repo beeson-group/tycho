@@ -10,6 +10,7 @@ import { install as dots } from './dots.ts';
 import { install as end } from './end.ts';
 import { install as history } from './history.ts';
 import { join, rename } from './join.ts';
+import { install as figures } from './figures.ts';
 import { install as floor } from './floor.ts';
 import { install as follow, followOf } from './follow.ts';
 import { install as layer } from './layer.ts';
@@ -25,7 +26,7 @@ import { install as embed } from './embed.ts';
 import { install as files } from './files.ts';
 import { mayRetry } from './transport.ts';
 
-const PARTS: ((client: Client) => void)[] = [state, end, copy, conflicts, media, history, comments, presence, layer, floor, people, share, embed, files, zip, follow, dots, activity];
+const PARTS: ((client: Client) => void)[] = [state, end, copy, conflicts, media, history, comments, presence, layer, floor, people, share, embed, files, zip, follow, dots, activity, figures];
 
 let current: Client | null = null;
 

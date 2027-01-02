@@ -1,10 +1,10 @@
 import type { App } from '../app.ts';
 import { CLIPBOARD_REGIONS } from '../commands.ts';
+import { hasTex } from '../math.ts';
 import type { Translate } from '../tags.ts';
 import { insertFiles } from '../media/actions.ts';
 import { kindOf } from '../media/store.ts';
 import { insertPlain, pasteItems, pastesItems, spaced, typesetTyped } from '../text/typing.ts';
-import { hasTex } from '../typeset.ts';
 import { movableOf, objectsOf } from '../canvas/hit.ts';
 import { fieldOf, settleCopies } from './order.ts';
 import { withTwins } from '../canvas/hit.ts';

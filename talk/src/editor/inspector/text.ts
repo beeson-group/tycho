@@ -1,19 +1,17 @@
 import type { App } from '../app.ts';
-import { TONES as STEP_TONES, colorSteps, wordColors, type ColorStep } from '../commands/math.ts';
+import { TONES, colorSteps, wordColors, type ColorStep } from '../commands/math.ts';
 import { deckKinds, theoremOf } from '../commands/text.ts';
-import { isShape, toneOfShape } from '../commands/shape.ts';
+import { selectedShapes } from '../commands/shape.ts';
 import { kindOf, listKind, type ListKind, PARAGRAPH_STYLES, selectedTextElements, startList, styleOf } from '../text/elements.ts';
 import { around, FORMATS, inlineTargets, isTone, wordsSelected, type FormatName } from '../text/inline.ts';
 import { injectStyle, make } from '../ui/dom.ts';
 import { parseNumber } from '../ui/number.ts';
-import { dropdown, entering, icons, kept, numberField, row, section, shownWhen, swatches, textField, type Control, type Item, type Run } from './controls.ts';
+import { dropdown, entering, icons, kept, numberField, row, rows, shownWhen, swatches, textField, type Control, type Item, type Run } from './controls.ts';
 import { COLOR_CSS, coloredItem, stepRow, toneName } from './formula.ts';
 
 const STYLES = PARAGRAPH_STYLES.map((s) => `text.style.${s}`);
 
 const CSS = `
-.beeson-edit-inspector [data-pane="text"] > .ed-sec { padding-top: 8px; border-top: 0; }
-.beeson-edit-inspector [data-pane="text"] > .ed-sec > * + * { margin-top: 0; }
 .beeson-edit-inspector [data-pane="text"] .ed-drop:not(:has(> .label)) { width: fit-content; max-width: calc(100% + 16px); }
 .beeson-edit-inspector [data-pane="text"] .ed-drop:not(:has(> .label)) > [aria-haspopup] { font-weight: 600; }
 .beeson-edit-inspector [data-pane="text"] .ed-drop:not(:has(> .label)) > .ed-warn { order: 1; }
@@ -29,16 +27,6 @@ const CSS = `
 .beeson-edit-inspector .ed-step .sym { font: 13px/18px var(--ed-font); }
 @media (hover: none) { .beeson-edit-inspector .ed-step .ed-colored { min-height: 44px; } }
 `;
-
-const TONES: [string, string, string][] = [
-  ['text', 'Text', '--text'],
-  ['subtle', 'Subtle', '--subtle'],
-  ['muted', 'Muted', '--muted'],
-  ['accent', 'Accent', '--accent'],
-  ['violet', 'Violet', '--violet'],
-  ['blue', 'Blue', '--blue'],
-  ['red', 'Red', '--red'],
-];
 
 function perText<T>(app: App, value: (host: Element, text: Node) => T): T[] | null {
   if (app.selection.kind !== 'elements' || app.selection.elements().length < 2) return null;
@@ -61,9 +49,8 @@ function formatState(app: App, name: FormatName): () => boolean | 'mixed' | null
 }
 
 const tonesOf = (app: App): Set<string> | null => {
-  const shapes = app.selection.elements().filter(isShape);
-  const tones = perText(app, (host, n) => (shapes.some((el) => el.contains(host)) ? null : around(host, n, isTone)?.classList[0].slice(5) ?? 'text'));
-  return tones && new Set([...tones.filter((t) => t !== null), ...shapes.map(toneOfShape)]);
+  const tones = perText(app, (host, n) => around(host, n, isTone)?.classList[0].slice(5) ?? 'text');
+  return tones && new Set(tones);
 };
 
 function listState(app: App, kind: ListKind): () => boolean | 'mixed' | null {
@@ -141,7 +128,6 @@ function startField(app: App, run: Run): Control {
 function textSwatches(app: App, run: Run): Control {
   return swatches(app, run, {
     label: 'Text color',
-    tones: TONES,
     command: (tone) => `text.tone.${tone}`,
     pressed: () => {
       const tones = tonesOf(app);
@@ -186,7 +172,7 @@ function stepRows(app: App, run: Run): Control {
   });
   const colors = swatches(app, run, {
     label: 'Color at a Step',
-    tones: TONES.filter(([tone]) => STEP_TONES.some(([t]) => t === tone)),
+    tones: TONES.map(([tone]) => tone),
     command: () => 'text.color',
     choose: color,
     pressed: () => {
@@ -228,10 +214,11 @@ export function textPane(app: App, run: Run): Control[] {
   injectStyle('inspector-text', CSS);
   injectStyle('inspector-color', COLOR_CSS);
   const theorem = theoremOf(app);
+  const ofShape = app.selection.kind === 'elements' && selectedShapes(app).length > 0;
   const letter = (name: FormatName, className: string, text: string, title: string): Item => ({ command: `text.${name}`, text: () => make('span', className, text), title, pressed: formatState(app, name) });
   const list = (kind: ListKind, icon: string, title: string): Item => ({ command: `text.list.${kind}`, off: 'text.list.none', icon, title, pressed: listState(app, kind) });
   return [
-    section(null, [
+    rows([
       theorem ? kindRow(app, run, theorem) : styleRow(app),
       row([icons(app, run, [
         letter('bold', 'b', 'B', 'Bold'),
@@ -240,7 +227,7 @@ export function textPane(app: App, run: Run): Control[] {
         letter('code', 'mono', '{ }', 'Code'),
         { command: 'text.link', icon: 'link' },
       ], 'Font')]),
-      textSwatches(app, run),
+      ...(ofShape ? [] : [textSwatches(app, run)]),
       row([
         icons(app, run, [
           { command: 'text.align.left', icon: 'text-left', title: 'Align Left' },
@@ -254,7 +241,7 @@ export function textPane(app: App, run: Run): Control[] {
       ]),
       ...(theorem ? [nameField(app, run, theorem)] : []),
       startField(app, run),
-      stepRows(app, run),
+      ...(ofShape ? [] : [stepRows(app, run)]),
     ]),
   ];
 }

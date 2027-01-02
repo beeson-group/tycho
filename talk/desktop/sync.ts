@@ -3,7 +3,7 @@ import { cp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { Device } from '../app/server/device.ts';
-import { makeFolders, projectSizeBytes } from '../app/server/files.ts';
+import { makeFolders } from '../app/server/files.ts';
 import type { ProjectPool } from '../app/server/pool.ts';
 import { newId, type FileStore, type ProjectRecord } from '../app/server/store.ts';
 import { writeProjectMeta } from '../app/server/themes.ts';
@@ -625,6 +625,7 @@ export class DeviceSync {
         (e) => {
           if (this.ended || isClosed(e)) return;
           this.missed(e);
+          this.refuse(id, e);
           this.notReached(id, this.later.get(id) ?? { until: 0, delay: this.times.offline / 2 });
         },
       );
@@ -683,7 +684,7 @@ export class DeviceSync {
           if (again) live.parts.soon(this.times.soon);
           big ??= this.big(id, session)
             .then(() => {
-              if (live.ready && !again) this.complete(id);
+              if (live.ready && !again && this.isReached(id)) this.complete(id);
             })
             .catch(failed)
             .finally(() => (big = null));

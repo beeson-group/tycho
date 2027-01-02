@@ -225,7 +225,6 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       await until(() => git(elsewhere, 'ls-remote', 'origin', 'main') !== `${git(elsewhere, 'rev-parse', 'HEAD')}\trefs/heads/main`, 'the push');
       git(elsewhere, 'pull', '-q', 'origin', 'main');
       assert.equal(readFileSync(join(elsewhere, 'here.txt'), 'utf8'), 'Here');
-      await inDeck(window, `document.querySelector('.beeson-session-clock').click()`);
       cached.home();
     },
   ],

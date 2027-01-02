@@ -62,9 +62,9 @@ const DIALOG_OPEN = `!!document.querySelector('[role=dialog]')`;
 const IS_MAC = process.platform === 'darwin';
 const MAC_BUTTONS = { width: 60, height: 14 };
 const OTHER_BUTTONS_WIDTH = 140;
-const ROWS = { home: { x: 20, height: 52 }, talk: { x: 10, height: 28 } };
+const ROW = { x: 20, height: 52 };
+const ROW_ENDS = IS_MAC ? { start: 2 * ROW.x + MAC_BUTTONS.width, end: 0 } : { start: 0, end: OTHER_BUTTONS_WIDTH };
 const EDITOR_WIDTH = 480;
-type Row = (typeof ROWS)[keyof typeof ROWS];
 const TIDY_MS = 10_000;
 const DRAWN_WHILE_HIDDEN = { show: true };
 const STOP_MS = 10_000;
@@ -74,9 +74,7 @@ const ABORTED = -3;
 const UNSAVED_MS = 200;
 const UNSAVED_TRIES = 25;
 
-const buttonsOf = ({ x, height }: Row) => ({ x, y: (height - MAC_BUTTONS.height) / 2 });
-const overlayOf = ({ height }: Row) => ({ color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#ececee' : '#1d1d1f', height });
-const insetsOf = ({ x, height }: Row) => ({ start: IS_MAC ? 2 * x + MAC_BUTTONS.width : 0, end: IS_MAC ? 0 : OTHER_BUTTONS_WIDTH, height });
+const otherButtons = () => ({ color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#ececee' : '#1d1d1f', height: ROW.height });
 
 export async function startDesktop(system: System): Promise<Desktop> {
   const folders: string[] = [];
@@ -188,29 +186,28 @@ export async function startDesktop(system: System): Promise<Desktop> {
     });
   };
 
-  const preferencesFor = (row: Row) => ({
+  const webPreferences = {
     preload: join(import.meta.dirname, 'preload.cjs'),
-    additionalArguments: [`--tycho-row=${JSON.stringify(insetsOf(row))}`],
+    additionalArguments: [`--tycho-row=${JSON.stringify({ ...ROW_ENDS, height: ROW.height })}`],
     sandbox: true,
     contextIsolation: true,
     nodeIntegration: false,
-  });
+  };
   const backgroundColor = nativeTheme.shouldUseDarkColors ? '#2b2b2d' : '#f7f7f8';
-  const { start, end } = insetsOf(ROWS.talk);
   const window = new BrowserWindow({
     show: false,
     title: 'tycho.talk',
     width: 1280,
     height: 860,
-    minWidth: EDITOR_WIDTH + start + end,
+    minWidth: EDITOR_WIDTH + ROW_ENDS.start + ROW_ENDS.end,
     minHeight: 400,
     backgroundColor,
     titleBarStyle: 'hidden',
-    ...(IS_MAC ? { trafficLightPosition: buttonsOf(ROWS.home) } : { titleBarOverlay: overlayOf(ROWS.home) }),
-    webPreferences: { ...preferencesFor(ROWS.talk), nodeIntegrationInSubFrames: true },
+    ...(IS_MAC ? { trafficLightPosition: { x: ROW.x, y: (ROW.height - MAC_BUTTONS.height) / 2 } } : { titleBarOverlay: otherButtons() }),
+    webPreferences: { ...webPreferences, nodeIntegrationInSubFrames: true },
   });
   const talk = window.webContents;
-  const home = new WebContentsView({ webPreferences: { ...preferencesFor(ROWS.home), ...(system.visible ? {} : DRAWN_WHILE_HIDDEN) } });
+  const home = new WebContentsView({ webPreferences: { ...webPreferences, ...(system.visible ? {} : DRAWN_WHILE_HIDDEN) } });
   home.setBackgroundColor(backgroundColor);
   window.contentView.addChildView(home);
   const fit = () => {
@@ -222,12 +219,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
   guard(talk);
   guard(home.webContents);
 
-  const placeButtons = () => {
-    const row = cached.inFront ? ROWS.talk : ROWS.home;
-    if (IS_MAC) window.setWindowButtonPosition(buttonsOf(row));
-    else window.setTitleBarOverlay(overlayOf(row));
-  };
-  if (!IS_MAC) nativeTheme.on('updated', placeButtons);
+  if (!IS_MAC) nativeTheme.on('updated', () => window.setTitleBarOverlay(otherButtons()));
 
   let unopened: DesktopCommand | null = null;
   const watch = new Watch({
@@ -283,13 +275,11 @@ export async function startDesktop(system: System): Promise<Desktop> {
     },
     reveal: () => {
       home.setVisible(false);
-      placeButtons();
       showMenu();
       talk.focus();
     },
     cover: () => {
       home.setVisible(true);
-      placeButtons();
       showMenu();
       home.webContents.send('command', { name: 'home' } satisfies DesktopCommand);
       home.webContents.focus();

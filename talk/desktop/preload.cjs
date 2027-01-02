@@ -4,7 +4,7 @@ const HOME = /^http:\/\/app\.tycho\.localhost:\d+$/;
 const DECK = /^http:\/\/[^/]+-deck\.tycho\.localhost:\d+$/;
 const PRESENTER = 'dialog.beeson-edit-presenter';
 const EDITOR_ROWS = `.beeson-edit-titlebar, ${PRESENTER} .bar.top`;
-const EDITOR_PADDING = { start: 6, end: 8, presenter: 14 };
+const EDITOR_PADDING = { row: 10, presenter: 14 };
 const SHOWN = { attributeFilter: ['aria-expanded', 'class', 'hidden', 'style'], childList: true, subtree: true };
 const FREE_PART = 'tycho:free-part';
 const SETTLED_MS = 50;
@@ -83,16 +83,14 @@ function openDroppedFolders() {
 }
 
 function placeEditorRow() {
-  const [first, last] = [Math.max(0, start - EDITOR_PADDING.start), Math.max(0, end - EDITOR_PADDING.end)];
   webFrame.insertCSS(`
-    .beeson-edit-titlebar .lead:has(.beeson-session-back) { padding-left: ${first}px; }
-    .beeson-edit-titlebar:not(.narrow):has(.beeson-session-back) .right, .beeson-edit-titlebar.narrow .lead:has(.beeson-session-back) { padding-right: ${last}px; }
+    html .beeson-edit-titlebar { padding-left: ${Math.max(EDITOR_PADDING.row, start)}px; padding-right: ${Math.max(EDITOR_PADDING.row, end)}px; }
     ${PRESENTER} .bar.top > :first-child { margin-left: ${Math.max(0, start - EDITOR_PADDING.presenter)}px; }
     ${PRESENTER} .bar.top > :last-child { margin-right: ${Math.max(0, end - EDITOR_PADDING.presenter)}px; }
   `);
   const freePart = () => {
     const none = { left: 0, width: 0 };
-    const row = document.querySelector('.beeson-session-back') && [...document.querySelectorAll(EDITOR_ROWS)].findLast((e) => e.getClientRects().length);
+    const row = [...document.querySelectorAll(EDITOR_ROWS)].findLast((e) => e.getClientRects().length);
     if (!row || row.querySelector('[aria-expanded=true]')) return none;
     const parts = [...row.querySelectorAll('button, input, select, a')].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.top < height);
     const edges = [...parts.sort((a, b) => a.left - b.left), { left: innerWidth - end }];

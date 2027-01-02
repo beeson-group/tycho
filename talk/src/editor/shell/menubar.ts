@@ -70,7 +70,11 @@ export function install(app: App): void {
   which.append(icon('warning', 16));
   right.append(which, make('div', 'people'));
   const lead = make('div', 'lead');
-  if (!hostBar()) lead.append(bar);
+  const home = make('button');
+  home.type = 'button';
+  home.hidden = true;
+  home.append(icon('home'));
+  lead.append(hostBar() ? home : bar);
   lead.append(doc);
   row.append(lead, right);
 
@@ -129,11 +133,15 @@ export function install(app: App): void {
   }
 
   const fail = (e: unknown) => app.fail(e);
+  wire(home, () => app.commands.run(HOME), fail);
   wire(which, () => app.files.showProblems(), fail);
   keepFocus(shut);
   wire(shut, close, fail);
   app.listen('report', () => {
     fileEl.textContent = app.title ?? app.handle?.name ?? fileName();
+    home.hidden = !app.commands.get(HOME);
+    home.title = app.commands.label(HOME);
+    home.setAttribute('aria-label', home.title);
     which.hidden = !app.pairing?.problems.length;
     stateEl.setAttribute('aria-live', app.session?.warning ? 'off' : 'polite');
     stateEl.textContent = app.line.state;

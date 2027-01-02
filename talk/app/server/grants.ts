@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { IncomingHttpHeaders } from 'node:http';
 import { extname } from 'node:path';
 import { error, MIME, type Response } from '../../src/edit/http.ts';
+import { figureFiles, readInside } from '../../src/edit/transfer.ts';
 import { statProjectFile } from './files.ts';
 
 export const GRANT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -38,11 +39,15 @@ export class CopyGrants {
     return true;
   }
 
-  find(number: string, userId: string, path: string): string | null {
+  grantOf(number: string, userId: string): Grant | null {
     if (!NUMBER.test(number)) return null;
     const grant = this.byHash.get(hashOf(number));
-    if (!grant || grant.expires <= this.now() || grant.userId !== userId || !grant.paths.has(path)) return null;
-    return grant.projectId;
+    return grant && grant.expires > this.now() && grant.userId === userId ? grant : null;
+  }
+
+  find(number: string, userId: string, path: string): string | null {
+    const grant = this.grantOf(number, userId);
+    return grant?.paths.has(path) ? grant.projectId : null;
   }
 
   private prune(): void {
@@ -97,6 +102,15 @@ function fileOf(path: string): string | null {
   }
 }
 
+async function readByFigure(dir: string, paths: Set<string>, rel: string): Promise<boolean> {
+  for (const path of paths) {
+    const name = /^tikz\/([\w-]+)\.tex$/.exec(path)?.[1];
+    const files = name ? await figureFiles((file) => readInside(dir, file), name).catch(() => []) : [];
+    if (files.includes(rel)) return true;
+  }
+  return false;
+}
+
 export async function serveCopy(grants: CopyGrants, call: CopyCall): Promise<Response> {
   if (call.rest === '.copy') {
     if (call.method !== 'POST') return NOT_FOUND();
@@ -115,11 +129,13 @@ export async function serveCopy(grants: CopyGrants, call: CopyCall): Promise<Res
   } catch {
     return NOT_FOUND();
   }
-  const source = grants.find(m[1], call.userId, path);
-  const rel = source && fileOf(path);
-  if (!source || !rel || !(await call.canRead(source).catch(() => false))) return NOT_FOUND();
+  const grant = grants.grantOf(m[1], call.userId);
+  const rel = grant && fileOf(path);
+  if (!grant || !rel || !(await call.canRead(grant.projectId).catch(() => false))) return NOT_FOUND();
+  const dir = call.dirOf(grant.projectId);
+  if (!grant.paths.has(path) && !(await readByFigure(dir, grant.paths, rel))) return NOT_FOUND();
   const file = await Promise.resolve()
-    .then(() => statProjectFile(call.dirOf(source), rel))
+    .then(() => statProjectFile(dir, rel))
     .catch(() => null);
   if (!file) return NOT_FOUND();
   return {

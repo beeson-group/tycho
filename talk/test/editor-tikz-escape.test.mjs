@@ -50,7 +50,8 @@ async function figure(t, name, text, { before, ...options } = {}) {
   return { page, source: () => readFileSync(join(root, 'tikz', `${name}.tex`), 'utf8'), select: async () => click(page, await center(page, `.reveal .slides > section.present .tikz[data-figure="${name}"]`)) };
 }
 async function answer(page, label) {
-  await click(page, await page.evaluate(`(() => { const r = [...document.querySelectorAll('${ASKED} button')].find((b) => b.textContent === ${JSON.stringify(label)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+  const buttons = await page.evaluate(`[...document.querySelectorAll('${ASKED} button')].map((b) => { const r = b.getBoundingClientRect(); return { text: b.textContent, x: r.left + r.width / 2, y: r.top + r.height / 2 }; })`);
+  await click(page, buttons.find((b) => b.text === label));
   await frames(page);
 }
 const undone = (page) => page.evaluate(`${C}.app.history.idle().then(() => true)`);

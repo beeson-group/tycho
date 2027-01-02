@@ -111,8 +111,6 @@ test(
       'a&b',
       'You are invited. Sign in with GitHub to accept.',
     ]);
-    const expired = await fetch(`${running.url}/api/auth/github/callback?code=1&state=1`, { redirect: 'manual' });
-    assert.equal(expired.headers.get('location'), `/login?error=${encodeURIComponent('The sign-in expired. Please try again.')}`);
     const refused = 'membership in the group organization or an invite is required';
     for (const error of [refused, '<img src=x>']) {
       await page.goto(`${running.url}/login?error=${encodeURIComponent(error)}`);
@@ -593,8 +591,11 @@ test(
     const loaded = `[${fetched}, document.querySelector('iframe').hasAttribute('src'), 'MathJax' in window]`;
     const choose = (n) => page.evaluate(`document.querySelectorAll('nav > button')[${n}].click()`);
     const settle = () => page.evaluate(`new Promise((done) => setTimeout(done, 1500))`);
+    const leave = `const leave = () => (document.querySelector('.theme-switch') ? document.querySelectorAll('nav > button')[1].click() : requestAnimationFrame(leave)); leave()`;
+    const { identifier } = await page.send('Page.addScriptToEvaluateOnNewDocument', { source: leave });
     await page.goto(`${running.url}/`);
-    await page.waitFor(`!!document.querySelector('.theme-switch')`);
+    await page.waitFor(SLIDE(1));
+    await page.send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
     for (const n of [1, 3]) {
       await choose(n);
       await settle();

@@ -615,7 +615,7 @@ describe('the last small texts', () => {
         await page.waitFor(`!!document.querySelector('.beeson-badge')`);
         seen.push(await measure(page, '.beeson-badge'));
         await page.evaluate(`(() => { window.open = () => null; return true; })()`);
-        await exec(page, 'play.customizePresenter');
+        await exec(page, 'play.rehearse');
         await page.waitFor(`!!document.querySelector('dialog.beeson-edit-presenter[open] .hint')`);
         seen.push(await measure(page, 'dialog.beeson-edit-presenter .hint'));
         assert.equal(seen.length, 5);

@@ -73,7 +73,7 @@ const BARS = {
     'Next Slide', 'Previous Slide', 'First Slide', 'Last Slide', 'Go to Slide…',
   ],
   Play: [
-    'Present', 'Present from Start', 'Presenter View', 'Customize Presenter View…', '-',
+    'Present', 'Present from Start', 'Presenter View', '-',
     'Play Slide', 'Trace Backdrop', 'Play Steps', '-',
     'Rehearse Timings', 'Use Rehearsed Timings', 'Clear Timings',
   ],

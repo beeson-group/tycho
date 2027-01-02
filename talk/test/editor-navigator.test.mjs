@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { applyOn, sessionPage } from './helpers/apply.mjs';
-import { byteExact, center, click, clickText, drag, frames, LIVE_THUMBS, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
+import { byteExact, cellRange, center, click, clickText, drag, frames, LIVE_THUMBS, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 let browser;
 let server;
@@ -351,7 +351,6 @@ for (const platform of ['other']) {
   });
 }
 
-const PANE_NOTE = `document.querySelector('#beeson-edit-panel-format .ed-note')?.textContent`;
 const cellOf = (r, c) => `.reveal section.present table tr:nth-child(${r + 1}) > :nth-child(${c + 1})`;
 const middle = (r) => ({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
 
@@ -405,7 +404,7 @@ for (const platform of ['other']) {
     const to = middle(await page.evaluate(`document.querySelector(${js(cellOf(2, 1))}).getBoundingClientRect().toJSON()`));
     await drag(page, from, { dx: to.x - from.x, dy: to.y - from.y });
     await frames(page);
-    assert.match(await page.evaluate(PANE_NOTE), /cells A2:B3$/);
+    assert.equal(await cellRange(page), 'A2:B3');
     await handlesAtCorners(page, 'after a drag over A2:B3');
     for (const [name, r, c, range] of [
       ['lower-left', 3, 0, 'A2:B4'],
@@ -418,7 +417,7 @@ for (const platform of ['other']) {
     ]) {
       const what = `after a drag of the ${name} handle to ${'ABC'[c]}${r + 1}`;
       await dragCorner(page, name, r, c);
-      assert.match(await page.evaluate(PANE_NOTE), new RegExp(`cells ${range}$`), `the range is not ${range} ${what}`);
+      assert.equal(await cellRange(page), range, `the range is not ${range} ${what}`);
       await handlesAtCorners(page, what);
       assert.equal(await render(page), source, `the file is edited ${what}`);
       assert.equal((await state(page, 'edit.undo')).label, undo, `a history entry is added ${what}`);

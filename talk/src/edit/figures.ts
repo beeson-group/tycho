@@ -4,8 +4,9 @@ import { readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { canConfine, compileFigure, deckFigures, figureHash, figureStates, findTools, insideOf, lockTex, readerOf, readFigure, STYLE, texLocked } from '../../scripts/figures.mjs';
 import { ROLE_FOLDERS } from '../layout.mjs';
-import type { FigureError, FigureState } from '../session/protocol.ts';
+import type { FigureAnswer, FigureError, FigureJob, FigureState } from '../session/protocol.ts';
 import { renameRetried, signature } from './disk.ts';
+import type { FigureOffers } from './figure-offers.ts';
 
 const STABLE = 300;
 const COARSEST_MTIME_TICK = 2000;
@@ -15,8 +16,8 @@ const READ = [TIKZ, ROLE_FOLDERS.table];
 
 export type Box = { width: number | null; height: number | null };
 type Output = { hash: string; inputs?: string[] };
-type Compiled = { figure: Output; text: string } | { errors: FigureError[]; inputs?: string[]; hash?: string };
-type Compile = (args: { dir: string; name: string; source: string; box: Box; tools: Tools; signal: AbortSignal; isolated: boolean; locked: boolean; session: boolean }) => Promise<Compiled>;
+type Compiled = { figure: Output; text: string } | { errors: FigureError[]; inputs?: string[]; hash?: string; untried?: true };
+type Compile = (args: { dir: string; name: string; source: string; box: Box; tools: Tools; signal: AbortSignal; isolated: boolean; locked: boolean; session: boolean; engine?: (job: FigureJob) => Promise<FigureAnswer | null> }) => Promise<Compiled>;
 type Tools = { latex: string | null; dvisvgm: string | null };
 export type PreviewAnswer = { figure: Output } | { errors: FigureError[] } | { superseded: true };
 type Preview = { name: string; source: string; box: Box; locked: boolean; done: (answer: PreviewAnswer) => void };
@@ -29,6 +30,7 @@ export type FigureOptions = {
   compile?: Compile;
   tools?: Tools;
   isolated?: boolean;
+  offers?: FigureOffers;
 };
 
 export class FigureWatcher {
@@ -42,7 +44,9 @@ export class FigureWatcher {
   private compile: Compile;
   private tools: Tools;
   private isolated: boolean;
-  private readonly compiler: FigureState['compiler'];
+  private offers: FigureOffers | null;
+  private readonly native: FigureState['compiler'];
+  private known: FigureState['compiler'];
   private watched = new Map<string, string>();
   private seen: { sig: string; at: number } | null = null;
   private recent = new Set<string>();
@@ -68,10 +72,12 @@ export class FigureWatcher {
     this.log = options.log ?? (() => {});
     this.onChange = options.onChange ?? (() => {});
     this.stable = options.stable ?? STABLE;
-    this.compile = options.compile ?? compileFigure;
+    this.compile = options.compile ?? (compileFigure as unknown as Compile);
     this.tools = options.tools ?? findTools();
     this.isolated = options.isolated === true;
-    this.compiler = !(this.tools.latex && this.tools.dvisvgm) ? 'missing' : this.isolated && !options.compile && !canConfine() ? 'unsupported' : 'found';
+    this.offers = options.offers ?? null;
+    this.native = !(this.tools.latex && this.tools.dvisvgm) ? 'missing' : this.isolated && !options.compile && !canConfine() ? 'unsupported' : 'found';
+    this.known = this.compiler;
     this.evaluate();
   }
 
@@ -79,10 +85,15 @@ export class FigureWatcher {
     return readerOf(this.dir, this.isolated);
   }
 
+  private get compiler(): FigureState['compiler'] {
+    return this.offers?.ready ? 'found' : this.native;
+  }
+
   state(): FigureState {
     const uncompiled = [...this.uncompiled].filter((name) => name !== this.compiling && !this.stale.has(name)).length;
     const compiling = this.compiling ?? this.stale.values().next().value ?? null;
-    return { outputs: { ...this.outputs }, compiling, errors: { ...this.errors }, compiled: { ...this.compiled }, uncompiled, compiler: this.compiler };
+    const job = this.offers?.current;
+    return { outputs: { ...this.outputs }, compiling, errors: { ...this.errors }, compiled: { ...this.compiled }, uncompiled, compiler: this.compiler, ...(job && { job }) };
   }
 
   written(html: string): void {
@@ -97,8 +108,16 @@ export class FigureWatcher {
     this.evaluate();
   }
 
+  offered(): void {
+    if (this.known === this.compiler) return this.update(() => {});
+    this.known = this.compiler;
+    this.tried.clear();
+    this.evaluate();
+  }
+
   poll(): void {
     if (this.polled || this.stopped) return;
+    if (this.known !== this.compiler) this.offered();
     this.polled = this.look()
       .catch((e) => this.log(`figures: ${(e as Error).message}`))
       .finally(() => (this.polled = null));
@@ -255,7 +274,7 @@ export class FigureWatcher {
     const controller = new AbortController();
     this.running = { controller, client };
     try {
-      const out = await this.compile({ dir: this.dir, name, source, box, tools: this.tools, signal: controller.signal, isolated: this.isolated, locked, session: true });
+      const out = await this.compile({ dir: this.dir, name, source, box, tools: this.tools, signal: controller.signal, isolated: this.isolated, locked, session: true, ...(this.offers && { engine: (job: FigureJob) => this.offers!.run(job, client, controller.signal) }) });
       return controller.signal.aborted ? null : out;
     } finally {
       this.running = null;
@@ -270,7 +289,7 @@ export class FigureWatcher {
     if (tried && tried.key === this.key(figure, tried.inputs, listing)) return;
     this.update(() => (this.compiling = name));
     const out = await this.compileOne(null, { name, source: figure.text!, box: figure.box });
-    if (out === null) return;
+    if (out === null || ('untried' in out && out.untried)) return;
     this.compiled[name] = Date.now();
     const inputs = ('errors' in out ? out.inputs : out.figure.inputs) ?? [];
     const used = 'errors' in out ? out.hash : out.figure.hash;

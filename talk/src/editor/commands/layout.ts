@@ -514,7 +514,6 @@ export function install(app: App): void {
       },
     },
   ];
-  for (const c of app.commands.list()) if (c.menu?.submenu === 'Text Column') delete c.menu;
   for (const d of defs) app.commands.define(d.undoable ? { ...d, run: (a, arg) => navOf(a).keeping(d.id, () => d.run(a, arg)) } : d);
   installOrder(app);
 }

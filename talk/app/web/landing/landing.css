@@ -182,8 +182,10 @@ nav,
 }
 footer {
   bottom: max(4.5vh, env(safe-area-inset-bottom));
+  gap: 14px;
 }
 .pager {
+  flex: none;
   gap: 13px;
   font:
     400 19px/1 Roman,
@@ -191,9 +193,11 @@ footer {
   font-variant-numeric: tabular-nums;
 }
 nav {
+  min-width: 0;
   gap: 12px;
 }
 nav > button {
+  min-width: 0;
   width: clamp(55px, 5.4vw, 96px);
   aspect-ratio: 16/10;
   border-radius: 4px;

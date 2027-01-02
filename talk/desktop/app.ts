@@ -15,6 +15,7 @@ import {
   type Rectangle,
   type UtilityProcess,
   type WebContents,
+  type WebFrameMain,
 } from 'electron';
 import { join, resolve } from 'node:path';
 import type { DesktopCommand, DesktopEntry, Update } from '../app/web/src/desktop.ts';
@@ -22,9 +23,10 @@ import { APP_KEY_HEADER } from '../app/server/key.ts';
 import type { Keychain } from './account.ts';
 import { CachedTalk } from './cached-talk.ts';
 import { exportProgram } from './export-browser.ts';
-import { menuTemplate } from './menu.ts';
+import { menuTemplate, type MenuItem } from './menu.ts';
 import { HiddenPages } from './pages.ts';
 import { isOwnUrl, isShowUrl, type ServerMessage, type ServerRequest, type ServerStarted } from './protocol.ts';
+import { TalkMenu } from './talk-menu.ts';
 import { checkRegularly, type Updater } from './update.ts';
 
 export type System = {
@@ -82,6 +84,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
     openFolderAt(path);
   });
   app.commandLine.appendSwitch('js-flags', '--expose-gc');
+  app.commandLine.appendSwitch('disable-hang-monitor');
   app.commandLine.appendSwitch('host-resolver-rules', 'MAP *.tycho.localhost 127.0.0.1');
   await app.whenReady();
   nativeTheme.themeSource = 'system';
@@ -262,11 +265,13 @@ export async function startDesktop(system: System): Promise<Desktop> {
     reveal: () => {
       home.setVisible(false);
       placeButtons();
+      showMenu();
       talk.focus();
     },
     cover: () => {
       home.setVisible(true);
       placeButtons();
+      showMenu();
       home.webContents.send('command', { name: 'home' } satisfies DesktopCommand);
       home.webContents.focus();
       tidyLater();
@@ -388,7 +393,33 @@ export async function startDesktop(system: System): Promise<Desktop> {
     quit: () => app.quit(),
   };
   const reload = () => (cached.inFront ? talk : home.webContents).reload();
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate({ ...entries, reload: app.isPackaged ? undefined : reload }) as MenuItemConstructorOptions[]));
+  const buildMenu = (items?: MenuItem[]) =>
+    Menu.buildFromTemplate(menuTemplate({ ...entries, reload: app.isPackaged ? undefined : reload }, items) as MenuItemConstructorOptions[]);
+  const homeMenu = buildMenu();
+  let editor: WebFrameMain | null = null;
+  const talkMenu = new TalkMenu({
+    build: buildMenu,
+    run: (args) => {
+      if (!window.isVisible()) show();
+      void editor?.executeJavaScript(`BeesonEditor.menuBar.run(...${JSON.stringify(args)})`, true).catch(() => {});
+    },
+    edit: (role, focused) => (focused === window ? talk[role]() : Menu.sendActionToFirstResponder(`${role}:`)),
+    focus: (focused) => (focused !== window ? null : talk.focusedFrame === editor ? 'editor' : 'page'),
+  });
+  const showMenu = () => {
+    const menu = (cached.inFront && talkMenu.menu) || homeMenu;
+    if (menu !== Menu.getApplicationMenu()) Menu.setApplicationMenu(menu);
+  };
+  showMenu();
+  talk.on('did-navigate', () => {
+    talkMenu.clear();
+    showMenu();
+  });
+  ipcMain.on('menu-bar', ({ sender, senderFrame }, bar: unknown) => {
+    if (!IS_MAC || sender !== talk || senderFrame?.parent !== talk.mainFrame || !own(senderFrame.url)) return;
+    editor = senderFrame;
+    if (talkMenu.take(bar)) showMenu();
+  });
   listen('run', (_event, entry) => {
     if (Object.hasOwn(entries, String(entry))) entries[entry as DesktopEntry]();
   });

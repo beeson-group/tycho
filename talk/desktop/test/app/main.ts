@@ -5,7 +5,9 @@ import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { LABELS, MARKS, SHOW_PLACE } from '../../../app/web/src/desktop-labels.ts';
+import { checksum } from '../../../src/session/patch.ts';
 import { startDesktop, type Desktop } from '../../app.ts';
+import { openJournals } from '../../journal.ts';
 import {
   answers,
   calls,
@@ -26,11 +28,14 @@ import {
   until,
 } from '../stand-in.ts';
 import { checks as exportChecks, last } from './exports.ts';
+import { checks as menuBarChecks } from './menu-bar.ts';
 import { checks as updateChecks } from './update.ts';
 import { checks as windowChecks } from './window.ts';
 
 const NEEDS_A_GPU = 'a talk below the home page keeps no graphics of the scenes on its other slides';
 const runnerWithoutGpu = !!process.env.CI && process.platform === 'darwin' && process.arch === 'x64';
+const ANSWER_MS = 1000;
+
 const listensOn = (host: string, port: number) =>
   new Promise<boolean>((done) => {
     const socket = connect({ host, port });
@@ -84,6 +89,21 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
         () => inDeck(window, `document.querySelector('.reveal .slides').textContent.includes('Written by an agent.')`),
         'the edit of the file in the editor',
       );
+    },
+  ],
+  [
+    'a change is written through to the disk in the journal, on each system',
+    async () => {
+      const [before, after] = ['<p>Before</p>', '<p>After</p>'];
+      const folder = join(dir, 'journal-of-the-check');
+      const messages: string[] = [];
+      const journals = openJournals(folder, (message) => messages.push(message));
+      const journal = journals.of('talk');
+      journal.read(before, () => null);
+      journal.record({ v: '1:0', client: 'ann', author: 'Ann', seq: 1, time: 0, patches: [{ start: 3, end: 9, text: 'After' }], sum: checksum(after) }, after);
+      assert.deepEqual([messages, journal.failed], [[], false]);
+      assert.equal(journals.of('talk').read(before, () => null)?.text, after);
+      journals.close();
     },
   ],
   [
@@ -221,7 +241,11 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       cached.open(edited);
       await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(edited), 'the talk in front');
       await editorOf(window);
-      await inPage(window, `window.addEventListener('beforeunload', (window.unsaved = (event) => event.preventDefault()))`);
+      const answerLate = `(event) => {
+        for (const end = performance.now() + ${ANSWER_MS}; performance.now() < end; );
+        event.preventDefault();
+      }`;
+      await inPage(window, `window.addEventListener('beforeunload', (window.unsaved = ${answerLate}))`);
       let refused = 0;
       const refuse = () => void refused++;
       const loaded: string[] = [];
@@ -232,7 +256,7 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       cached.open(second);
       await until(() => refused === 1, 'the first refusal');
       cached.open(third);
-      await until(() => refused >= 4, 'more refusals');
+      await until(() => refused >= 4 || loaded.length, 'more refusals');
       assert.deepEqual(loaded, []);
       await inPage(window, `window.removeEventListener('beforeunload', window.unsaved)`);
       await until(() => inFront(desktop) === 'talk' && page.getURL().endsWith(third), 'the talk that was opened last');
@@ -547,7 +571,7 @@ const only = process.argv.at(-1)!.startsWith('--only=') ? process.argv.at(-1)!.s
 startDesktop(system).then(
   async (desktop) => {
     let failed = 0;
-    for (const [name, run] of [...checks, ...updateChecks, last]) {
+    for (const [name, run] of [...checks, ...menuBarChecks, ...updateChecks, last]) {
       if (only && !name.includes(only)) continue;
       if (runnerWithoutGpu && name === NEEDS_A_GPU) {
         console.log(`skip ${name}, since this runner does not have a GPU`);

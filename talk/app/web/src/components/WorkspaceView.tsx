@@ -2,15 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { desktop, type TalkPart } from '../desktop.ts';
 import { SHOW_PLACE } from '../desktop-labels.ts';
 import { api, HttpError, type ExportJob, type FileEntry, type GitPullResult, type PreloadedProject, type Project, type User } from '../api.ts';
-import type { Move } from '../../../../src/references.ts';
 import { kindOf } from '../../../../src/files/tree.ts';
+import { editsOf } from '../drafts.ts';
 import { uncovered } from '../tree.ts';
 import { ConnectDialog } from './ConnectDialog.tsx';
 import { useDeviceExports } from './DeviceExports.tsx';
 import { ExportRow, NOT_STARTED } from './ExportRow.tsx';
 import { TrustDialog } from './TrustDialog.tsx';
 import { Files } from './Files.tsx';
-import { FileView, type Draft } from './FileView.tsx';
+import { FileView } from './FileView.tsx';
 import { ShareDialog } from './ShareDialog.tsx';
 import { Action, Dialog, failure, Home, Segmented, Toast } from './ui.tsx';
 
@@ -117,8 +117,7 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
   const [tree, setTree] = useState<{ shown: boolean; rect: Rect | null; main: Rect | null; covers: Rect[] }>({ shown: false, rect: null, main: null, covers: [] });
   const phone = usePhone();
   const [opened, setOpened] = useState<string | null>(null);
-  const drafts = useRef(new Map<string, Draft>());
-  const renames = useRef<Move[]>([]);
+  const edits = editsOf(`${user.id}/${projectId}`);
   const [openFolders] = useState(() => new Set<string>());
   const [showShare, setShowShare] = useState(false);
   const [showConnect, setShowConnect] = useState(false);
@@ -469,7 +468,7 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
     },
     rename: async ({ path, to, folder }) => {
       await (folder === true ? api.renameFolder : api.renameFile)(projectId, String(path), String(to));
-      renames.current.push({ from: String(path), to: String(to), folder: folder === true });
+      edits.renames.push({ from: String(path), to: String(to), folder: folder === true });
       await loadFiles();
     },
     diff: () => api.gitDiff(projectId),
@@ -502,8 +501,9 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
       await loadMeta();
       return true;
     },
-    commit: async ({ message, sync }) => {
-      const res = await api.gitCommit(projectId, { message: typeof message === 'string' && message ? message : undefined, sync: sync === true });
+    commit: async ({ message, mergeMessage, sync }) => {
+      const given = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
+      const res = await api.gitCommit(projectId, { message: given(message), mergeMessage: given(mergeMessage), sync: sync === true });
       if (res.pushError) throw new Error(`${res.commit.committed ? 'Committed' : 'Nothing to commit'}, but not pushed: ${res.pushError}`);
       const conflict = conflictOf(res.pull);
       const text = conflict ? conflict : !res.commit.committed ? (sync && res.pushed ? 'Nothing to commit, synced' : 'Nothing to commit') : sync && res.pushed ? `Committed and synced ${res.commit.message}` : `Committed ${res.commit.message}`;
@@ -548,7 +548,10 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
     <div className="workspace">
       {!ready && titlebar}
       {frameSrc ? (
-        <iframe ref={iframeRef} src={frameSrc} title={project?.title ?? 'Slides editor'} allow={`fullscreen; clipboard-read; clipboard-write${desktop ? '; window-management' : ''}`} onLoad={({ currentTarget: frame }) => void setTimeout(() => frame.isConnected && setWaited(true), 5000)} />
+        <iframe ref={iframeRef} src={frameSrc} title={project?.title ?? 'Slides editor'} allow={`fullscreen; clipboard-read; clipboard-write${desktop ? '; window-management' : ''}`} onLoad={({ currentTarget: frame }) => {
+          if (desktop && document.activeElement === document.body) frame.focus();
+          setTimeout(() => frame.isConnected && setWaited(true), 5000);
+        }} />
       ) : (
         <div className="frame" />
       )}
@@ -566,7 +569,7 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
           onChanged={loadFiles}
           onClose={() => showTree(false)}
           onRenamed={(path, to, folder) => {
-            renames.current.push({ from: path, to, folder });
+            edits.renames.push({ from: path, to, folder });
             toDeck({ type: 'slides:renamed', path, to, folder });
           }}
           onHistory={(redo) => toDeck({ type: 'slides:history', redo })}
@@ -585,8 +588,7 @@ export function WorkspaceView({ user, projectId, preloaded, part, onBack }: Prop
           canEdit={canEdit}
           sheet={phone}
           style={phone || !tree.main ? undefined : { ...frameRect(tree.main), clipPath: uncovered(tree.main, tree.covers) }}
-          drafts={drafts.current}
-          renames={renames.current}
+          edits={edits}
           onClose={() => setOpened(null)}
           onSaved={loadFiles}
         />

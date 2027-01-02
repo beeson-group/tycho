@@ -1846,6 +1846,7 @@ export async function startAppServer(
         }
         const body = await readJsonBody(req);
         const message = typeof body.message === 'string' ? body.message : '';
+        const mergeMessage = typeof body.mergeMessage === 'string' ? body.mergeMessage : '';
         const sync = body.sync === true;
         const agent = agentOf(req, res);
         if (agent === undefined) return;
@@ -1859,7 +1860,7 @@ export async function startAppServer(
             const authorEmail = userGitEmail(auth.user);
             if (sync) {
               if (!current.githubRepo) throw new GitError('link a GitHub repository before syncing', 400);
-              const result = await gitCommitAndSync(dir, config, { repo: current.githubRepo, branch, message, authorName, authorEmail, primaryUserId: auth.user.id, members, session, actor: auth.user, agent: harness });
+              const result = await gitCommitAndSync(dir, config, { repo: current.githubRepo, branch, message, mergeMessage, authorName, authorEmail, primaryUserId: auth.user.id, members, session, actor: auth.user, agent: harness });
               await pinTheme(project.id, result.pull);
               answer = { ...result, coAuthors: result.commit.coAuthors, status: await gitStatus(dir, branch) };
               return;
@@ -2437,11 +2438,12 @@ export async function startAppServer(
     const stopped = Promise.all(servers.map((server) => new Promise<void>((done) => server.close(() => done()))));
     const force = setTimeout(() => servers.forEach((server) => server.closeAllConnections()), 300);
     force.unref();
+    const exported = exportsQueue.drain({ stop: device !== null });
     await Promise.allSettled(cloning);
     await gitAutoBackup.stop();
     await purging.catch(() => {});
     await verifier.close();
-    await exportsQueue.drain({ stop: device !== null });
+    await exported;
     await pool.closeAll();
     await stopped;
     await sync?.close();

@@ -37,7 +37,7 @@ const BARS = {
     'Layout', 'Reset Slide', '-',
     'Make Stack', '-',
     'Steps One by One', 'All Steps with the Slide', '-',
-    ['Transition', 'None', 'Fade', 'Magic Move', 'Push'],
+    ['Transition', 'None', 'Fade', 'Magic Move', 'Push ←', 'Push ↑'],
     'Magic Move to Copy of Slide', 'Preview Transition',
   ],
   Format: [

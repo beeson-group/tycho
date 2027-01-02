@@ -1480,6 +1480,7 @@ export async function gitPullSafe(
     session?: ProjectSession;
     actor: GitActor | null;
     partial?: boolean;
+    mergeMessage?: string;
   },
 ): Promise<GitPullResult> {
   await assertIdle(dir);
@@ -1546,7 +1547,7 @@ export async function gitPullSafe(
         return { status: 'conflict', branch: safeBranch, sha: headSha, conflicts: merged.conflicts, message: `${merged.conflicts} ${merged.conflicts === 1 ? 'conflict' : 'conflicts'}` };
       }
       await assertSafeTree(dir, merged.tree);
-      target = (await runGit(dir, ['commit-tree', merged.tree, '-p', headSha, '-p', remoteSha, '-m', `Merge origin/${safeBranch} into ${safeBranch}`], env)).stdout.trim();
+      target = (await runGit(dir, ['commit-tree', merged.tree, '-p', headSha, '-p', remoteSha, '-m', options.mergeMessage?.trim() || `Merge origin/${safeBranch} into ${safeBranch}`], env)).stdout.trim();
     }
 
     try {
@@ -1579,6 +1580,7 @@ export async function gitCommitAndSync(
     repo: string;
     branch: string;
     message: string;
+    mergeMessage?: string;
     authorName: string;
     authorEmail: string;
     coAuthors?: CoAuthor[];

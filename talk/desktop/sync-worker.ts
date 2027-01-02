@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { closeSync, fsyncSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { open, rm, type FileHandle } from 'node:fs/promises';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { open, rm, truncate, type FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { parentPort, receiveMessageOnPort, workerData, type MessagePort } from 'node:worker_threads';
 import { operationOf } from '../src/edit/history.ts';
@@ -26,6 +26,7 @@ import {
   type ToWorker,
 } from './sync-calls.ts';
 import { swapped } from './swapped.ts';
+import { syncToDiskNow } from './to-disk.ts';
 
 type KeptStart = Omit<Start, 'text'> & { file: string };
 type KeptUnsent = Pick<TalkState, 'flight' | 'buffer' | 'base'>;
@@ -45,14 +46,7 @@ const changed = () => new SyncError(0, 'changed', 'this file was changed in the 
 
 function writeDurably(path: string, text: string): void {
   writeFileSync(path, text);
-  for (const one of [path, dirname(path)]) {
-    const fd = openSync(one, 'r');
-    try {
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-  }
+  for (const one of [path, dirname(path)]) syncToDiskNow(one);
 }
 
 function kept(extension: string, text: string, files: string[] = []): string {
@@ -376,7 +370,7 @@ const calls: { [Name in keyof SyncCalls]: (given: Given<Name>) => ReturnType<Syn
     const handle = await open(raw, 'a', 0o600);
     try {
       const from = Math.floor((await handle.stat()).size / PIECE_BYTES);
-      await handle.truncate(from * PIECE_BYTES);
+      await truncate(raw, from * PIECE_BYTES);
       await talk.readPieces(name, async (piece) => void (await handle.writeFile(piece)), from);
       await handle.sync();
     } finally {

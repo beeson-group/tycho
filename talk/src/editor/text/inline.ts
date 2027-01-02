@@ -78,6 +78,9 @@ export function inlineTargets(app: App, notes = false, edge = false): Target[] {
   });
 }
 
+export const wordsSelected = (app: App): boolean =>
+  app.selection.kind === 'text' && inlineTargets(app).length > 0 && (flow.spanTargets(app).length > 0 || textTarget(app)?.range.collapsed === false);
+
 function wordsIn(range: Range): Node[] {
   const root = range.commonAncestorContainer;
   if (root instanceof Text) return range.toString().trim() ? [root] : [];

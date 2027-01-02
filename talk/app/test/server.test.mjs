@@ -87,12 +87,13 @@ async function bootServer(t, extra = {}, log = () => {}) {
   return { running, dataDir, config };
 }
 
-test('auth gating, invites, allowlist, zero-project onboarding, and CLI bearer tokens', async (t) => {
+test('open sign-up, invites, allowlist, zero-project onboarding, and CLI bearer tokens', async (t) => {
   const { running } = await bootServer(t);
   const base = running.url;
 
   const stranger = await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'stranger', name: 'Stranger', isOrgMember: false } });
-  assert.equal(stranger.status, 403);
+  assert.equal(stranger.status, 200);
+  assert.deepEqual([stranger.data.user.role, stranger.data.user.isOrgMember], ['member', false]);
 
   const ryneRes = await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'ryne', name: 'Ryne Beeson' } });
   assert.equal(ryneRes.status, 200);
@@ -106,10 +107,6 @@ test('auth gating, invites, allowlist, zero-project onboarding, and CLI bearer t
   const invitedRes = await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'guest-student', name: 'Guest Student', inviteToken } });
   assert.equal(invitedRes.status, 200);
   const guestCookie = cookieOf(invitedRes);
-
-  const reuseInvite = await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'second-stranger', inviteToken } });
-  assert.equal(reuseInvite.status, 403);
-  assert.equal(reuseInvite.data.error, 'this invite link no longer works, ask for a new one');
 
   const dash = await jsonReq(base, '/api/projects', { cookie: guestCookie });
   assert.equal(dash.status, 200);
@@ -256,6 +253,8 @@ test('pending shares accept and decline, viewer commenting, immediate revocation
   assert.equal(disableJannik.status, 200);
   const disabledMe = await jsonReq(base, '/api/auth/me', { cookie: jannikCookie });
   assert.equal(disabledMe.data.user, null);
+  const disabledAgain = await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'jannik', name: 'Jannik', isOrgMember: true } });
+  assert.deepEqual([disabledAgain.status, disabledAgain.data.error, cookieOf(disabledAgain)], [403, 'account disabled', '']);
 
   const ryneMe = await jsonReq(base, '/api/auth/me', { cookie: ryneCookie });
   const toRyne = () => jsonReq(base, `/api/admin/projects/${projectId}/reassign`, { method: 'POST', cookie: ryneCookie, body: { newOwnerId: ryneMe.data.user.id } });
@@ -584,8 +583,6 @@ test('a viewer comments, a disabled user loses polls and CLI tokens, a CLI token
 
   const first = await signIn(base, 'alice', { externalId: 'gh-1' });
   assert.equal(first.status, 200);
-  const recycled = await signIn(base, 'alice', { externalId: 'gh-2', isOrgMember: false });
-  assert.equal(recycled.status, 403);
   const newcomer = await signIn(base, 'alice', { externalId: 'gh-3' });
   assert.notEqual(newcomer.id, first.id);
   const renamed = await signIn(base, 'alice-renamed', { externalId: 'gh-1' });
@@ -626,10 +623,8 @@ test('the limit of an account is stored only after its talks are measured', asyn
 test('a stranger with a talk of their own reaches no talk of somebody else, and no answer names a path of the server', async (t) => {
   const { running, dataDir } = await bootServer(t, { deckPort: 0 });
   const base = running.url;
-  const admin = await signIn(base, 'ryne');
   const owner = await signIn(base, 'claudio');
-  const invite = (await jsonReq(base, '/api/admin/invites', { method: 'POST', cookie: admin.cookie, body: { maxUses: 1 } })).data.token;
-  const stranger = await signIn(base, 'mallory', { isOrgMember: false, inviteToken: invite });
+  const stranger = await signIn(base, 'mallory', { isOrgMember: false });
   const make = async ({ cookie }, title) => (await jsonReq(base, '/api/projects', { method: 'POST', cookie, body: { title } })).data.project;
   const [theirs, own] = [await make(owner, 'Theirs'), await make(stranger, 'Own')];
   assert.equal((await put(base, `/api/projects/${theirs.id}/files/data/secret.txt`, owner.cookie, 'top secret')).status, 200);
@@ -1758,14 +1753,6 @@ test('both stores cap the strings that a signed-in person writes', async () => {
   assert.equal((await projectsModule.createProject._handler(ctx, { ...create, title: 'T'.repeat(200) })).title, 'T'.repeat(200));
 });
 
-test('the Convex store refuses a used-up invite with its own message', async () => {
-  process.env.TYCHO_TALK_INTERNAL_SECRET = 'secret';
-  const db = fakeDb({ invites: [{ _id: 'invites1', token: 'used', maxUses: 1, usedCount: 1, revoked: false }] });
-  const login = { secret: 'secret', provider: 'local', externalId: 'local:stranger', login: 'stranger', name: 'S', email: '', avatarUrl: '', isOrgMember: false, isBootstrapAdmin: false, sessionTokenHash: 'h', sessionExpiresAt: Date.now() + 60_000 };
-  await assert.rejects(authenticateOAuth._handler({ db }, { ...login, inviteToken: 'used' }), { message: 'this invite link no longer works, ask for a new one' });
-  await assert.rejects(authenticateOAuth._handler({ db }, login), { message: 'membership in the group organization or an invite is required' });
-});
-
 test('a lease keeps a project from idle eviction, and a removed project is forgotten once its folder is gone', async (t) => {
   const { running } = await bootServer(t, { idleEvictMs: 20 });
   const base = running.url;
@@ -2117,7 +2104,7 @@ async function contractScenario(store, travel) {
   await step('owner signs in', () => signIn('claudio', 'o'));
   await step('editor signs in', () => signIn('ann', 'e'));
   await step('viewer signs in', () => signIn('vic', 'v'));
-  await step('a stranger is turned away', () => signIn('stranger', 's', { isOrgMember: false }));
+  await step('a stranger signs in', () => signIn('stranger', 's', { isOrgMember: false }));
   await step('the owner sets a default logo', () => store.setLogo('o', 'logo', 'none'));
   await step('a stranger sets a default logo', () => store.setLogo('s', 'logo', 'none'));
   await step('whoami', () => store.whoami('o'));
@@ -2190,10 +2177,10 @@ async function contractScenario(store, travel) {
   const [allowed] = await store.listAllowlist('a');
   await step('remove the login', () => store.removeAllowlist('a', allowed.id));
   await step('the allowlist after the removal', () => store.listAllowlist('a'));
-  await step('the removed guest is turned away', () => signIn('guest', 'g2', { isOrgMember: false }));
+  await step('the removed guest signs in again', () => signIn('guest', 'g2', { isOrgMember: false }));
   await step('an invite', () => store.createInvite('a', 'inv1', 1, later));
   await step('the invited visitor signs in', () => signIn('visitor', 'i', { isOrgMember: false, inviteToken: 'inv1' }));
-  await step('the used invite fails', () => signIn('other', 'x', { isOrgMember: false, inviteToken: 'inv1' }));
+  await step('a visitor with a used invite signs in', () => signIn('other', 'x', { isOrgMember: false, inviteToken: 'inv1' }));
   await step('invites', () => store.listInvites('a'));
   const [invite] = await store.listInvites('a');
   await step('revoke the invite', () => store.revokeInvite('a', invite.id));
@@ -2206,6 +2193,7 @@ async function contractScenario(store, travel) {
   await step('the admin cannot disable itself', () => store.setUserStatus('a', idOf('ryne'), 'disabled'));
   await step('disable the viewer', () => store.setUserStatus('a', idOf('vic'), 'disabled'));
   await step('the disabled viewer', () => store.whoami('v'));
+  await step('the disabled viewer signs in again', () => signIn('vic', 'v2'));
   await step('enable the viewer', () => store.setUserStatus('a', idOf('vic'), 'active'));
   await step('the enabled viewer signs in', () => signIn('vic', 'v2'));
   await step('CLI tokens of the enabled viewer', () => store.listCliTokens('v2'));
@@ -2314,6 +2302,7 @@ test('the file store and the Convex functions answer one scenario of three membe
   assert.ok(answer('a tenth CLI token after the revocation').id);
   assert.deepEqual(answer('CLI tokens of the enabled viewer'), []);
   assert.equal(answer('whoami by a CLI token of the disabled viewer'), null);
+  assert.deepEqual(answer('the disabled viewer signs in again'), { rejected: 'account disabled' });
   assert.ok(answer('a CLI token of the enabled viewer under an old name').id);
 });
 

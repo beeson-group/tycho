@@ -2,7 +2,6 @@ import type { App } from '../app.ts';
 import type { Command } from '../commands.ts';
 import { checkbox, choice, commandLine, kept, rows, shownWhen, type Control, type Run } from './controls.ts';
 import { drawingName, slideBackdrop } from '../commands/backdrop.ts';
-import { transitionRow } from '../review/transition-row.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -145,7 +144,7 @@ function hiddenRow(app: App, run: Run): Control {
 
 export const slidePane = (app: App, run: Run): Control[] => [rows([
   layoutRow(app, run),
-  transitionRow(app),
+  choice(app, 'Transition', app.commands.list().filter((c) => c.menu?.submenu === 'Transition').map((c) => ({ command: c.id }))),
   kept(backdropRow(app, run), () => !mixed(app)),
   hiddenRow(app, run),
   shownWhen(choice(app, 'Text Column', WIDTHS.map((w) => ({ command: `slide.width.${w}` }))), () => contentSlides(app).length > 0),

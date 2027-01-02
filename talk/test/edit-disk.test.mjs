@@ -224,7 +224,7 @@ async function saveInTwoSteps(file, text, cut, pause) {
 }
 
 function savedDemo() {
-  const deck = readFileSync('index.html', 'utf8'), edited = deck.replace('<h2', 'EDITED <h2');
+  const deck = readFileSync('test-deck-3d.html', 'utf8'), edited = deck.replace('<h2', 'EDITED <h2');
   return { deck, edited, second: edited.indexOf('<h2', edited.indexOf('<h2') + 1) };
 }
 
@@ -406,7 +406,7 @@ test('an agent that adds a paragraph after a person moved a slide 8 or 9 times k
 });
 
 test('an agent that changes the 193 kB line of the demo deck after 8 writes of a person in this line keeps every write once', { timeout: 120_000 }, async (t) => {
-  const deck = readFileSync('index.html', 'utf8');
+  const deck = readFileSync('test-deck-3d.html', 'utf8');
   const long = deck.split('\n').find((line) => line.length > 100_000);
   assert.ok(long?.endsWith('</script>') && deck.includes(`${long}\n</tycho-viewer>`), 'the demo deck lacks its long line before </tycho-viewer>');
   const { file, authority, disk } = setup(t, deck, { quiet: 5, latest: 20, poll: 20 });
@@ -513,7 +513,7 @@ async function longestStall(act) {
 }
 
 async function stallsOnChain(t, texts) {
-  const deck = readFileSync('index.html', 'utf8'), at = deck.indexOf('\n</tycho-viewer>');
+  const deck = readFileSync('test-deck-3d.html', 'utf8'), at = deck.indexOf('\n</tycho-viewer>');
   const { file, authority, disk } = setup(t, deck, { quiet: 5, latest: 20, poll: 20 });
   for (let k = 1; k <= texts; k++) disk.earlier.remember(`${deck.slice(0, at)}${'x'.repeat(k)}${deck.slice(at)}`);
   authority.enter([{ start: at, end: at, text: 'x'.repeat(texts) }], 'Ann');

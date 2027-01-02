@@ -1,6 +1,5 @@
 import type { App, Typing } from '../app.ts';
-import { keepTexOfCopies, mathIn, mathReady, setContentWithTex, type MathLookup } from '../math.ts';
-import { hasTex } from '../typeset.ts';
+import { hasTex, keepTexOfCopies, mathIn, mathReady, setContentWithTex, type MathLookup } from '../math.ts';
 import { fromPoint } from './flow.ts';
 import { showTex } from './shown-tex.ts';
 import { BLOCK, indexOf, mergesInto } from './elements.ts';

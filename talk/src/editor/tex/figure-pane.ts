@@ -11,6 +11,7 @@ const CSS = `
 .beeson-edit-inspector .ed-tikz .ed-row > :is(select, input, .ed-btn, .path, .name) { flex: 1; min-width: 0; }
 .beeson-edit-inspector .ed-tikz input[type="text"] { height: 24px; box-sizing: border-box; padding: 0 7px; border: 0; border-radius: 6px; background: var(--ed-control); box-shadow: inset 0 0 0 1px var(--ed-control-line); color: var(--ed-text); font: 12px/1 var(--ed-font); }
 .beeson-edit-inspector .ed-tikz :is(.path, .name) { padding-top: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px/1.3 ui-monospace, Menlo, Consolas, monospace; color: var(--ed-text); }
+.beeson-edit-inspector .ed-tikz .state { display: -webkit-box; height: 3lh; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
 .beeson-edit-inspector .ed-tikz .curve { display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px; border-bottom: 1px solid var(--ed-line); }
 .beeson-edit-inspector .ed-tikz .curve h6 { margin: 0; font: 600 11px/1.3 var(--ed-font); color: var(--ed-muted); }
 `;
@@ -66,7 +67,7 @@ export function figurePane(host: TexHost, el: HTMLElement, figure: HTMLElement):
     return i;
   };
 
-  const state = make('div', 'ed-note');
+  const state = make('div', 'ed-note state');
   const edit = button('Edit Source…', () => app.commands.run('format.tikzSource'));
   const said = make('div', 'ed-note warn');
   const body = make('div');
@@ -217,7 +218,7 @@ export function figurePane(host: TexHost, el: HTMLElement, figure: HTMLElement):
     else if (!s.outputs[name]) [t, warn] = ['Not compiled', true];
     else t = s.compiled[name] ? `Compiled at ${time(s.compiled[name])}` : 'Compiled';
     if (link && s && no) [t, warn] = [`${no}. ${t}`, true];
-    state.textContent = t;
+    state.textContent = state.title = t;
     state.classList.toggle('warn', warn);
     const now = s ? JSON.stringify([s.outputs[name], s.compiled[name], s.errors[name]?.length]) : '';
     if (link && now !== seen) {

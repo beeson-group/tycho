@@ -96,7 +96,7 @@ function stop(v: HTMLVideoElement): void {
 
 const seconds = (list: string) => list.split(',').map((s) => parseFloat(s) || 0);
 
-function transitionsEnd(style: CSSStyleDeclaration): number {
+export function transitionsEnd(style: CSSStyleDeclaration): number {
   const delays = seconds(style.transitionDelay);
   return 1000 * Math.max(0, ...seconds(style.transitionDuration).map((d, i) => d + delays[i % delays.length]));
 }

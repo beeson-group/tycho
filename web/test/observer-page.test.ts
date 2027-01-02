@@ -850,6 +850,7 @@ describe.skipIf(chromePath === null || !buildable)('the header of tycho.observer
   for (const { name, width, height, phone } of VIEWS) {
     it(`keeps every part of the DyLAN access verification page in place on ${name} while access is verified, once it is verified, and when it could not be verified`, async () => {
       await emulate(width, height, phone);
+      await localNetwork('prompt');
       probe = 'hang';
       await open('public/access/?for=propagator#tyo=sent');
       const verifying = await access();

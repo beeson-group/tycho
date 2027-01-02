@@ -740,6 +740,10 @@ html:not(.reveal-print) .reveal.fade:not(.overview) .slides { overflow: clip; }
 @media (pointer: coarse) {
   .theme-switch { width: max(24px, calc(28px * var(--slide-scale, 1))); height: max(24px, calc(28px * var(--slide-scale, 1))); }
 }
+@media not all and (pointer: coarse) {
+  .theme-switch { z-index: 34; top: auto; bottom: calc(50% - 493px * var(--slide-scale, 1)); }
+  html.idle :is(.theme-switch, .beeson-live-pill):not(:focus-visible, :has(:focus-visible)) { opacity: 0; pointer-events: none; }
+}
 .pointer-dot {
   position: fixed;
   z-index: 50;

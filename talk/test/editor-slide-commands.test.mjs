@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
-import { byteExact, click, clickText, frames, LIVE_THUMBS, press, render, saveAndReopen, state } from './helpers/editor.mjs';
+import { byteExact, click, clickText, frames, LAYOUT, LIVE_THUMBS, press, render, saveAndReopen, state } from './helpers/editor.mjs';
 
 const PLATFORMS = ['mac', 'other'];
 
@@ -76,7 +76,7 @@ const VIEWS = `(() => {
     status: document.querySelector('.beeson-edit-bottom .count')?.textContent ?? '',
     selected: rows.flatMap((r, i) => (r.getAttribute('aria-selected') === 'true' ? [i + 1] : [])),
     focus: rows.indexOf(document.activeElement) + 1,
-    card: document.querySelector('.ed-chooser .what > span:last-child')?.textContent ?? '',
+    card: ${LAYOUT} ?? '',
     layout: layout(cur),
     layouts: [...new Set(rows.flatMap((r, i) => (r.getAttribute('aria-selected') === 'true' ? [layout(secs[i]) + (secs[i].classList.contains('narrow') ? ' narrow' : secs[i].classList.contains('wide') ? ' wide' : '')] : [])))].length,
   };
@@ -90,7 +90,7 @@ async function agree(page, what, { n, current, selected, focus = true, card = tr
   const got = { n: v.n, reveal: v.reveal, canvas: v.canvas, row: v.row, status: v.status, selected: v.selected };
   assert.deepEqual(got, want, `the views disagree ${what}`);
   if (focus) assert.equal(v.focus, current, `the focus is not on the row of the current slide ${what}`);
-  if (card) assert.ok(v.card.startsWith(v.layouts > 1 ? 'Multiple Layouts' : NAMES[v.layout]), `the inspector reads the layout "${v.card}" on a ${v.layout} slide ${what}`);
+  if (card) assert.ok(v.card.startsWith(v.layouts > 1 ? 'Mixed' : NAMES[v.layout]), `the inspector reads the layout "${v.card}" on a ${v.layout} slide ${what}`);
 }
 
 for (const platform of PLATFORMS) {
@@ -323,10 +323,10 @@ for (const platform of ['other']) {
     await row(page, 8, 'Shift');
     const pane = await page.evaluate(`(() => {
       const box = document.querySelector('.ed-check input[data-command="slide.hide"]');
-      return { card: document.querySelector('.ed-chooser .what > span:last-child').textContent, mixed: box.indeterminate, column: !!document.querySelector('[aria-label="Width of the text column"]') };
+      return { card: ${LAYOUT}, mixed: box.indeterminate, column: document.querySelector('[aria-label="Text Column"]').checkVisibility() };
     })()`);
-    assert.deepEqual(pane, { card: 'Multiple Layouts', mixed: true, column: false });
-    await clickText(page, '.ed-chooser');
+    assert.deepEqual(pane, { card: 'Mixed', mixed: true, column: false });
+    await click(page, '.beeson-edit-inspector [aria-label="Layout"]');
     await page.waitFor(`!!document.querySelector('.beeson-edit-layouts')`);
     assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-layouts .tile[aria-selected="true"]')].map((t) => t.dataset.layout)`), []);
     const classes = `[5, 6, 7].map((i) => document.querySelectorAll('.reveal .slides > section')[i].className.replace(/\\b(present|past|future)\\b/g, '').trim())`;

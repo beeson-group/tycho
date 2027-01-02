@@ -4,6 +4,8 @@ import { alignTo, apply, checksum, coreOf, diff, mergePatches, moveOffsets, plac
 
 export type Side = 'ours' | 'theirs';
 
+export type Sent = { client: string; seq: number; patches: Patch[] };
+
 type Flight = {
   client: string;
   seq: number;
@@ -60,6 +62,15 @@ export class Replica {
 
   get sender(): string {
     return this.flight?.client ?? this.id;
+  }
+
+  get sent(): Sent | undefined {
+    const f = this.flight;
+    return f?.patches ? { client: f.client, seq: f.seq, patches: f.patches } : undefined;
+  }
+
+  resume(sent: Sent): void {
+    this.flight = { ...sent, text: null, answered: true, accepted: null };
   }
 
   rebind(client: string): void {

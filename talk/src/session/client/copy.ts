@@ -1,7 +1,7 @@
 import { changes, merge } from '../../editor/merge.ts';
 import { apply, diff, mergePatches } from '../patch.ts';
 import { parseVersion, type Token, type Version } from '../protocol.ts';
-import type { Side } from '../replica.ts';
+import type { Sent, Side } from '../replica.ts';
 import type { Client } from './client.ts';
 import { arm, askSummary, decide, rebaseChoice } from './conflicts.ts';
 import { style } from './dom.ts';
@@ -17,8 +17,8 @@ const OLD = 30 * 86_400_000;
 const STASH = 'beeson-session-stash:';
 
 type Kept = { path: string; blob: Blob };
-type Row = { id: string; key: string; base: string; v: Version; mine: string; files: Kept[]; beat: number; made?: number; sealed?: string };
-export type Copy = { base: string; v: Version; mine: string };
+type Row = { id: string; key: string; base: string; v: Version; mine: string; sent?: Sent; files: Kept[]; beat: number; made?: number; sealed?: string };
+export type Copy = { base: string; v: Version; mine: string; sent?: Sent };
 
 type State = {
   id: string;
@@ -228,7 +228,7 @@ async function retireNow(client: Client, tokens: Token[]): Promise<boolean> {
 
 function combine(rows: Row[]): { copy: Copy; taken: Row[]; made: number } {
   const [first, ...rest] = [...rows].sort((a, b) => a.beat - b.beat);
-  const copy: Copy = { base: first.base, v: first.v, mine: first.mine };
+  const copy: Copy = { base: first.base, v: first.v, mine: first.mine, sent: first.sent };
   const taken = [first];
   for (const r of rest) {
     const edits = changes(r.base, r.mine);
@@ -455,7 +455,7 @@ async function rest(client: Client, st: State, update: () => void): Promise<void
     st.stored = true;
     await run('readwrite', (store) => {
       for (const r of taken) store.delete(r.id);
-      store.put({ id: st.id, key: key(), base: now.base, v: now.v, mine, files: client.shell.media.unsaved(mine).map((f) => ({ path: f.path, blob: f.blob })), beat: Date.now(), made, sealed: sealedOf(client, st) } satisfies Row);
+      store.put({ id: st.id, key: key(), ...now, mine, files: client.shell.media.unsaved(mine).map((f) => ({ path: f.path, blob: f.blob })), beat: Date.now(), made, sealed: sealedOf(client, st) } satisfies Row);
     });
     update();
   } catch {} finally {
@@ -646,10 +646,13 @@ export function install(client: Client): void {
     const s = current(client, st);
     if (client.ended || client.acked() || !s || keeps(client)) return;
     const t = Date.now();
-    try {
-      localStorage.setItem(STASH + st.id, JSON.stringify(stashOf({ id: st.id, key: key(), ...s, beat: t, made: s.mine === st.madeOf ? st.made : t, sealed: sealedOf(client, st) })));
-      st.stashedAt = t;
-    } catch {}
+    for (const sent of s.sent ? [s.sent, undefined] : [undefined]) {
+      try {
+        localStorage.setItem(STASH + st.id, JSON.stringify(stashOf({ id: st.id, key: key(), ...s, sent, beat: t, made: s.mine === st.madeOf ? st.made : t, sealed: sealedOf(client, st) })));
+        st.stashedAt = t;
+        return;
+      } catch {}
+    }
   };
   window.addEventListener('pagehide', () => {
     hide();

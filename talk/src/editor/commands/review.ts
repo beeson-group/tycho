@@ -32,16 +32,7 @@ export function install(app: App): void {
     run: async (a) => {
       const from = a.current();
       const shown = await presentAt(a, false, true);
-      if (shown) void presenter.open('present', from, shown.win, false, async () => (await presentAt(a, false, true))?.win ?? null);
-    },
-  });
-  c.define({
-    id: 'play.customizePresenter',
-    label: 'Customize Presenter View…',
-    menu: play(21),
-    enabled: (a) => ready(a) && !showing(),
-    run: (a) => {
-      void presenter.open('present', a.current(), null, true);
+      if (shown) void presenter.open('present', from, shown.win, async () => (await presentAt(a, false, true))?.win ?? null);
     },
   });
   c.define({
@@ -85,8 +76,8 @@ export function install(app: App): void {
       menu: { bar: 'Slide', group: 'transition', order: 60 + i, submenu: 'Transition' },
       enabled: (a) => targets(a).some((s) => !!nextShown(a, s)),
       checked: (a) => {
-        const s = a.current();
-        return !!s && !!nextShown(a, s) && transitionOf(a, s) === t;
+        const list = targets(a).filter((s) => nextShown(a, s));
+        return list.length ? list.every((s) => transitionOf(a, s) === t) : t === 'none';
       },
       undoable: true,
       undo: 'Transition',

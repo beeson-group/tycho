@@ -4,7 +4,6 @@ import type { App } from './app.ts';
 import { drawInto } from './navigator/thumbs.ts';
 import { injectStyle, make, store, stored } from './ui/dom.ts';
 import { icon } from './ui/icons.ts';
-import { pageKey } from '../session/client/page-key.ts';
 
 export type FragKind = 'in' | 'out' | 'current' | 'dim';
 export type Frag = { index: number | null; kind: FragKind; final: boolean };
@@ -148,46 +147,6 @@ export function playTimings(win: Window, time = 30000): Promise<number> {
 }
 
 const NOTES_KEY = 'beeson-presenter-notes';
-const PARTS = [
-  ['current', 'Current Slide'],
-  ['next', 'Next Slide'],
-  ['notes', 'Speaker Notes'],
-  ['clock', 'Clock'],
-  ['timer', 'Timer'],
-] as const;
-const partsKey = () => `beeson-presenter-parts:${pageKey()}`;
-function hiddenParts(): string[] {
-  try {
-    const v: unknown = JSON.parse(stored(partsKey()) ?? '[]');
-    return Array.isArray(v) ? v.filter((p) => PARTS.some(([id]) => id === p)) : [];
-  } catch {
-    return [];
-  }
-}
-type Spot = { x: number; y: number; w?: number; h?: number };
-type Layout = Record<string, Spot>;
-const layoutKey = () => `beeson-presenter-layout:${pageKey()}`;
-const TEXTS = ['clock', 'timer'];
-const SPOTS: Layout = { current: { x: 0.02, y: 0.08, w: 0.56 }, next: { x: 0.61, y: 0.08, w: 0.37 }, notes: { x: 0.61, y: 0.5, w: 0.37, h: 0.4 }, clock: { x: 0.86, y: 0.015, h: 0.02 }, timer: { x: 0.42, y: 0.012, h: 0.026 } };
-const fraction = (v: unknown): v is number => typeof v === 'number' && v >= 0 && v <= 1;
-function storedLayout(): Layout | null {
-  try {
-    const v: unknown = JSON.parse(stored(layoutKey()) ?? 'null');
-    if (!v || typeof v !== 'object') return null;
-    const out: Layout = {};
-    for (const [id] of PARTS) {
-      const s = (v as Record<string, Partial<Spot>>)[id];
-      if (!s || !fraction(s.x) || !fraction(s.y)) continue;
-      out[id] = { x: s.x, y: s.y, ...(fraction(s.w) ? { w: s.w } : {}), ...(fraction(s.h) ? { h: s.h } : {}) };
-    }
-    return Object.keys(out).length ? out : null;
-  } catch {
-    return null;
-  }
-}
-const seen = (el: Element): boolean => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
-const clamp = (v: number, lo: number, hi: number): number => Math.min(Math.max(v, lo), Math.max(lo, hi));
-
 const NOTE_SIZES = [14, 16, 18, 21, 24, 28, 32, 40];
 
 const CSS = `
@@ -197,31 +156,6 @@ dialog.beeson-edit-presenter::backdrop { background: #000; }
 .beeson-edit-presenter .bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 0 14px; background: var(--ed-bg); border-bottom: 1px solid var(--ed-line); user-select: none; -webkit-user-select: none; }
 .beeson-edit-presenter .bar.foot { grid-row: 3; border-bottom: 0; border-top: 1px solid var(--ed-line); }
 .beeson-edit-presenter .bar > :last-child { justify-self: end; }
-.beeson-edit-presenter .parts { position: absolute; top: 44px; right: 10px; z-index: 2; display: flex; flex-direction: column; gap: 2px; min-width: 180px; padding: 6px; border: 1px solid var(--ed-menu-line); border-radius: 10px; background: var(--ed-panel); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4); user-select: none; -webkit-user-select: none; }
-.beeson-edit-presenter .parts[hidden] { display: none; }
-.beeson-edit-presenter .parts label { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; border-radius: 6px; }
-.beeson-edit-presenter .parts label:hover { background: var(--ed-hover); }
-.beeson-edit-presenter .parts input { margin: 0; accent-color: var(--ed-select); }
-.beeson-edit-presenter.no-clock .clock, .beeson-edit-presenter.no-timer .timer { visibility: hidden; }
-.beeson-edit-presenter.no-current .col.now, .beeson-edit-presenter.no-next .upcoming, .beeson-edit-presenter.no-notes .notes, .beeson-edit-presenter.no-next.no-notes .col.side { display: none; }
-.beeson-edit-presenter:is(.no-current, .no-next.no-notes) .stage { grid-template-columns: minmax(0, 1fr); }
-.beeson-edit-presenter.no-current .shot.next { align-self: center; width: min(100%, calc((100vh - 150px) * 16 / 9)); }
-.beeson-edit-presenter.no-current:not(.no-notes) .shot.next { width: min(100%, calc((100vh - 330px) * 16 / 9)); }
-.beeson-edit-presenter .parts > button { margin-top: 6px; background: var(--ed-pressed); }
-.beeson-edit-presenter .col.now { align-self: start; }
-.beeson-edit-presenter .col.upcoming { flex: none; }
-.beeson-edit-presenter.free :is(.col.now, .col.upcoming, .notes, .clock, .group.timer) { position: absolute; z-index: 1; box-sizing: border-box; }
-.beeson-edit-presenter.free .col.upcoming .shot.next { width: 100%; align-self: stretch; }
-.beeson-edit-presenter.free .notes { min-height: 0; }
-.beeson-edit-presenter.free .bar.top > :last-child { grid-column: 3; }
-.beeson-edit-presenter.free .bar button { position: relative; z-index: 2; }
-.beeson-edit-presenter .layout { position: absolute; inset: 0; z-index: 3; user-select: none; -webkit-user-select: none; }
-.beeson-edit-presenter .layout[hidden], .beeson-edit-presenter .layout .frame[hidden] { display: none; }
-.beeson-edit-presenter .layout .frame { position: absolute; box-sizing: border-box; border: 2px solid var(--ed-select); border-radius: 6px; background: color-mix(in srgb, var(--ed-select) 14%, transparent); cursor: move; }
-.beeson-edit-presenter .layout .name { position: absolute; z-index: 1; left: -2px; top: calc(100% + 3px); padding: 1px 6px; border-radius: 4px; background: var(--ed-select); color: var(--ed-on-select); font-size: 11px; white-space: nowrap; }
-.beeson-edit-presenter .layout .grip { position: absolute; z-index: 1; right: -7px; bottom: -7px; width: 12px; height: 12px; border: 1px solid var(--ed-select); border-radius: 3px; background: #fff; cursor: nwse-resize; }
-.beeson-edit-presenter .layout .tools { position: absolute; z-index: 2; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; gap: 8px; padding: 6px; border: 1px solid var(--ed-menu-line); border-radius: 10px; background: var(--ed-panel); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4); }
-.beeson-edit-presenter .layout .tools button:not(.primary) { background: var(--ed-pressed); }
 .beeson-edit-presenter .group { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .beeson-edit-presenter button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 28px; min-width: 28px; padding: 0 9px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: 12px/1 var(--ed-font); cursor: default; white-space: nowrap; }
 .beeson-edit-presenter .blocked { position: absolute; top: 58px; left: 50%; z-index: 2; transform: translateX(-50%); box-sizing: border-box; width: max-content; max-width: calc(100% - 32px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 10px 10px 14px; border: 1px solid var(--ed-menu-line); border-radius: 10px; background: var(--ed-panel); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4); }
@@ -230,7 +164,6 @@ dialog.beeson-edit-presenter::backdrop { background: #000; }
 .beeson-edit-presenter button:active:not(:disabled) { background: var(--ed-pressed); }
 .beeson-edit-presenter button:disabled { color: var(--ed-faint); }
 .beeson-edit-presenter button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
-.beeson-edit-presenter .parts input:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: 2px; }
 .beeson-edit-presenter button.end { background: var(--ed-pressed); padding-left: 5px; }
 .beeson-edit-presenter button.primary { background: var(--ed-ink); color: var(--ed-on-ink); padding: 0 14px; }
 .beeson-edit-presenter button.primary:hover { background: color-mix(in srgb, var(--ed-ink) 85%, var(--ed-panel)); }
@@ -270,7 +203,7 @@ dialog.beeson-edit-presenter::backdrop { background: #000; }
 .beeson-edit-presenter .dialog .buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .beeson-edit-presenter .dialog .buttons button:not(.primary) { background: var(--ed-pressed); }
 @media (max-width: 900px) { .beeson-edit-presenter .hint { display: none; } .beeson-edit-presenter .stage { grid-template-columns: 1fr; overflow: auto; } }
-@media (max-width: 600px) { dialog.beeson-edit-presenter[open]:not(.free) { grid-template-rows: auto minmax(0, 1fr) 44px; } .beeson-edit-presenter:not(.free) .bar.top { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 8px 14px; } .beeson-edit-presenter:not(.free) .bar.top > .timer { grid-row: 2; grid-column: 1 / -1; justify-self: center; } .beeson-edit-presenter:not(.free) .blocked { top: 88px; } }
+@media (max-width: 600px) { dialog.beeson-edit-presenter[open] { grid-template-rows: auto minmax(0, 1fr) 44px; } .beeson-edit-presenter .bar.top { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 8px 14px; } .beeson-edit-presenter .bar.top > .timer { grid-row: 2; grid-column: 1 / -1; justify-self: center; } .beeson-edit-presenter .blocked { top: 88px; } }
 `;
 
 export type Mode = 'present' | 'rehearse';
@@ -308,13 +241,7 @@ export class Presenter {
   private readonly current = make('div', 'pic');
   private readonly next = make('div', 'pic');
   private readonly nextShot = make('div', 'shot next');
-  private readonly options = tool('', 'Display Options', 'inspector');
-  private readonly popover = make('div', 'parts');
   private readonly endMark = make('div', 'end-mark', 'End of the show');
-  private readonly regions: Record<string, HTMLElement> = {};
-  private readonly layout = make('div', 'layout');
-  private readonly frames: Record<string, HTMLElement> = {};
-  private press: { id: string; resize: boolean; x: number; y: number; from: Spot; box: { width: number; height: number }; layout: Layout } | null = null;
   private done: ((kept: boolean | null) => void) | null = null;
   private reopen: (() => Promise<Window | null>) | null = null;
   private readonly openShow = tool('Open Show', 'Open the show in a tab of its own');
@@ -345,38 +272,8 @@ export class Presenter {
     middle.append(pause, elapsed, reset);
     const clock = make('span', 'clock');
     clock.setAttribute('aria-label', 'Clock');
-    this.options.setAttribute('aria-haspopup', 'dialog');
-    this.options.setAttribute('aria-expanded', 'false');
-    this.options.addEventListener('click', () => this.showParts(this.popover.hidden !== false));
-    const right = make('div', 'group');
-    right.append(clock, this.options);
     const top = make('div', 'bar top');
-    top.append(left, middle, right);
-    this.popover.hidden = true;
-    this.popover.setAttribute('role', 'dialog');
-    this.popover.setAttribute('aria-label', 'Display Options');
-    for (const [id, text] of PARTS) {
-      const box = make('input') as HTMLInputElement;
-      box.type = 'checkbox';
-      box.name = id;
-      box.addEventListener('change', () => {
-        const hidden = new Set(hiddenParts());
-        if (box.checked) hidden.delete(id);
-        else hidden.add(id);
-        store(partsKey(), hidden.size ? JSON.stringify(PARTS.map(([p]) => p).filter((p) => hidden.has(p))) : null);
-        this.applyParts();
-      });
-      const label = make('label');
-      label.append(box, text);
-      this.popover.append(label);
-    }
-    const customize = tool('Customize Presenter View', 'Move and resize the parts of the presenter view');
-    customize.addEventListener('click', () => this.customize(true));
-    this.popover.append(customize);
-    el.addEventListener('pointerdown', (ev) => {
-      const at = ev.target as Node;
-      if (!this.popover.hidden && !this.popover.contains(at) && !this.options.contains(at)) this.showParts(false);
-    });
+    top.append(left, middle, clock);
 
     const shotCurrent = make('div', 'shot current');
     shotCurrent.append(this.current);
@@ -384,12 +281,10 @@ export class Presenter {
       if (ev.button === 0 && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) this.go(1);
     });
     const currentLabel = make('div', 'label');
-    const colLeft = make('div', 'col now');
+    const colLeft = make('div', 'col');
     colLeft.append(currentLabel, shotCurrent);
     this.nextShot.append(this.next, this.endMark);
     const nextLabel = make('div', 'label next');
-    const upcoming = make('div', 'col upcoming');
-    upcoming.append(nextLabel, this.nextShot);
     const notes = make('div', 'notes');
     const head = make('div', 'head');
     const smaller = tool('A−', 'Make the notes smaller');
@@ -399,8 +294,8 @@ export class Presenter {
     head.append(make('span', '', 'Notes'), smaller, bigger);
     const text = make('div', 'text');
     notes.append(head, text);
-    const colRight = make('div', 'col side');
-    colRight.append(upcoming, notes);
+    const colRight = make('div', 'col');
+    colRight.append(nextLabel, this.nextShot, notes);
     const stage = make('div', 'stage');
     stage.append(colLeft, colRight);
 
@@ -442,31 +337,7 @@ export class Presenter {
     dialog.append(h3, said, buttons);
     summary.append(dialog);
 
-    Object.assign(this.regions, { current: colLeft, next: upcoming, notes, clock, timer: middle });
-    this.layout.hidden = true;
-    for (const [id, text] of PARTS) {
-      const frame = make('div', 'frame');
-      frame.dataset.part = id;
-      frame.append(make('span', 'name', text), make('span', 'grip'));
-      this.frames[id] = frame;
-      this.layout.append(frame);
-    }
-    const tools = make('div', 'tools');
-    const auto = tool('Use Auto Layout', 'Put each part back in the layout of the display');
-    auto.addEventListener('click', () => {
-      store(layoutKey(), null);
-      this.applyLayout();
-    });
-    const done = tool('Done', 'End the customizing (Esc)');
-    done.classList.add('primary');
-    done.addEventListener('click', () => this.customize(false));
-    tools.append(auto, done);
-    this.layout.append(tools);
-    this.layout.addEventListener('pointerdown', (ev) => this.pressFrame(ev));
-    this.layout.addEventListener('pointermove', (ev) => this.dragFrame(ev));
-    for (const type of ['pointerup', 'pointercancel'] as const) this.layout.addEventListener(type, () => this.dropFrame());
-
-    el.append(top, stage, summary, foot, this.blocked, this.popover, this.layout);
+    el.append(top, stage, summary, foot, this.blocked);
     Object.assign(this.parts, { title, elapsed, clock, currentLabel, nextLabel, text, count, slideTime: slideTime.lastChild as HTMLElement, audience, said, pause, back, keep });
     el.addEventListener('keydown', (ev) => this.onKey(ev));
     el.addEventListener('click', () => (this.typed = ''), true);
@@ -491,7 +362,6 @@ export class Presenter {
     const resized = new ResizeObserver(() => this.draw());
     resized.observe(shotCurrent);
     resized.observe(this.nextShot);
-    resized.observe(el);
     new MutationObserver(() => this.draw()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   }
 
@@ -503,7 +373,7 @@ export class Presenter {
     return [...this.app.slides().querySelectorAll(':scope > section')].filter((s) => s.getAttribute('data-visibility') !== 'hidden');
   }
 
-  open(mode: Mode, from: Element | null, audience: Window | null = null, customize = false, reopen: (() => Promise<Window | null>) | null = null): Promise<boolean | null> {
+  open(mode: Mode, from: Element | null, audience: Window | null = null, reopen: (() => Promise<Window | null>) | null = null): Promise<boolean | null> {
     if (this.isOpen) this.close(null);
     this.mode = mode;
     this.list = this.shown();
@@ -532,10 +402,6 @@ export class Presenter {
     this.el.showModal();
     this.el.focus({ preventScroll: true });
     this.applyNotes();
-    this.customize(false);
-    this.applyParts();
-    this.applyLayout();
-    this.showParts(customize);
     this.render();
     this.timer = window.setInterval(() => this.tick(), 250);
     return new Promise((resolve) => {
@@ -618,128 +484,6 @@ export class Presenter {
 
   private applyNotes(): void {
     this.parts.text.style.fontSize = `${this.noteSize}px`;
-  }
-
-  private applyParts(): void {
-    const hidden = hiddenParts();
-    for (const [id] of PARTS) this.el.classList.toggle(`no-${id}`, hidden.includes(id));
-    for (const box of this.popover.querySelectorAll('input')) box.checked = !hidden.includes(box.name);
-    this.draw();
-  }
-
-  private get customizing(): boolean {
-    return !this.layout.hidden;
-  }
-
-  private customize(on: boolean): void {
-    this.dropFrame();
-    this.layout.hidden = !on;
-    if (on) this.showParts(false);
-    this.drawFrames();
-  }
-
-  private applyLayout(layout = storedLayout()): void {
-    this.el.classList.toggle('free', !!layout);
-    for (const [id] of PARTS) {
-      const s = layout ? layout[id] ?? SPOTS[id] : null;
-      const text = TEXTS.includes(id);
-      Object.assign(this.regions[id].style, {
-        left: s ? `${s.x * 100}%` : '',
-        top: s ? `${s.y * 100}%` : '',
-        width: s?.w !== undefined && !text ? `${s.w * 100}%` : '',
-        height: s?.h !== undefined && id === 'notes' ? `${s.h * 100}%` : '',
-      });
-      if (text) this.textOf(id).style.fontSize = s?.h !== undefined ? `${s.h * 100}vh` : '';
-    }
-    this.draw();
-  }
-
-  private textOf(id: string): HTMLElement {
-    return id === 'clock' ? this.parts.clock : this.parts.elapsed;
-  }
-
-  private measured(): Layout {
-    const kept = storedLayout();
-    if (kept) return { ...SPOTS, ...kept };
-    const d = this.el.getBoundingClientRect();
-    const out: Layout = { ...SPOTS };
-    for (const [id] of PARTS) {
-      const el = this.regions[id];
-      if (!seen(el)) continue;
-      const r = el.getBoundingClientRect();
-      const s: Spot = { x: (r.left - d.left) / d.width, y: (r.top - d.top) / d.height };
-      if (TEXTS.includes(id)) s.h = parseFloat(getComputedStyle(this.textOf(id)).fontSize) / d.height;
-      else s.w = r.width / d.width;
-      if (id === 'notes') s.h = r.height / d.height;
-      out[id] = s;
-    }
-    return out;
-  }
-
-  private drawFrames(): void {
-    if (!this.customizing) return;
-    const d = this.el.getBoundingClientRect();
-    for (const [id] of PARTS) {
-      const frame = this.frames[id];
-      frame.hidden = !seen(this.regions[id]);
-      if (frame.hidden) continue;
-      const r = this.regions[id].getBoundingClientRect();
-      Object.assign(frame.style, { left: `${r.left - d.left}px`, top: `${r.top - d.top}px`, width: `${r.width}px`, height: `${r.height}px` });
-    }
-  }
-
-  private pressFrame(ev: PointerEvent): void {
-    const target = ev.target as Element;
-    const frame = target.closest<HTMLElement>('.frame');
-    if (ev.button !== 0 || !frame?.dataset.part) return;
-    ev.preventDefault();
-    const id = frame.dataset.part;
-    const layout = this.measured();
-    this.applyLayout(layout);
-    const d = this.el.getBoundingClientRect();
-    const r = this.regions[id].getBoundingClientRect();
-    this.press = { id, resize: !!target.closest('.grip'), x: ev.clientX, y: ev.clientY, from: { ...layout[id] }, box: { width: r.width / d.width, height: r.height / d.height }, layout };
-    this.layout.setPointerCapture(ev.pointerId);
-  }
-
-  private dragFrame(ev: PointerEvent): void {
-    const p = this.press;
-    if (!p) return;
-    const d = this.el.getBoundingClientRect();
-    const dx = (ev.clientX - p.x) / d.width;
-    const dy = (ev.clientY - p.y) / d.height;
-    const { from: f, box } = p;
-    const s: Spot = { ...f };
-    if (!p.resize) {
-      s.x = clamp(f.x + dx, 0, 1 - box.width);
-      s.y = clamp(f.y + dy, 0, 1 - box.height);
-    } else if (TEXTS.includes(p.id)) s.h = clamp((f.h ?? 0.02) * ((box.height + dy) / box.height), 0.012, 0.2);
-    else if (p.id === 'notes') {
-      s.w = clamp((f.w ?? box.width) + dx, 0.1, 1 - f.x);
-      s.h = clamp((f.h ?? box.height) + dy, 0.08, 1 - f.y);
-    } else {
-      const kx = (box.width + dx) / box.width;
-      const ky = (box.height + dy) / box.height;
-      const k = Math.min(Math.abs(kx - 1) >= Math.abs(ky - 1) ? kx : ky, (1 - f.x) / box.width, (1 - f.y) / box.height);
-      s.w = Math.max(0.12, (f.w ?? box.width) * k);
-    }
-    p.layout[p.id] = s;
-    this.applyLayout(p.layout);
-  }
-
-  private dropFrame(): void {
-    const p = this.press;
-    if (!p) return;
-    this.press = null;
-    const round = (v: number) => Math.round(v * 1e4) / 1e4;
-    const layout = Object.fromEntries(Object.entries(p.layout).map(([id, s]) => [id, Object.fromEntries(Object.entries(s).map(([k, v]) => [k, round(v)]))]));
-    store(layoutKey(), JSON.stringify(layout));
-  }
-
-  private showParts(open: boolean): void {
-    this.popover.hidden = !open;
-    this.options.setAttribute('aria-expanded', String(open));
-    if (!open && this.popover.contains(document.activeElement)) this.el.focus({ preventScroll: true });
   }
 
   private slideTime(): number {
@@ -829,7 +573,6 @@ export class Presenter {
       drawInto(this.next, nextSlide, deck, nw);
       showStep(this.next, nextSlide, nextStep);
     }
-    this.drawFrames();
   }
 
   private render(push = true): void {
@@ -860,10 +603,8 @@ export class Presenter {
 
   private onKey(ev: KeyboardEvent): void {
     if (!/^[0-9]$/.test(ev.key) && ev.key !== 'Enter') this.typed = '';
-    const inPopover = this.popover.contains(ev.target as Node) || ((ev.target as Element).closest?.('button') !== null && !(ev.key === 'Enter' && this.typed));
-    if (this.customizing && ev.key === 'Escape') this.customize(false);
-    else if (!this.popover.hidden && ev.key === 'Escape') this.showParts(false);
-    else if (inPopover && (ev.key === ' ' || ev.key === 'Enter')) return;
+    const onButton = (ev.target as Element).closest?.('button') !== null && !(ev.key === 'Enter' && this.typed);
+    if (onButton && (ev.key === ' ' || ev.key === 'Enter')) return;
     else if (this.el.classList.contains('asking')) {
       if (ev.key === 'Enter') this.answer(true);
       else if (ev.key === 'Escape') this.answer(false);
@@ -924,8 +665,6 @@ export class Presenter {
     const last = this.list[this.at];
     if (this.el.open) this.el.close();
     this.el.classList.remove('asking');
-    this.customize(false);
-    this.showParts(false);
     try {
       this.audience?.close();
     } catch {}

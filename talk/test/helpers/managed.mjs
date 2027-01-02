@@ -17,6 +17,7 @@ export async function managed(t, deck, { before = async () => {}, files = {}, ca
     for await (const chunk of req) chunks.push(chunk);
     const at = req.url.indexOf('?');
     const path = at < 0 ? req.url : req.url.slice(0, at);
+    if (path === '/favicon.ico') return res.writeHead(204).end();
     const [, id] = /^\/[ps]\/([^/]+)\//.exec(path) ?? [];
     const rest = path.replace(/^\/[ps]\/[^/]+\//, '');
     asked.push(rest);

@@ -211,7 +211,7 @@ export function contextItems(app: App, kind: Context, target: Element | null): M
 
 function browserNote(app: App): string {
   const spelling = !!app.commands.get('edit.spelling') && app.commands.state('edit.spelling').checked;
-  if (!spelling) return 'Right-click again for the menu of the browser';
+  if (!spelling) return 'Right-click again for the menu of your browser';
   return app.platform === 'mac' ? 'Right-click again for spelling guesses and Look Up' : 'Right-click again for spelling guesses';
 }
 

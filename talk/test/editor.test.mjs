@@ -202,7 +202,7 @@ test('without the file pickers, a save is a download of the file with the edits'
   assert.equal(await page.evaluate('window.__blob.text()'), replaced('<h2>Show your steps one at a time</h2>', '<h2>Downloaded</h2>'));
   const after = await page.evaluate('window.BeesonEditor.status()');
   assert.equal(after.dirty, false);
-  assert.match(after.message, /^Saved a copy with 1 edit\. Replace test-deck\.html in \/.*, or set the browser to ask where to save each download/);
+  assert.match(after.message, /^Saved a copy with 1 edit\. Replace test-deck\.html in \/.* with it, or set your browser to ask where to save each download/);
   assert.deepEqual(page.errors, []);
 });
 
@@ -484,7 +484,7 @@ test('Save as writes a chosen file, autosave saves after a pause, and unsaved ed
   await page.waitFor('window.BeesonEditor.status().recover', LIMIT);
   s = await status();
   assert.equal(s.dirty, false);
-  assert.match(await page.evaluate(`document.querySelector('.beeson-edit-dialog.recover p').textContent`), /^Edits of test-deck\.html from .* were kept in this browser/);
+  assert.match(await page.evaluate(`document.querySelector('.beeson-edit-dialog.recover p').textContent`), /^You edited test-deck\.html on .* and did not save\.$/);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-dialog.recover button')].map((b) => b.textContent)`), ['Restore and save', 'Download a copy', 'Discard']);
   await page.evaluate(`[...document.querySelectorAll('.beeson-edit-dialog.recover button')].find((b) => b.textContent === 'Discard').click()`);
   s = await status();
@@ -546,7 +546,7 @@ test('Open with unsaved changes asks first: Cancel keeps them, Open without savi
   await open();
   await sleep(100);
   const card = await page.evaluate(`(() => { const c = document.querySelector('.beeson-edit-dialog.ask'); return { hidden: c.hidden, title: c.querySelector('h3').textContent, buttons: [...c.querySelectorAll('button')].map((b) => b.textContent), focused: document.activeElement.textContent }; })()`);
-  assert.deepEqual(card, { hidden: false, title: 'The deck has unsaved changes', buttons: ['Save and open…', 'Open without saving', 'Cancel'], focused: 'Cancel' });
+  assert.deepEqual(card, { hidden: false, title: 'The deck has unsaved edits', buttons: ['Save and open…', 'Open without saving', 'Cancel'], focused: 'Cancel' });
   await choose('Cancel');
   await sleep(100);
   assert.equal((await page.evaluate('window.BeesonEditor.status()')).dirty, true);
@@ -632,7 +632,7 @@ test('with Notes on, a slide without notes gets an empty aside to type into, whi
   assert.deepEqual(page.errors, []);
 });
 
-test('an undo back to the saved text leaves the deck clean, and Present with unsaved changes asks first, where Discard changes puts the slides back as saved', async (t) => {
+test('an undo back to the saved text leaves the deck clean, and Present with unsaved changes asks first, where Discard edits puts the slides back as saved', async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await editorPage(browser);
@@ -662,13 +662,13 @@ test('an undo back to the saved text leaves the deck clean, and Present with uns
   await present();
   await sleep(100);
   const card = await page.evaluate(`(() => { const c = document.querySelector('.beeson-edit-dialog.ask'); return { hidden: c.hidden, buttons: [...c.querySelectorAll('button')].map((b) => b.textContent), focused: document.activeElement.textContent }; })()`);
-  assert.deepEqual(card, { hidden: false, buttons: ['Save and present', 'Discard changes', 'Cancel'], focused: 'Cancel' });
+  assert.deepEqual(card, { hidden: false, buttons: ['Save and present', 'Discard edits', 'Cancel'], focused: 'Cancel' });
   await choose('Cancel');
   await sleep(100);
   assert.equal(await page.evaluate(shown), false);
   await present();
   await sleep(100);
-  await choose('Discard changes');
+  await choose('Discard edits');
   await untilAcrossNavigation(page, shown);
   s = await status();
   assert.deepEqual({ dirty: s.dirty, written: await page.evaluate('window.written') }, { dirty: false, written: null });

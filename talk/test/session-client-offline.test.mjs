@@ -82,7 +82,7 @@ test('a guest is told that the host is not running, and the end of the session b
       const d = document.querySelector('dialog.beeson-edit-dialog[open]');
       return { text: d.querySelector('p').textContent, buttons: [...d.querySelectorAll('.row button')].map((b) => b.textContent), clock: !!document.querySelector('.beeson-session-clock:not([hidden])'), autosave: window.BeesonEditorShell.menuItems('File').some((i) => i.command === 'file.autosave') };
     })()`);
-    assert.deepEqual(dialog, { text: "Your changes up to now are in Ann's deck.", buttons: ['Download a copy', 'Close'], clock: false, autosave: true });
+    assert.deepEqual(dialog, { text: "Your edits up to now are in Ann's deck.", buttons: ['Download a copy', 'Close'], clock: false, autosave: true });
     await guest.evaluate(`[...document.querySelectorAll('dialog.beeson-edit-dialog[open] .row button')].find((b) => b.textContent === 'Close').click()`);
     assert.equal(await guest.evaluate(`!!document.querySelector('dialog.beeson-edit-dialog[open]')`), false);
     await front(host);
@@ -98,7 +98,7 @@ test('a guest is told that the host is not running, and the end of the session b
     await host.waitFor(`document.querySelector('dialog.beeson-edit-dialog[open] h3')?.textContent === 'The session has ended'`);
         assert.equal(await server.edit.exited, 0);
     server.edit = null;
-    assert.equal(await host.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), 'Your changes up to now are in index.html.');
+    assert.equal(await host.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), 'Your edits up to now are in index.html.');
     assert.equal(await host.evaluate(`${C}.connection`), 'ended');
   });
 
@@ -116,8 +116,8 @@ test('a page whose operation is refused as invalid after a resync stops sending,
   await show(page, 'One');
   await caretAtEnd(page, el(0, 'p'));
   await type(page, ' refused');
-  await page.waitFor(`${STATE} === 'Your changes cannot be sent. Load the page again.'`);
-  assert.equal(await page.evaluate(ACTION), 'Load again');
+  await page.waitFor(`${STATE} === 'Your edits cannot be sent. Reload the page.'`);
+  assert.equal(await page.evaluate(ACTION), 'Reload');
   assert.equal(await ops(page), 2);
   await type(page, ' again');
   await page.waitFor(`${TEXT}.includes('refused again')`);
@@ -129,7 +129,7 @@ test('a page whose operation is refused as invalid after a resync stops sending,
     if (!/Inspected target navigated or closed/.test(e.message)) throw e;
   });
   await until(async () => (await loads(page).catch(() => 0)) > count, 'the page to load again');
-  await page.waitFor(`document.readyState === 'complete' && ${STATE} === 'Sent your changes on slide 1 from before the page was closed'`);
+  await page.waitFor(`document.readyState === 'complete' && ${STATE} === 'Sent your edits on slide 1 from before the page was closed'`);
   assert.equal(await converge(server, [page]), TALK.replace('<p>First slide</p>', '<p>First slide refused again</p>'));
   clean(page, [/status of 400/]);
 });

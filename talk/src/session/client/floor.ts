@@ -13,7 +13,7 @@ const OF_SPAN = new Set(['text.flow.delete', 'text.flow.newParagraph']);
 const BESIDE = new Set(['text.joinBackward', 'text.joinForward', 'text.indent']);
 const PASS = /^(view|zoom|go|help|window|file|navigate|selection|shell|toolbar)\.|^edit\.(copy|spelling)$|^find\.(open|next|previous|close|matchCase|wholeWords|tex|scope\w+)$|^slide\.(new|newAfter|newSection|copy|selectAll|previewTransition|duplicate|gallery)$|^slide\.(new|transition)\.|^(preview\.(slide|steps|backdrop|selectBackdrop)|backdrop\.preview)$|^play(\.(presenter|rehearse|useTimings|clearTimings))?$|^insert\.(?!citation$)|^text\.(bold|italic|code|tone\.[\w-]+|link|removeLink|clear)$|^table\.(selectRow|selectColumn|selectTable|editCell)$/;
 
-export const refusal = (by: Resolved): (string | Node)[] => [bdi(by.name), ' is typing here. You can do this once they leave it or stop for 30 s.'];
+export const refusal = (by: Resolved): (string | Node)[] => [bdi(by.name), ' is typing here. Try again in a moment.'];
 
 export function install(client: Client): void {
   const presence = presenceOf(client);
@@ -54,7 +54,7 @@ export function install(client: Client): void {
     const el = by?.caret?.el;
     if (!by || !el) return false;
     if (app.current()?.contains(el)) bubble(el, refusal(by));
-    else bubble(null, [bdi(by.name), ` is typing${client.shell.onSlides(numbersOf(el))}. You can do this once they leave it or stop for 30 s.`]);
+    else bubble(null, [bdi(by.name), ` is typing${client.shell.onSlides(numbersOf(el))}. Try again in a moment.`]);
     return true;
   };
   app.commands.refuse((a: App, c: Command, arg?: unknown) => refuse(refused(a, presence, client.shell.presence.spanned, c, arg)));

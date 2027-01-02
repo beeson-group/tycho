@@ -39,7 +39,7 @@ test('a paste names the macros that this deck lacks or defines otherwise, and co
   await pasted(b, 5000);
   const shown = await read(b);
   assert.equal(shown.lines, LINES);
-  assert.match(shown.text, /^Choose File > Preamble… and paste the lines below at the end of the preamble of this deck\./);
+  assert.match(shown.text, /^Choose “File > Preamble…” and paste the lines below at the end of the preamble of this deck\./);
   assert.match(shown.text, /displayed in red/);
   assert.match(shown.text, /\\orb.*definition of this deck/);
   assert.ok(!shown.text.includes('\\half'), 'half is defined the same in both decks');

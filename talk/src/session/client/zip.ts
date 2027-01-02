@@ -106,7 +106,7 @@ function offer(client: Client, kind: Kind): void {
       text: touch && !single
         ? 'On a phone or a tablet, a deck is opened from a web server, such as the site of the repository. The talk folder is downloaded as a zip, which is unzipped and presented on a computer.'
         : single
-          ? 'Download the whole talk as one HTML file that opens without the talk folder and without a network.'
+          ? 'The whole talk as one HTML file. Works offline.'
           : '',
       body: picker?.el,
       buttons: prompt
@@ -137,7 +137,7 @@ function offer(client: Client, kind: Kind): void {
       started = true;
       picker?.setDisabled(true);
       dialog.buttons.get('download')?.setAttribute('aria-disabled', 'true');
-      if (!client.acked()) tell('Sending your last changes…');
+      if (!client.acked()) tell('Sending your last edits…');
       try {
         await sent(client);
         if (stop.signal.aborted) return;

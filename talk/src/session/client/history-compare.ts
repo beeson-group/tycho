@@ -311,7 +311,7 @@ export class Compare {
     this.el.hidden = true;
     const info = make('div', 'info');
     this.more.type = 'button';
-    this.more.setAttribute('aria-label', 'Changed slides');
+    this.more.setAttribute('aria-label', 'Edited slides');
     this.more.setAttribute('aria-haspopup', 'menu');
     this.more.append(client.shell.icon('chevron-down', 16));
     this.more.addEventListener('click', (ev) => this.list(ev.detail === 0));
@@ -518,7 +518,7 @@ export class Compare {
     const title = o.title(change);
     put(this.title, title);
     this.title.dataset.longest = this.changes.map((c) => o.title(c)).reduce((a, b) => (b.length > a.length ? b : a), title);
-    put(this.sub, this.deferred ? 'The deck was changed. It is loaded again when this version is closed.' : this.then.text === null ? '' : o.sub(this.changes, change));
+    put(this.sub, this.deferred ? 'The deck was edited. It is loaded again when this version is closed.' : this.then.text === null ? '' : o.sub(this.changes, change));
     this.more.hidden = !this.changes.length || !(innerWidth < NARROW || this.changes.some((c) => c.after < 0));
     const off = this.client.readOnly ? 'View only' : this.then.text === null ? '' : null;
     this.one.disabled = off !== null || !(change && change.before >= 0);
@@ -560,7 +560,7 @@ export class Compare {
 
   private list(keyboard: boolean): void {
     const shown = this.changeOf();
-    this.drop(this.more, 'Changed slides', this.changes.map((c) => ({ label: `Slide ${c.number}`, keys: c.kind, checked: c === shown, run: () => this.pick(c) })), keyboard);
+    this.drop(this.more, 'Edited slides', this.changes.map((c) => ({ label: `Slide ${c.number}`, keys: c.kind, checked: c === shown, run: () => this.pick(c) })), keyboard);
   }
 
   private drop(owner: HTMLElement, label: string, items: MenuItem[], keyboard: boolean, anchor = owner): void {

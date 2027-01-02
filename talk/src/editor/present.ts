@@ -314,7 +314,7 @@ export class Presenter {
     this.openShow.addEventListener('click', () => void this.tryShow().catch((e) => this.app.fail(e)));
     this.blocked.setAttribute('role', 'alert');
     this.blocked.hidden = true;
-    this.blocked.append(make('span', '', 'The browser blocked the show tab. Allow pop-ups for this page, then press Open Show.'), this.openShow);
+    this.blocked.append(make('span', '', 'Your browser blocked the show tab. Allow pop-ups for this page, then press “Open Show”.'), this.openShow);
     const info = make('div', 'group');
     info.append(audience, hint);
     const foot = make('div', 'bar foot');

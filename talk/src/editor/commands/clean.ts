@@ -6,7 +6,7 @@ const INERT = /^(application\/(json|octet-stream|[\w.+-]+\+json)|text\/plain)$/;
 const RUNS = /(java|vb)script:/i;
 const SPACE = /[\u0000-\u0020\u007f-\u00a0\u1680\u180e\u2000-\u200f\u2028\u2029\u202f\u205f\u3000\ufeff]/g;
 
-export const LEFT_OUT = 'Scripts, frames, and event handlers of the paste were left out, since they could run code in this deck.';
+export const LEFT_OUT = 'Scripts were removed from what you pasted, since they could run code in this talk.';
 
 let scratch: Document | null = null;
 const blank = (): Document => (scratch ??= document.implementation.createHTMLDocument(''));

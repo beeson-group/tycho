@@ -238,7 +238,7 @@ test('a BibTeX entry pasted into the list is added to references.bib and cited, 
   const host = `[...document.querySelectorAll('.reveal section.present p')].at(-1)`;
   await paste(page, host, '10.1137/0116060');
   await page.waitFor(`/DOI/.test(document.querySelector('${LIST} .note')?.textContent ?? '')`);
-  assert.match(await page.evaluate(`document.querySelector('${LIST} .note').textContent`), /does not fetch/);
+  assert.match(await page.evaluate(`document.querySelector('${LIST} .note').textContent`), /DOIs are not supported/);
   assert.match(await lastText(page), /\\cite\{$/);
 
   await paste(page, host, ENTRY);

@@ -69,7 +69,7 @@ export function FileView({ projectId, path, size, canEdit, sheet, style, edits, 
       const changed = err instanceof HttpError && err.status === 412;
       setNote({
         text: changed
-          ? `${path} was changed by someone else since you opened it. Copy your text, open the file again, and redo your change.`
+          ? 'File edited by someone else. Copy your edits, then reload the page.'
           : failure(err, 'The file could not be saved'),
         error: true,
       });

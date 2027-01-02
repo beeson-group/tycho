@@ -72,7 +72,7 @@ test('a change of the file without unsaved edits loads the page again, with the 
   assert.ok((await page.evaluate(h2s)).includes('Equations, by an agent'));
   const s = await page.evaluate('window.BeesonEditor.status()');
   assert.deepEqual(s.changed, [slide]);
-  assert.equal(s.message, `Loaded the changes of the file on slide ${slide}`);
+  assert.equal(s.message, `Loaded the edits of the file on slide ${slide}`);
   assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-edit-nav .row.changed').length`), 1);
   assert.deepEqual(page.errors, []);
 });
@@ -86,14 +86,14 @@ test('a save merges the edits into a file changed meanwhile, and loads the page 
   await until(page, 'window.BeesonEditor.status().stale !== null');
   let s = await page.evaluate('window.BeesonEditor.status()');
   assert.deepEqual([s.dirty, s.stale, s.changed], [true, [theirs], [theirs]]);
-  assert.match(s.message, new RegExp(`The file was changed on slide ${theirs}, and a save merges your edits into it`));
+  assert.match(s.message, new RegExp(`The file was edited on slide ${theirs}, and a save merges your edits into it`));
   await page.evaluate('window.__before = true; window.BeesonEditor.save()');
   await until(page, reloaded);
   assert.equal(disk(), replaced('<h2>Show your steps one at a time</h2>', '<h2>Steps, by hand</h2>').replace('<h2>Equations are first class citizens</h2>', '<h2>Equations, by an agent</h2>'));
   const shown = await page.evaluate(h2s);
   assert.ok(shown.includes('Steps, by hand') && shown.includes('Equations, by an agent'));
   s = await page.evaluate('window.BeesonEditor.status()');
-  assert.match(s.message, new RegExp(`^Saved 1 edit to index\\.html at \\d.*, merged with the changes of the file on slide ${theirs}$`));
+  assert.match(s.message, new RegExp(`^Saved 1 edit to index\\.html at \\d.*, merged with the edits of the file on slide ${theirs}$`));
   assert.deepEqual([s.dirty, s.changed], [false, [theirs]]);
   assert.deepEqual(page.errors, []);
 });
@@ -112,8 +112,8 @@ test('a save of a text that the file changed too asks which to keep, and Cancel 
   void page.evaluate('window.BeesonEditor.save()');
   await until(page, `${card} !== null`);
   const shown = await page.evaluate(card);
-  assert.equal(shown.head, 'The texts that you edited were changed in the file');
-  assert.match(shown.text, new RegExp(`^You edited texts on slide ${slide} that the file changed too`));
+  assert.equal(shown.head, 'Your edits have conflicts');
+  assert.match(shown.text, new RegExp(`^Slide ${slide} was also edited outside the editor\\.`));
   assert.deepEqual(shown.buttons, ['Keep mine', "Keep the file's", 'Cancel']);
   assert.equal(await page.evaluate(`document.querySelector('.reveal .slides').inert`), true);
   await press('Cancel');
@@ -179,6 +179,6 @@ test('a file read while it is written is read again until it is whole, and the c
   await until(page, reloaded);
   const s = await page.evaluate('window.BeesonEditor.status()');
   assert.deepEqual(s.changed, [slide]);
-  assert.equal(s.message, `Loaded the changes of the file on slide ${slide}`);
+  assert.equal(s.message, `Loaded the edits of the file on slide ${slide}`);
   assert.deepEqual(page.errors, []);
 });

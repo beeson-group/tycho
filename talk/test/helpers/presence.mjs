@@ -9,7 +9,7 @@ export const P = 'window.BeesonSession.presence()';
 export const el = (slide, selector) => `document.querySelectorAll('.reveal .slides > section')[${slide}].querySelector(${JSON.stringify(selector)})`;
 
 export const BUBBLE = `document.querySelector('.beeson-bubble')?.textContent ?? null`;
-export const REFUSED = 'Ana is typing here. You can do this once they leave it or stop for 30 s.';
+export const REFUSED = 'Ana is typing here. Try again in a moment.';
 export const HOLDER = (expression) => `(${P}.holderOf(${expression})?.name ?? null)`;
 export async function keep(page) {
   const kept = await page.evaluate(`(() => {

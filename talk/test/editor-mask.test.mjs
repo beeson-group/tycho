@@ -109,7 +109,7 @@ for (const platform of PLATFORMS) {
     await checkEdit(page, edited);
   });
 
-  if (platform === 'other') test(`Fill writes the mask as object-fit cover, and Reset Mask takes it off (${platform})`, async () => {
+  if (platform === 'other') test(`Fill writes the mask as object-fit cover, and Reset Crop takes it off (${platform})`, async () => {
     const page = await maskPage(platform, 3);
     await click(page, IMG);
     await click(page, IMG);

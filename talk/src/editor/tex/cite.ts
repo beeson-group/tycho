@@ -285,12 +285,12 @@ export function citations(store: Store, { readout, row, rows, textButton }: TexH
       place();
     };
     if (DOI.test(text)) {
-      note('A DOI is not looked up, since the editor does not fetch anything. Paste the BibTeX of the paper instead, e.g. from Zotero or from the page of the journal.');
+      note('DOIs are not supported. Paste the BibTeX instead.');
       return true;
     }
     if (!BIBTEX.test(text)) return false;
     if (!store.loaded()) {
-      note('references.bib is not read yet, hence the entry is not added.');
+      note('references.bib is not read yet, so the entry is not added.');
       return true;
     }
     const bib = readBibtex(text);

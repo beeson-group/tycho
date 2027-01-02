@@ -43,7 +43,7 @@ export function install(app: App): void {
     className: 'media-folder',
   });
 
-  const stopped = (what = '') => new Error(`${what || 'the new media files'} ${/ and /.test(what) || !what ? 'were' : 'was'} not saved, hence ${app.handle?.name ?? 'the deck'} was not saved either`);
+  const stopped = (what = '') => new Error(`${what || 'the new media files'} ${/ and /.test(what) || !what ? 'were' : 'was'} not saved, so ${app.handle?.name ?? 'the deck'} was not saved either`);
 
   async function pick(deck: FileSystemFileHandle, what: string): Promise<Folder> {
     const show = picker();
@@ -54,7 +54,7 @@ export function install(app: App): void {
       if (error instanceof DOMException && error.name === 'AbortError') throw stopped(what);
       if (!(error instanceof DOMException) || (error.name !== 'SecurityError' && error.name !== 'NotAllowedError')) throw error;
     }
-    ask.text.textContent = `${what ? `The files ${what} are read and written` : 'The new files are written into folders'} next to ${deck.name}. Folders can be written into only after you choose them, hence choose the folder of ${deck.name}.`;
+    ask.text.textContent = `${what ? `The files ${what} are read and written` : 'The new files are written into folders'} next to ${deck.name}. Folders can be written into only after you choose them, so choose the folder of ${deck.name}.`;
     if ((await ask.open('choose')) !== 'choose') throw stopped(what);
     try {
       return await show({ id: 'beeson-deck', mode: 'readwrite', startIn: deck });

@@ -109,7 +109,7 @@ test('a session that ends while a page waits to load again shows its dialog, wit
   server.edit = null;
   await page.waitFor(`${DIALOG}?.querySelector('h3').textContent === 'The session has ended'`);
   assert.deepEqual(await page.evaluate(`({ text: ${DIALOG}.querySelector('p').textContent, inert: ${INERT}, loads: Number(sessionStorage.getItem('__loads')) })`), {
-    text: 'Your changes up to now are in index.html. Your changes on slide 1 were not saved to index.html.',
+    text: 'Your edits up to now are in index.html. Your edits on slide 1 were not saved to index.html.',
     inert: false,
     loads: 1,
   });
@@ -415,7 +415,7 @@ test('the operations of the answer that ends the session are taken before its di
   await ben.waitFor(`${DIALOG}?.querySelector('h3').textContent === 'The session has ended'`);
     assert.equal(await server.edit.exited, 0);
   server.edit = null;
-  assert.equal(await ben.evaluate(`${DIALOG}.querySelector('p').textContent`), 'Your changes up to now are in index.html.');
+  assert.equal(await ben.evaluate(`${DIALOG}.querySelector('p').textContent`), 'Your edits up to now are in index.html.');
   await ben.evaluate(`(${C}.shell.download = (text) => (window.__copy = text), true)`);
   await ben.evaluate(`${button('Download a copy')}.click()`);
   const copy = await ben.evaluate('window.__copy');
@@ -645,7 +645,7 @@ test('an edit of this page that a live merge drops to keep the tags in order is 
   const moved = server.read();
   await ann.evaluate(`__net.clear() && __net.release('/.session/op')`);
   await ann.waitFor(`window.__toasts.length > 0`);
-  assert.deepEqual(await ann.evaluate('window.__toasts'), ['Your edit clashed with an edit of another person, and was dropped. It is kept under Set aside in History.']);
+  assert.deepEqual(await ann.evaluate('window.__toasts'), ['Someone else edited the same part, and your edits were not applied. Find them in History, under “Set aside”.']);
   assert.equal(await converge(server, [ann, ben]), moved);
   clean(ann);
   clean(ben);

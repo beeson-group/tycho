@@ -51,7 +51,7 @@ const SAVING = 500;
 const LATE_CHANGE = 2000;
 const BOUNCE = 5000;
 const SUM_SLICE = 2;
-export const BLOCKED = 'Your changes cannot be sent. Load the page again.';
+export const BLOCKED = 'Your edits cannot be sent. Reload the page.';
 
 export class Client {
   readonly app: App;

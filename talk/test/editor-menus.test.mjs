@@ -182,7 +182,7 @@ describe('Paste and Match Style and Open Recent', () => {
       await choose(page, 'File', 'Revert to Saved');
       assert.deepEqual(await card(page, 'revert'), {
         title: 'Do you want to revert to the most recently saved version?',
-        text: 'Your current changes will be lost.',
+        text: 'Your current edits will be lost.',
         buttons: ['Revert', 'Cancel'],
       });
       assert.equal(await page.evaluate('document.activeElement.textContent'), 'Cancel');
@@ -342,8 +342,8 @@ describe('Paste and Match Style and Open Recent', () => {
       await byteExact(page, [[step, edited]]);
       await choose(page, 'File', 'Export To', 'PDF…');
       assert.deepEqual(await card(page, 'ask'), {
-        title: 'The deck has unsaved changes',
-        text: 'The PDF is printed from the file. Save the edits into it first, export the saved file without them, or go on editing.',
+        title: 'The deck has unsaved edits',
+        text: 'Only saved edits are exported.',
         buttons: ['Save and export', 'Export the saved file', 'Cancel'],
       });
       await cardButton(page, 'ask', 'Export the saved file');

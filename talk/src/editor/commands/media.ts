@@ -139,7 +139,7 @@ export function install(app: App): void {
         const el = mediaOf(a, arg);
         if (!el) return;
         const [file] = filesOf(arg) ?? (await chooseFiles(ACCEPT[el.localName === 'video' ? 'video' : 'image']));
-        if (file) await replaceFile(a, el, file);
+        if (file) await a.history.expect(() => replaceFile(a, el, file));
       },
     },
     {
@@ -163,7 +163,7 @@ export function install(app: App): void {
       run: async (a, arg) => {
         const el = pdfFigureOf(a, arg);
         const page = (arg as { page?: number } | undefined)?.page;
-        if (el && page) await rerenderPdf(a, el, { page }, 'PDF Page');
+        if (el && page) await a.history.expect(() => rerenderPdf(a, el, { page }, 'PDF Page'));
       },
     },
     {
@@ -177,7 +177,7 @@ export function install(app: App): void {
       },
       run: async (a, arg) => {
         const el = pdfFigureOf(a, arg);
-        if (el) await rerenderPdf(a, el, { own: !ownColors(el) }, 'Dynamic Light/Dark Mode');
+        if (el) await a.history.expect(() => rerenderPdf(a, el, { own: !ownColors(el) }, 'Dynamic Light/Dark Mode'));
       },
     },
     {
@@ -187,7 +187,7 @@ export function install(app: App): void {
       enabled: (a) => !!videoOf(a),
       run: async (a, arg) => {
         const el = mediaOf(a, arg);
-        if (el instanceof HTMLVideoElement) await capturePoster(a, el);
+        if (el instanceof HTMLVideoElement) await a.history.expect(() => capturePoster(a, el));
       },
     },
   ];

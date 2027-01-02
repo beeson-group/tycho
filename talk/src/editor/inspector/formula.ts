@@ -11,6 +11,7 @@ import { dropdown, group, keepFocus, row, rows, shownWhen, swatches, textButton,
 const CSS = `
 .beeson-edit-inspector .ed-tex { display: flex; flex-direction: column; gap: 8px; }
 .beeson-edit-inspector .ed-tex textarea { width: 100%; box-sizing: border-box; min-height: 84px; padding: 7px 8px; border: 0; border-radius: 6px; background: var(--ed-control); box-shadow: inset 0 0 0 1px var(--ed-control-line); color: var(--ed-text); font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
+.beeson-edit-inspector .ed-tex :is(textarea:disabled, .cm-content[contenteditable="false"], .cm-content[contenteditable="false"] *) { color: var(--ed-faint); }
 .beeson-edit-inspector .ed-tex textarea:focus-visible, .beeson-edit-inspector .ed-tex .cm-editor.cm-focused { outline: 2px solid var(--ed-focus); outline-offset: 1px; }
 .beeson-edit-inspector .ed-tex .cm-editor { border-radius: 6px; box-shadow: inset 0 0 0 1px var(--ed-control-line); font-size: 12px; }
 .beeson-edit-inspector .ed-tex .cm-scroller { min-height: 84px; max-height: 40vh; overflow: auto; }

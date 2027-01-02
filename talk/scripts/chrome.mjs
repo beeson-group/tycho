@@ -330,8 +330,9 @@ async function start({ offline = true, timeout = 120000, setup = 15000, proxy = 
       }
     }
 
-    async function evaluate(expression) {
-      const { result, exceptionDetails } = await call('Runtime.evaluate', {
+    const evaluate = (expression) => evaluateIn(call, expression);
+    async function evaluateIn(ask, expression) {
+      const { result, exceptionDetails } = await ask('Runtime.evaluate', {
         expression,
         awaitPromise: true,
         returnByValue: true,
@@ -357,6 +358,17 @@ async function start({ offline = true, timeout = 120000, setup = 15000, proxy = 
       errors,
       evaluate,
       send: call,
+      async frame(address, limit = 30000) {
+        for (const start = Date.now(); ; await sleep(50)) {
+          const { targetInfos } = await send('Target.getTargets');
+          const target = targetInfos.find(({ type, url }) => type === 'iframe' && url.includes(address));
+          if (target) {
+            const { sessionId: own } = await send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+            return (expression) => evaluateIn((method, params) => send(method, params, own), expression);
+          }
+          if (Date.now() - start > limit) throw new Error(`no frame of ${address} has a process of its own`);
+        }
+      },
       next: (method, limit = timeout) => {
         const { heard, stop } = next(method);
         return unlessCrashed(answered(heard, method, limit), method).finally(stop);

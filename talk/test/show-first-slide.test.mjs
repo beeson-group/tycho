@@ -107,7 +107,7 @@ for (const [name, size] of [
   ['a phone', { width: 390, height: 844, mobile: true }],
   ['a desktop', { width: 1280, height: 800 }],
 ]) {
-  test(`a viewer on ${name} who is sent to a slide that is not loaded yet gets all of it, and nothing on the page moves`, { timeout: 120_000 }, async (t) => {
+  test(`a viewer on ${name} who is sent to a slide that is not loaded yet gets all of it, and nothing on the page moves, also when the mouse shows the controls`, { timeout: 120_000 }, async (t) => {
     const gates = Object.fromEntries(['tex-svg.js', 'loose.png', 'three.png', 'large.js'].map((file) => [file, Promise.withResolvers()]));
     t.after(() => Object.values(gates).forEach((gate) => gate.resolve()));
     const files = { 'figures/loose.png': PNG, 'figures/three.png': PNG, 'src/backdrops/large.js': SCRIPT };
@@ -129,6 +129,13 @@ for (const [name, size] of [
     await page.waitFor(`Beeson.backdrops.some((b) => Reveal.getCurrentSlide().contains(b.el))`, 30_000);
     await page.waitFor(`Reveal.getCurrentSlide().querySelector('h2').checkVisibility({ visibilityProperty: true })`, 10_000);
     await page.waitFor(`!document.querySelector('[data-defer-src]')`, 30_000);
+    if (!size.mobile) {
+      const controls = `['.theme-switch', '.beeson-live-pill'].map((name) => document.querySelector(name).checkVisibility({ opacityProperty: true })).join()`;
+      assert.equal(await page.evaluate(controls), 'false,false');
+      for (const x of [300, 340]) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y: 300 });
+      await page.waitFor(`${controls} === 'true,true'`, 2000);
+      await page.waitFor(`${controls} === 'false,false'`, 5000);
+    }
     await frames();
     const seen = await page.evaluate('[...window.__seen].map(([name, places]) => [name, [...places]])');
     assert.ok(seen.length >= 6, JSON.stringify(seen));

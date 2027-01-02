@@ -4,6 +4,7 @@ import { withoutOptions } from './address.ts';
 import { initChrome, refreshChrome } from './chrome.ts';
 import { mountCitations, syncCitations } from './citations.ts';
 import { initClick } from './click.ts';
+import { initControls } from './controls.ts';
 import { initCursor, togglePointer } from './cursor.ts';
 import { initFullscreen, toggleFullscreen } from './fullscreen.ts';
 import { mountPlots, unmountPlot, type PlotView } from './plot.ts';
@@ -719,7 +720,7 @@ async function start(options: Partial<RevealOptions> = {}): Promise<void> {
   const plugins = [...(options.plugins ?? [])];
   if (window.RevealNotes && !plugins.includes(window.RevealNotes)) plugins.push(window.RevealNotes);
   if (window.RevealHighlight && !EDITING && !plugins.includes(window.RevealHighlight)) plugins.push(window.RevealHighlight);
-  initSwitcher();
+  if (!RECEIVER) initSwitcher();
   if (!EDITING) {
     const tops = [...document.querySelectorAll<HTMLElement>('.reveal .slides > section')];
     mark(tops, counting(tops));
@@ -976,6 +977,7 @@ function syncViewers(theme: string, scope: ParentNode = document): void {
 const serveNext = (): void => serveScenes(() => window.Reveal?.getCurrentSlide?.());
 
 initTheme();
+if (!EDITING && !/print-pdf/.test(location.search)) initControls();
 if (!document.querySelector('meta[name="color-scheme"]')) document.head.append(Object.assign(document.createElement('meta'), { name: 'color-scheme', content: 'light dark' }));
 
 if (!EDITING && exported() && new URLSearchParams(location.search).has('edit')) {

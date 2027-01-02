@@ -375,6 +375,7 @@ function serveStaticSpa(req: IncomingMessage, res: ServerResponse, webDistDir: s
     'Cache-Control': pathname === LANDING ? 'no-store' : immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
     'Accept-Ranges': 'bytes',
     ETag: `W/"${info.size.toString(16)}-${Math.floor(info.mtimeMs).toString(16)}"`,
+    ...(pathname === '/landing/template/index.html' ? { 'Document-Isolation-Policy': 'isolate-and-require-corp' } : {}),
   };
   const enc = !range && req.method !== 'HEAD' && info.size >= COMPRESS_MIN && info.size <= COMPRESS_FILE_MAX && COMPRESSIBLE_TYPE.test(contentType) ? pickEncoding(req.headers['accept-encoding']) : null;
   if (COMPRESSIBLE_TYPE.test(contentType) && info.size >= COMPRESS_MIN) addVary(headers, 'Accept-Encoding');

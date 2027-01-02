@@ -1580,7 +1580,7 @@ export function openProject(options: ProjectOptions): ProjectSession {
     if (managed && !caller) return error(401, 'sign in to open this project');
     if (rest.startsWith('.session/')) return api(rest.slice('.session/'.length), request, caller);
     if (request.method !== 'GET' && request.method !== 'HEAD') return error(405, 'GET or HEAD');
-    if (rest === '') return { status: 302, headers: { Location: 'index.html' } };
+    if (rest === '') return { status: 302, headers: { Location: request.query ? `index.html?${request.query}` : 'index.html' } };
     const segments = segmentsOf(rest);
     if (!segments) return error(404, 'not found');
     if (segments.length === 1 && segments[0].toLowerCase() === 'index.html') return indexHtml(request, caller);

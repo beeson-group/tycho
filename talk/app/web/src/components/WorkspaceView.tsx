@@ -89,12 +89,13 @@ function directFrameUrl(projectId: string, deckOrigin: string, ticket: string, t
   return `${deckOrigin}/p/${encodeURIComponent(projectId)}/index.html?ticket=${encodeURIComponent(ticket)}&edit&session&tv=${encodeURIComponent(themeVersion)}${far()}`;
 }
 
+const EXPORT_FORMATS = [['pdf', 'PDF'], ['pptx', 'PowerPoint'], ['single', 'Single web page'], ['zip', 'Talk folder']] as const;
 const EXPORT_STATES = { queued: 'Waiting', running: 'Building' } as const;
 
 function ExportRow({ job, href, onAgain }: { job: ExportJob; href: string; onAgain: () => Promise<null> }) {
   const name = (
     <span className="grow">
-      {job.format.toUpperCase()}, {job.mode}
+      {EXPORT_FORMATS.find(([format]) => format === job.format)?.[1]}, {job.mode}
     </span>
   );
   if (job.status === 'failed')
@@ -659,14 +660,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
         <Dialog title="Export on the server" onClose={closeDrawer}>
           <Segmented label="Mode" value={exportMode} options={[['dark', 'Dark'], ['light', 'Light']]} onChange={setExportMode} />
           <div className="list">
-            {(
-              [
-                ['pdf', 'PDF'],
-                ...(poster ? [] : [['pptx', 'PowerPoint'] as const]),
-                ['single', 'Single web page'],
-                ['zip', 'Talk folder'],
-              ] as const
-            ).map(([format, name]) => (
+            {EXPORT_FORMATS.filter(([format]) => !poster || format !== 'pptx').map(([format, name]) => (
               <div key={format}>
                 <span className="grow">{name}</span>
                 <Action run={() => triggerExport(format)} failed="The export could not be started">

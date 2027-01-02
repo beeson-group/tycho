@@ -513,7 +513,7 @@ test('over HTTPS, the session and the OAuth state are read only from cookies tha
   const callback = (cookie) => jsonReq(base, `/api/auth/github/callback?code=x&state=${state}`, { cookie });
   for (const cookie of [`slides_oauth_state=${state}`, `__Host-slides_oauth_state=${state}; __Host-slides_oauth_state=${state}`]) {
     const refused = await callback(cookie);
-    assert.equal(refused.headers.get('location'), '/login?error=invalid%20OAuth%20state', cookie);
+    assert.equal(refused.headers.get('location'), '/login?error=The%20sign-in%20expired.%20Please%20try%20again.', cookie);
     assert.deepEqual(refused.setCookie, [], cookie);
   }
   assert.match((await callback(`__Host-slides_oauth_state=${state}`)).headers.get('location'), /^\/login\?error=a%20test%20reached%20https%3A%2F%2Fgithub\.com/);

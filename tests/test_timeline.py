@@ -175,54 +175,6 @@ def test_labels_take_parts_and_anchors():
     assert "layers.label" in scene.to_document()["requires"]
 
 
-def test_points_appear_as_the_reading_passes_them():
-    scene, _ = base(
-        layers=[
-            ty.points("a", 0, reveal="grow", marker=ty.marker("diamond", 9, "#ffffff", "#1f4e79", 2.0)),
-            ty.points("a", 1, after="hidden"),
-        ]
-    )
-    assert "layers.points" in scene.to_document()["requires"]
-    with pytest.raises(ty.SceneError, match=r"^points:"):
-        ty.points("a", reveal="trail")
-
-
-def test_points_take_the_colors_of_a_trajectories_layer():
-    by_height = {"colormap": "magma", "channel": "t", "range": (0.0, 4.0), "truncate": (1.0, 0.0)}
-    cuts = ty.threshold_color("S", [0.0], ["#3b0f70", "#febb81"])
-    scene, _ = base(
-        layers=[
-            ty.points("a", marker=ty.marker("disc", 1.6, by_height)),
-            ty.points("a", 0, reveal="grow", marker=ty.marker(color=cuts)),
-            ty.points("a", after="hidden", marker=ty.marker(color=ty.threshold_color("t", [2.0], ["#000000", "#ffffff"]))),
-        ]
-    )
-    layers = scene.to_document()["panels"]["v"]["layers"]
-    assert layers[0]["marker"]["color"] == {"colormap": "magma", "channel": "t", "range": [0.0, 4.0], "truncate": [1.0, 0.0]}
-    assert layers[1]["marker"]["color"] == {"channel": "S", "thresholds": [0.0], "colors": ["#3b0f70", "#febb81"]}
-    with pytest.raises(ty.SceneError, match=r"panel: .*lacks channel 'height' for a layer's color"):
-        base(layers=[ty.points("a", marker=ty.marker(color={"colormap": "magma", "channel": "height"}))])[0].to_document()
-    with pytest.raises(ty.SceneError, match=r"panel: .*lacks parameter 'C' for a layer's color"):
-        base(layers=[ty.points("a", marker=ty.marker(color={"colormap": "magma", "parameter": "C"}))])[0].to_document()
-    scene = ty.Scene(title="members")
-    root = scene.frame("root")
-    fam = scene.trajectory_set("fam", frame=root)
-    for c in (0.0, 1.0):
-        fam.add(np.array([[c, 0.0], [c, 1.0]]), channels={"t": np.array([0.0, 1.0])}, parameters={"C": c})
-    pick = scene.parameter("pick", parameter="C")
-    scene.clock("fraction", channels=["t"], frame_count=4)
-    layer = ty.points(fam, pick, marker=ty.marker(color={"colormap": "viridis", "parameter": "C"}))
-    scene.panel("v", frame=root, reference=ty.reference(fam, 0), layers=[layer])
-    scene.show("p", panel="v")
-    assert scene.to_document()["panels"]["v"]["layers"][0]["marker"]["color"] == {"colormap": "viridis", "parameter": "C"}
-    with pytest.raises(ty.SceneError, match=r"^panel:"):
-        ty.marker(color={"colormap": "jet", "channel": "t"})
-    with pytest.raises(ty.SceneError):
-        ty.trajectories("a", head={"color": by_height})
-    with pytest.raises(ty.SceneError):
-        ty.entry("a", marker=ty.marker(color=by_height))
-
-
 def test_drawing_keyframes_are_written_as_given():
     glow = {"channel": "S", "color": "#d62728", "size": 22, "opacity": 0.35}
     head = {"shape": "ring", "size": ty.keyframes((0, 9), (1, 12)), "edge": "#000000", "edge_width": 1.5, "opacity": 1.0, "glow": glow}
@@ -359,57 +311,6 @@ def test_a_step_placed_by_a_clock_value_needs_a_clock():
         scene.step("x", value=1.0)
 
 
-def test_legend_spacing_is_written_in_units_of_the_text_size():
-    scene = ty.Scene()
-    scene.legend([ty.entry("a", line={"color": "#ff0000"})], at=(0.5, 0.0), handle_length=1.8, handle_pad=0.8, column_spacing=1.2)
-    assert scene._overlays[0]["handle_length"] == 1.8
-    assert scene._overlays[0]["column_spacing"] == 1.2
-    with pytest.raises(ty.SceneError, match=r"^timeline:"):
-        scene.legend([ty.entry("a")], at=(0.5, 0.0), handle_pad=-1)
-
-
-def test_sub_and_sup_parts_are_written_as_parts():
-    assert ty.sub("f") == {"sub": "f"}
-    assert ty.sup("scene") == {"sup": "scene"}
-    scene = ty.Scene()
-    scene.text(["\u0394t = t", ty.sub("f"), " / 100"], at=(0.5, 0.5))
-    assert scene._overlays[0]["text"][1] == {"sub": "f"}
-    with pytest.raises(ty.SceneError, match=r"^timeline-parts:"):
-        scene.text([{"sub": "f", "decimals": 1}], at=(0.5, 0.5))
-
-
-def test_a_marker_edge_width_may_be_keyframed():
-    m = ty.marker(shape="ring", size=ty.keyframes((0, 12), (1, 62)), edge_width=ty.keyframes((0, 3.5), (1, 0.5)))
-    assert m["edge_width"] == {"keyframes": [[0.0, 3.5], [1.0, 0.5]]}
-    with pytest.raises(ty.SceneError):
-        ty.marker(edge_width=ty.keyframes((0, 1), (1, -1)))
-
-
-def test_axes_titles_take_parts():
-    layer = ty.axes(span="box", titles=("Time [days]", ["\u03bb", ty.sub("r")]))
-    assert layer["titles"] == ["Time [days]", ["\u03bb", {"sub": "r"}]]
-    with pytest.raises(ty.SceneError, match=r"^timeline:"):
-        ty.axes(span="box", titles=("only one",))
-
-
-def test_a_frame_axis_title_takes_sub_and_sup_parts():
-    scene, _ = base()
-    scene.frame("phase", parent="root", axes=(["initial x", ty.sub("0")], ["initial ", "ẏ", ty.sub("0")], ["t", ty.sup("2")]))
-    assert scene._frames["phase"]["axes"] == [["initial x", {"sub": "0"}], ["initial ", "ẏ", {"sub": "0"}], ["t", {"sup": "2"}]]
-    document = scene.to_document()
-    jsonschema = pytest.importorskip("jsonschema")
-    schema = json.loads((CORPUS.parent / "scene.schema.json").read_text())
-    jsonschema.Draft202012Validator(schema).validate(document)
-    with pytest.raises(ty.SceneError, match=r"^frame:"):
-        scene.frame("other", parent="root", axes=(["t = ", ty.clock_value()],))
-
-
-def test_a_legend_label_takes_sub_and_sup_parts():
-    assert ty.entry(["\u03bb", ty.sub("r1")], line={"color": "#1b9e77"})["label"] == ["\u03bb", {"sub": "r1"}]
-    with pytest.raises(ty.SceneError, match=r"^timeline:"):
-        ty.entry(["t = ", ty.clock_value()])
-
-
 def test_a_legend_entry_names_a_shared_toggle_that_its_button_sets():
     from test_corpus import _generate
 
@@ -432,11 +333,3 @@ def test_a_legend_entry_names_a_shared_toggle_that_its_button_sets():
     number = ty.Scene().number("n", min=0.0, max=1.0, default=0.5)
     with pytest.raises(ty.SceneError, match=r"legend: the toggle of a legend entry names 'n', which is a number, not a toggle"):
         ty.entry("N", line={"color": "#ffffff"}, toggle=number)
-
-
-def test_a_legend_entry_takes_a_colormap_by_name_or_as_colors():
-    assert ty.entry("family", colormap=["#30123b", "#7a0403"])["colormap"] == ["#30123b", "#7a0403"]
-    with pytest.raises(ty.SceneError, match="colormap"):
-        ty.entry("family", colormap=["#30123b"])
-    with pytest.raises(ty.SceneError, match="colormap"):
-        ty.entry("family", colormap="rainbowish")

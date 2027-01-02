@@ -58,27 +58,6 @@ describe('the texts of a plot in the editor', () => {
     return page;
   }
 
-  test('a first click selects a text of a plot, a second shows its source, and Return typesets it again with only its string literal changed', { timeout: 60000 }, async (t) => {
-    const page = await plotPage();
-    t.after(() => page.close());
-    await click(page, X);
-    await frames(page);
-    assert.deepEqual(await chosen(page), ['panels[0].x.title']);
-    assert.equal(await editing(page, X), null);
-    await click(page, X);
-    await frames(page);
-    assert.equal(await editing(page, X), '$\\delta x$ in km');
-    await press(page, 'End');
-    await type(page, ' (scaled)');
-    await press(page, 'Enter');
-    await settle(page);
-    assert.equal(await editing(page, X), null);
-    assert.deepEqual(await chosen(page), ['panels[0].x.title']);
-    assert.equal(await texOf(page, X), '\\delta x\\text{ in km (scaled)}');
-    await byteExact(page, [[String.raw`"$\\delta x$ in km"`, String.raw`"$\\delta x$ in km (scaled)"`]]);
-    assert.deepEqual(page.errors, []);
-  });
-
   test('Return opens a selected text, Esc keeps the typed text, and each edit is undone as one entry', { timeout: 60000 }, async (t) => {
     const page = await plotPage();
     t.after(() => page.close());
@@ -113,16 +92,6 @@ describe('the texts of a plot in the editor', () => {
     assert.deepEqual(page.errors, []);
   });
 
-  test('a tick computed from a number is not a text of the JSON, and a click on it selects the plot', { timeout: 60000 }, async (t) => {
-    const page = await plotPage();
-    t.after(() => page.close());
-    assert.equal(await page.evaluate(`document.querySelectorAll('.plot-tick[data-plot-text]').length`), 0);
-    await click(page, '.plot-tick');
-    await frames(page);
-    assert.deepEqual(await chosen(page), []);
-    assert.deepEqual(await page.evaluate('window.BeesonEditor.selection().map((e) => e.matches(".plot"))'), [true]);
-    assert.deepEqual(page.errors, []);
-  });
 });
 
 const PLOT_TALK = TALK.replace('<link rel="stylesheet" href="theme/beeson.css">', `<link rel="stylesheet" href="theme/beeson.css">

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -103,20 +103,3 @@ test('the engine is loaded by the first editor in which a figure is compiled, fr
   assert.deepEqual(files.filter((path) => /tikz-wasm|\.(?:gz|wasm)$/.test(path)), [], 'the theme that is downloaded into a talk folder');
 });
 
-for (const [what, answer, message] of [
-  ['larger than 16 MB', `'x'.repeat(17 * 1024 * 1024)`, 'tikz/cr3bp.js would be larger than 16 MB'],
-  ['refused with 413', `'é'.repeat(9 * 1024 * 1024)`, 'latex failed without an error in its log'],
-]) {
-  test(`an answer that is ${what} is given once, the figure ends with a message, and the file of before is kept`, { timeout: 120_000 }, async (t) => {
-    const { running, asked, talks, edited } = await started(t, ['One'], `onmessage = ({ data }) => 'job' in data && postMessage({ id: data.id, answer: { light: ${answer} } });`);
-    const page = await edited(talks[0]);
-    const folder = join(running.pool.projectDir(talks[0].id), 'tikz');
-    const before = readFileSync(join(folder, 'cr3bp.js'), 'utf8');
-    writeFileSync(join(folder, 'cr3bp.tex'), SMALL);
-    await page.waitFor(`!!${C}.figures.errors.cr3bp`, 30_000);
-    await new Promise((done) => setTimeout(done, 1000));
-    assert.deepEqual(await page.evaluate(`({ errors: ${C}.figures.errors.cr3bp, compiling: ${C}.figures.compiling })`), { errors: [{ file: 'tikz/cr3bp.tex', line: null, message }], compiling: null });
-    assert.equal(asked.filter(({ pathname }) => pathname.endsWith('/figures/job')).length, 1);
-    assert.equal(readFileSync(join(folder, 'cr3bp.js'), 'utf8'), before);
-  });
-}

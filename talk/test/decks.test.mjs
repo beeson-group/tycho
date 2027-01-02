@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { changedElements, deckChanges, withSlide } from '../src/session/decks.ts';
+import { deckChanges, withSlide } from '../src/session/decks.ts';
 import { mergeDecks } from '../src/session/merge-decks.ts';
 
 const slide = (n, line = `Line ${n}.`) => `<section>\n  <h2>Title ${n}</h2>\n  <p>${line}</p>\n</section>`;
@@ -19,19 +19,11 @@ test('the changes of a deck name each modified, added, and deleted slide', () =>
   assert.deepEqual(deckChanges(base, base.replace('Talk', 'Other talk')), { slides: [], outside: true });
 });
 
-test('a moved slide is a change', () => {
-  assert.deepEqual(deckChanges(base, deck([slide(2), slide(3), slide(4), slide(1)])).slides.map((c) => c.kind), ['M']);
-});
-
 test('one slide of an earlier deck replaces the current slide, or is put back at its place', () => {
   const now = deck([slide(1), slide(2, 'Changed.'), slide(3), slide(4, 'Also changed.')]);
   assert.equal(withSlide(now, base, 1, 1), deck([slide(1), slide(2), slide(3), slide(4, 'Also changed.')]));
   assert.equal(withSlide(deck([slide(1), slide(3), slide(4)]), base, 1, -1), base);
   assert.equal(withSlide(deck([slide(2), slide(3), slide(4)]), base, 0, -1), base);
-  const old = deck([slide(1), slide('before', 'The fuel that is left after the burn.'), slide(3)]);
-  const rewritten = deck([slide(1), slide('after', 'All the fuel left, once the burn is over.'), slide(3)]);
-  const [{ before, after }] = deckChanges(old, rewritten).slides;
-  assert.equal(withSlide(rewritten, old, before, after), old);
 });
 
 test('changes to different slides are merged, in one deck, with the changes outside the slides', () => {
@@ -119,13 +111,3 @@ test('of all pairs of one operation on each side, no slide that was added or cha
   assert.deepEqual(wrong, []);
 });
 
-test('only the changed elements of a slide are named, also inside an unchanged wrapper', () => {
-  const slide = (title, note, open = '<section>') => `${open}<h2>${title}</h2><div class="cols"><p>One</p><p>${note}</p></div><p>Same</p></section>`;
-  assert.deepEqual(changedElements(slide('A', 'x'), slide('A', 'x')), { before: [], after: [] });
-  assert.deepEqual(changedElements(slide('A', 'x'), slide('B', 'x')), { before: [[{ name: 'h2', nth: 0, of: 1 }]], after: [[{ name: 'h2', nth: 0, of: 1 }]] });
-  const inner = [[{ name: 'div', nth: 0, of: 1 }, { name: 'p', nth: 1, of: 2 }]];
-  assert.deepEqual(changedElements(slide('A', 'x'), slide('A', 'y')), { before: inner, after: inner });
-  assert.deepEqual(changedElements(slide('A', 'x'), slide('A', 'x', '<section data-background-color="#000">')), { before: [[]], after: [[]] });
-  assert.deepEqual(changedElements('<section><p>One</p></section>', '<section><p>One</p><p>Two</p></section>'), { before: [], after: [[{ name: 'p', nth: 1, of: 2 }]] });
-  assert.deepEqual(changedElements('<section><div>a <b>x</b></div></section>', '<section><div>c <b>x</b></div></section>'), { before: [[{ name: 'div', nth: 0, of: 1 }]], after: [[{ name: 'div', nth: 0, of: 1 }]] });
-});

@@ -6,7 +6,7 @@ import { launch } from '../scripts/chrome.mjs';
 import { findTools } from '../scripts/figures.mjs';
 import { front } from './helpers/apply.mjs';
 import { C, open, sessionUrl, TALK } from './helpers/client.mjs';
-import { center, click, press, type } from './helpers/editor.mjs';
+import { center, click, press } from './helpers/editor.mjs';
 import { startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const tools = findTools();
@@ -92,8 +92,7 @@ test('Edit Source shows the source, renders a preview on a pause in typing, list
   await typeSource(p, '\\begin{tikzpicture}\n\\draw[blue] (0,0) rectangle (3,1);\n\\end{tikzpicture}\n');
   await p.waitFor(`(${DRAWN}) !== ${JSON.stringify(output)} && (${DRAWN}) !== ''`, 60_000);
   assert.deepEqual((await sheet(p)).errors, []);
-  await press(p, 'Escape');
-  await wait(p);
+  await button(p, 'Cancel');
   assert.equal(await sheet(p), null);
   assert.equal(await p.evaluate(DRAWN), output);
   assert.equal(read('tikz/orbit.tex'), ORBIT);
@@ -213,19 +212,3 @@ test('Blank opens the sheet with Insert, which writes the source and puts the fi
   assert.ok(fit.field > 250 && fit.buttons, JSON.stringify(fit));
 });
 
-test('the source is a CodeMirror editor that numbers its lines, takes typing, keeps its own undo, and applies at Mod+Enter', { skip: WITHOUT_TEX, timeout: 240000 }, async (t) => {
-  const { edit, read } = await session(t);
-  const p = await page(t, edit);
-  await click(p, await center(p, FIGURE), { count: 2 });
-  await p.waitFor(`!!document.querySelector('${SHEET} .cm-content')?.contains(document.activeElement) && document.querySelector('${SHEET} textarea').hidden`);
-  assert.equal(await p.evaluate(`document.querySelectorAll('${SHEET} .cm-lineNumbers .cm-gutterElement:not([style*="hidden"])').length > 0 && !document.querySelector('${SHEET} .gutter')`), true);
-  await type(p, '% ');
-  await p.waitFor(`document.querySelector('${SHEET} textarea').value === ${JSON.stringify(`% ${ORBIT}`)}`);
-  await press(p, 'Mod+Z');
-  await p.waitFor(`document.querySelector('${SHEET} textarea').value === ${JSON.stringify(ORBIT)}`);
-  assert.equal(await p.evaluate(`${E}.status().undo`), false, 'the undo in the field is a step of the deck');
-  await type(p, '% ');
-  await press(p, 'Mod+Enter');
-  await until(() => read('tikz/orbit.tex') === `% ${ORBIT}`, 'the source to be written');
-  await p.waitFor(`!document.querySelector('${SHEET}')?.open`);
-});

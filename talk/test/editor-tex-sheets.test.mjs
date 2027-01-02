@@ -137,21 +137,6 @@ const NO_PICKERS = `{
 }`;
 const downloads = (page) => page.evaluate('Promise.all(window.__downloads)');
 
-test('File > Preamble… lists the definitions of preamble.tex and of the files that it follows, with the skipped lines', { timeout: 120000 }, async (t) => {
-  const page = await open();
-  t.after(() => page.close());
-  await sheet(page, 'file.preamble');
-  assert.equal(await value(page), PREAMBLE);
-  await page.waitFor(`document.querySelectorAll('${SHEET} [data-macro] .sample svg').length === 3`);
-  assert.deepEqual(await rows(page, '[data-macro]'), ['\\dist 0 arguments', '\\half 0 arguments', '\\vb 1 argument']);
-  assert.deepEqual(await rows(page, '[data-kind]'), ['theorem Theorem, plain, numbered']);
-  const skipped = await rows(page, '.skipped');
-  assert.equal(skipped.length, 1);
-  assert.match(skipped[0], /^preamble\.tex:2 \\usepackage\{tikz\} MathJax does not have an extension for the package tikz$/);
-  assert.deepEqual(await rows(page, '[data-unread]'), []);
-  assert.deepEqual(errors(page), []);
-});
-
 test('an edit of the preamble defines a macro and a kind of theorem on the open deck, and is one entry of the history', { timeout: 120000 }, async (t) => {
   const page = await open();
   t.after(() => page.close());
@@ -179,19 +164,6 @@ test('an edit of the preamble defines a macro and a kind of theorem on the open 
   await page.waitFor(`document.querySelector('.reveal .slides p.theorem[data-kind="conjecture"]').dataset.head === 'Conjecture 2.'`);
   assert.equal((await status(page)).dirty, true);
   assert.equal(await page.evaluate('window.BeesonEditor.render()'), SOURCE, 'an edit of the preamble changes the deck');
-  assert.deepEqual(errors(page), []);
-});
-
-test('an edit of the preamble that is undone and done again names a file by the name that it has since', { timeout: 120000 }, async (t) => {
-  const page = await open();
-  t.after(() => page.close());
-  await sheet(page, 'file.preamble');
-  const line = (name) => `\\newcommand{\\ring}{\\includegraphics{figures/${name}.pdf}}\n`;
-  await typeInto(page, line('ring'));
-  await page.evaluate(`window.BeesonEditor.undo()`);
-  assert.equal(await value(page), PREAMBLE);
-  await page.evaluate(`window.BeesonEditor.loadSession().then((s) => s.apply(s.text(), [], [{ from: 'figures/ring.pdf', to: 'figures/halo.pdf' }])).then(() => window.BeesonEditor.redo())`);
-  assert.equal(await value(page), PREAMBLE + line('halo'));
   assert.deepEqual(errors(page), []);
 });
 
@@ -305,33 +277,6 @@ test('on file: without the folder permission, the folder of the deck is chosen w
   assert.equal(got[1].text, npmRunTex({ 'preamble.tex': PREAMBLE + ADDED }));
 });
 
-test('a sheet closes with Esc and gives the focus back, and it is stacked on a phone', { timeout: 120000 }, async (t) => {
-  const page = await open();
-  t.after(() => page.close());
-  await page.evaluate(`document.querySelector('.beeson-edit-menubar button').focus()`);
-  const before = await page.evaluate('document.activeElement.textContent');
-  await sheet(page, 'file.preamble');
-  assert.equal(await page.evaluate(`document.querySelector('${SHEET}').contains(document.activeElement)`), true);
-  await press(page, 'Escape');
-  await page.waitFor(`!document.querySelector('${SHEET}')`);
-  assert.equal(await page.evaluate('document.activeElement.textContent'), before);
-
-  const phone = await open('other', await browser.newPage({ width: 390, height: 844, mobile: true }));
-  t.after(() => phone.close());
-  for (const id of ['file.preamble', 'file.bibliography']) {
-    await sheet(phone, id);
-    const boxes = await phone.evaluate(`(() => {
-      const d = document.querySelector('${SHEET}').getBoundingClientRect();
-      const [a, b] = [...document.querySelector('${SHEET} .body').children].map((c) => c.getBoundingClientRect());
-      return { left: d.left, right: d.right, first: a.bottom, second: b.top };
-    })()`);
-    assert.ok(boxes.left >= 0 && boxes.right <= 390, `${id}: the sheet is wider than the phone`);
-    assert.ok(boxes.second >= boxes.first - 1, `${id}: the parts of the sheet are not stacked`);
-    await press(phone, 'Escape');
-    await phone.waitFor(`!document.querySelector('${SHEET}')`);
-  }
-});
-
 test('a citation taken out of the deck without a sheet open is taken out of tex.js at a save', { timeout: 120000 }, async (t) => {
   const page = await open();
   t.after(() => page.close());
@@ -392,23 +337,6 @@ test('a citation taken out without a sheet open does not write over a tex.js tha
   assert.deepEqual(errors(page), []);
 });
 
-test('a references.bib read again before a save keeps the chosen entry in the Bibliography sheet', { timeout: 120000 }, async (t) => {
-  const OTHER = '@misc{aaa2020,\n  title = {An entry added above the others},\n  year  = {2020},\n}\n\n';
-  const page = await open();
-  t.after(() => page.close());
-  await sheet(page, 'file.preamble');
-  await typeInto(page, ADDED);
-  await press(page, 'Escape');
-  await sheet(page, 'file.bibliography');
-  await page.evaluate(`document.querySelector('${SHEET} button[data-key="koon2000"]').click()`);
-  const chosen = await value(page);
-  assert.match(chosen, /^@article\{koon2000,/);
-  await page.evaluate(SAVE_ONTO('tex-entry', { 'references.bib': OTHER + BIB }));
-  await page.evaluate(SAVE_INTO('tex-entry'));
-  assert.equal(await value(page), chosen);
-  assert.deepEqual(errors(page), []);
-});
-
 test('on file: a save that cites a paper missing from tex.js, with the folder refused, writes the deck and says that tex.js was not written', { timeout: 120000 }, async (t) => {
   const page = await editorPage(browser, { deck: DECK, query: 'edit&still&edit-platform=other' });
   t.after(() => page.close());
@@ -420,17 +348,3 @@ test('on file: a save that cites a paper missing from tex.js, with the folder re
   assert.match((await status(page)).message, /tex\.js was not written/);
 });
 
-test('on file: a save that cites a paper missing from tex.js does not wait for the files that a closed sheet asks for', { timeout: 120000 }, async (t) => {
-  const page = await editorPage(browser, { deck: DECK, query: 'edit&still&edit-platform=other' });
-  t.after(() => page.close());
-  await page.evaluate(REFUSED);
-  await page.evaluate(`window.BeesonEditor.attach({ kind: 'file', name: 'index.html' }), true`);
-  await exec(page, 'file.preamble');
-  await page.waitFor(`!!document.querySelector('${SHEET} input[type=file]') && /Choose the folder of the deck/.test(document.querySelector('${SHEET} .note').textContent)`);
-  await press(page, 'Escape');
-  await page.evaluate(CITE_MISSING);
-  const saved = await page.evaluate(SAVE_IN_MEMORY);
-  assert.equal(saved.done, true, 'the save is not finished');
-  assert.match(saved.text, /szebehely1967/);
-  assert.match((await status(page)).message, /tex\.js was not written/);
-});

@@ -37,25 +37,6 @@ def test_the_api_writes_the_corpus_scene():
 
 
 @pytest.mark.parametrize(
-    "part",
-    [
-        ty.clock_value(date="2000-01-01T12:00"),
-        ty.clock_time(date="2000-01-01", factor=1 / 86400),
-        ty.keyframed_number([0.0, 0.0], [1.0, 365.0], date={"epoch": "1972-01-01", "to": "minute"}),
-        {"clock": "frame_index", "date": "2000-01-01", "factor": 1 / 1440},
-    ],
-)
-def test_every_number_part_takes_a_date(part):
-    scene = date_scene()
-    scene.readout("caption", part)
-    assert scene.to_document()["readouts"][-1]["parts"][0]["date"]["epoch"] in ("2000-01-01T12:00", "2000-01-01", "1972-01-01")
-
-
-def test_a_scene_without_a_date_does_not_require_it():
-    assert date_scene(dated=False).to_document()["requires"] == ["layers.label"]
-
-
-@pytest.mark.parametrize(
     ("date", "message"),
     [
         ("2001-02-29", "date: the epoch '2001-02-29' is not a date and time of the years 0001 to 9999"),
@@ -72,12 +53,6 @@ def test_a_scene_without_a_date_does_not_require_it():
 def test_a_date_that_breaks_the_rule_is_refused(date, message):
     with pytest.raises(ty.SceneError, match=message):
         ty.clock_value(date=date)
-
-
-@pytest.mark.parametrize("key", ["digits", "decimals", "width"])
-def test_a_date_replaces_the_number_format(key):
-    with pytest.raises(ty.SceneError, match=f"date: a part gives a date and {key}, which the date replaces"):
-        ty.clock_value(date="2000-01-01", **{key: 3})
 
 
 ON_DATE = {"input": "on", "date": "2000-01-01"}

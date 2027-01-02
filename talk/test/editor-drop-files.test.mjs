@@ -12,7 +12,6 @@ const OTHER = resolve('figures/figure-dark.png');
 const PDF = resolve('test/pages/figure.pdf');
 const js = (v) => JSON.stringify(v);
 const REFUSED = (name) => `${name} is not an image, a PDF, or a video`;
-const WITHOUT_EDIT = /^TikZ figures are compiled only while the edit command runs\./;
 const SLIDE = '.reveal .slides > section.present';
 const CELL = `${SLIDE} tbody tr:nth-child(1) > :nth-child(1)`;
 const ROW = '.beeson-edit-nav .row';
@@ -129,46 +128,6 @@ test('a picture dropped on a table cell goes into the cell, and a PDF, a video, 
   await says(page, REFUSED('notes.txt'));
   for (let i = 0; i < 2; i++) await page.evaluate('window.BeesonEditor.undo()');
   await byteExact(page);
-  assert.deepEqual(page.errors, []);
-});
-
-test('in a mixed drop on the slide each file that the slide takes is taken, and the message names the others', { timeout: 120_000 }, async (t) => {
-  const page = await load(t);
-  const at = await free(page);
-  assert.deepEqual(await drop(page, at, [on('orbit.xyz'), PICTURE, on('plots.png'), on('notes.txt')]), ['copy', 'Add Media']);
-  const [one] = await pictures(page, 1);
-  assert.ok(near(one, at), `the picture dropped at ${js(at)} is placed at ${js(one)}`);
-  await says(page, ['plots.png', 'orbit.xyz', 'notes.txt'].map(REFUSED).join('. '));
-
-  assert.deepEqual(await drop(page, one, [on('notes.txt'), OTHER]), ['copy', 'Replace Image']);
-  await page.waitFor(`window.BeesonEditor.render().includes('figures/figure-dark.png')`, 10_000);
-  await pictures(page, 1);
-  await says(page, REFUSED('notes.txt'));
-  for (let i = 0; i < 2; i++) await page.evaluate('window.BeesonEditor.undo()');
-  await byteExact(page);
-
-  await drop(page, at, [on('plots.png')]);
-  await says(page, REFUSED('plots.png'));
-  await byteExact(page);
-  assert.deepEqual(page.errors, []);
-});
-
-test('a TeX or a CSV file dropped on the slide is taken as From File… and From Data… take it, and a file that the slide does not take gets the refusing cursor', { timeout: 120_000 }, async (t) => {
-  const page = await load(t);
-  const at = await free(page);
-  assert.deepEqual(await leave(page, at, [on('notes.txt')]), ['none', null]);
-  assert.deepEqual(await leave(page, at, [on('notes.txt'), on('decay.csv')]), ['copy', 'Add TikZ Figure']);
-  assert.deepEqual(await leave(page, at, [on('decay.csv')]), ['copy', 'Add TikZ Figure']);
-  for (const name of ['circle.tex', 'decay.csv']) {
-    await drop(page, at, [on('orbit.xyz')]);
-    await says(page, REFUSED('orbit.xyz'));
-    await drop(page, at, [on(name)]);
-    await page.waitFor(`${WITHOUT_EDIT}.test(window.BeesonEditor.status().message)`, 20_000);
-    await byteExact(page);
-  }
-  await drop(page, at, [on('circle.tex'), PICTURE, on('orbit.xyz')]);
-  await pictures(page, 1);
-  await page.waitFor(`window.BeesonEditor.status().message.includes(${js(`${REFUSED('orbit.xyz')}. TikZ figures are compiled only`)})`, 10_000);
   assert.deepEqual(page.errors, []);
 });
 

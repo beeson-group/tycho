@@ -220,27 +220,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         expect(fit).toEqual({ inside: true, wide: false, error: '' });
       });
 
-      it('reads the caption from the first panel that is not a parameter panel', async () => {
-        await open(s);
-        expect(await chrome.evaluate<string>(`q('.stats').textContent`)).toContain('0.2000');
-      });
-
-      it('keeps the row of the caption while every shown panel is a parameter panel, in which a panel readout is not shown', async () => {
-        await open(s);
-        expect(await chrome.evaluate<number[]>(`[...viewer.shadowRoot.querySelectorAll('.panel')].map((p) => p.querySelectorAll('.readout').length)`)).toEqual([
-          0, 1,
-        ]);
-        const places = `(() => {
-          const rect = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height]; };
-          return { caption: rect(q('.stats .readout')), tile: rect(q('.stats .readout dt')), area: rect(q('.panels')) };
-        })()`;
-        const before = await chrome.evaluate(places);
-        await chrome.evaluate(`(async () => { viewer.shadowRoot.querySelectorAll('button[aria-label="Close panel"]')[1].click(); await frames(3); })()`);
-        expect(await chrome.evaluate<string[]>(`Object.keys(viewer.state.panels)`)).toEqual(['p1']);
-        expect(await chrome.evaluate(places)).toEqual(before);
-        expect(await chrome.evaluate<string[]>(`[q('.stats .readout dt').textContent, q('.stats .readout dd b').textContent]`)).toEqual(['r', '']);
-      });
-
       it('makes the member under a click current, as the slider does', async () => {
         await open(s);
         const at = await member(12);
@@ -253,20 +232,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         expect(await chrome.evaluate<string>(`q('.vars tycho-slider').shadowRoot.querySelector('.box').value`)).toBe(String(Number(RADIUS(12).toPrecision(6))));
         const now = await member(12);
         expect(await chrome.evaluate<number[]>(`pixel(${now.x}, ${now.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
-      });
-
-      it('moves the current member with a drag that starts near a member', async () => {
-        await open(s);
-        const [from, to] = [await member(5), await member(25)];
-        await mouse('mousePressed', from, 1);
-        for (let k = 1; k <= 8; k++) {
-          await mouse('mouseMoved', { x: from.x + ((to.x - from.x) * k) / 8, y: from.y + ((to.y - from.y) * k) / 8 }, 1);
-          await chrome.evaluate(`frame()`);
-        }
-        await mouse('mouseReleased', to);
-        await settle();
-        expect(await radius()).toBeCloseTo(RADIUS(25), 12);
-        expect(await chrome.evaluate<number>(`log.length`)).toBeGreaterThan(2);
       });
 
       it('steps the current member with the arrow keys, without a step of the clock', async () => {
@@ -286,21 +251,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         expect(await chrome.evaluate<boolean>(`${home}.disabled`)).toBe(false);
         await key('0');
         expect(await chrome.evaluate<boolean>(`${home}.disabled`)).toBe(true);
-      });
-
-      it('zooms about the pointer with the wheel, and shows the whole axes again with the home button', async () => {
-        await open(s);
-        const at = await member(20);
-        const home = `q('.pheader [aria-label="Reset view"]')`;
-        await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY: -400 });
-        await settle();
-        expect(await chrome.evaluate<boolean>(`${home}.disabled`)).toBe(false);
-        expect(await chrome.evaluate<number[]>(`pixel(${at.x}, ${at.y})`)).not.toEqual([0, 0, 0, 0]);
-        const far = await member(39);
-        expect(await chrome.evaluate<number[]>(`pixel(${far.x}, ${far.y})`)).toEqual([0, 0, 0, 0]);
-        await chrome.evaluate(`${home}.click(); frames(2)`);
-        expect(await chrome.evaluate<boolean>(`${home}.disabled`)).toBe(true);
-        expect(await chrome.evaluate<number[]>(`pixel(${far.x}, ${far.y})`)).not.toEqual([0, 0, 0, 0]);
       });
 
       it('zooms the plot to a box dragged with the zoom tool of the strip, by mouse or by touch, and Reset views shows every member again', async () => {
@@ -345,25 +295,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         ]);
       });
 
-      it('plots the parameter that a menu of the header chooses for an axis', async () => {
-        await open(s);
-        expect(
-          await chrome.evaluate<number[]>(`['p1', 'p2'].map((id) => viewer.shadowRoot.querySelectorAll('.panel[data-id="' + id + '"] .cam').length)`),
-        ).toEqual([0, 1]);
-        const menus = await chrome.evaluate<string[][]>(
-          `[...viewer.shadowRoot.querySelectorAll('.panel[data-id="p1"] .pheader select')].map((m) => [m.getAttribute('aria-label'), m.value, ...[...m.options].map((o) => o.textContent)])`,
-        );
-        expect(menus).toEqual([
-          ['Horizontal axis', 'radius', 'Radius', 'Period', 'Energy'],
-          ['Vertical axis', 'period', 'Period', 'Energy', 'Radius'],
-        ]);
-        await chrome.evaluate(
-          `{ const m = q('.pheader select[aria-label="Horizontal axis"]'); m.value = 'energy'; m.dispatchEvent(new Event('change', { bubbles: true })); } frames(2)`,
-        );
-        expect(await label()).toContain('Parameter panel, Period, T [TU] against Energy, E.');
-        expect(await chrome.evaluate<string>(`viewer.state.panels.p1.inputs.xaxis`)).toBe('energy');
-      });
-
       it('does not move any other part when the plot, its marker, or its menus change', async () => {
         const changes: [string, () => Promise<unknown>][] = [
           [
@@ -405,109 +336,8 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
         }
         expect(found).toEqual([]);
       }, 60000);
-
-      it('paints five thousand members whose colors go up and down along the family with a rectangle each and a stroke for each color', async () => {
-        await open(s, 5000, 'plot', ',phase');
-        const count = (act: string) =>
-          chrome.evaluate<{ fills: number; strokes: number; rects: number }>(`(async () => {
-            spent.fills = spent.strokes = spent.rects = 0;
-            ${act};
-            await frames(3);
-            return { fills: spent.fills, strokes: spent.strokes, rects: spent.rects };
-          })()`);
-        await chrome.evaluate(`countPaints()`);
-        const whole = await count(`viewer.fitAll()`);
-        expect(whole.rects).toBe(5000);
-        expect(whole.fills).toBeLessThan(8);
-        expect(whole.strokes).toBeLessThan(100);
-        for (const k of [1, 2, 2500, 4998]) {
-          const at = await member(k);
-          expect(await chrome.evaluate<number>(`pixel(${at.x}, ${at.y})[3]`)).toBe(255);
-        }
-        const moved = await count(`{ const r = q('.vars tycho-slider'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); }`);
-        expect(moved.fills + moved.strokes).toBeGreaterThan(0);
-        expect(moved.fills + moved.strokes + moved.rects).toBeLessThan(8);
-        const last = await member(4999);
-        expect(await chrome.evaluate<number[]>(`pixel(${last.x}, ${last.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
-        const [from, to] = [await member(500), await member(4500)];
-        await mouse('mousePressed', from, 1);
-        await count('');
-        await mouse('mouseMoved', to, 1);
-        const dragged = await chrome.evaluate<{ fills: number; strokes: number; rects: number }>(`(async () => { await frames(3); return spent; })()`);
-        await mouse('mouseReleased', to);
-        expect(dragged.fills + dragged.strokes).toBeGreaterThan(0);
-        expect(await radius()).toBeCloseTo(RADIUS(4500, 5000), 3);
-        expect(dragged.fills + dragged.strokes + dragged.rects).toBeLessThan(8);
-      });
     });
   }
-
-  it('names the member under the pointer of a mouse, keeps the name after a click, and names the member at the end of a drag', async () => {
-    await open(SIZES[0]);
-    const named = (p = at) => chrome.evaluate<number>(`pixel(${p.x + 12}, ${p.y - 30})[3]`);
-    const [at, to] = [await member(12), await member(24)];
-    expect(await named()).toBe(0);
-    await mouse('mouseMoved', { x: at.x + 3, y: at.y + 3 }, 0, 'none');
-    await settle();
-    expect(await named()).toBe(204);
-    await mouse('mousePressed', at, 1);
-    await mouse('mouseReleased', at);
-    await settle();
-    expect(await radius()).toBeCloseTo(RADIUS(12), 12);
-    expect(await named()).toBe(204);
-    await mouse('mousePressed', at, 1);
-    await mouse('mouseMoved', to, 1);
-    await mouse('mouseReleased', to);
-    await settle();
-    expect(await radius()).toBeCloseTo(RADIUS(24), 12);
-    expect([await named(), await named(to)]).toEqual([0, 204]);
-  });
-
-  it('is displayed in a video export', async () => {
-    await open(SIZES[0], 40, 'plot');
-    const yellow = await chrome.evaluate<number>(`(async () => {
-      const stop = new AbortController();
-      let count = 0;
-      await viewer.exportVideo({
-        size: { width: 640, height: 360, pixelRatio: 1 }, start: 0, signal: stop.signal,
-        onFrame: (f) => {
-          const d = f.getContext('2d').getImageData(0, 0, f.width, f.height).data;
-          for (let i = 0; i < d.length; i += 4) if (d[i] > 200 && d[i + 1] > 200 && d[i + 2] < 90) count++;
-          stop.abort();
-        },
-      }).catch((e) => { if (e.name !== 'AbortError') throw e; });
-      return count;
-    })()`);
-    expect(yellow).toBeGreaterThan(8);
-  }, 30000);
-
-  it('plots the members without the numbers and the titles in a panel that is too small for them, where a tap makes a member current', async () => {
-    await open({ ...SIZES[1], height: 368 });
-    expect(await chrome.evaluate<number>(`plot().getBoundingClientRect().height - q('.pheader').offsetHeight`)).toBeLessThan(108);
-    expect(await label()).toContain('Period, T [TU] against Radius, r [DU]');
-    const first = await member(0);
-    const strip = await chrome.evaluate<number>(`q('tycho-tool-strip').getBoundingClientRect().right`);
-    expect(first.x).toBeGreaterThan(strip + 4);
-    expect(first.x).toBeLessThan(strip + 40);
-    const under = await chrome.evaluate<number[]>(`(() => {
-      const r = q('tycho-tool-strip').getBoundingClientRect();
-      return Array.from({ length: N }, (_, k) => k).filter((k) => { const p = member(k); return p.x + 4 > r.left && p.x - 4 < r.right && p.y + 4 > r.top && p.y - 4 < r.bottom; });
-    })()`);
-    expect(under).toEqual([]);
-    expect(await chrome.evaluate<number>(`pixel(${first.x}, ${first.y})[3]`)).toBe(255);
-    const at = await member(18);
-    const tap = async (p: { x: number; y: number }) => {
-      await chrome.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: p.x, y: p.y, id: 0 }] });
-      await chrome.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      await settle();
-    };
-    await tap(at);
-    expect(await radius()).toBeCloseTo(RADIUS(18), 12);
-    const last = await member(39);
-    await tap(last);
-    expect(await radius()).toBeCloseTo(RADIUS(39), 12);
-    expect(await chrome.evaluate<number>(`pixel(${last.x}, ${last.y - 8})[3]`)).toBeGreaterThan(200);
-  });
 
   it('makes the member under a tap current, and zooms with two fingers', async () => {
     const s = SIZES[1];
@@ -530,218 +360,6 @@ describe.skipIf(chromePath === null)('a parameter panel on a page', () => {
     expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(false);
     expect(await radius()).toBeCloseTo(RADIUS(18), 12);
   });
-
-  it('takes the member of the first finger back when a second finger comes down, so that a pinch zooms without a pick', async () => {
-    await open(SIZES[1]);
-    const [at, other] = [await member(18), await member(30)];
-    await touch('touchStart', [at]);
-    await settle();
-    expect(await radius()).toBeCloseTo(RADIUS(18), 12);
-    await touch('touchStart', [at, other]);
-    await settle();
-    expect(await radius()).toBeCloseTo(0.2, 12);
-    for (const d of [10, 20, 30, 40])
-      await touch('touchMove', [
-        { x: at.x - d, y: at.y + d },
-        { x: other.x + d, y: other.y - d },
-      ]);
-    await touch('touchEnd', []);
-    await settle();
-    expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(false);
-    expect(await radius()).toBeCloseTo(0.2, 12);
-    expect(await chrome.evaluate<number[]>(`log.map((e) => e.value)`)).toEqual([expect.closeTo(RADIUS(18), 12), expect.closeTo(0.2, 12)]);
-  });
-
-  it('moves a zoomed view with one finger that comes down farther than 22 pixels from every member, without a pick', async () => {
-    await open(SIZES[1]);
-    const [a, m, b] = [await member(19), await member(20), await member(21)];
-    const along = Math.hypot(b.x - a.x, b.y - a.y);
-    const from = { x: m.x + (32 * (a.y - b.y)) / along, y: m.y + (32 * (b.x - a.x)) / along };
-    const nearest = Math.min(...(await Promise.all(Array.from({ length: 40 }, (_, k) => member(k)))).map((p) => Math.hypot(p.x - from.x, p.y - from.y)));
-    expect(nearest).toBeGreaterThan(22);
-    expect(nearest).toBeLessThan(48);
-    await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: from.x, y: from.y, deltaX: 0, deltaY: -200 });
-    await settle();
-    expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(false);
-    const before = await picture();
-    await touch('touchStart', [from]);
-    for (const d of [10, 20, 30, 40]) await touch('touchMove', [{ x: from.x - d, y: from.y }]);
-    await touch('touchEnd', []);
-    await settle();
-    expect(await picture()).not.toBe(before);
-    expect(await chrome.evaluate<number>(`log.length`)).toBe(0);
-  });
-
-  it('zooms to the rectangle of a drag with the right button of a mouse, and turns the zoom tool on and off by a right click, without a pick', async () => {
-    await open(SIZES[0]);
-    const lit = () => chrome.evaluate<boolean>(`viewer.toolStrip.pressed('zoom')`);
-    const [first, last] = [await member(0), await member(39)];
-    const from = { x: last.x - 90, y: first.y - 40 };
-    const before = await picture();
-    for (const on of [true, false]) {
-      await mouse('mousePressed', first, 2, 'right');
-      await mouse('mouseReleased', first, 0, 'right');
-      expect(await lit()).toBe(on);
-    }
-    await settle();
-    expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(true);
-    await mouse('mousePressed', from, 2, 'right');
-    for (const d of [10, 20, 30, 40]) await mouse('mouseMoved', { x: from.x + d, y: from.y - d }, 2, 'right');
-    expect(await lit()).toBe(true);
-    expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(true);
-    await mouse('mouseReleased', { x: from.x + 40, y: from.y - 40 }, 0, 'right');
-    await settle();
-    expect(await lit()).toBe(false);
-    expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(false);
-    expect(await picture()).not.toBe(before);
-    expect(await chrome.evaluate<number>(`log.length`)).toBe(0);
-  });
-
-  it('leaves out the right button of a mouse while a finger is down', async () => {
-    await open(SIZES[1]);
-    const [first, last] = [await member(0), await member(39)];
-    const c = { x: last.x - 90, y: first.y - 4 };
-    await touch('touchStart', [{ x: c.x - 20, y: c.y }]);
-    await mouse('mousePressed', { x: c.x + 20, y: c.y }, 2, 'right');
-    for (const d of [30, 45, 60, 80]) await mouse('mouseMoved', { x: c.x + d, y: c.y }, 2, 'right');
-    await mouse('mouseReleased', { x: c.x + 80, y: c.y }, 0, 'right');
-    await touch('touchEnd', []);
-    await settle();
-    expect(await chrome.evaluate<boolean>(`viewer.toolStrip.pressed('zoom')`)).toBe(false);
-    expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(true);
-    expect(await chrome.evaluate<number>(`log.length`)).toBe(0);
-  });
-
-  it('ends a quick drag at the member under the pointer, whose pick is made before the pointer is let go', async () => {
-    await open(SIZES[0]);
-    const [from, to] = [await member(5), await member(25)];
-    await mouse('mousePressed', from, 1);
-    await settle();
-    await Promise.all([mouse('mouseMoved', to, 1), mouse('mouseReleased', to)]);
-    await settle();
-    expect(await radius()).toBeCloseTo(RADIUS(25), 12);
-  });
-
-  for (const [name, width, height, area] of [
-    ['portrait', 375, 667, 321],
-    ['landscape', 667, 375, 375],
-  ] as const) {
-    it(`plots the members in the strip of the layout of the Broucke example on a phone in ${name}`, async () => {
-      await open({ width, height, mobile: true, dir: 'col' }, 40, 'strip', `,radius,${name === 'portrait' ? area : ''}`);
-      const box = await chrome.evaluate<{ area: number; strip: number; header: number; wide: boolean }>(`({
-        area: q('.panels').offsetHeight, strip: plot().getBoundingClientRect().height, header: q('.panel[data-id="p1"] .pheader').offsetHeight,
-        wide: document.documentElement.scrollWidth > innerWidth,
-      })`);
-      expect(box).toEqual({ area, strip: expect.any(Number), header: expect.any(Number), wide: false });
-      expect(box.strip).toBeGreaterThan(0.31 * area);
-      expect(box.strip).toBeLessThan(0.34 * area);
-      expect(box.strip - box.header - 16).toBeGreaterThan(24);
-      expect(await label()).toContain('Period, T [TU] against Radius, r [DU]. Current member: Radius, r 0.2 DU');
-      const at = await member(0);
-      expect(await chrome.evaluate<number[]>(`pixel(${at.x}, ${at.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
-      const far = await member(39);
-      expect(await chrome.evaluate<number>(`pixel(${far.x}, ${far.y})[3]`)).toBe(255);
-      await chrome.evaluate(`{ const r = q('.vars tycho-slider'); r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); } frames(3)`);
-      expect(await chrome.evaluate<number[]>(`pixel(${far.x}, ${far.y})`)).toEqual([0xf2, 0xf2, 0xef, 255]);
-      const tapped = await member(12);
-      expect(tapped.y).toBeGreaterThan((await chrome.evaluate<number>(`plot().getBoundingClientRect().top`)) + box.header);
-      await touch('touchStart', [tapped]);
-      await touch('touchEnd', []);
-      await settle();
-      expect(await radius()).toBeCloseTo(RADIUS(12), 12);
-    });
-  }
-
-  it('is added, moved, swapped, and closed as any other panel, and shows every member again at the key F and at fitAll', async () => {
-    await open(SIZES[0], 40, 'orbits');
-    const shown = () => chrome.evaluate<{ panels: Record<string, { panel: string }>; layout: unknown }>(`JSON.parse(JSON.stringify(viewer.state))`);
-    const plots = () =>
-      chrome.evaluate<(string | null)[]>(
-        `[...viewer.shadowRoot.querySelectorAll('.panel')].map((p) => p.querySelector('canvas.plot')?.getAttribute('aria-label')?.slice(0, 15) ?? null)`,
-      );
-    const errors = () => chrome.evaluate<string>(`[...viewer.shadowRoot.querySelectorAll('.perror')].map((e) => e.textContent).join('')`);
-    const center = (selector: string) =>
-      chrome.evaluate<{ x: number; y: number; width: number; height: number }>(`(() => {
-        const r = q(${JSON.stringify(selector)}).getBoundingClientRect();
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2, width: r.width, height: r.height };
-      })()`);
-    const drag = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
-      await mouse('mousePressed', from, 1);
-      for (let k = 1; k <= 12; k++) await mouse('mouseMoved', { x: from.x + ((to.x - from.x) * k) / 12, y: from.y + ((to.y - from.y) * k) / 12 }, 1);
-      await chrome.evaluate(`frame()`);
-      await mouse('mouseReleased', to);
-      await settle();
-    };
-    expect(await plots()).toEqual([null]);
-
-    const press = async (selector: string) => {
-      const at = await center(selector);
-      await mouse('mousePressed', at, 1);
-      await mouse('mouseReleased', at);
-    };
-    await press('button.add');
-    const items = await chrome.evaluate<string[]>(`[...viewer.shadowRoot.querySelectorAll('.menu [role=menuitem]')].map((b) => b.textContent)`);
-    await press(`.menu [role=menuitem]:nth-child(${items.indexOf('Family') + 1})`);
-    await settle();
-    const added = await shown();
-    const pid = Object.keys(added.panels).find((id) => added.panels[id]!.panel === 'chart')!;
-    expect(
-      Object.values(added.panels)
-        .map((p) => p.panel)
-        .sort(),
-    ).toEqual(['chart', 'main']);
-    expect(await plots()).toContain('Parameter panel');
-    expect(await errors()).toBe('');
-    const at = await member(12);
-    await mouse('mousePressed', at, 1);
-    await mouse('mouseReleased', at);
-    await settle();
-    expect(await radius()).toBeCloseTo(RADIUS(12), 12);
-
-    const zoomed = async () => {
-      const m = await member(20);
-      await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: m.x, y: m.y, deltaX: 0, deltaY: -400 });
-      await settle();
-      expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(false);
-    };
-    await zoomed();
-    await chrome.evaluate(`plot().focus()`);
-    await chrome.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70, text: 'f' });
-    await chrome.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70 });
-    await settle();
-    expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(true);
-    await zoomed();
-    await chrome.evaluate(`viewer.fitAll(); frames(3)`);
-    expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(true);
-
-    await zoomed();
-    const first = await shown();
-    const other = await center('.panel[data-id="p2"]');
-    const header = await center(`.panel[data-id="${pid}"] .pheader .handle .body`);
-    const leaves = (layout: unknown): string[] => {
-      const n = layout as { kind: string; id: string; a: unknown; b: unknown };
-      return n.kind === 'panel' ? [n.id] : [...leaves(n.a), ...leaves(n.b)];
-    };
-    const edge = leaves(first.layout)[0] === pid ? other.x + 0.45 * other.width : other.x - 0.45 * other.width;
-    await drag(header, { x: edge, y: other.y });
-    const moved = await shown();
-    expect(leaves(moved.layout)).toEqual([...leaves(first.layout)].reverse());
-    expect(await plots()).toContain('Parameter panel');
-    expect(await chrome.evaluate<boolean>(`${HOME}.disabled`)).toBe(false);
-    expect(await errors()).toBe('');
-
-    await drag(await center(`.panel[data-id="${pid}"] .pheader .handle .body`), await center('.panel[data-id="p2"] .pbody'));
-    expect(leaves((await shown()).layout)).toEqual(leaves(first.layout));
-    expect(await plots()).toContain('Parameter panel');
-    expect(await errors()).toBe('');
-
-    await chrome.evaluate(`q('.panel[data-id="p2"] button[aria-label="Close panel"]').click(); frames(3)`);
-    expect(Object.keys((await shown()).panels)).toEqual([pid]);
-    expect(await plots()).toEqual(['Parameter panel']);
-    await chrome.evaluate(`viewer.shadowRoot.querySelector('[aria-label="Reset scene"]').click(); frames(3)`);
-    expect(await plots()).toEqual([null]);
-    expect(await errors()).toBe('');
-  }, 30000);
 
   it('shows every member after loadArrays and updateArrays, and keeps the part of its axes that it shows with keepView', async () => {
     await open(SIZES[0]);

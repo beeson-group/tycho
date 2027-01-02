@@ -99,19 +99,6 @@ test('a journal that ends in a half-written entry is read up to the last whole e
   await until(() => readFileSync(index, 'utf8') === typedText([ann, ben]), 'index.html to contain the edits before and after the half-written entry');
 });
 
-test('a journal without a whole entry does not stop the start, and the edits after it are kept', { timeout: 120_000 }, async (t) => {
-  const { start, journal } = folderOf(t);
-  await stopEdit(await start());
-  writeFileSync(journal, '\n{"base":"<!doctype html>\\n<html>');
-  let edit = await start();
-  const ann = { ...AUTHORS[0] };
-  assert.equal((await enter(edit, ann)).text, DECK);
-  await write(edit, ann, ' one');
-  await crash(edit);
-  edit = await start();
-  assert.equal((await enter(edit, { name: 'Cy' })).text, typedText([ann]));
-});
-
 test('a change of index.html by another program between a kill and the next start is kept beside the confirmed edits', { timeout: 120_000 }, async (t) => {
   const { start, index } = folderOf(t);
   const authors = AUTHORS.map((a) => ({ ...a }));

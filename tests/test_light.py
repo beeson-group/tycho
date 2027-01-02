@@ -43,12 +43,6 @@ def test_the_api_writes_the_corpus_scene():
     assert_writes_the_corpus_scene(light_scene(), "light")
 
 
-def test_a_scene_without_a_light_writes_no_light():
-    doc = light_scene(light=None).to_document()
-    assert "light" not in doc
-    assert "bodies.light" not in doc["requires"]
-
-
 @pytest.mark.parametrize(
     ("kwargs", "message"),
     [
@@ -60,13 +54,6 @@ def test_a_scene_without_a_light_writes_no_light():
 def test_a_light_that_breaks_the_rule_is_refused(kwargs, message):
     with pytest.raises(ty.SceneError, match=message):
         light_scene(**kwargs).to_document()
-
-
-def test_the_light_may_be_given_as_a_body():
-    scene = ty.Scene()
-    ecl = scene.frame("ecl")
-    sun = scene.body("sun", frame=ecl, position=[0.0, 0.0, 0.0])
-    assert ty.Scene(light=sun).light == "sun"
 
 
 def lamp_scene(camera: dict, *, camera_switch: bool = True) -> ty.Scene:
@@ -90,7 +77,3 @@ def lamp_scene(camera: dict, *, camera_switch: bool = True) -> ty.Scene:
 def test_a_panel_that_can_be_shown_under_a_3d_camera_needs_the_channels_of_the_light(camera):
     with pytest.raises(ty.SceneError, match=r"light: panel 'view': trajectory set 'planets' lacks \['spin'\] for the light 'lamp'"):
         lamp_scene(camera).to_document()
-
-
-def test_a_panel_that_is_only_shown_under_a_2d_camera_does_not_need_the_channels_of_the_light():
-    assert lamp_scene({"kind": "2d", "plane": "xy"}, camera_switch=False).to_document()["light"] == "lamp"

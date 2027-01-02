@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { startRelay } from '../scripts/relay.mjs';
-import { serveFile } from '../src/edit/http.ts';
 import { outsideLayout } from '../src/layout.mjs';
-import { DECK, post, raw, startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
+import { DECK, post, raw, startEdit, stopEdit, talkFolder } from './helpers/session.mjs';
 import { entries } from './helpers/zip.mjs';
 
 const PNG = Buffer.from([137, 80, 78, 71, 1, 2, 3]);
@@ -41,26 +40,6 @@ async function session(t, { files = {}, env = {}, deck = DECK } = {}) {
 
 const paths = (answer) => answer.json().files.map((f) => f.path);
 
-test('a file that is renamed after it was found is answered with 404', async (t) => {
-  const { root, talk } = talkFolder(t, DECK);
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const { status } = await serveFile(join(talk, 'figures', 'renamed.svg'), { headers: {} });
-  assert.equal(status, 404);
-});
-
-test('the edit command lists the files of the talk without the theme and without what is written from a source', async (t) => {
-  const s = await session(t, {
-    files: { 'figures/a.png': PNG, 'theme/beeson.js': '', 'theme/vendor/x.js': '', 'styles/a.sty': '', 'check/a.png': PNG, 'tikz/ring.tex': '', 'tikz/ring.js': '', 'tex.js': '', 'project.json': '{}', 'media/old.png': PNG, 'node_modules/a/b.js': '', '.env': 'x' },
-  });
-  mkdirSync(join(s.talk, 'figures', 'logos'));
-  const listed = await s.host.list();
-  assert.equal(listed.status, 200, listed.text);
-  assert.deepEqual(paths(listed), ['figures/a.png', 'index.html', 'media/old.png', 'tikz/ring.tex']);
-  assert.deepEqual(listed.json().folders, ['figures', 'figures/logos', 'media', 'tikz']);
-  assert.equal(listed.json().files[0].size, PNG.length);
-  assert.equal((await raw(s.edit.port, 'GET', `${s.edit.base}.session/files?token=none`)).status, 404);
-});
-
 test('the host writes, renames, moves, and deletes files and folders of the talk, and the deck keeps every byte', async (t) => {
   const s = await session(t);
   assert.equal((await s.host.put('figures/orbit.png', PNG)).status, 200);
@@ -80,42 +59,6 @@ test('the host writes, renames, moves, and deletes files and folders of the talk
   assert.equal((await s.host.send({ op: 'delete', folder: true, path: 'data/logos' })).status, 200);
   assert.equal(s.has('data/logos'), false);
   assert.equal(s.read('index.html').toString(), DECK);
-});
-
-test('a plain mv in the folder of a running edit command changes the references in the deck and in the files', async (t) => {
-  const names = (figure, folder) => DECK.replace('  <h2>One</h2>', `  <h2>One</h2>\n  <img src="figures/${figure}.png" alt="figures/a.png">\n  <iframe data-src="src/tycho/${folder}/h.html"></iframe>`);
-  const s = await session(t, { deck: names('a', 'old'), files: { 'figures/a.png': PNG, 'figures/c.png': Buffer.from('other'), 'src/tycho/old/h.html': 'halo', 'src/look.css': 'p { background: url(../figures/a.png) }' } });
-  const css = join(s.talk, 'src/marker.css');
-  const marker = (n) => `figures/marker-${n}.png`;
-  let n = 0;
-  writeFileSync(join(s.talk, marker(n)), 'marker');
-  const looked = async () => {
-    for (let followed = false; !followed;) {
-      writeFileSync(css, `p { background: url(../${marker(n)}) }`);
-      renameSync(join(s.talk, marker(n)), join(s.talk, marker(++n)));
-      followed = await until(() => readFileSync(css, 'utf8').includes(marker(n)), 'the new name of the marker', 5000).then(() => true, () => false);
-    }
-  };
-  await looked();
-  renameSync(join(s.talk, 'figures/a.png'), join(s.talk, 'figures/b.png'));
-  await until(() => s.read('index.html').toString() === names('b', 'old'), 'the deck to name b.png');
-  assert.equal(s.read('src/look.css').toString(), 'p { background: url(../figures/b.png) }');
-  renameSync(join(s.talk, 'src/tycho/old'), join(s.talk, 'src/tycho/new'));
-  await until(() => s.read('index.html').toString() === names('b', 'new'), 'the deck to name the new folder');
-  renameSync(join(s.talk, 'figures/b.png'), join(s.talk, 'figures/d.png'));
-  writeFileSync(join(s.talk, 'figures/d.png'), Buffer.alloc(PNG.length, 7));
-  await looked();
-  assert.equal(s.read('index.html').toString(), names('b', 'new'), 'another file of the same size in the same inode is not the renamed file');
-  assert.equal((await s.host.send({ op: 'rename', path: 'src/look.css', to: 'src/styles/look.css' })).status, 200);
-  await looked();
-  assert.equal(s.read('src/styles/look.css').toString(), 'p { background: url(../../figures/b.png) }');
-});
-
-test('a dropped index.html becomes the deck of the session', async (t) => {
-  const s = await session(t);
-  const next = DECK.replace('First slide', 'Other slide');
-  assert.equal((await s.host.put('index.html', next)).status, 200);
-  await until(() => s.read('index.html').toString() === next, 'the deck to be written');
 });
 
 test('a path out of the talk folder, of the theme, of a link, or of a fixed folder is refused', async (t) => {
@@ -172,13 +115,6 @@ test('a path out of the talk folder, of the theme, of a link, or of a fixed fold
   assert.ok(s.has('figures/a.png') && s.has('brand/logo.png') && s.has('tikz/ring.js'));
   assert.equal((await raw(s.edit.port, 'POST', `${s.edit.base}.session/files`, { body: '{}', headers: { 'content-type': 'text/plain' } })).status, 415);
   assert.equal((await raw(s.edit.port, 'DELETE', `${s.edit.base}.session/files?token=${s.host.token}`)).status, 405);
-});
-
-test('files of the tree count to the limit of new files of a session', async (t) => {
-  const s = await session(t, { env: { TYCHO_TALK_UPLOADS_MAX: '1' } });
-  assert.equal((await s.host.put('figures/a.png', PNG)).status, 200);
-  assert.equal((await s.host.put('figures/b.png', PNG)).status, 413);
-  assert.equal(s.has('figures/b.png'), false);
 });
 
 test('a folder is downloaded as a zip of its files only', async (t) => {

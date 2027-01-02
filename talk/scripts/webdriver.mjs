@@ -106,7 +106,7 @@ export function driverOf(browser, env, proxy = null) {
 const evaluator = `const done = arguments[arguments.length - 1];
 Promise.resolve().then(() => (0, eval)(arguments[0])).then(
   (value) => done({ value }),
-  (error) => done({ error: String(error?.stack ?? error), refused: error instanceof EvalError }),
+  (error) => done({ error: String(error) + '\\n' + (error?.stack ?? ''), refused: error instanceof EvalError }),
 );`;
 const withoutEval = (expression) => evaluator.replace('(0, eval)(arguments[0])', () => `(${expression}\n)`);
 

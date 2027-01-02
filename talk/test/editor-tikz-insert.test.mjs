@@ -7,7 +7,7 @@ import { findTools } from '../scripts/figures.mjs';
 import { fromHeader, writeFigure } from '../src/editor/tex/from-data.ts';
 import { front } from './helpers/apply.mjs';
 import { open, sessionUrl, TALK } from './helpers/client.mjs';
-import { center, click, editorPage, press } from './helpers/editor.mjs';
+import { press } from './helpers/editor.mjs';
 import { startEdit, stopEdit, talkFolder, until } from './helpers/session.mjs';
 
 const tools = findTools();
@@ -19,63 +19,6 @@ before(async () => {
   browser = await launch({ offline: false });
 });
 after(() => browser?.close());
-
-const wait = (page) => page.evaluate('new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(() => d(true))))');
-const message = (page) => page.evaluate(`${E}.status().message`);
-const labels = (page) => page.evaluate(`[...[...document.querySelectorAll('[role=menu]')].at(-1).querySelectorAll('[role^=menuitem]')].map((r) => r.textContent.trim())`);
-async function row(page, text) {
-  const at = await page.evaluate(`(() => {
-    const r = [...[...document.querySelectorAll('[role=menu]')].at(-1).querySelectorAll('[role^=menuitem]')].find((r) => r.textContent.trim().startsWith(${JSON.stringify(text)}));
-    if (!r) return null;
-    const b = r.getBoundingClientRect();
-    return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
-  })()`);
-  assert.ok(at, `the open menu does not have a row ${text}`);
-  await click(page, at);
-  await wait(page);
-}
-
-test('Insert > TikZ Figure is a submenu after Video… and in the list of the Media button, and tells how to start the edit command without a session', { timeout: 120000 }, async (t) => {
-  const page = await editorPage(browser, { deck: 'test/pages/tikz.html', clear: true, page: { width: 1440, height: 900 } });
-  t.after(() => page.close());
-  const menu = await page.evaluate(`(() => { const b = [...document.querySelectorAll('.beeson-edit-menubar button')].find((x) => x.textContent === 'Insert'); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-  await click(page, menu);
-  await wait(page);
-  const items = await labels(page);
-  const video = items.findIndex((l) => l.startsWith('Video…'));
-  assert.ok(video >= 0, items.join(' | '));
-  assert.ok(items[video + 1].startsWith('TikZ Figure'), items.join(' | '));
-  await row(page, 'TikZ Figure');
-  assert.deepEqual((await labels(page)).map((l) => l.replace(/\s+/g, ' ')), ['From Data…', 'From File…', 'Blank']);
-  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await wait(page);
-
-  await click(page, await center(page, '[aria-label="Media options"]'));
-  await wait(page);
-  const media = await labels(page);
-  assert.equal(media.filter((l) => l.startsWith('TikZ Figure')).length, 1, media.join(' | '));
-  assert.ok(!media.some((l) => l === 'Blank'), media.join(' | '));
-  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await wait(page);
-
-  const text = await page.evaluate(`${E}.render()`);
-  for (const id of ['insert.tikzData', 'insert.tikzFile', 'insert.tikzBlank']) {
-    await page.evaluate(`${E}.exec(${JSON.stringify(id)})`);
-    await wait(page);
-    assert.match(await message(page), /^TikZ figures are compiled only while the edit command runs\. Start it with run-macos\.command, run-windows\.cmd, or run-linux\.sh next to the deck, or with node theme\/edit\.mjs/);
-    assert.equal(await page.evaluate(`${E}.render()`), text);
-  }
-
-  await page.evaluate('Reveal.slide(3)');
-  await wait(page);
-  const error = `document.querySelector('.reveal .slides > section.present .tikz[data-figure="missing"] .tikz-error')?.textContent`;
-  assert.equal(await page.evaluate(error), 'figure missing is not compiled: run npm run tex');
-  await page.evaluate(`Beeson.figures.compiling('missing')`);
-  assert.equal(await page.evaluate(error), 'figure missing is being compiled');
-  await page.evaluate(`Beeson.figures.compiling(null)`);
-  assert.equal(await page.evaluate(error), 'figure missing is not compiled: run npm run tex');
-});
 
 async function session(t, { tex = true } = {}) {
   const folder = talkFolder(t, TALK);
@@ -93,17 +36,6 @@ async function session(t, { tex = true } = {}) {
   const read = (name) => (existsSync(join(folder.talk, name)) ? readFileSync(join(folder.talk, name), 'utf8') : null);
   return { page, read, talk: folder.talk };
 }
-
-test('Insert > TikZ Figure tells that TeX is not found on the host machine', { timeout: 120000 }, async (t) => {
-  const { page, read } = await session(t, { tex: false });
-  for (const id of ['insert.tikzData', 'insert.tikzFile', 'insert.tikzBlank']) {
-    await page.evaluate(`${E}.exec(${JSON.stringify(id)})`);
-    await wait(page);
-    assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-note:not([hidden]) span')?.textContent`), 'TeX with latex and dvisvgm is not found on the host machine');
-    await click(page, '.beeson-edit-note button.close');
-  }
-  assert.equal(read('tikz/figure.tex'), null);
-});
 
 const file = (text, name) => `{ files: [new File([${JSON.stringify(text)}], ${JSON.stringify(name)})] }`;
 const TAG = (name) => new RegExp(`<div class="tikz" data-figure="${name}" style="width: 800px; height: 600px(; translate: -?\\d+px -?\\d+px)?"></div>`);

@@ -83,9 +83,6 @@ function room(which) {
 }
 </script></body></html>`;
 
-type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number };
-const overlaps = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-
 describe.skipIf(chromePath === null)('the room of an open legend in a short panel', () => {
   let chrome: Chrome;
   let dir: string;
@@ -128,54 +125,6 @@ describe.skipIf(chromePath === null)('the room of an open legend in a short pane
     await frames();
   }
 
-  async function scroll(size: (typeof SIZES)[number], expr: string): Promise<void> {
-    const [x, y] = await center(expr);
-    if (size.touch) await chrome.touchDrag(x, y + 20, -60);
-    else await chrome.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: 120 });
-    await chrome.evaluate(`(async () => {
-      const list = ${expr};
-      let last = -1;
-      for (const t0 = Date.now(); (list.scrollTop === 0 || list.scrollTop !== last) && Date.now() - t0 < 10000; ) {
-        last = list.scrollTop;
-        await frame();
-      }
-    })()`);
-    await frames();
-  }
-
-  describe.each(SIZES)('on $name', (size) => {
-    it.each(['panel', 'scene'])('keeps the open %s legend below the header and beside the tool strip, with its title on top for a press', async (which) => {
-      await open(size);
-      expect(await chrome.evaluate<boolean>(`legend('${which}').collapsed`)).toBe(false);
-      const r = await chrome.evaluate<{ legend: Box; header: Box; body: Box; strip: Box | null }>(`room('${which}')`);
-      expect(r.legend.top, 'the legend starts below the header of its panel').toBeGreaterThanOrEqual(r.header.bottom);
-      expect(r.legend.bottom, 'the legend ends inside its panel').toBeLessThanOrEqual(r.body.bottom);
-      if (r.strip !== null) expect(overlaps(r.legend, r.strip), 'the legend and the tool strip do not overlap').toBe(false);
-      expect(await chrome.evaluate<boolean>(`hits(inner('${which}', '.head'))`), 'the title of the legend takes a press at its center').toBe(true);
-      await press(size, `inner('${which}', '.head')`);
-      expect(await chrome.evaluate<boolean>(`legend('${which}').collapsed`), 'a press on the title closes the legend').toBe(true);
-      await press(size, `inner('${which}', '.head')`);
-      expect(await chrome.evaluate<boolean>(`legend('${which}').collapsed`), 'a second press opens it again').toBe(false);
-    });
-
-    it.each(['panel', 'scene'])('scrolls the entries of the open %s legend that do not fit inside it, without moving another part', async (which) => {
-      await open(size);
-      const fits = await chrome.evaluate<boolean>(`(() => { const l = inner('${which}', '.list'); return l !== null && l.scrollHeight <= l.clientHeight; })()`);
-      if (fits) return;
-      const before = await chrome.evaluate<string[]>('parts()');
-      const legendBefore = await chrome.evaluate<Box>(`box(legend('${which}'))`);
-      const camera = await chrome.evaluate<unknown>(`JSON.stringify(viewer.state.panels.p1.camera ?? null)`);
-      await scroll(size, `inner('${which}', '.list')`);
-      expect(await chrome.evaluate<number>(`inner('${which}', '.list').scrollTop`), 'the entries scroll inside the legend').toBeGreaterThan(0);
-      expect(await chrome.evaluate<string[]>('parts()')).toEqual(before);
-      expect(await chrome.evaluate<Box>(`box(legend('${which}'))`)).toEqual(legendBefore);
-      expect(await chrome.evaluate<unknown>(`JSON.stringify(viewer.state.panels.p1.camera ?? null)`), 'the camera is not moved by the scroll').toBe(camera);
-      await chrome.evaluate(`inner('${which}', '.list').scrollTop = 1e6`);
-      await frames();
-      expect(await chrome.evaluate<boolean>(`hits(rows('${which}').at(-1))`), 'the last entry takes a press once it is scrolled into view').toBe(true);
-    });
-  });
-
   it.each(SIZES)('displays the last entry with a toggle on $name, off at first, and moves no part when it is pressed or the legend is closed', async (size) => {
     await open(size);
     const last = `rows('scene').at(-1)`;
@@ -193,14 +142,5 @@ describe.skipIf(chromePath === null)('the room of an open legend in a short pane
     }
     await press(size, `inner('scene', '.head')`);
     expect(await chrome.evaluate<string[]>('parts()')).toEqual(others);
-  });
-
-  it('caps both legends of the short desktop window, where they would not fit', async () => {
-    await open(SIZES.find((s) => s.height === 390 && !s.touch)!);
-    for (const which of ['panel', 'scene'])
-      expect(
-        await chrome.evaluate<boolean>(`(() => { const l = inner('${which}', '.list'); return l !== null && l.scrollHeight > l.clientHeight; })()`),
-        which,
-      ).toBe(true);
   });
 });

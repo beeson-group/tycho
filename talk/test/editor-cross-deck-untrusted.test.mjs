@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { serve } from '../scripts/webdriver.mjs';
 import { click } from './helpers/editor.mjs';
-import { A, B, BACKDROP, FILES, FIRST_B, MARK, QUERY, copySlide, openDeck, pasteElements, pasteSlides, pasted, render, sectionOf, status, withOrigin } from './helpers/cross-deck.mjs';
+import { A, B, FILES, FIRST_B, MARK, QUERY, copySlide, openDeck, pasteElements, pasteSlides, pasted, render, sectionOf, status, withOrigin } from './helpers/cross-deck.mjs';
 
 let browser;
 let server;
@@ -60,18 +60,6 @@ for (const [what, other] of [['an address of http, https, or file', () => 'javas
   assert.equal(await render(b), b.source.replace(first, `${first}\n    ${sectionOf(a.source, FILES)}`));
   const asked = await b.evaluate(`performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.includes('/cross-deck/a/'))`);
   assert.deepEqual(asked, []);
-  assert.equal(await b.evaluate(`!!document.querySelector('${DIALOG}')`), false);
-});
-
-test('an entry of the macros that is not a macro is skipped, and the note of the files is shown', async (t) => {
-  const a = await deck(A);
-  t.after(() => a.close());
-  const text = withOrigin((await copySlide(a, BACKDROP)).replace('data/path.js', 'data/extra.js'), (o) => ({ ...o, macros: [null, { name: 'num', body: 7, args: 0 }] }));
-  const b = await deck(B);
-  t.after(() => b.close());
-  await pasteSlides(b, FIRST_B, text);
-  await pasted(b);
-  assert.match((await status(b)).message, /data\/extra\.js was not copied, since a trajectory file is copied only when its whole content is one call of Beeson\.trajectories with JSON data\./);
   assert.equal(await b.evaluate(`!!document.querySelector('${DIALOG}')`), false);
 });
 

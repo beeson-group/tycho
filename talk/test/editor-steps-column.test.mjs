@@ -521,8 +521,8 @@ for (const name of Object.keys(SKIP)) {
     });
 
     test('a delay on a locked row stays as it is when another row is moved', { timeout: 60_000 }, async (t) => {
-      const page = await open(t);
-      await page.evaluate(`window.BeesonEditor.exec('steps.start', { el: document.querySelector('.reveal section.present li'), start: 'after' })`);
+      const text = SOURCE.replace('"1">Alpha', '"1" data-autoslide="500">Alpha');
+      const page = await open(t, 0, { text });
       await page.input.click(await at(page, ROW('Alpha words'), { x: 0.3 }));
       await page.evaluate(`window.BeesonEditor.exec('arrange.lock')`);
       const delayed = (steps) => stepped(steps).replace('"1">Alpha', '"1" data-autoslide="500" data-locked>Alpha');

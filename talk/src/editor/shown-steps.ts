@@ -312,7 +312,6 @@ export class ShownSteps {
 
 export type Item = { fragment: boolean; index: number | null; final: boolean };
 export type Plan = { groups: number[][]; finals: number[] };
-export type Start = 'click' | 'with';
 
 const copy = (p: Plan): Plan => ({ groups: p.groups.map((g) => [...g]), finals: [...p.finals] });
 
@@ -335,12 +334,6 @@ export function stepAt(plan: Plan, i: number): number {
   if (g >= 0) return g;
   const f = plan.finals.indexOf(i);
   return f >= 0 ? plan.groups.length + f : -1;
-}
-
-export function startOf(plan: Plan, i: number): Start | null {
-  const g = plan.groups.find((g) => g.includes(i));
-  if (g) return Math.min(...g) === i ? 'click' : 'with';
-  return plan.finals.includes(i) ? 'click' : null;
 }
 
 const numbersOf = (items: Item[]): number[] => items.flatMap((it) => (it.fragment && it.index !== null ? [it.index] : []));
@@ -410,21 +403,6 @@ export function setStep(plan: Plan, i: number, to: number | 'first' | 'last' | n
   if (!others.length) return moveTo(plan, i, to as number);
   const p = without(plan, i);
   p.groups.find((g) => g.includes(others[0]))?.push(i);
-  return p;
-}
-
-export function setStart(plan: Plan, i: number, start: Start): Plan {
-  const g = plan.groups.findIndex((g) => g.includes(i));
-  if (g < 0 || startOf(plan, i) === start) return plan;
-  const p = copy(plan);
-  if (start === 'with') {
-    if (g === 0) return plan;
-    p.groups[g - 1].push(...p.groups[g]);
-    p.groups.splice(g, 1);
-  } else {
-    p.groups[g] = plan.groups[g].filter((x) => x < i);
-    p.groups.splice(g + 1, 0, plan.groups[g].filter((x) => x >= i));
-  }
   return p;
 }
 

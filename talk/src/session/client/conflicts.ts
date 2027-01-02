@@ -317,19 +317,19 @@ function snapshotOffline(client: Client, text: string, reason: string): void {
 export function askSummary(client: Client, base: string, mine: string, theirs: string, draft?: string): Promise<Side> {
   const items = texts(client, base, mine, theirs);
   const list = make('ul');
-  for (const i of items) list.append(make('li', '', `${labelOf(i)}${i.text ? `“${i.text}”` : 'a change without text'}`));
+  for (const i of items) list.append(make('li', '', `${labelOf(i)}${i.text ? `“${i.text}”` : 'an edit without text'}`));
   const slides = [...new Set(items.flatMap((i) => (i.slide ? [i.slide] : [])))].sort((a, b) => a - b);
   const dialog = client.shell.dialog({
-    title: 'Others changed texts that you edited offline',
-    text: `You and others changed the texts below${client.shell.onSlides(slides)} while you were offline. Every other edit of yours and of the others is kept either way.`,
+    title: 'Your offline edits have conflicts',
+    text: `You both edited the same parts${client.shell.onSlides(slides).replace(' on ', ' of ')}. Choose what to keep. All other edits are safe.`,
     body: items.length ? list : undefined,
     className: 'beeson-session-conflicts',
     dismissable: false,
     stay: ['download'],
     buttons: [
-      { label: 'Download my version', title: 'Download the deck with your version of these texts', value: 'download' },
-      { label: 'Keep theirs', title: 'Drop your edits of these texts, and keep the version of the others', value: 'theirs' },
-      { label: 'Keep mine', title: 'Send your version of these texts', value: 'ours', primary: true },
+      { label: 'Download my version', value: 'download' },
+      { label: 'Keep theirs', title: 'Discard your edits', value: 'theirs' },
+      { label: 'Keep mine', value: 'ours', primary: true },
     ],
     onButton: (value) => {
       if (value === 'download') client.shell.download(mine);
@@ -346,7 +346,7 @@ export function askSummary(client: Client, base: string, mine: string, theirs: s
         text = client.port.text();
       } catch {}
     }
-    snapshotOffline(client, text, 'Your version of these texts was not sent.');
+    snapshotOffline(client, text, 'Your edits were not sent.');
     return 'theirs';
   });
 }
@@ -363,7 +363,7 @@ export async function ask(client: Client, base: string, mine: string, theirs: st
   groups.forEach((g, idx) => {
     const li = make('li');
     const item = make('div', 'conflict-item');
-    item.append(make('div', '', `${labelOf(g)}${g.mineText ? `“${g.mineText}”` : 'a change without text'}`));
+    item.append(make('div', '', `${labelOf(g)}${g.mineText ? `“${g.mineText}”` : 'an edit without text'}`));
     if (g.theirsText && g.theirsText !== g.mineText) {
       const preview = make('div', 'conflict-diff');
       preview.append(make('span', '', `Mine: ${g.mineText || '(removed)'}`), make('span', '', `Theirs: ${g.theirsText}`));
@@ -399,17 +399,17 @@ export async function ask(client: Client, base: string, mine: string, theirs: st
   const slides = [...new Set(groups.flatMap((g) => (g.slide ? [g.slide] : [])))].sort((a, b) => a - b);
   const anyBoth = groups.some((g) => g.both);
   const dialog = client.shell.dialog({
-    title: 'Others changed texts that you edited offline',
-    text: `You and others changed the texts below${client.shell.onSlides(slides)} while you were offline. Every other edit of yours and of the others is kept either way.`,
+    title: 'Your offline edits have conflicts',
+    text: `You both edited the same parts${client.shell.onSlides(slides).replace(' on ', ' of ')}. Choose what to keep. All other edits are safe.`,
     body: groups.length ? list : undefined,
     className: 'beeson-session-conflicts',
     dismissable: false,
     stay: ['download'],
     buttons: [
-      { label: 'Download my version', title: 'Download the deck with your version of these texts', value: 'download' },
-      { label: 'Keep theirs', title: 'Drop your edits of these texts, and keep the version of the others', value: 'theirs' },
-      ...(anyBoth ? [{ label: 'Keep both', title: 'Keep both versions of these texts where the markup allows it', value: 'both' }] : []),
-      { label: 'Keep mine', title: 'Apply your selected conflict choices', value: 'ours', primary: true },
+      { label: 'Download my version', value: 'download' },
+      { label: 'Keep theirs', title: 'Discard your edits', value: 'theirs' },
+      ...(anyBoth ? [{ label: 'Keep both', title: 'Keep both edits where the markup allows it', value: 'both' }] : []),
+      { label: 'Keep mine', value: 'ours', primary: true },
     ],
     onButton: (value) => {
       if (value === 'download') client.shell.download(draft ?? mine);
@@ -424,7 +424,7 @@ export async function ask(client: Client, base: string, mine: string, theirs: st
   const side: Side = value === 'theirs' ? 'theirs' : 'ours';
   const resolved = resolvePerConflict(base, mine, theirs, groups, chosen);
   if (draft === null || (side === 'ours' && !custom)) return { side, resolved, custom, saved: false };
-  const reason = side === 'theirs' ? 'Your version of these texts was not sent.' : value === 'both' ? 'Your offline version before keeping both edits.' : 'Your offline version before resolving conflicts.';
+  const reason = side === 'theirs' ? 'Your edits were not sent.' : '';
   if (!(await setAsideFirst(client, draft, reason))) return null;
   return { side, resolved, custom, saved: true };
 }
@@ -449,7 +449,7 @@ export async function decide(client: Client, base: string, mine: string, theirs:
 
 export function install(client: Client): void {
   const st = stateOf(client);
-  client.on('dropped', (text) => void setAside(text, 'Your edit clashed with an edit of another person, and was dropped.').catch(() => {}));
+  client.on('dropped', (text) => void setAside(text, 'Someone else edited the same part, and your edits were not applied.').catch(() => {}));
   client.on('apart', (text) => snapshotOffline(client, text, ''));
   client.on('state', () => {
     if (client.connection === 'offline' || client.connection === 'no-host') {

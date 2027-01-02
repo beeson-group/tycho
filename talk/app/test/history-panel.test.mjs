@@ -12,7 +12,6 @@ import { BOT_EMAIL, BOT_NAME } from '../server/git.ts';
 import { click, contrast, GROUND, INK } from '../../test/helpers/editor.mjs';
 import { MOVED, recordToasts, SLOW_PAGE, WATCH_PLACES } from '../../test/helpers/history.mjs';
 import { callIn } from '../../test/helpers/apply.mjs';
-import { asksTwice } from '../../test/helpers/second-click.mjs';
 import { call, deckWith, gitAs, openTalk, rig, slide, SLIDES } from './helpers/history.mjs';
 
 let browser;
@@ -357,54 +356,24 @@ test('the GitHub logo opens a menu of the repository, with Branch and Auto-Backu
   await at.page.evaluate('answer = false');
   await at.run(`${LOGO}.click()`);
   await click('Disconnect');
-  await at.until(`!!${Q('.beeson-edit-menu .cancel.hi')}`);
-  await key(at, 'ArrowRight', 39);
-  await key(at, 'Enter', 13);
   await at.page.waitFor('asked.length === 2');
   assert.equal((await talk.api('git/status')).data.githubRepo, talk.remote, 'the talk is disconnected after a no in the app');
   await at.page.evaluate('answer = true');
   await disconnects(at, talk);
-  assert.deepEqual(await at.page.evaluate('asked'), [`Back up this talk to ${talk.remote} on GitHub, branch main, every 60 minutes?`, UNLINK, UNLINK]);
+  assert.deepEqual(await at.page.evaluate('asked'), [`Back up this talk to ${talk.remote} on GitHub, branch main, every 60 minutes?`, unlink(talk), unlink(talk)]);
   assert.deepEqual(at.page.errors, []);
   await at.page.close();
 });
 
-const UNLINK = 'Unlink this talk from its GitHub repository?';
+const unlink = (talk) => `Disconnect this talk from ${talk.remote}?`;
 
-async function disconnects(at, talk, touch = false) {
-  const LOGO = Q('.beeson-session-github');
-  await asksTwice(at.page, {
-    label: 'Disconnect',
-    touch,
-    open: () => at.run(`${LOGO}.click()`),
-    others: BOX.join(),
-    kept: async () => (await talk.api('git/status')).data.githubRepo !== null,
-    run: at.run,
-    origin: () => at.page.evaluate(`(() => { const r = ${Q('iframe')}.getBoundingClientRect(); return { x: r.x, y: r.y }; })()`),
-  });
-  await at.shows('Tag Version');
-}
-
-test('the branches that arrive late do not close the buttons Cancel and Disconnect, also on a phone', TIME, async (t) => {
-  const talk = await rig(t);
-  const at = await opened(talk, { width: 390, height: 844, mobile: true });
-  await at.shows('Commit and Sync', '', 'No changes');
-  await at.run(`(() => { const post = parent.postMessage; window.late = null; parent.postMessage = (...sent) => (sent[0]?.op === 'branches' ? (window.late = () => post.apply(parent, sent)) : post.apply(parent, sent)); })()`);
+async function disconnects(at, talk) {
   await at.run(`${Q('.beeson-session-github')}.click()`);
-  await at.until(`!!itemOf('Disconnect') && !!window.late`);
+  await at.until(`!!itemOf('Disconnect')`);
   await at.run(`itemOf('Disconnect').click()`);
-  await at.until(`!!${Q('.beeson-edit-menu .cancel.hi')}`);
-  await at.run(`void (window.heard = new Promise((done) => addEventListener('message', (ev) => ev.data?.type === 'slides:git' && setTimeout(done, 100))))`);
-  await at.run('late()');
-  await at.run('heard');
-  assert.equal(await at.run(`!!${Q('.beeson-edit-menu .cancel.hi')}`), true, 'the menu is opened again when the branches arrive');
-  for (let n = 0; n < 2; n++) await key(at, 'Escape', 27);
-  await at.until(`!${Q('.beeson-edit-menu')}`);
-  await disconnects(at, talk, true);
-  assert.deepEqual(await at.page.evaluate('asked'), [UNLINK]);
-  assert.deepEqual(at.page.errors, []);
-  await at.page.close();
-});
+  await at.shows('Tag Version');
+  assert.equal((await talk.api('git/status')).data.githubRepo, null);
+}
 
 const SEND = `new Promise((done) => {
   addEventListener('message', function heard(ev) { if (ev.data?.type === 'slides:git' && ev.data.id >= 9000) { removeEventListener('message', heard); done(ev.data); } });
@@ -429,7 +398,7 @@ test('a script in the deck cannot change the link of the talk without a yes in t
     assert.deepEqual(await linkOf(talk), before, op);
   }
   const link = `Back up this talk to ${other} on GitHub, branch main, every 5 minutes?`;
-  assert.deepEqual(await at.page.evaluate('asked'), [link, UNLINK, link, UNLINK]);
+  assert.deepEqual(await at.page.evaluate('asked'), [link, unlink(talk), link, unlink(talk)]);
   await at.page.evaluate('answer = true');
   assert.equal((await at.run(SEND, [['connect', connect]])).ok, true);
   assert.deepEqual(await linkOf(talk), { githubRepo: other, githubBranch: 'main', autoBackupMinutes: 5 });
@@ -757,11 +726,11 @@ for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], 
     await at.until(`${FRAMES}.length === 2 && ${FRAMES}.every((d) => d?.querySelectorAll('.beeson-changed-frame').length === 1)`, 30_000);
     assert.deepEqual(await at.run(`${FRAMES}.map((d) => d.querySelector('section.present p').textContent)`), ['The text of slide 3', 'New text 3']);
     assert.deepEqual(await at.run(`[...document.querySelectorAll('${VIEW} .label strong')].map((e) => e.textContent)`), [made, 'Current']);
-    assert.deepEqual(await at.run(`[${Q(VIEW)}.querySelector('.info strong').textContent, ${Q(VIEW)}.querySelector('.info .sub').textContent]`), ['First outline', '2 slides changed since then']);
+    assert.deepEqual(await at.run(`[${Q(VIEW)}.querySelector('.info strong').textContent, ${Q(VIEW)}.querySelector('.info .sub').textContent]`), ['First outline', '2 slides edited since then']);
     assert.equal(await at.run(`(() => { const [a, b] = [...document.querySelectorAll('${VIEW} .box')].map((e) => e.getBoundingClientRect()); return a.bottom < b.top && a.left === b.left && a.width === b.width && b.right <= innerWidth; })()`), true, 'the slides are not one above the other');
     assert.equal(await at.run(PLACES, SHELL.filter((q) => mobile ? !/canvas/.test(q) : true)), mobile ? JSON.stringify(JSON.parse(places).filter((p) => !p.startsWith('.beeson-edit-canvas'))) : places, 'a part was moved by the open version');
     const buttons = await at.run(`[...document.querySelectorAll('${VIEW} button')].filter((b) => b.getClientRects().length).map((b) => { const r = b.getBoundingClientRect(); return [b.textContent || b.getAttribute('aria-label'), b.title, r.top, r.bottom <= document.querySelector('.beeson-edit-bottom').getBoundingClientRect().top]; })`);
-    assert.deepEqual(buttons.map((b) => b[0]), [...(mobile ? ['Changed slides'] : []), 'Restore Slide', 'Restore All Slides', 'Close']);
+    assert.deepEqual(buttons.map((b) => b[0]), [...(mobile ? ['Edited slides'] : []), 'Restore Slide', 'Restore All Slides', 'Close']);
     assert.ok(buttons.every((b) => b[1] === ''), 'a button has a tooltip');
     if (mobile) assert.ok(buttons.every((b) => (b[0].startsWith('Restore') ? b[2] > height * 0.8 && b[3] : b[2] < 130)), JSON.stringify(buttons));
     else {
@@ -775,7 +744,7 @@ for (const [device, width, height, mobile] of [['a desktop', 1280, 800, false], 
     await at.run(`actionOf('Restore Slide').click()`);
     await at.until(`!${TEXT}.includes('New text 3')`);
     assert.equal(await at.run(TEXT), before.replace('New text 3', 'The text of slide 3'), 'more than the slide was restored');
-    await at.until(`${Q(VIEW)}.querySelector('.info .sub').textContent === '1 slide changed since then'`);
+    await at.until(`${Q(VIEW)}.querySelector('.info .sub').textContent === '1 slide edited since then'`);
     const versions = async () => {
       const { versions: list } = await at.run(`fetch('.session/history?token=' + window.BeesonSession.client().token).then((r) => r.json())`);
       return Promise.all(list.slice(0, 3).map((x) => at.run(`fetch('?version=' + given[0]).then((r) => r.text())`, x.id)));
@@ -818,7 +787,7 @@ test('an open version loads the current deck again once after the edits have sto
     new MutationObserver((records) => { for (const r of records) for (const n of r.addedNodes) if (n.localName === 'iframe') loads++; }).observe(${Q(VIEW)}, { childList: true, subtree: true });
   })()`);
   await typed('The text of slide 9', 'Text 9 of another person');
-  await at.until(`${Q(VIEW)}.querySelector('.info .sub').textContent === '2 slides changed since then'`);
+  await at.until(`${Q(VIEW)}.querySelector('.info .sub').textContent === '2 slides edited since then'`);
   assert.equal(await at.run('loads'), 0, 'the deck was loaded for an edit of another slide');
   await typed('New text 3', 'Text 3 of another person');
   await at.until(`${NOW}?.querySelector('section.present p')?.textContent === 'Text 3 of another person 6'`);
@@ -927,10 +896,10 @@ for (const [device, width, height, mobile, theme] of [['a desktop', 1440, 900, f
 
     await at.run(`${Q(GO)}.click()`);
     await shows(3);
-    assert.deepEqual(await at.run(`[...${Q(VIEW)}.querySelectorAll('.info strong, .info .sub')].map((e) => e.textContent)`), ['Slide 3 was changed twice', '1 of 3 slides']);
+    assert.deepEqual(await at.run(`[...${Q(VIEW)}.querySelectorAll('.info strong, .info .sub')].map((e) => e.textContent)`), ['Slide 3 was edited twice', '1 of 3 slides']);
     assert.match(await at.run(`versionOf('GitHub').querySelector('.label span').textContent`), /^Ben, \d+:\d\d [AP]M$/);
     assert.equal(await at.run(`versionOf('Mine').querySelector('.label span').textContent`), '');
-    assert.deepEqual(await at.run(`[...document.querySelectorAll('${VIEW} button')].filter((b) => b.getClientRects().length && !b.matches('.side *')).map((b) => [b.textContent, b.getAttribute('aria-label'), b.title])`), [...(mobile ? [['', 'Changed slides', '']] : []), ['', 'Close', '']]);
+    assert.deepEqual(await at.run(`[...document.querySelectorAll('${VIEW} button')].filter((b) => b.getClientRects().length && !b.matches('.side *')).map((b) => [b.textContent, b.getAttribute('aria-label'), b.title])`), [...(mobile ? [['', 'Edited slides', '']] : []), ['', 'Close', '']]);
     assert.deepEqual(await at.run(PICKS), FREE);
     assert.deepEqual(await at.run(KINDS), ['C', 'C', 'C']);
     const places = await at.run(STILL, SHELL.join());
@@ -968,7 +937,7 @@ for (const [device, width, height, mobile, theme] of [['a desktop', 1440, 900, f
     }
     await at.shows('Commit and Sync', '', 'Merge origin/main into main');
     assert.deepEqual(await at.run(PICKS), ON_MINE);
-    assert.equal(await at.run(`${Q(VIEW)}.querySelector('.info strong').textContent`), 'Slide 10 was changed twice');
+    assert.equal(await at.run(`${Q(VIEW)}.querySelector('.info strong').textContent`), 'Slide 10 was edited twice');
     assert.deepEqual(await at.run(KINDS), ['check', 'check', 'check']);
     await still('the last pick');
 

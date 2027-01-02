@@ -124,7 +124,7 @@ test('a session that ends while a page waits to load again shows its dialog, wit
   server.edit = null;
   await page.waitFor(`${DIALOG}?.querySelector('h3').textContent === 'The session has ended'`);
   assert.deepEqual(await page.evaluate(`({ text: ${DIALOG}.querySelector('p').textContent, inert: ${INERT}, loads: Number(sessionStorage.getItem('__loads')) })`), {
-    text: 'Your changes up to now are in index.html. Your changes on slide 1 were not saved to index.html.',
+    text: 'Your edits up to now are in index.html. Your edits on slide 1 were not saved to index.html.',
     inert: false,
     loads: 1,
   });
@@ -135,11 +135,11 @@ test('a session that ends while a page waits to load again shows its dialog, wit
   clean(page, REFUSED);
 });
 
-test('a page that is blocked while it waits to load again offers the copy and Load again', { timeout: 120_000 }, async (t) => {
+test('a page that is blocked while it waits to load again offers the copy and Reload', { timeout: 120_000 }, async (t) => {
   const { server, page } = await waiting(t);
   await page.evaluate(`window.__corrupt = true; __net.clear(); __net.release('/.session/op')`);
-  await page.waitFor(`${DIALOG}?.querySelector('h3').textContent === 'Your changes cannot be sent'`);
-  assert.deepEqual(await page.evaluate(`[...${DIALOG}.querySelectorAll('.row button')].map((b) => b.textContent)`), ['Download a copy', 'Load again']);
+  await page.waitFor(`${DIALOG}?.querySelector('h3').textContent === 'Your edits cannot be sent'`);
+  assert.deepEqual(await page.evaluate(`[...${DIALOG}.querySelectorAll('.row button')].map((b) => b.textContent)`), ['Download a copy', 'Reload']);
   assert.equal(await loads(page), 1);
   await page.evaluate(`(${C}.shell.download = (text) => (window.__copy = text), true)`);
   await page.evaluate(`[...${DIALOG}.querySelectorAll('.row button')].find((b) => b.textContent === 'Download a copy').click()`);
@@ -147,7 +147,7 @@ test('a page that is blocked while it waits to load again offers the copy and Lo
   assert.ok(copy.includes('<p>First slide slow</p>') && copy.includes('<title>A session, renamed</title>'), copy);
   assert.equal(await page.evaluate(`!!${DIALOG}`), true);
   await page.evaluate(`window.__corrupt = false`);
-  await page.evaluate(`[...${DIALOG}.querySelectorAll('.row button')].find((b) => b.textContent === 'Load again').click()`).catch((e) => {
+  await page.evaluate(`[...${DIALOG}.querySelectorAll('.row button')].find((b) => b.textContent === 'Reload').click()`).catch((e) => {
     if (!/Inspected target navigated or closed/.test(e.message)) throw e;
   });
   await until(async () => (await loads(page).catch(() => 0)) > 1, 'the page to load again');
@@ -186,7 +186,7 @@ test('a page whose fetch of its version fails or is answered 502 says that the h
   clean(page, [/status of 502/, /Failed to fetch/]);
 });
 
-test('a page whose fetch of its version is answered 404 offers Load again, and one answered 200 without a version is edited without a session', { timeout: 120_000 }, async (t) => {
+test('a page whose fetch of its version is answered 404 offers Reload, and one answered 200 without a version is edited without a session', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -194,11 +194,11 @@ test('a page whose fetch of its version is answered 404 offers Load again, and o
   const refused = await open(browser, sessionUrl(server.edit), { script: `${NET}\n${first};`, ready: false });
   await refused.waitFor(`${DIALOG}?.querySelector('h3').textContent === 'This page cannot join the session'`);
   assert.deepEqual(await refused.evaluate(`({ text: ${DIALOG}.querySelector('p').textContent, buttons: [...${DIALOG}.querySelectorAll('.row button')].map((b) => b.textContent), client: window.BeesonSession.client() })`), {
-    text: 'The edit command answered 404. Load the page again, or open the address that the host shared.',
-    buttons: ['Load again'],
+    text: 'The edit command answered 404. Reload the page, or open the address that the host shared.',
+    buttons: ['Reload'],
     client: null,
   });
-  await refused.evaluate(`${button('Load again')}.click()`).catch((e) => {
+  await refused.evaluate(`${button('Reload')}.click()`).catch((e) => {
     if (!/Inspected target navigated or closed/.test(e.message)) throw e;
   });
   await until(async () => (await loads(refused).catch(() => 0)) > 1, 'the page to load again');
@@ -211,7 +211,7 @@ test('a page whose fetch of its version is answered 404 offers Load again, and o
   clean(plain);
 });
 
-test('a page whose theme/session.js does not load says so, and Load again joins', { timeout: 120_000 }, async (t) => {
+test('a page whose theme/session.js does not load says so, and Reload joins', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
@@ -222,12 +222,12 @@ test('a page whose theme/session.js does not load says so, and Load again joins'
   const page = await open(browser, sessionUrl(server.edit), { ready: false, before: block(['*/theme/session.js']) });
   await page.waitFor(`${DIALOG}?.querySelector('h3').textContent === 'The session could not start'`);
   assert.deepEqual(await page.evaluate(`({ text: ${DIALOG}.querySelector('p').textContent, buttons: [...${DIALOG}.querySelectorAll('.row button')].map((b) => b.textContent), session: typeof window.BeesonSession })`), {
-    text: 'theme/session.js could not be loaded. Load the page again to join the session.',
-    buttons: ['Load again'],
+    text: 'theme/session.js could not be loaded. Reload the page to join the session.',
+    buttons: ['Reload'],
     session: 'undefined',
   });
   await block([])(page);
-  await page.evaluate(`${button('Load again')}.click()`).catch((e) => {
+  await page.evaluate(`${button('Reload')}.click()`).catch((e) => {
     if (!/Inspected target navigated or closed/.test(e.message)) throw e;
   });
   await until(async () => (await loads(page).catch(() => 0)) > 1, 'the page to load again');
@@ -242,15 +242,15 @@ const blocking = (urls) => async (page) => {
 const failure = (page) => page.evaluate(`({ dialogs: document.querySelectorAll('dialog.beeson-edit-dialog[open]').length, text: ${DIALOG}.querySelector('p').textContent, buttons: [...${DIALOG}.querySelectorAll('.row button')].map((b) => b.textContent) })`);
 const STARTED = `${DIALOG}?.querySelector('h3').textContent === 'The session could not start'`;
 
-test('a page whose theme/editor-session.js does not load says so once, and Load again joins', { timeout: 120_000 }, async (t) => {
+test('a page whose theme/editor-session.js does not load says so once, and Reload joins', { timeout: 120_000 }, async (t) => {
   const browser = await launch({ offline: false });
   t.after(() => browser.close());
   const server = await talk(t);
   const page = await open(browser, sessionUrl(server.edit), { ready: false, before: blocking(['*/theme/editor-session.js']) });
   await page.waitFor(STARTED);
-  assert.deepEqual(await failure(page), { dialogs: 1, text: 'theme/editor-session.js could not be loaded. Load the page again to join the session.', buttons: ['Load again'] });
+  assert.deepEqual(await failure(page), { dialogs: 1, text: 'theme/editor-session.js could not be loaded. Reload the page to join the session.', buttons: ['Reload'] });
   await blocking([])(page);
-  await page.evaluate(`${button('Load again')}.click()`).catch((e) => {
+  await page.evaluate(`${button('Reload')}.click()`).catch((e) => {
     if (!/Inspected target navigated or closed/.test(e.message)) throw e;
   });
   await until(async () => (await loads(page).catch(() => 0)) > 1, 'the page to load again');
@@ -264,12 +264,12 @@ test('a page whose theme/session.js does not load either, or whose theme/editor-
   const server = await talk(t);
   const both = await open(browser, sessionUrl(server.edit), { ready: false, before: blocking(['*/theme/session.js', '*/theme/editor-session.js']) });
   await both.waitFor(STARTED);
-  assert.deepEqual(await failure(both), { dialogs: 1, text: 'theme/session.js and theme/editor-session.js could not be loaded. Load the page again to join the session.', buttons: ['Load again'] });
+  assert.deepEqual(await failure(both), { dialogs: 1, text: 'theme/session.js and theme/editor-session.js could not be loaded. Reload the page to join the session.', buttons: ['Reload'] });
   clean(both, [/ERR_BLOCKED_BY_CLIENT/]);
   const throwing = `Object.defineProperty(window, 'BeesonEditorSession', { configurable: true, get: () => () => { throw new Error('a broken engine'); }, set() {} });`;
   const broken = await open(browser, sessionUrl(server.edit), { ready: false, script: throwing });
   await broken.waitFor(STARTED);
-  assert.deepEqual(await failure(broken), { dialogs: 1, text: 'theme/editor-session.js could not be loaded. Load the page again to join the session.', buttons: ['Load again'] });
+  assert.deepEqual(await failure(broken), { dialogs: 1, text: 'theme/editor-session.js could not be loaded. Reload the page to join the session.', buttons: ['Reload'] });
   assert.ok(broken.errors.some((e) => /a broken engine/.test(e)), `the error of the engine is not reported: ${JSON.stringify(broken.errors)}`);
   clean(broken, [/a broken engine/]);
 });
@@ -937,7 +937,7 @@ test('the operations of the answer that ends the session are taken before its di
   await ben.waitFor(`${DIALOG}?.querySelector('h3').textContent === 'The session has ended'`);
     assert.equal(await server.edit.exited, 0);
   server.edit = null;
-  assert.equal(await ben.evaluate(`${DIALOG}.querySelector('p').textContent`), 'Your changes up to now are in index.html.');
+  assert.equal(await ben.evaluate(`${DIALOG}.querySelector('p').textContent`), 'Your edits up to now are in index.html.');
   await ben.evaluate(`(${C}.shell.download = (text) => (window.__copy = text), true)`);
   await ben.evaluate(`${button('Download a copy')}.click()`);
   const copy = await ben.evaluate('window.__copy');

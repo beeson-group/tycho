@@ -537,7 +537,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       return true;
     },
     disconnect: async () => {
-      if (!window.confirm('Unlink this talk from its GitHub repository?')) return false;
+      if (!window.confirm(`Disconnect this talk from ${project?.githubRepo}?`)) return false;
       await api.gitUnlink(projectId);
       await loadMeta();
       return true;
@@ -641,7 +641,6 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
 
       {drawer === 'exports' && (
         <Dialog title="Export on the server" onClose={closeDrawer}>
-          <p className="muted">The server builds the file, also for a phone or a browser that cannot.</p>
           <Segmented label="Mode" value={exportMode} options={[['dark', 'Dark'], ['light', 'Light']]} onChange={setExportMode} />
           <div className="list">
             {(
@@ -690,7 +689,7 @@ export function WorkspaceView({ user, projectId, preloaded, updateTheme, onBack 
       {showUpgrade && (
         <Dialog title="Update Theme" onClose={() => setShowUpgrade(false)}>
           <p>
-            The talk moves to the theme {currentThemeVersion}. Its classes are renamed where the theme renamed them, and a version is kept in the history first.
+            Updates this talk to theme {currentThemeVersion}. The current version stays in History.
           </p>
           {upgradeHits.length > 0 && (
             <div className="list">

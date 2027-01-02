@@ -572,7 +572,7 @@ test('Save as writes a chosen file, autosave saves after a pause, and unsaved ed
   s = await status();
   assert.equal(s.recover, true);
   assert.equal(s.dirty, false);
-  assert.match(await page.evaluate(`document.querySelector('.beeson-edit-dialog.recover p').textContent`), /^Edits of test-deck\.html from .* were kept in this browser/);
+  assert.match(await page.evaluate(`document.querySelector('.beeson-edit-dialog.recover p').textContent`), /^You edited test-deck\.html on .* and did not save\.$/);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('.beeson-edit-dialog.recover button')].map((b) => b.textContent)`), ['Restore and save', 'Download a copy', 'Discard']);
   await page.evaluate(`[...document.querySelectorAll('.beeson-edit-dialog.recover button')].find((b) => b.textContent === 'Discard').click()`);
   s = await status();
@@ -624,7 +624,7 @@ test('a text that runs past the edge of the slide is marked and counted, and no 
   await page.evaluate(`(() => { const h = [...document.querySelectorAll('.reveal h2')].find((h) => h.textContent === ${JSON.stringify(h2)}); Reveal.slide(Reveal.getIndices(h.closest('section')).h); h.firstChild.data = 'A heading that goes on and on '.repeat(30); h.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   const status = await page.evaluate('window.BeesonEditor.status()');
   assert.ok(status.overflow >= 1, `overflow ${status.overflow}`);
-  assert.match(status.message, /texts? runs? past the slide or into its footnote/);
+  assert.match(status.message, /elements? runs? past the slide or into the footnote/);
   assert.equal(await page.evaluate(`document.querySelector('.reveal section.present h2').classList.contains('beeson-overflow')`), true);
   await page.evaluate(`(() => { const h = document.querySelector('.reveal section.present h2'); h.firstChild.data = ${JSON.stringify(h2)}; h.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   assert.equal((await page.evaluate('window.BeesonEditor.status()')).overflow, 0);
@@ -711,7 +711,7 @@ test('Open with unsaved changes asks first: Cancel keeps them, Open without savi
   await open();
   await sleep(100);
   const card = await page.evaluate(`(() => { const c = document.querySelector('.beeson-edit-dialog.ask'); return { hidden: c.hidden, title: c.querySelector('h3').textContent, buttons: [...c.querySelectorAll('button')].map((b) => b.textContent), focused: document.activeElement.textContent }; })()`);
-  assert.deepEqual(card, { hidden: false, title: 'The deck has unsaved changes', buttons: ['Save and open…', 'Open without saving', 'Cancel'], focused: 'Cancel' });
+  assert.deepEqual(card, { hidden: false, title: 'The deck has unsaved edits', buttons: ['Save and open…', 'Open without saving', 'Cancel'], focused: 'Cancel' });
   await choose('Cancel');
   await sleep(100);
   assert.equal((await page.evaluate('window.BeesonEditor.status()')).dirty, true);
@@ -942,7 +942,7 @@ test('with nothing selected, Esc and B do not open the overview or black out the
   assert.deepEqual(page.errors, []);
 });
 
-test('an undo back to the saved text leaves the deck clean, and Present with unsaved changes asks first, where Discard changes puts the slides back as saved', async (t) => {
+test('an undo back to the saved text leaves the deck clean, and Present with unsaved changes asks first, where Discard edits puts the slides back as saved', async (t) => {
   const browser = await launch();
   t.after(() => browser.close());
   const page = await editorPage(browser);
@@ -973,13 +973,13 @@ test('an undo back to the saved text leaves the deck clean, and Present with uns
   await present();
   await sleep(100);
   const card = await page.evaluate(`(() => { const c = document.querySelector('.beeson-edit-dialog.ask'); return { hidden: c.hidden, buttons: [...c.querySelectorAll('button')].map((b) => b.textContent), focused: document.activeElement.textContent }; })()`);
-  assert.deepEqual(card, { hidden: false, buttons: ['Save and present', 'Discard changes', 'Cancel'], focused: 'Cancel' });
+  assert.deepEqual(card, { hidden: false, buttons: ['Save and present', 'Discard edits', 'Cancel'], focused: 'Cancel' });
   await choose('Cancel');
   await sleep(100);
   assert.equal(await page.evaluate(shown), false);
   await present();
   await sleep(100);
-  await choose('Discard changes');
+  await choose('Discard edits');
   await untilAcrossNavigation(page, shown);
   s = await status();
   assert.deepEqual({ dirty: s.dirty, written: await page.evaluate('window.written') }, { dirty: false, written: null });
@@ -1005,7 +1005,7 @@ test('the texts that cannot be edited are listed on a card from the toolbar', as
   const page = await editorPage(browser);
   const which = `document.querySelector('.beeson-edit-header button.which')`;
   assert.deepEqual((await page.evaluate(openDeck)).problems, []);
-  assert.deepEqual(await page.evaluate(`({ text: ${which}.textContent, label: ${which}.getAttribute('aria-label'), title: ${which}.title })`), { text: '', label: 'List the texts that cannot be edited', title: 'List the texts that cannot be edited' });
+  assert.deepEqual(await page.evaluate(`({ text: ${which}.textContent, label: ${which}.getAttribute('aria-label'), title: ${which}.title })`), { text: '', label: 'List the elements that cannot be edited', title: 'List the elements that cannot be edited' });
   assert.equal(await page.evaluate(`!${which} || ${which}.hidden`), true);
   const changed = deckText.replace('<h2>Show your steps one at a time</h2>', '<h2>Another heading</h2>');
   const problems = (await page.evaluate(`window.BeesonEditor.open(${JSON.stringify(changed)})`)).problems;
@@ -1013,7 +1013,7 @@ test('the texts that cannot be edited are listed on a card from the toolbar', as
   assert.equal(await page.evaluate(`${which}.hidden`), false);
   await page.evaluate(`${which}.click()`);
   const card = await page.evaluate(`(() => { const c = document.querySelector('.beeson-edit-dialog.problems'); return { hidden: c.hidden, title: c.querySelector('h3').textContent, items: c.querySelectorAll('li').length, focused: document.activeElement.textContent }; })()`);
-  assert.deepEqual(card, { hidden: false, title: 'Texts that cannot be edited', items: problems.length, focused: 'Close' });
+  assert.deepEqual(card, { hidden: false, title: 'Elements that cannot be edited', items: problems.length, focused: 'Close' });
   await trusted(page, 'Escape');
   assert.equal(await page.evaluate(`document.querySelector('.beeson-edit-dialog.problems').hidden`), true);
   assert.equal(await page.evaluate(`document.activeElement === ${which}`), true);

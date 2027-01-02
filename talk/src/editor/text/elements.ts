@@ -870,13 +870,13 @@ export function canSetList(app: App, kind: ListKind): boolean {
   return !at.nested && !at.item.querySelector(LIST);
 }
 
-export function listWhy(app: App, label: string): string | null {
+export function listWhy(app: App): string | null {
   const el = textTarget(app)?.host ?? app.selection.elements()[0];
   if (!el) return null;
-  if (el.matches('h1, h2, h3, h4')) return `${label} is not available on a heading, since only a paragraph or a list item is set as a list`;
-  if (el.matches('td, th')) return `${label} is not available in a table, since a cell of the theme does not contain a list`;
-  if (el.querySelector('li :is(ul, ol)') || itemAt(app)?.item.querySelector(LIST)) return `${label} is not available, since the nested items of the list would be lost`;
-  return `${label} is not available on this text element, since only a paragraph or a list item is set as a list`;
+  if (el.matches('h1, h2, h3, h4')) return 'A heading cannot be a list.';
+  if (el.matches('td, th')) return 'A table cell cannot contain a list.';
+  if (el.querySelector('li :is(ul, ol)') || itemAt(app)?.item.querySelector(LIST)) return 'The nested items of the list would be lost.';
+  return 'Only a paragraph can be a list.';
 }
 
 export async function setList(app: App, kind: ListKind): Promise<void> {
@@ -1098,14 +1098,14 @@ export async function setStyle(app: App, style: ParagraphStyle): Promise<void> {
   });
 }
 
-export function styleWhy(app: App, label: string): string | null {
+export function styleWhy(app: App): string | null {
   const t = textTarget(app);
   const el = t?.host ?? selectedTextElements(app)[0] ?? app.selection.elements()[0];
   if (!el) return null;
-  if (el.matches('h1, h2, h4')) return `${label} is not available on a heading, since the theme sets its size`;
-  if (el.matches('td, th')) return `${label} is not available in a table, since the theme sets the size of its cells`;
-  if (el.matches('aside.notes')) return `${label} is not available in the notes, which take only bold and italic`;
-  return styleOf(app, el) ? null : `${label} is not available on this text element, since only a paragraph or a list item takes a style of the type scale`;
+  if (el.matches('h1, h2, h4')) return 'The size of a heading cannot be changed.';
+  if (el.matches('td, th')) return 'The size of a table cell cannot be changed.';
+  if (el.matches('aside.notes')) return 'Notes can only be bold or italic.';
+  return styleOf(app, el) ? null : 'Only the size of a paragraph or a list item can be changed.';
 }
 
 function ownNodes(el: Element): { own: Node[]; list: Element | null } {

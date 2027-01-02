@@ -247,8 +247,8 @@ async function leave(client: Client): Promise<void> {
   const acked = client.acked();
   const text = client.port.text();
   client.leave();
-  const lines = ['The deck stays open in this page, and your changes no longer reach the others.'];
-  if (!acked) lines.push('Your last changes did not reach the host.');
+  const lines = [client.readOnly ? 'The deck stays open, but you no longer see the edits of others.' : 'You can keep editing, but others no longer see your edits.'];
+  if (!acked) lines.push('Your last edits did not reach the host.');
   const dialog = client.shell.dialog({
     title: 'You left the session',
     text: lines.join(' '),

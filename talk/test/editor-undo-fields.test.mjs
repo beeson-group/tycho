@@ -165,7 +165,7 @@ describe('Edit > Undo with a typed value', () => {
       await exec(page, 'slide.layout.wide');
       await wait(page);
       const said = await title(page);
-      const m = said.replace(/^Unsaved changes\. /, '').match(/^(\d+) texts are under (.+)$/);
+      const m = said.replace(/^Unsaved edits\. /, '').match(/^(\d+) texts are under (.+)$/);
       assert.ok(m, `the report reads ${js(said)}`);
       const parts = m[2].split(/, and |, | and /);
       assert.deepEqual([...parts].sort(), ['a QR code', 'a picture', 'a table'], `the report reads ${js(said)}`);

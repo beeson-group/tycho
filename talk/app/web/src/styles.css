@@ -967,6 +967,15 @@ textarea.field {
   margin: 0;
 }
 
+.dialog .names {
+  max-height: 40vh;
+  margin: 0;
+  padding-left: 18px;
+  overflow: auto;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 .dialog label {
   display: flex;
   flex-direction: column;

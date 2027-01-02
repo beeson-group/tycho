@@ -340,7 +340,7 @@ function desktop(server, files) {
   return (...names) => names.map((name) => join(desk, name));
 }
 
-test('a file is replaced only after the question, which is asked once for each name that exists, at 1440 and 390 px', { timeout: 180_000 }, async (t) => {
+test('a file is replaced only after the question, which is asked once for all names that exist, at 1440 and 390 px', { timeout: 180_000 }, async (t) => {
   const server = await served(t);
   const long = `${'orbit-of-the-halo-family-'.repeat(7)}a.csv`;
   const from = desktop(server, { 'orbits.csv': 'new', 'second.csv': 'new', 'third.csv': 'new', 'fourth.csv': 'new', [long]: 'new' });
@@ -359,6 +359,11 @@ test('a file is replaced only after the question, which is asked once for each n
     const send = size.mobile ? (...names) => choose(page, from(...names)) : async (...names) => dropOn(page, await center(page, row('data')), from(...names));
     const button = (label) => page.evaluate(`(() => { const r = [...document.querySelectorAll('${QUESTION} .row button')].find((b) => b.textContent === '${label}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     const asked = (file, what) => page.waitFor(`${ASKED} === ${JSON.stringify(question(file))}`, 5000).catch(async () => assert.equal(await page.evaluate(ASKED), question(file), what));
+    const several = async (what) => {
+      const all = 'Replace 3 files? | Cancel | Replace | Cancel';
+      await page.waitFor(`${ASKED} === ${JSON.stringify(all)}`, 5000).catch(async () => assert.equal(await page.evaluate(ASKED), all, what));
+      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${QUESTION} li')].map((e) => e.textContent)`), ['orbits.csv', 'second.csv', 'third.csv'], what);
+    };
     const closed = () => page.waitFor(`!document.querySelector('${QUESTION}')`, 5000);
     const parts = `[...document.querySelectorAll('${TREE}, ${TREE} .tools button, ${TREE} .row, .beeson-edit-titlebar, .reveal .slides, .beeson-edit-bottom')].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(' '); })`;
 
@@ -384,18 +389,21 @@ test('a file is replaced only after the question, which is asked once for each n
     assert.equal(text('orbits.csv'), 'old');
 
     await send('orbits.csv', 'second.csv', 'third.csv', 'fourth.csv');
-    await asked('orbits.csv', 'several files');
+    await several('several files');
     await click(page, await button('Cancel'));
-    await asked('second.csv', 'after Cancel');
-    await pause(600);
+    await closed();
+    await page.waitFor(`${NOTE} === 'Uploaded data/fourth.csv' && ${has(row('data/fourth.csv'))}`, 10_000);
+    assert.deepEqual(['orbits.csv', 'second.csv', 'third.csv', 'fourth.csv'].map(text), ['old', 'old', 'old', 'new']);
+    await send('orbits.csv', 'second.csv', 'third.csv');
+    await several('the same files again');
     await click(page, await button('Replace'), { count: 2 });
-    await asked('third.csv', 'after a double click on Replace');
-    assert.deepEqual(['second.csv', 'third.csv'].map(text), ['old', 'old'], 'a file is written before the last answer');
+    await several('after a double click on Replace');
+    assert.deepEqual(['orbits.csv', 'second.csv', 'third.csv'].map(text), ['old', 'old', 'old'], 'a file is written before the answer');
     await pause(600);
     await click(page, await button('Replace'));
     await closed();
-    await page.waitFor(`${NOTE} === 'Uploaded 3 files' && ${has(row('data/fourth.csv'))}`, 10_000);
-    assert.deepEqual(['orbits.csv', 'second.csv', 'third.csv', 'fourth.csv'].map(text), ['old', 'new', 'new', 'new']);
+    await page.waitFor(`${NOTE} === 'Uploaded 3 files'`, 10_000);
+    assert.deepEqual(['orbits.csv', 'second.csv', 'third.csv'].map(text), ['new', 'new', 'new']);
 
     await send(long);
     await asked(long, 'a long name');

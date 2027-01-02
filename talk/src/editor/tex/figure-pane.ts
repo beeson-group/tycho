@@ -63,7 +63,7 @@ export function figurePane(host: TexHost, figure: HTMLElement): Control {
       if (source === base) return;
       const answer = await post(link, 'source', { name, source, base: base ?? null });
       if (answer.status === 409) {
-        say(`Someone else changed ${ROLE_FOLDERS.tikz}/${name}.tex, hence the fields show their text`);
+        say(`${name}.tex was edited by someone else. Their version is now shown.`);
         base = undefined;
         return void (await refresh());
       }
@@ -109,7 +109,7 @@ export function figurePane(host: TexHost, figure: HTMLElement): Control {
       picker.value = '';
       if (file) void replace(file).catch((e: unknown) => say(String(e)));
     });
-    const why = () => (shape ? '' : 'The source is no longer in the shape written with From Data, hence these fields are off. Edit it with Edit Source…');
+    const why = () => (shape ? '' : 'This figure was edited by hand. Use “Edit Source…”.');
     return rows([
       readout(app, { label: 'Data', value: () => f.data, warning: why }),
       row([textButton('Replace…', () => picker.click(), on), { el: picker, sync: () => {} }]),

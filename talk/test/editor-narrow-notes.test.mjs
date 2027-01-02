@@ -84,7 +84,7 @@ test('an autosave keeps the reason of an error, and a closed message on a text p
   await click(page, '.beeson-edit-note button.close');
   for (const words of [401, 402]) {
     await write(words);
-    await page.waitFor(`window.BeesonEditor.status().message.startsWith('Unsaved changes. 1 text runs past')`);
+    await page.waitFor(`window.BeesonEditor.status().message.startsWith('Unsaved edits. 1 element runs past')`);
     assert.doesNotMatch(await page.evaluate(said), /past the slide/);
     await run('file.save');
     await saved();

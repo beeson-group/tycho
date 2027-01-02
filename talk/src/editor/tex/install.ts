@@ -128,7 +128,7 @@ export function install(app: App): void {
     }
     return { script: texScript({ macros: start.macros, environments: start.environments, packages: start.packages, theorems: start.theorems, references }), keys, references };
   };
-  const unread = (missing: string[]) => `tex.js was not written, since references.bib is not read for ${missing.join(', ')}: choose File > Bibliography… and save again`;
+  const unread = (missing: string[]) => `tex.js was not written, since references.bib is not read for ${missing.join(', ')}: choose “File > Bibliography…” and save again`;
   addCompanion({
     write: async (text, deck) => {
       if (sheets?.loaded()) return sheets.write(text, deck);

@@ -171,7 +171,7 @@ for (const [where, size] of SIZES) {
       assert.deepEqual(await spots(page), before, `a part is moved by ${id}`);
     }
     await select('lost');
-    assert.equal((await warnings(page))[1], 'The source is no longer in the shape written with From Data, hence these fields are off. Edit it with Edit Source…');
+    assert.equal((await warnings(page))[1], 'This figure was edited by hand. Use “Edit Source…”.');
     assert.equal(await page.evaluate(`[...document.querySelectorAll('${PANEL} [data-pane="tikz"] :is(input, button:not(.ed-warn))')].every((el) => el.disabled || el.type === 'file')`), true);
     await plain(page);
     assert.deepEqual(page.errors.filter((e) => !/tikz\/[\w-]+\.js/.test(e)), []);

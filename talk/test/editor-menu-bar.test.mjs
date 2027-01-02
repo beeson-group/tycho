@@ -53,7 +53,7 @@ const BARS = {
       'Select Row', 'Select Column', '-',
       'Delete Table',
     ],
-    ['Image', 'Replace Image…', 'Capture Poster', '-', 'Crop', 'Reset Mask'],
+    ['Image', 'Replace Image…', 'Capture Poster', '-', 'Crop', 'Reset Crop'],
     ['Backdrop', 'Edit Window', 'Fit Window', 'Preview'],
     ['Surface', 'Use Current View', 'Reset View'],
     'Edit Source…',

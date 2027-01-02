@@ -40,7 +40,7 @@ test('a paste names the macros that this deck lacks or defines otherwise, and co
   await pasted(b, 5000);
   const shown = await read(b);
   assert.equal(shown.lines, LINES);
-  assert.match(shown.text, /^Choose File > Preamble… and paste the lines below at the end of the preamble of this deck\./);
+  assert.match(shown.text, /^Choose “File > Preamble…” and paste the lines below at the end of the preamble of this deck\./);
   assert.match(shown.text, /displayed in red/);
   assert.match(shown.text, /\\orb.*definition of this deck/);
   assert.ok(!shown.text.includes('\\half'), 'half is defined the same in both decks');
@@ -103,7 +103,7 @@ test('a theme of another version is named in the note of the paste with the sent
   await pasted(b);
   const { message } = await status(b);
   assert.match(message, /data\/extra\.js was not copied, since a trajectory file is copied only when its whole content is one call of Beeson\.trajectories with JSON data\./);
-  assert.ok(message.includes(`theme version 0.0.1, and this deck version ${version}, hence what you pasted may be displayed differently.`), message);
+  assert.ok(message.includes(`Copied from a talk with an older theme. It may look different here.`), message);
 });
 
 test('a macro with an optional argument is listed with its default, also when only the default differs', async (t) => {

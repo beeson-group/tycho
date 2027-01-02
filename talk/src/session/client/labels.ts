@@ -38,7 +38,7 @@ export function authorsOf(client: Client, ids: string[]): HTMLElement {
       const dot = make('span', 'dot');
       dot.style.background = p.color;
       item.append(dot, bdi(p.name));
-    } else item.textContent = 'Changed in index.html outside the editor';
+    } else item.textContent = 'Edited in index.html outside the editor';
     who.append(item);
   }
   return who;

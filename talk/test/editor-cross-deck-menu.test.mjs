@@ -23,7 +23,7 @@ test('Paste of the slide menu with a refused read says how to paste with the key
   await page.evaluate(REFUSE);
   await selectRow(page, FIRST_B);
   await page.evaluate(`window.BeesonEditor.exec('slide.paste')`);
-  assert.equal((await status(page)).message, 'The browser did not let the editor read the clipboard. Press Ctrl+V to paste');
+  assert.equal((await status(page)).message, 'Your browser blocked the clipboard. Press Ctrl+V to paste.');
   assert.equal(await render(page), page.source);
 
   await page.evaluate(`window.BeesonEditor.exec('slide.copy')`);
@@ -41,7 +41,7 @@ for (const command of ['slide.paste', 'edit.paste']) {
     await page.evaluate(NO_CLIPBOARD);
     await selectRow(page, FIRST_B);
     await page.evaluate(`(async () => { document.activeElement?.blur(); await window.BeesonEditor.exec('${command}'); return true; })()`);
-    assert.equal((await status(page)).message, 'The browser did not let the editor read the clipboard. Press Ctrl+V to paste');
+    assert.equal((await status(page)).message, 'Your browser blocked the clipboard. Press Ctrl+V to paste.');
   });
 }
 
@@ -52,7 +52,7 @@ test('with touch alone, e.g. on a phone, a refused read asks to choose Paste aga
   await page.evaluate(POINTER('touch'));
   await selectRow(page, FIRST_B);
   await page.evaluate(`window.BeesonEditor.exec('slide.paste')`);
-  assert.equal((await status(page)).message, 'The browser did not let the editor read the clipboard. Choose Paste again and allow it when the browser asks');
+  assert.equal((await status(page)).message, 'Your browser blocked the clipboard. Choose “Paste” again, and allow it when your browser asks.');
 });
 
 test('without a pointer, e.g. with a keyboard alone, a refused read says how to paste with the key', async (t) => {
@@ -62,5 +62,5 @@ test('without a pointer, e.g. with a keyboard alone, a refused read says how to 
   await page.evaluate(POINTER('none'));
   await selectRow(page, FIRST_B);
   await page.evaluate(`window.BeesonEditor.exec('slide.paste')`);
-  assert.equal((await status(page)).message, 'The browser did not let the editor read the clipboard. Press Ctrl+V to paste');
+  assert.equal((await status(page)).message, 'Your browser blocked the clipboard. Press Ctrl+V to paste.');
 });

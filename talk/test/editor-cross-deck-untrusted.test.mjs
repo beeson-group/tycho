@@ -89,7 +89,7 @@ const CRAFTED = `<section>
       <script type="application/json" class="plot-data">{"a":1}</script>
       <script type="application/octet-stream" class="scene">AAAA</script>
     </section>`;
-const LEFT_OUT = 'Scripts, frames, and event handlers of the paste were left out, since they could run code in this deck.';
+const LEFT_OUT = 'Scripts were removed from what you pasted, since they could run code in this talk.';
 
 for (const [what, text] of [['with an origin of another deck', async (a) => withOrigin(await copySlide(a, FILES), (o) => o).replace(/<section[\s\S]*<\/section>/, CRAFTED)], ['without an origin', async () => `${MARK}\n${CRAFTED}`]]) test(`a pasted slide ${what} keeps its data scripts and loses every part that runs code`, async (t) => {
   const a = await deck(A);

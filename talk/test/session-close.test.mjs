@@ -906,7 +906,7 @@ test('a word whose first operation was accepted without the page hearing of it i
   await server.start(['--port', String(port)]);
   const again = await next();
   await again.waitFor(`document.querySelector('dialog.beeson-session-earlier[open]')`);
-  await again.evaluate(`[...document.querySelectorAll('dialog.beeson-session-earlier[open] .row button')].find((b) => b.textContent === 'Add my changes').click()`);
+  await again.evaluate(`[...document.querySelectorAll('dialog.beeson-session-earlier[open] .row button')].find((b) => b.textContent === 'Add my edits').click()`);
   assert.equal(await converge(server, [again]), first('First slide early'));
   clean(again);
 });

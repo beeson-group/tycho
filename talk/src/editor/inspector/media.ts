@@ -28,7 +28,7 @@ const warningOf = (value: string | null): string => {
   const file = media.get(path);
   if (!file || file.saved) return '';
   const at = path.lastIndexOf('/') + 1;
-  return `${decodeURIComponent(path.slice(at).split(/[?#]/)[0])} is kept in this browser until a save writes it into ${path.slice(0, at)} next to the deck.`;
+  return `${decodeURIComponent(path.slice(at).split(/[?#]/)[0])} is not saved yet.`;
 };
 
 const shownIn = (app: App, el: Element | null): Control =>

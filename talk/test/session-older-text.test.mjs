@@ -11,7 +11,7 @@ import { until } from './helpers/session.mjs';
 const el = (slide, selector) => `document.querySelectorAll('.reveal .slides > section')[${slide}].querySelector(${JSON.stringify(selector)})`;
 const REFUSED = [/ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ERR_EMPTY_RESPONSE|ERR_SOCKET_NOT_CONNECTED/, /status of 404 .*\/\.session\/(events|presence)/];
 const TOASTS = `[...document.querySelectorAll('.beeson-session-toast')].map((t) => t.textContent)`;
-const ASIDE = 'Your text is kept under Set aside in History.';
+const ASIDE = 'Your edits are in History, under “Set aside”.';
 const first = (words) => (text) => text.replace('<p>First slide</p>', `<p>First slide${words}</p>`);
 const second = (words) => (text) => text.replace('<p>Second slide</p>', `<p>Second slide${words}</p>`);
 

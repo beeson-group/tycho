@@ -87,12 +87,12 @@ export function install(client: Client): void {
   store.refuse = (file) => {
     if (!TAKEN.test(file.name)) {
       const ext = /\.[^./]+$/.exec(file.name)?.[0].toLowerCase();
-      const advice = `Save ${file.type.startsWith('image/') ? 'it as a PNG or a JPEG' : file.type.startsWith('video/') ? 'it as an MP4 or a WebM' : 'an image as a PNG or a JPEG, and a video as an MP4 or a WebM'}`;
-      return `${file.name} cannot be sent to the others, since a session does not take ${ext ? `${ext} files` : 'files without an extension'}. ${advice}.`;
+      const advice = file.type.startsWith('image/') ? 'a PNG or a JPEG' : file.type.startsWith('video/') ? 'an MP4 or a WebM' : 'a PNG, a JPEG, an MP4, or a WebM';
+      return `${ext ? `${ext} files` : 'Files without an extension'} are not supported. Use ${advice}.`;
     }
     const video = file.type.startsWith('video/') || (!file.type && VIDEO.test(file.name));
     const max = client.host && video ? HOST_MAX : GUEST_MAX;
-    if (file.size > max) return `${file.name} is larger than ${max / MB} MB, the largest file that can be sent to the others`;
+    if (file.size > max) return `${file.name} is too large. The limit is ${max / MB} MB.`;
     return null;
   };
   store.unique = () => client.people.some((p) => p.client !== client.client);
@@ -208,7 +208,7 @@ export function install(client: Client): void {
   const lose = (named: MediaFile[]): void => {
     const lost = named.find((f) => given.has(f));
     const folder = lost ? lost.path.slice(0, lost.path.lastIndexOf('/') + 1) : '';
-    const line = lost ? `${lost.path} is not in the talk folder, since ${given.get(lost)}. Delete it from the deck, or ${client.host ? `add the file to ${folder} by hand and load the page again` : `ask the host to add the file to ${folder}, then load the page again`}.` : null;
+    const line = lost ? `${lost.path} is not in the talk folder, since ${given.get(lost)}. Delete it from the deck, or ${client.host ? `add the file to ${folder} by hand and reload the page` : `ask the host to add the file to ${folder}, then reload the page`}.` : null;
     if (line === st.lost) return;
     st.lost = line;
     client.refresh();

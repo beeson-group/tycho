@@ -66,7 +66,7 @@ async function leave(page, at, files) {
 }
 
 const message = (page) => page.evaluate('window.BeesonEditor.status().message');
-const says = (page, text) => page.waitFor(`window.BeesonEditor.status().message.replace(/^Unsaved changes\\. /, '') === ${js(text)}`, 10_000).catch(async () => assert.equal(await message(page), text));
+const says = (page, text) => page.waitFor(`window.BeesonEditor.status().message.replace(/^Unsaved edits\\. /, '') === ${js(text)}`, 10_000).catch(async () => assert.equal(await message(page), text));
 const free = (page, x = 0.7, y = 0.6) => page.evaluate(`(() => { const r = document.querySelector(${js(SLIDE)}).getBoundingClientRect(); return { x: Math.round(r.left + r.width * ${x}), y: Math.round(r.top + r.height * ${y}) }; })()`);
 
 async function pictures(page, n) {

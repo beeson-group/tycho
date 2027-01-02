@@ -304,10 +304,10 @@ function endedClient({ host, acked }) {
 
 test('a person whose access is removed is told so, and not that the session ended', () => {
   assert.deepEqual(endedClient({ host: true, acked: true })({ by: 'Ryne', removed: true }), [
-    { title: 'Ryne removed your access to this deck', text: 'Your changes up to now are kept in it.' },
+    { title: 'Ryne removed your access to this deck', text: 'Your edits up to now are kept in it.' },
   ]);
   assert.deepEqual(endedClient({ host: false, acked: false })({ by: null, removed: true }), [
-    { title: 'Your access to this deck was removed', text: 'Your changes up to now are kept in it. Your last changes did not reach it.' },
+    { title: 'Your access to this deck was removed', text: 'Your edits up to now are kept in it. Your last edits did not reach it.' },
   ]);
   assert.equal(endedClient({ host: true, acked: true })({ by: null })[0].title, 'The session has ended');
 });

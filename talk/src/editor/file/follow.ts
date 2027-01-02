@@ -69,11 +69,11 @@ export function install(app: App): void {
   const nav = (): Navigator => app.nav as Navigator;
 
   const conflict = new Dialog({
-    title: 'The texts that you edited were changed in the file',
+    title: 'Your edits have conflicts',
     text: '',
     buttons: [
-      { label: 'Keep mine', title: 'Write your version of these texts into the file', value: 'ours', primary: true },
-      { label: "Keep the file's", title: 'Drop your edits of these texts, and keep the version in the file', value: 'theirs', danger: true },
+      { label: 'Keep mine', value: 'ours', primary: true },
+      { label: "Keep the file's", title: 'Discard your edits', value: 'theirs', danger: true },
       { label: 'Cancel', title: 'Go on editing without a save', value: 'cancel' },
     ],
     className: 'conflict',
@@ -139,7 +139,9 @@ export function install(app: App): void {
       if (!first) return 'other';
       let prefer: 'ours' | 'theirs' = 'theirs';
       if (first.conflicts.length) {
-        conflict.text.textContent = `You edited texts${onSlides(slidesAt(base.text, first.conflicts))} that the file changed too, e.g. through an agent or a git pull, since it was read. Every other edit of yours and change of the file is kept either way.`;
+        const slides = slidesAt(base.text, first.conflicts);
+        const where = onSlides(slides).replace(' on s', 'S') || 'The file';
+        conflict.text.textContent = `${where} ${slides.length > 1 ? 'were' : 'was'} also edited outside the editor. Choose what to keep. All other edits are safe.`;
         const choice = await conflict.open('cancel');
         if (choice !== 'ours' && choice !== 'theirs') return 'cancelled';
         prefer = choice;
@@ -156,7 +158,7 @@ export function install(app: App): void {
       const theirs = changedSlides(mine.text, result.text);
       app.dirty = false;
       app.drafts.drop();
-      reload(theirs, `Saved ${plural(mine.edits.length, 'edit')} to ${target.name} at ${clock()}, merged with the changes of the file${onSlides(theirs)}${also ? `. ${also}` : ''}`);
+      reload(theirs, `Saved ${plural(mine.edits.length, 'edit')} to ${target.name} at ${clock()}, merged with the edits of the file${onSlides(theirs)}${also ? `. ${also}` : ''}`);
       return 'merged';
     } finally {
       live.inert = false;
@@ -180,7 +182,7 @@ export function install(app: App): void {
       if (text === null || text === diskText || saves !== at || saving || app.session) return;
       const changed = changedSlides(diskText, text);
       if (!app.dirty && !document.querySelector('dialog.beeson-edit-dialog[open], .beeson-math')) {
-        reload(changed, `Loaded the changes of the file${onSlides(changed)}`);
+        reload(changed, `Loaded the edits of the file${onSlides(changed)}`);
         return;
       }
       diskText = text;
@@ -260,7 +262,7 @@ export function install(app: App): void {
       known = app.handle;
     },
     merge: mergeInto,
-    line: () => (stale && app.dirty && !app.session ? `The file was changed${onSlides(stale)}, and a save merges your edits into it` : null),
+    line: () => (stale && app.dirty && !app.session ? `The file was edited${onSlides(stale)}, and a save merges your edits into it` : null),
     status: () => ({ changed: nav().marked, stale, watching: diskText !== null }),
   };
   app.follow = follow;

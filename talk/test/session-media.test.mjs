@@ -270,14 +270,14 @@ test('a picture over 16 MB is refused on the host as well, a video of the host u
   const ann = await tab(browser, sessionUrl(server.edit));
   assert.equal(await ann.evaluate(`${C}.host`), true);
   const refuse = (name, type, mb) => ann.evaluate(`${C}.shell.media.refuse(new File([new Uint8Array(${mb} * 1024 * 1024)], ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} }))`);
-  assert.equal(await refuse('big.png', 'image/png', 17), 'big.png is larger than 16 MB, the largest file that can be sent to the others');
+  assert.equal(await refuse('big.png', 'image/png', 17), 'big.png is too large. The limit is 16 MB.');
   assert.equal(await refuse('big.png', 'image/png', 15), null);
   assert.equal(await refuse('big.mp4', 'video/mp4', 17), null);
-  assert.equal(await refuse('big.mp4', 'video/mp4', 65), 'big.mp4 is larger than 64 MB, the largest file that can be sent to the others');
-  assert.equal(await refuse('IMG_2041.heic', 'image/heic', 1), 'IMG_2041.heic cannot be sent to the others, since a session does not take .heic files. Save it as a PNG or a JPEG.');
-  assert.equal(await refuse('clip.MKV', 'video/x-matroska', 1), 'clip.MKV cannot be sent to the others, since a session does not take .mkv files. Save it as an MP4 or a WebM.');
-  assert.equal(await refuse('clip.mkv', 'application/octet-stream', 1), 'clip.mkv cannot be sent to the others, since a session does not take .mkv files. Save an image as a PNG or a JPEG, and a video as an MP4 or a WebM.');
-  assert.equal(await refuse('scan', '', 1), 'scan cannot be sent to the others, since a session does not take files without an extension. Save an image as a PNG or a JPEG, and a video as an MP4 or a WebM.');
+  assert.equal(await refuse('big.mp4', 'video/mp4', 65), 'big.mp4 is too large. The limit is 64 MB.');
+  assert.equal(await refuse('IMG_2041.heic', 'image/heic', 1), '.heic files are not supported. Use a PNG or a JPEG.');
+  assert.equal(await refuse('clip.MKV', 'video/x-matroska', 1), '.mkv files are not supported. Use an MP4 or a WebM.');
+  assert.equal(await refuse('clip.mkv', 'application/octet-stream', 1), '.mkv files are not supported. Use a PNG, a JPEG, an MP4, or a WebM.');
+  assert.equal(await refuse('scan', '', 1), 'Files without an extension are not supported. Use a PNG, a JPEG, an MP4, or a WebM.');
   clean(ann);
 });
 
@@ -448,7 +448,7 @@ test('a guest who drops a PDF over 16 MB is told of the limit, and the deck and 
   const before = await converge(server, [gus]);
   await show(gus, 'Two');
   await dropFiles(gus, [file(server, 'a', 'noise.pdf', noisePdf())]);
-  await gus.waitFor(`/^noise\\.pdf is larger than 16 MB/.test(${C}.app.note?.text ?? '')`).catch(async () => assert.fail(`the reason of the drop reads ${await gus.evaluate(`${C}.app.note?.text ?? null`)}`));
+  await gus.waitFor(`/^noise\\.pdf is too large/.test(${C}.app.note?.text ?? '')`).catch(async () => assert.fail(`the reason of the drop reads ${await gus.evaluate(`${C}.app.note?.text ?? null`)}`));
   assert.equal(await gus.evaluate(IMAGES), 0);
   assert.equal(await converge(server, [gus]), before);
   assert.ok(!existsSync(join(server.talk, 'figures')) || !media(server).length, 'figures/ is kept');
@@ -560,7 +560,7 @@ test('a render of a PDF figure over 16 MB is refused in a session with its reaso
   await show(ann, 'Two');
   await click(ann, await middle(ann, '.reveal .slides img[data-pdf]'));
   const answer = await run(ann, 'media.matchMode', 'undefined');
-  assert.match(answer, /^figure\.png is larger than 16 MB/, answer);
+  assert.match(answer, /^figure\.png is too large/, answer);
   assert.equal(await converge(server, [ann]), before);
   assert.deepEqual(media(server), files);
   clean(ann);
@@ -637,7 +637,7 @@ test('the reason why a dropped file is not added is shown in full and once on a 
   for (const [name, width, height, mobile] of [['Ann', 390, 844, true], ['Ben', 1280, 800, false], ['Cy', 1440, 900, false]]) {
     const page = await open(browser, sessionUrl(server.edit), { name, width, height, mobile });
     await show(page, 'Two');
-    for (const [path, start] of [[tiff, 'scan.tiff cannot be sent'], [big, 'big.png is larger than 16 MB']]) {
+    for (const [path, start] of [[tiff, '.tiff files are not supported'], [big, 'big.png is too large']]) {
       await dropFiles(page, [path]);
       await page.waitFor(`(${C}.app.note?.text ?? '').startsWith(${JSON.stringify(start)})`);
       const reason = await page.evaluate(`${C}.app.note.text`);
@@ -669,7 +669,7 @@ for (const [width, height, mobile] of [[390, 844, true], [768, 1024, true], [128
     const places = await ann.evaluate(PLACES);
     const refused = async () => {
       await dropFiles(ann, [file(server, 'a', 'IMG_2041.heic', Buffer.alloc(16))]);
-      await ann.waitFor(`(${C}.app.note?.text ?? '').startsWith('IMG_2041.heic') && !!${NOTE}`);
+      await ann.waitFor(`(${C}.app.note?.text ?? '').startsWith('.heic files') && !!${NOTE}`);
       const reason = await ann.evaluate(`${C}.app.note.text`);
       assert.equal(await ann.evaluate(SAID), reason);
       assert.equal(await ann.evaluate(SEEN(reason)), 1);
@@ -695,7 +695,7 @@ for (const [width, height, mobile] of [[390, 844, true], [768, 1024, true], [128
     assert.equal(await ann.evaluate(SAID), FAILED('figures/plot.png'));
     assert.deepEqual(await ann.evaluate(PLACES), places);
     await dropFiles(ann, [file(server, 'a', 'IMG_2041.heic', Buffer.alloc(16))]);
-    await ann.waitFor(`(${SAID} ?? '').startsWith('Could not send figures/plot.png. Try again. IMG_2041.heic')`);
+    await ann.waitFor(`(${SAID} ?? '').startsWith('Could not send figures/plot.png. Try again. .heic files')`);
     assert.deepEqual(await ann.evaluate(PLACES), places);
     await click(ann, '.beeson-edit-note button.close');
     assert.equal(await ann.evaluate(`${NOTE} === null && ${C}.app.note === null`), true);
@@ -712,7 +712,7 @@ test('a warning of the editor is shown in full over the bottom edge at every wid
   const server = await talk(t);
   const ben = await open(browser, sessionUrl(server.edit), { name: 'Ben', width: 900, height: 800 });
   await show(ben, 'Two');
-  const reason = 'scan.tiff cannot be sent to the others, since a session does not take .tiff files. Save it as a PNG or a JPEG.';
+  const reason = '.tiff files are not supported. Use a PNG or a JPEG.';
   await ben.evaluate(`(${C}.app.note = { text: ${JSON.stringify(reason)}, warn: true }, ${C}.app.report(), true)`);
   for (const width of [900, 1000, 1280, 1800, 2600]) {
     await ben.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -834,8 +834,8 @@ test('the save state of a failed upload is cleared once the deck no longer names
 });
 
 const LOST = {
-  host: 'figures/plot.png is not in the talk folder, since the body is larger than the limit of the relay. Delete it from the deck, or add the file to figures/ by hand and load the page again.',
-  guest: 'figures/plot.png is not in the talk folder, since the body is larger than the limit of the relay. Delete it from the deck, or ask the host to add the file to figures/, then load the page again.',
+  host: 'figures/plot.png is not in the talk folder, since the body is larger than the limit of the relay. Delete it from the deck, or add the file to figures/ by hand and reload the page.',
+  guest: 'figures/plot.png is not in the talk folder, since the body is larger than the limit of the relay. Delete it from the deck, or ask the host to add the file to figures/, then reload the page.',
 };
 const SECRET = 'a secret of the relay of the tests';
 
@@ -888,7 +888,7 @@ test('the reason why a dropped file is not added follows the line of a file give
     await dropFiles(ann, [file(server, 'a', 'plot.png', LIGHT)]);
     await ann.waitFor(`${STATE} === ${JSON.stringify(LOST.host)}`, 10_000);
     await dropFiles(ann, [file(server, 'b', 'IMG_2041.heic', Buffer.alloc(16))]);
-    await ann.waitFor(`(${C}.app.note?.text ?? '').startsWith('IMG_2041.heic')`);
+    await ann.waitFor(`(${C}.app.note?.text ?? '').startsWith('.heic files')`);
     const reason = await ann.evaluate(`${C}.app.note.text`);
     assert.equal(await ann.evaluate(SAID), `${LOST.host.replace(/\.$/, '')}. ${reason}`);
     assert.equal(await ann.evaluate(SEEN(reason, true)), 1, `the reason at ${width} px`);

@@ -161,7 +161,7 @@ export function install(app: App): void {
       undoable: true,
       undo: 'Paragraph Style',
       enabled: (a) => textElements.canStyle(a, style) || carry.canStyle(a),
-      why: (a) => textElements.styleWhy(a, STYLE_LABELS[style]) ?? `${STYLE_LABELS[style]} is not available, since a list item takes only Body and Small`,
+      why: (a) => textElements.styleWhy(a) ?? 'A list item can only be “Body” or “Small”.',
       checked: (a) => (carry.canStyle(a) ? carry.styleOf(a) : textElements.paragraphStyle(a)) === style,
       run: (a) => (carry.canStyle(a) ? carry.chooseStyle(a, style) : textElements.setStyle(a, style)),
     }));
@@ -174,7 +174,7 @@ export function install(app: App): void {
       undoable: true,
       undo: 'List Style',
       enabled: (a) => (notes.notesListKind(a) ? notes.canSetNotesList(a, kind) : textElements.canSetList(a, kind) || carry.canList(a)),
-      why: (a) => textElements.listWhy(a, LIST_LABELS[kind]),
+      why: (a) => textElements.listWhy(a),
       checked: (a) => (notes.notesListKind(a) ?? (carry.canList(a) ? carry.listOf(a) : textElements.listKind(a))) === kind,
       run: async (a) => {
         const kept = a.history.keep(() => flow.mark(a));

@@ -77,13 +77,13 @@ export function install(app: App): void {
   const right = make('div', 'right');
   const which = make('button', 'which');
   which.type = 'button';
-  which.title = 'List the texts that cannot be edited';
+  which.title = 'List the elements that cannot be edited';
   which.setAttribute('aria-label', which.title);
   which.hidden = true;
   which.append(icon('warning', 14));
   const autosave = make('button', 'autosave');
   autosave.type = 'button';
-  autosave.title = 'Save the edits into the file after each change';
+  autosave.title = 'Save into the file after each edit';
   autosave.setAttribute('aria-label', 'Autosave');
   autosave.append(make('span', 'name', 'Autosave'), make('span', 'track'));
   if (!canWrite()) {

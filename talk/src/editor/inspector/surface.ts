@@ -181,7 +181,7 @@ function decimalField(app: App, run: Run, el: HTMLElement | null, field: Field):
     wrap.classList.toggle('off', !on);
     const unwritten = drag() !== null && clean(field, drag()!) !== written();
     wrap.classList.toggle('turned', unwritten);
-    input.title = unwritten ? 'Turned by a drag. Choose Use Current View to write it.' : '';
+    input.title = unwritten ? 'Turned by a drag. Choose “Use Current View” to write it.' : '';
     if (document.activeElement === input) return;
     show(value());
   };

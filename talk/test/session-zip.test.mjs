@@ -138,7 +138,7 @@ const PAGE = `{
     const now = d ? { text: d.querySelector('p').textContent, buttons: [...d.querySelectorAll('.row button')].map((b) => b.textContent + off(b)) } : null;
     const last = window.__said.at(-1);
     if (JSON.stringify(now) !== JSON.stringify(last ?? null) && (now || last)) window.__said.push(now);
-    if (now?.text === 'Sending your last changes…' && window.__hold.op === 'sending') {
+    if (now?.text === 'Sending your last edits…' && window.__hold.op === 'sending') {
       window.__hold.op = false;
       window.__release();
     }
@@ -323,7 +323,7 @@ test('a guest downloads the talk folder through the relay with its last edit, an
     assert.deepEqual(said.at(-1), { text: DONE, buttons: ['Done'] });
     const shown = texts(said);
     const size = (zip.length / MB).toFixed(1);
-    assert.deepEqual(shown.slice(0, 2), ['Sending your last changes…', 'The zip is being built on the host machine…']);
+    assert.deepEqual(shown.slice(0, 2), ['Sending your last edits…', 'The zip is being built on the host machine…']);
     const progress = shown.slice(2, -1);
     assert.ok(progress.length >= 2, `the progress reads ${JSON.stringify(progress)}`);
     for (const line of progress) assert.match(line, new RegExp(`^Downloading ${NAME}\\.zip: \\d+\\.\\d of ${size.replace('.', '\\.')} MB$`));

@@ -207,7 +207,7 @@ test('while a version is open, every inert part of the editor but the canvas is 
 });
 
 const REFUSED = /Executing inline script violates the following Content Security Policy directive/;
-const LATER = `${SUB} === 'The deck was changed. It is loaded again when this version is closed.'`;
+const LATER = `${SUB} === 'The deck was edited. It is loaded again when this version is closed.'`;
 
 async function changeStart({ port, base }) {
   const bo = (await post(port, `${base}.session/hello`, { name: 'Bo' })).json();

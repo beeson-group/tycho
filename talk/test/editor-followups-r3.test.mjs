@@ -406,7 +406,7 @@ for (const platform of ['other']) {
         assert.equal(await page.evaluate(`!!${PENDING}`), false, 'the empty box is on the slide');
         assert.equal(s.undo, false);
         assert.equal(s.dirty, false);
-        assert.match(s.message, /^No unsaved changes/);
+        assert.match(s.message, /^No unsaved edits/);
         assert.equal(await render(page), page.source);
       };
       const boxed = async () => {
@@ -415,7 +415,7 @@ for (const platform of ['other']) {
         assert.equal(s.undo, true, 'Undo is disabled');
         assert.equal(await undoLabel(page, 'edit.undo'), `Undo Insert ${label}`);
         assert.equal(s.dirty, true);
-        assert.match(s.message, /^Unsaved changes/);
+        assert.match(s.message, /^Unsaved edits/);
         assert.equal(await render(page), page.source, 'the empty box was written');
       };
       await exec(page, id);

@@ -127,7 +127,7 @@ test('a person whose role changes between editor and viewer during a session is 
   const told = (title) => page.waitFor(`document.querySelector('dialog[open] h3')?.textContent === ${JSON.stringify(title)}`, 30_000);
   const loadAgain = async () => {
     const count = await loads(page);
-    const at = await page.evaluate(`(() => { const r = [...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Load again').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const at = await page.evaluate(`(() => { const r = [...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Reload').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     await click(page, at).catch((e) => {
       if (!/Inspected target navigated or closed/.test(e.message)) throw e;
     });
@@ -140,7 +140,7 @@ test('a person whose role changes between editor and viewer during a session is 
   await caretAtEnd(page, `document.querySelector('.reveal .slides > section h2')`);
   await type(page, ' refused');
   await told('You can now only view this deck');
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('dialog[open] button')].map((b) => b.textContent)`), ['Download a copy', 'Load again']);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('dialog[open] button')].map((b) => b.textContent)`), ['Download a copy', 'Reload']);
   await loadAgain();
   assert.equal(await page.evaluate(editable), false);
   assert.equal(await page.evaluate(`${C}.readOnly`), true);

@@ -296,7 +296,7 @@ class MaskUi {
     this.fill.type = this.reset.type = this.done.type = 'button';
     this.fill.title = 'Scale the image to fill its box';
     this.reset.title = 'The image as it was before this edit';
-    this.done.title = 'Apply the mask (Return)';
+    this.done.title = 'Apply the crop (Return)';
     this.bar.tabIndex = -1;
     this.bar.append(this.what, this.modes, this.fill, this.slider, this.value, this.reset, this.done);
   }
@@ -567,7 +567,7 @@ export function begin(app: App, el: Element): boolean {
   const s = el instanceof HTMLImageElement ? imageSession(app, el) : el.matches('.backdrop') ? backdropSession(app, el as HTMLElement) : null;
   if (!s) return false;
   session = s;
-  ui.what.textContent = s.kind === 'image' ? 'Mask' : 'Window';
+  ui.what.textContent = s.kind === 'image' ? 'Crop' : 'Window';
   ui.what.hidden = s.kind === 'image';
   ui.modes.hidden = s.kind !== 'image';
   ui.mask.disabled = !s.sizable;

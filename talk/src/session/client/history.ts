@@ -39,7 +39,7 @@ export async function setAside(text: string, reason: string): Promise<AsideInfo>
   const client = current;
   if (!client?.token) throw new Error('The page is not in a session');
   const aside = await client.transport.post<AsideInfo>('aside', { token: client.token, text });
-  toast(reason ? `${reason} It is kept under Set aside in History.` : 'Your text is kept under Set aside in History.', { label: 'Show', run: () => opener?.(aside.id) });
+  toast(reason ? `${reason} Find them in History, under “Set aside”.` : 'Your edits are in History, under “Set aside”.', { label: 'Show', run: () => opener?.(aside.id) });
   return aside;
 }
 
@@ -93,5 +93,5 @@ export function install(client: Client): void {
     if (r.by === client.person) return;
     toast([bdi(personOf(client, r.by)?.name ?? 'Someone'), ` restored ${r.slide ? 'a slide of ' : ''}the version of ${whenOf(r.time)}`]);
   });
-  client.on('overwritten', () => toast('index.html was changed outside the editor, and text of this session was replaced. This text is kept in History.', { label: 'Show', run: () => open() }));
+  client.on('overwritten', () => toast([make('code', '', 'index.html'), ' was edited outside the editor, and some edits were replaced. Find them in History.'], { label: 'Show', run: () => open() }));
 }

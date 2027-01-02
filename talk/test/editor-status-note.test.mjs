@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { click, editorPage, frames } from './helpers/editor.mjs';
 
-const LEFT_OUT = 'Scripts, frames, and event handlers of the paste were left out, since they could run code in this deck.';
+const LEFT_OUT = 'Scripts were removed from what you pasted, since they could run code in this talk.';
 const PASTE = '<!--beeson-->\n<p class="crafted" onmouseover="window.__ran = 1">Words</p>';
 
 let browser;

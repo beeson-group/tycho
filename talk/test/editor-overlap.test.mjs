@@ -277,7 +277,7 @@ describe('a text over a figure after Change Layout', () => {
       const s = await page.evaluate('window.BeesonEditor.status()');
       if (over.length) {
         assert.ok(s.overflow >= over.length, `${over.length} texts lie over the footnote at ${js(foot)}, and the status reads ${s.message}`);
-        assert.match(s.message, /past the slide or into its footnote/);
+        assert.match(s.message, /past the slide or into the footnote/);
       }
       assert.deepEqual(page.errors, []);
     });

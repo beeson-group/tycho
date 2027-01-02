@@ -167,7 +167,7 @@ test('the TikZ Figure pane shows the file and the state of a figure, and writes 
   await select('lost');
   await page.waitFor(`${GROUPS} === 'X Axis,Y Axis'`);
   shown = await pane(page);
-  assert.deepEqual(shown.warnings, ['', 'The source is no longer in the shape written with From Data, hence these fields are off. Edit it with Edit Source…']);
+  assert.deepEqual(shown.warnings, ['', 'This figure was edited by hand. Use “Edit Source…”.']);
   assert.ok(!shown.off.includes(false), 'a field of a changed source can be used');
   assert.deepEqual(page.errors.filter((e) => !/tikz\/[\w-]+\.js/.test(e)), []);
 });
@@ -214,7 +214,7 @@ test('an edit made while the source of another person is read is not lost withou
   })()`);
   await page.waitFor('window.held.length === 1');
   await set(page, 'Curve 1', 'Curve 1', 'lost');
-  await page.waitFor(`document.querySelector('${PANEL} .ed-warn').title.startsWith('Someone else changed tikz/decay.tex')`);
+  await page.waitFor(`document.querySelector('${PANEL} .ed-warn').title.startsWith('decay.tex was edited by someone else')`);
   await page.evaluate('(() => { const all = window.held; window.held = null; all.forEach((go) => go()); })()');
   await page.waitFor(`document.querySelector('${field('Y Axis', 'Y Axis')}').value === 'of another person'`);
   assert.equal(await page.evaluate(`document.querySelector('${field('Curve 1', 'Curve 1')}').value`), 'x');

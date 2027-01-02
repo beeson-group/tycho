@@ -91,7 +91,7 @@ test('the red entry and its two buttons are legible in both themes, also in a wi
 
 const ASK = (buttons, focus) => `(() => { window.answer = undefined; void window.BeesonEditorShell.ask({ title: 'A question', text: 'A text', buttons: ${JSON.stringify(buttons)} }, ${JSON.stringify(focus)}).then((v) => (window.answer = v)); return true; })()`;
 const SAVE = { label: 'Save', value: 'save', primary: true };
-const LOSE = { label: 'Discard changes', value: 'discard', danger: true };
+const LOSE = { label: 'Discard edits', value: 'discard', danger: true };
 const CANCEL = { label: 'Cancel', value: 'cancel' };
 
 for (const platform of ['mac', 'other']) {

@@ -202,7 +202,7 @@ test('a formula of an open Edit Formula field is applied after the macro that it
 });
 
 const CELL = 'tr[data-case="a macro that is not defined yet"] td';
-const CHANGED = 'Another person changed the formulas of this text. Copy your TeX, press Cancel, and open the formula again.';
+const CHANGED = 'Someone else edited the formulas. Copy your TeX edits, press “Cancel”, and open the formula again.';
 const FIELD = `JSON.stringify({ open: !!document.querySelector('.beeson-math'), tex: document.querySelector('.beeson-math textarea')?.value ?? null, message: document.querySelector('.beeson-math .error')?.textContent ?? null })`;
 const cellOf = (server) => server.read().match(/<tr data-case="a macro that is not defined yet"><td>(.*?)<\/td><\/tr>/)[1];
 
@@ -615,7 +615,7 @@ test('a save of a sheet on a text that another person saved since is refused, me
   await held.release();
   await until(() => server.read('preamble.tex').includes('\\boldsymbol{#1}\\,'), 'the merged save of Ben', 30_000);
   assert.equal(server.read('preamble.tex'), `${preamble.replace('\\boldsymbol{#1}', '\\boldsymbol{#1}\\,')}\\newcommand{\\Q}{\\mathbb{Q}}\n`);
-  await ben.waitFor(`document.querySelector('${SHEET} .note').textContent === 'Someone else saved preamble.tex since you read it, and your edits are merged into their text.'`, 30_000);
+  await ben.waitFor(`document.querySelector('${SHEET} .note').textContent === 'preamble.tex was edited by someone else. Your edits were merged.'`, 30_000);
   await ann.waitFor(`document.querySelector('${SHEET} textarea').value.includes('\\\\,')`, 30_000);
   const again = await holdSaves(ben);
   await typeInto(ben, '\\newcommand{\\R}{\\mathbb{R}}\n');
@@ -624,11 +624,11 @@ test('a save of a sheet on a text that another person saved since is refused, me
   await until(() => server.read('preamble.tex').includes('\\C'), 'the save of Ann', 30_000);
   const anns = server.read('preamble.tex');
   await again.release();
-  const clash = 'Someone else saved preamble.tex since you read it, and your edits clash with theirs. Keep your text, or use theirs.';
+  const clash = 'preamble.tex was edited by someone else. Use their version, or overwrite it with yours.';
   await ben.waitFor(`document.querySelector('${SHEET} .note').textContent === ${JSON.stringify(clash)}`, 30_000);
   assert.ok((await ben.evaluate(`document.querySelector('${SHEET} textarea').value`)).includes('\\mathbb{R}'), 'the text of Ben is kept in his sheet');
   assert.equal(server.read('preamble.tex'), anns);
-  await ben.evaluate(`[...document.querySelectorAll('${SHEET} button')].find((b) => b.textContent === 'Keep My Text').click(), true`);
+  await ben.evaluate(`[...document.querySelectorAll('${SHEET} button')].find((b) => b.textContent === 'Keep My Version').click(), true`);
   await until(() => server.read('preamble.tex').includes('\\R'), 'the text of Ben saved over the text of Ann', 30_000);
   assert.ok(!server.read('preamble.tex').includes('\\C'));
   await ben.waitFor(`document.querySelector('${SHEET} .note').textContent === ''`, 30_000);
@@ -721,5 +721,5 @@ test('a slide pasted in a session with macros that preamble.tex does not have op
   await ann.waitFor(`!!document.querySelector('dialog.paste-macros:not([hidden])') || window.__pasted !== false`, 30_000);
   assert.ok(await ann.evaluate(`!!document.querySelector('dialog.paste-macros:not([hidden])')`), `the paste ended without the dialog: ${await ann.evaluate('String(window.__pasted)')}, ${(await ann.evaluate('window.BeesonEditor.status()')).message}`);
   const text = await ann.evaluate(`document.querySelector('dialog.paste-macros:not([hidden]) p').textContent`);
-  assert.ok(text.startsWith('Choose File > Preamble… and paste the lines below at the end of the preamble of this deck.'), text);
+  assert.ok(text.startsWith('Choose “File > Preamble…” and paste the lines below at the end of the preamble of this deck.'), text);
 });

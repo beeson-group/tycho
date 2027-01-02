@@ -122,9 +122,9 @@ test('Apply writes the source over the text that the sheet opened with, and offe
   await button(p, 'Apply');
   await p.waitFor(`/changed/.test(document.querySelector('${SHEET} .note')?.textContent ?? '')`);
   const asked = await sheet(p);
-  assert.equal(asked.note, 'Someone else changed tikz/orbit.tex since this sheet opened. Use their text, or apply yours over it.');
+  assert.equal(asked.note, 'orbit.tex was edited by someone else. Use their version, or overwrite it with yours.');
   assert.equal(read('tikz/orbit.tex'), theirs);
-  await button(p, 'Use Their Text');
+  await button(p, 'Use Their Version');
   assert.equal((await sheet(p)).source, theirs);
   await typeSource(p, theirs.replace('(2,2)', '(3,2)'));
   await button(p, 'Apply');

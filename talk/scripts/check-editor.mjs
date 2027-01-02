@@ -220,13 +220,13 @@ try {
     });
   }
 
-  await check('present: with unsaved changes, Present asks first, and Discard changes puts the slides back as saved and plays them', async () => {
+  await check('present: with unsaved changes, Present asks first, and Discard edits puts the slides back as saved and plays them', async () => {
     await load(2);
     await evaluate(`(window.BeesonEditor.exec('slide.hide'), true)`);
     await press('Mod+Enter');
-    const asked = await within(`[...document.querySelectorAll('dialog[open] button')].some((b) => b.textContent === 'Discard changes')`, 5000);
+    const asked = await within(`[...document.querySelectorAll('dialog[open] button')].some((b) => b.textContent === 'Discard edits')`, 5000);
     expect(asked, 'Present does not ask first');
-    const at = await evaluate(`(() => { const r = [...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Discard changes').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const at = await evaluate(`(() => { const r = [...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Discard edits').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     await click(at);
     await waitFor(showReady, 30000);
     const look = await evaluate(stageLook);

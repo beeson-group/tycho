@@ -45,14 +45,14 @@ test('the save state names the slides of the edits that wait, and the dialog of 
 
   await guest.evaluate('window.__blockOps = true');
   await edit(guest, 1, 'p', ' by Ben');
-  await guest.waitFor(`${STATE} === 'Offline. Changes on slide 2 are kept in this browser' && ${ACTION} === 'Try now'`);
+  await guest.waitFor(`${STATE} === 'Offline. Edits on slide 2 are kept in your browser' && ${ACTION} === 'Try now'`);
   await edit(guest, 0, 'p', ' too');
-  await guest.waitFor(`${STATE} === 'Offline. Changes on slides 1 and 2 are kept in this browser'`);
+  await guest.waitFor(`${STATE} === 'Offline. Edits on slides 1 and 2 are kept in your browser'`);
 
   assert.equal((await raw(port, 'DELETE', `${base}.session/share`)).status, 200);
   await front(guest);
   await guest.waitFor(`document.querySelector('dialog.beeson-edit-dialog[open] h3')?.textContent === 'Ann ended the session'`);
-  assert.equal(await guest.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), "Your changes up to now are in Ann's deck. Your changes on slides 1 and 2 did not reach Ann.");
+  assert.equal(await guest.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), "Your edits up to now are in Ann's deck. Your edits on slides 1 and 2 did not reach Ann.");
   assert.equal(server.read(), TALK);
   clean(host);
   clean(guest, REFUSED);
@@ -78,7 +78,7 @@ test('an edit made offline in a page that is closed reaches index.html at the ne
   const again = await tab(browser, url);
   const text = await converge(server, [again, ben]);
   assert.equal(text, TALK.replace('<p>First slide</p>', '<p>First slide offline</p>').replace('<p>Second slide</p>', '<p>Second slide by Ben</p>'));
-  await again.waitFor(`${STATE} === 'Sent your changes on slide 1 from before the page was closed'`);
+  await again.waitFor(`${STATE} === 'Sent your edits on slide 1 from before the page was closed'`);
   await again.waitFor(`(${ROWS}).then((r) => r.length === 0)`);
   assert.equal(await again.evaluate(`!!document.querySelector('dialog.beeson-session-conflicts[open]')`), false);
   clean(again);
@@ -101,7 +101,7 @@ test('an edit made offline in a page that is closed reaches index.html after a r
   await a.waitFor(`${C}.connection === 'offline'`);
   await edit(a, 1, 'li', ' and Gamma');
   const id = await copied(a, '<li>Alpha and Gamma</li>');
-  await a.waitFor(`${STATE} === 'Offline. Changes on slide 2 are kept in this browser'`);
+  await a.waitFor(`${STATE} === 'Offline. Edits on slide 2 are kept in your browser'`);
   await a.close();
   await released(probe, id);
   await server.start(['--port', String(port)]);
@@ -109,7 +109,7 @@ test('an edit made offline in a page that is closed reaches index.html after a r
   const again = await tab(browser, url);
   const text = await converge(server, [again]);
   assert.equal(text, TALK.replace('<li>Alpha</li>', '<li>Alpha and Gamma</li>'));
-  await again.waitFor(`${STATE} === 'Sent your changes on slide 2 from before the page was closed'`);
+  await again.waitFor(`${STATE} === 'Sent your edits on slide 2 from before the page was closed'`);
   assert.deepEqual(await rows(again), []);
   clean(again, REFUSED);
 });
@@ -161,7 +161,7 @@ test('a page without IndexedDB edits offline, says that its changes cannot be ke
   await converge(server, [page]);
   await goOffline(page);
   await edit(page, 0, 'p', ' kept in memory');
-  await page.waitFor(`${STATE} === 'Offline. Keep this page open, since your changes cannot be kept in this browser'`);
+  await page.waitFor(`${STATE} === 'Offline. Keep this page open, since your edits cannot be kept in your browser'`);
   assert.equal(await page.evaluate(ACTION), 'Try now');
   await goOnline(page);
   assert.equal(await converge(server, [page]), TALK.replace('<p>First slide</p>', '<p>First slide kept in memory</p>'));
@@ -191,7 +191,7 @@ test('a page whose first open of IndexedDB answers after the wait for it keeps i
   await goOffline(page);
   await edit(page, 0, 'p', ' late');
   await copied(page, ' late');
-  await page.waitFor(`${STATE} === 'Offline. Changes on slide 1 are kept in this browser'`);
+  await page.waitFor(`${STATE} === 'Offline. Edits on slide 1 are kept in your browser'`);
   await goOnline(page);
   assert.equal(await converge(server, [page]), TALK.replace('<p>First slide</p>', '<p>First slide late</p>'));
   clean(page);
@@ -218,7 +218,7 @@ async function conflicted(t, browser) {
   await front(ann);
   await ann.waitFor(`!!document.querySelector('dialog.beeson-session-conflicts[open]')`);
   assert.deepEqual(await ann.evaluate(CONFLICTS), {
-    title: 'Others changed texts that you edited offline',
+    title: 'Your offline edits have conflicts',
     items: ['Slide 1: “Opening slide”'],
     buttons: ['Download my version', 'Keep theirs', 'Keep mine'],
   });
@@ -323,7 +323,7 @@ test('a picture dropped by one page is uploaded into figures/ before the operati
     const before = await ann.evaluate(TEXT);
     await front(ann);
     await dropFiles(ann, [big]);
-    await ann.waitFor(`/^big\\.png is larger than 16 MB/.test(${C}.app.note?.text ?? '')`);
+    await ann.waitFor(`/^big\\.png is too large/.test(${C}.app.note?.text ?? '')`);
     assert.equal(await ann.evaluate(TEXT), before);
     assert.equal(await converge(server, [ann, ben]), before);
   });
@@ -348,7 +348,7 @@ test('the save state says that an edit made offline is kept only once a copy con
   await converge(server, [a]);
   await goOffline(a);
   await edit(a, 0, 'p', ' before a crash');
-  await a.waitFor(`${STATE} === 'Offline. Changes on slide 1 are kept in this browser'`);
+  await a.waitFor(`${STATE} === 'Offline. Edits on slide 1 are kept in your browser'`);
   const kept = await rows(a);
   assert.equal(kept.length, 1, 'a copy is in IndexedDB once the save state says that the changes are kept');
   assert.ok(kept[0].mine.includes('<p>First slide before a crash</p>'));
@@ -385,7 +385,7 @@ test('a page that starts while the copy of a crashed page is still in use is usa
   await probe.evaluate('(window.__free(), true)');
   await until(() => server.read().includes('before a crash'), 'the page to take over the copy');
   assert.equal(await converge(server, [b]), waited.replace('<p>First slide</p>', '<p>First slide before a crash</p>'));
-  await b.waitFor(`${STATE} === 'Sent your changes on slide 1 from before the page was closed'`);
+  await b.waitFor(`${STATE} === 'Sent your edits on slide 1 from before the page was closed'`);
   await b.waitFor(`(${ROWS}).then((r) => r.length === 0)`);
   const late = await (await post(server.edit.port, `${server.edit.base}.session/op`, { token, seq: 9, base: 'x', patches: [{ start: 0, end: 0, text: '<!-- late -->' }] })).json();
   assert.equal(late.reason, 'unknown', 'the token of the crashed page is retired');
@@ -439,7 +439,7 @@ test('an edit typed after a load that takes over a copy, before hello is answere
   await a.waitFor(`!window.__old && window.BeesonSession?.client?.()?.connection === 'offline'`);
   await edit(a, 1, 'p', ' TOKH2');
   await a.waitFor(`(${ROWS}).then((rows) => rows.length === 1 && rows[0].mine.includes('<p>First slide TOKH1</p>') && rows[0].mine.includes('<p>Second slide TOKH2</p>'))`);
-  await a.waitFor(`${STATE} === 'Offline. Changes on slides 1 and 2 are kept in this browser'`);
+  await a.waitFor(`${STATE} === 'Offline. Edits on slides 1 and 2 are kept in your browser'`);
   await a.evaluate(`sessionStorage.removeItem('__offline')`);
   await goOnline(a);
   assert.equal(await converge(server, [a]), TALK.replace('<p>First slide</p>', '<p>First slide TOKH1</p>').replace('<p>Second slide</p>', '<p>Second slide TOKH2</p>'));
@@ -503,7 +503,7 @@ test('the copies of two closed tabs that changed the same text are both sent, th
   await press(c, 'Keep mine');
   const text = await converge(server, [c]);
   assert.equal(text, TALK.replace('<p>First slide</p>', `<p>${second} slide</p>`).replace('<li>Alpha</li>', '<li>Alpha by A</li>').replace('<p>Second slide</p>', '<p>Second slide by B</p>'));
-  await c.waitFor(`${STATE} === 'Sent your changes on slides 1 and 2 from before the page was closed'`);
+  await c.waitFor(`${STATE} === 'Sent your edits on slides 1 and 2 from before the page was closed'`);
   await c.waitFor(`(${ROWS}).then((r) => r.length === 0)`);
   clean(c);
 });
@@ -625,22 +625,22 @@ test('a copy of an earlier session is added to a deck that changed since only wh
   const row = (id, beat, extra = '') => `{ id: ${JSON.stringify(id)}, base: ${JSON.stringify(base)}, v: 'earlier.3', mine: ${JSON.stringify(mine)}, beat: ${beat}${extra} }`;
   const picture = `, files: [{ path: 'media/earlier.png', blob: new Blob(['png'], { type: 'image/png' }) }]`;
 
-  await t.test('Download my version keeps the dialog open, and Add my changes adds them', async () => {
+  await t.test('Download my version keeps the dialog open, and Add my edits adds them', async () => {
     const beat = Date.now() - 2 * DAY;
     await plant(probe, row('earlier-add', beat));
     const page = await tab(browser, url, { wait: false });
     await page.waitFor(`!!document.querySelector('dialog.beeson-session-earlier[open]')`);
     const day = await page.evaluate(`new Date(${beat}).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })`);
     assert.deepEqual(await page.evaluate(EARLIER), {
-      title: 'Changes from an earlier session',
-      text: `This browser kept your changes on slide 2 from ${day}, which were not sent. The deck was modified since then.`,
-      buttons: ['Download my version', 'Discard them', 'Add my changes'],
+      title: 'Edits from an earlier session',
+      text: `Your browser kept your edits on slide 2 from ${day}, which were not sent. The deck was modified since then.`,
+      buttons: ['Download my version', 'Discard them', 'Add my edits'],
     });
     await pressEarlier(page, 'Download my version');
     const [file] = await downloads(page);
     assert.equal(file.text, mine);
     assert.ok(await page.evaluate(`!!document.querySelector('dialog.beeson-session-earlier[open]')`));
-    await pressEarlier(page, 'Add my changes');
+    await pressEarlier(page, 'Add my edits');
     assert.equal(await converge(server, [page]), TALK.replace('<li>Beta</li>', '<li>Beta TOKOLD</li>'));
     await page.waitFor(`(${ROWS}).then((r) => r.length === 0)`);
     clean(page);
@@ -822,12 +822,12 @@ test('a guest offline while the host ends the session is shown the end once onli
   await goOffline(guest);
   await guest.waitFor(`${C}.connection === 'offline'`);
   await edit(guest, 0, 'h2', ' offline');
-  await guest.waitFor(`${STATE} === 'Offline. Changes on slide 1 are kept in this browser'`);
+  await guest.waitFor(`${STATE} === 'Offline. Edits on slide 1 are kept in your browser'`);
   assert.equal((await raw(port, 'DELETE', `${base}.session/share`)).status, 200);
   await goOnline(guest);
   await front(guest);
   await guest.waitFor(`document.querySelector('dialog.beeson-edit-dialog[open] h3')?.textContent === 'Ann ended the session'`);
-  assert.equal(await guest.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), "Your changes up to now are in Ann's deck. Your changes on slide 1 did not reach Ann.");
+  assert.equal(await guest.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), "Your edits up to now are in Ann's deck. Your edits on slide 1 did not reach Ann.");
   assert.equal(await guest.evaluate(`${C}.connection`), 'ended');
   assert.equal(await host.evaluate(`${C}.connection`), 'online');
   assert.equal(server.read(), TALK);
@@ -855,7 +855,7 @@ test('a guest offline while the host stops the edit command is shown the end onc
   await front(guest);
   await guest.waitFor(`${C}.connection === 'ended' || ${C}.connection === 'no-host'`, 20_000);
   assert.equal(await guest.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] h3')?.textContent ?? ${STATE}`), 'Ann ended the session');
-  assert.equal(await guest.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), "Your changes up to now are in Ann's deck.");
+  assert.equal(await guest.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), "Your edits up to now are in Ann's deck.");
   clean(host, REFUSED);
   clean(guest, REFUSED);
 });
@@ -869,7 +869,7 @@ test('the end of the session closes the dialog of the conflicts, keeps the versi
   server.edit = null;
   await ann.waitFor(`${C}.connection === 'ended'`);
   await ann.waitFor(`!document.querySelector('dialog.beeson-session-conflicts')`);
-  assert.equal(await ann.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), 'Your changes up to now are in index.html. Your changes on slides 1 and 2 were not saved to index.html.');
+  assert.equal(await ann.evaluate(`document.querySelector('dialog.beeson-edit-dialog[open] p').textContent`), 'Your edits up to now are in index.html. Your edits on slides 1 and 2 were not saved to index.html.');
   assert.equal(await ann.evaluate(`${el(0, 'p')}.textContent`), 'Opening slide');
   clean(ann);
   clean(ben);
@@ -960,7 +960,7 @@ for (const [name, skip] of [
         return document.activeElement === p;
       })()`), true);
       await keys(' one');
-      await page.waitFor(`${STATE} === 'Offline. Changes on slide 1 are kept in this browser'`, 30_000);
+      await page.waitFor(`${STATE} === 'Offline. Edits on slide 1 are kept in your browser'`, 30_000);
       await keys(' two');
       await page.waitFor(`${TEXT}.includes('<p>First slide one two</p>')`);
       if (left === 'closed') {

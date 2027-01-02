@@ -355,7 +355,7 @@ for (const platform of PLATFORMS) {
     assert.match((await shownFrom(page, `.reveal section.present figure.figure-box > img.${dark ? 'for-dark' : 'for-light'}`))[0], /^blob:/);
     await inScope(page);
     await frames(page);
-    assert.equal(await warning(page), 'figure-light-2.png is kept in this browser until a save writes it into figures/ next to the deck.');
+    assert.equal(await warning(page), 'figure-light-2.png is not saved yet.');
     const saved = await page.evaluate(SAVE_INTO(`replace-${platform}`));
     assert.equal(saved.text, after);
     assert.deepEqual(Object.keys(saved.files), ['figures/figure-light-2.png']);

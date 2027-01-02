@@ -188,11 +188,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export async function copyText(text: string): Promise<void> {
-  if (!navigator.clipboard?.writeText) throw new Error('This browser does not allow copying here, select the text and copy it by hand');
+  if (!navigator.clipboard?.writeText) throw new Error('Could not copy. Select it and copy it yourself.');
   try {
     await navigator.clipboard.writeText(text);
   } catch {
-    throw new Error('The text could not be copied, select it and copy it by hand');
+    throw new Error('Could not copy. Select it and copy it yourself.');
   }
 }
 

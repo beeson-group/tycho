@@ -60,7 +60,7 @@ async function fetchPage(handover: Handover): Promise<Response> {
 }
 
 function loadAgain(handover: Handover, title: string, text: string): Promise<never> {
-  const dialog = handover.dialog({ title, text, buttons: [{ label: 'Load again', value: 'reload', primary: true }], dismissable: false, onButton: () => location.reload() });
+  const dialog = handover.dialog({ title, text, buttons: [{ label: 'Reload', value: 'reload', primary: true }], dismissable: false, onButton: () => location.reload() });
   void dialog.open('reload');
   return new Promise(() => {});
 }
@@ -102,7 +102,7 @@ async function start(given: Handover): Promise<boolean> {
       return new Promise(() => {});
     }
     v = response.headers.get('x-session-version');
-    if (!response.ok) return loadAgain(handover, 'This page cannot join the session', `The edit command answered ${response.status}. Load the page again, or open the address that the host shared.`);
+    if (!response.ok) return loadAgain(handover, 'This page cannot join the session', `The edit command answered ${response.status}. Reload the page, or open the address that the host shared.`);
     const served = response.headers.has('x-edit-command');
     port.served(served);
     if (!v) {

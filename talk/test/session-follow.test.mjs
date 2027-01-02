@@ -370,8 +370,8 @@ test('the dots of the people on each slide in the navigator and the Slide Sorter
     await typeKeys(ben, ' more');
     await converge(server, [ann, ben]);
     await front(ann);
-    await ann.waitFor(`${ROW}.classList.contains('changed') && ${ROW}.querySelector('.no').title === 'Changed by Ben since you last saw it.'`);
-    assert.equal(await ann.evaluate(`document.getElementById(${ROW}.getAttribute('aria-describedby')).textContent.includes('Changed by Ben since you last saw it.')`), true);
+    await ann.waitFor(`${ROW}.classList.contains('changed') && ${ROW}.querySelector('.no').title === 'Edited by Ben since you last saw it.'`);
+    assert.equal(await ann.evaluate(`document.getElementById(${ROW}.getAttribute('aria-describedby')).textContent.includes('Edited by Ben since you last saw it.')`), true);
     await show(ann, 'Two');
     await show(ann, 'One');
     await front(ann);
@@ -560,7 +560,7 @@ test('a deck of 200 slides with three people typing finds the slides of each ope
   assert.equal(calls.changedSlides, 0, 'the deck is not compared for the slides of an operation');
   assert.ok(calls.slidesIn > 0, 'the slides of the operations were read');
   for (const [n, name] of [[100, 'Ben'], [190, 'Cleo']]) {
-    await ana.waitFor(`(() => { const row = ${C}.app.nav.rowOf(Reveal.getSlides()[${n - 1}]); return row.classList.contains('changed') && row.querySelector('.no').title === 'Changed by ${name} since you last saw it.'; })()`);
+    await ana.waitFor(`(() => { const row = ${C}.app.nav.rowOf(Reveal.getSlides()[${n - 1}]); return row.classList.contains('changed') && row.querySelector('.no').title === 'Edited by ${name} since you last saw it.'; })()`);
   }
   const parse = () => ana.evaluate(`(() => {
     const c = ${C}, text = c.port.text(), texts = [1, 2, 3].map((n) => text + ' '.repeat(n)), t = performance.now();

@@ -187,7 +187,7 @@ export async function carryFiles(app: App, arrival: Arrival): Promise<void> {
   if (!paths.length && !arrival.texts.some((text) => figuresIn(text).length)) return;
   stop = new AbortController();
   injectStyle('paste-busy', BUSY);
-  busy ??= new Dialog({ title: 'Copying the files of the paste…', buttons: [{ label: 'Stop', value: 'stop' }], className: 'paste-busy', dismissable: false, stay: ['stop'], onButton: () => performance.now() - opened >= DELAY && stop.abort() });
+  busy ??= new Dialog({ title: 'Copying the files of what you pasted…', buttons: [{ label: 'Stop', value: 'stop' }], className: 'paste-busy', dismissable: false, stay: ['stop'], onButton: () => performance.now() - opened >= DELAY && stop.abort() });
   showBusy();
   try {
     await carry(app, arrival, refs, paths);

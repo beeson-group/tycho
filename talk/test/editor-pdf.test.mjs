@@ -408,7 +408,7 @@ test('the message of a PDF figure whose PDF cannot be read is shown over the bot
       const box = () => page.evaluate(`(() => { const r = document.querySelector('input[data-command="media.matchMode"]').closest('label').getBoundingClientRect(); return { x: r.left + 8, y: r.top + r.height / 2 }; })()`);
       if (dirty) {
         await click(page, await box());
-        await page.waitFor(`/^Unsaved changes/.test(document.querySelector('.beeson-edit-titlebar .doc .state').textContent)`, 30_000);
+        await page.waitFor(`/^Unsaved edits/.test(document.querySelector('.beeson-edit-titlebar .doc .state').textContent)`, 30_000);
       }
       for (const [answer, word] of TITLED_ANSWERS) {
         await page.evaluate(`(window.__pdf = () => ${answer}), true`);

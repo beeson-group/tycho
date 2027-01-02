@@ -575,7 +575,7 @@ test('Leave Session reads Leaving… while it waits, is not offered twice, and t
   assert.deepEqual(during, { before: ['Lea Lane', 'Change Name…', 'Leave Session'], after: ['Lea Lane', 'Change Name…'], state: 'Leaving…' });
   await lea.waitFor(`document.querySelector('dialog.beeson-session-left')?.open`);
   assert.deepEqual(await lea.evaluate(`[...document.querySelectorAll('dialog.beeson-session-left')].map((d) => d.querySelector('p').textContent)`), [
-    'The deck stays open in this page, and your changes no longer reach the others. Your last changes did not reach the host.',
+    'You can keep editing, but others no longer see your edits. Your last edits did not reach the host.',
   ]);
   clean(host);
 });

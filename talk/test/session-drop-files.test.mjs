@@ -106,7 +106,10 @@ test('a dropped folder is replaced after one question if the File Tree has one o
   await click(page, row('data'));
   await page.waitFor(`!!document.querySelector('${row('data/runs')}')`, 5000);
   const send = async (...names) => drop(page, await center(page, row('data')), names.map(on));
-  const asked = (name) => page.waitFor(`${ASKED} === ${JSON.stringify(`Replace "${name}"?`)}`, 5000).catch(async () => assert.equal(await page.evaluate(ASKED), `Replace "${name}"?`));
+  const asked = async (title, names = []) => {
+    await page.waitFor(`${ASKED} === ${JSON.stringify(title)}`, 5000).catch(async () => assert.equal(await page.evaluate(ASKED), title));
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${QUESTION} li')].map((e) => e.textContent).sort()`), names);
+  };
   const answer = async (label) => {
     await pause(600);
     await page.evaluate(`[...document.querySelectorAll('${QUESTION} .row button')].find((b) => b.textContent === '${label}').click()`);
@@ -121,36 +124,28 @@ test('a dropped folder is replaced after one question if the File Tree has one o
   assert.ok(existsSync(at('plots/empty')));
 
   await send('runs');
-  await asked('runs');
+  await asked('Replace 2 files?', ['runs/a.csv', 'runs/deep/c.csv']);
   assert.deepEqual(await page.evaluate(PLACES), places, 'the other parts while the question is asked');
+  put('runs/late.csv', 'theirs');
   await answer('Cancel');
   await closed();
-  await pause(300);
-  assert.deepEqual(['runs/a.csv', 'runs/b.csv', 'runs/deep/c.csv', 'runs/late.csv'].map(text), ['old', null, 'old', null]);
+  await says(page, 'data/runs/late.csv exists');
+  assert.deepEqual(['runs/a.csv', 'runs/b.csv', 'runs/deep/c.csv', 'runs/late.csv'].map(text), ['old', 'new', 'old', 'theirs'], 'a file that exists is replaced after Cancel, or while the question is asked');
 
-  await send('runs', 'mixed', 'plots', 'loose.csv', 'other.csv');
-  await asked('runs');
-  await answer('Cancel');
-  await asked('mixed');
-  await answer('Replace');
-  await asked('plots');
-  await answer('Cancel');
-  await asked('loose.csv');
+  await send('mixed', 'loose.csv', 'other.csv');
+  await asked('Replace 2 files?', ['loose.csv', 'mixed/e.csv']);
   await answer('Replace');
   await closed();
   await says(page, 'Uploaded 3 files');
-  assert.deepEqual(['runs/a.csv', 'runs/b.csv', 'mixed/e.csv', 'loose.csv', 'other.csv'].map(text), ['old', null, 'new', 'new', 'new']);
+  assert.deepEqual(['mixed/e.csv', 'loose.csv', 'other.csv'].map(text), ['new', 'new', 'new']);
 
-  await send('runs');
-  await asked('runs');
-  put('runs/late.csv', 'theirs');
-  await answer('Replace');
+  await send('loose.csv');
+  await asked('Replace "loose.csv"?');
+  await answer('Cancel');
   await closed();
-  await says(page, 'data/runs/late.csv exists');
-  assert.deepEqual(['runs/a.csv', 'runs/b.csv', 'runs/deep/c.csv', 'runs/late.csv'].map(text), ['new', 'new', 'new', 'theirs'], 'a file that another person added while the question was asked is replaced');
 
   await send('runs');
-  await asked('runs');
+  await asked('Replace 4 files?', ['runs/a.csv', 'runs/b.csv', 'runs/deep/c.csv', 'runs/late.csv']);
   await answer('Replace');
   await closed();
   await says(page, 'Uploaded 4 files');

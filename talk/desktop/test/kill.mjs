@@ -5,10 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { after, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { packageApp, programOf } from '../package.mjs';
 
 const LEAST = 'Start editing here.'.length + 15;
 const LIMIT_MS = 60_000;
+const DETACH_TRIES = 5;
 
 const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'tycho-kill-')));
 const program = programOf(packageApp(dir, { main: 'desktop/test/kill/main.ts', more: ['desktop/test'] }));
@@ -17,8 +19,17 @@ const [killed, cut] = ['killed', 'cut'].map((name) => join(dir, `${name}.sparsei
 const hdiutil = (...args) => execFileSync('/usr/bin/hdiutil', args, { encoding: 'utf8' });
 const devices = [];
 const attach = (file) => devices.unshift(hdiutil('attach', '-nobrowse', '-noverify', '-mountpoint', disk, file).split(/\s/)[0]);
-after(() => {
-  for (const device of devices) hdiutil('detach', '-force', device);
+async function detach(device, tries = DETACH_TRIES) {
+  try {
+    hdiutil('detach', '-force', device);
+  } catch (e) {
+    if (tries === 1 || !/Resource busy/.test(e.stderr)) throw e;
+    await sleep(1000);
+    await detach(device, tries - 1);
+  }
+}
+after(async () => {
+  for (const device of devices) await detach(device);
   rmSync(dir, { recursive: true, force: true });
 });
 

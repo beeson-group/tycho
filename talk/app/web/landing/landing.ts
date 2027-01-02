@@ -1080,11 +1080,6 @@ frame.onload = () => {
   };
   if (deck.isReady()) ready();
   else deck.on('ready', ready);
-  deck.on('slidechanged', () => {
-    const scene = deck.getCurrentSlide()?.querySelector<HTMLElement & { seek(t: number): void; play(): void }>('tycho-viewer');
-    scene?.seek?.(0);
-    scene?.play?.();
-  });
   deckWindow().addEventListener('wheel', onwheel, { passive: false });
   frame.classList.add('ready');
 };

@@ -182,7 +182,7 @@ test('an undo of typing next to a space that the browser rewrote as &nbsp; remov
   assert.deepEqual([ana.errors, ben.errors], [[], []]);
 });
 
-const NOT_UNDONE = 'Your typing cannot be undone without changing the letters of another person.';
+const NOT_UNDONE = 'Cannot undo. Someone else edited this.';
 const BUBBLE_AT = `(() => {
   const b = document.querySelector('.beeson-bubble');
   if (!b) return null;

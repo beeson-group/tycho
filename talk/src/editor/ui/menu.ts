@@ -36,6 +36,7 @@ export interface OpenMenu {
 type Row = { el: HTMLElement; item: Exclude<MenuItem, { rule: true } | { note: string } | { search: unknown }>; enabled: boolean; submenu: (() => MenuItem[]) | null; text: string; act?: () => void };
 
 const DOUBLE_CLICK_MS = 500;
+const OWN_CLICK_MS = 300;
 
 const CSS = `
 .beeson-edit-menu { position: fixed; z-index: 90; box-sizing: border-box; min-width: 220px; max-width: 420px; max-height: calc(100vh - 16px); overflow-y: auto; padding: 5px; border: 1px solid var(--ed-menu-line); border-radius: 8px; background: var(--ed-menu); color: var(--ed-text); font: 13px/1.25 system-ui, -apple-system, "Segoe UI", sans-serif; box-shadow: 0 10px 32px rgba(0, 0, 0, 0.22), 0 1px 3px rgba(0, 0, 0, 0.12); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6); outline: none; user-select: none; -webkit-user-select: none; }
@@ -215,6 +216,7 @@ class Menu {
   readonly options: MenuOptions;
   private readonly restore: Element | null;
   private readonly opened = performance.now();
+  opening = pressing;
   private typed = '';
   anchorRow: HTMLElement | null = null;
   private typedAt = 0;
@@ -346,7 +348,7 @@ class Menu {
       label = item.label ?? this.app.commands.label(item.command);
       enabled = item.enabled ?? (!!c && this.app.commands.enabled(item.command));
       checked = item.checked !== undefined ? item.checked : c?.checked?.(this.app) ?? null;
-      keys = this.app.commands.shortcuts(item.command)[0] ?? '';
+      keys = this.app.commands.shortcuts(item.command, item.arg)[0] ?? '';
       el.dataset.command = item.command;
     } else if ('items' in item) {
       label = item.label;
@@ -650,6 +652,8 @@ export function closeMenus(): void {
 export const menuOpen = (): boolean => stack.length > 0;
 
 let menuKey = false;
+let pressing = false;
+let released = 0;
 let textMenu = false;
 
 export function openContextMenu(app: App, kind: Context, target: Element | null, at: { x: number; y: number }, more: MenuItem[] = []): OpenMenu | null {
@@ -700,7 +704,9 @@ export function install(app: App): void {
     if (handled === true) ev.preventDefault();
     return !!handled;
   });
-  window.addEventListener('pointerdown', () => {
+  window.addEventListener('pointerdown', (ev) => {
+    pressing = ev.button === 0;
+    for (const menu of stack) menu.opening = false;
     menuKey = false;
     const kinds = stack[0]?.options.className?.split(' ') ?? [];
     textMenu = kinds.includes('context') && (kinds.includes('text') || kinds.includes('cell'));
@@ -723,6 +729,16 @@ export function install(app: App): void {
     const owner = stack[0].options.owner;
     if (owner && t && owner.contains(t)) return;
     closeMenus();
+  }, true);
+  for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, (ev) => {
+    pressing = false;
+    released = type === 'pointerup' ? ev.timeStamp : 0;
+  }, true);
+  window.addEventListener('click', (ev) => {
+    const t = ev.target instanceof Node ? ev.target : null;
+    const under = ev.detail > 0 && ev.timeStamp - released < OWN_CLICK_MS && stack.some((m) => m.opening && m.el.contains(t));
+    for (const menu of stack) menu.opening = false;
+    if (under) ev.stopImmediatePropagation();
   }, true);
   window.addEventListener('blur', () => closeMenus());
   window.addEventListener('resize', () => closeMenus());

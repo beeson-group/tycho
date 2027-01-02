@@ -1032,6 +1032,34 @@ test('a typed text is the name of the merge and is kept until the merge, and the
   await at.page.close();
 });
 
+test('the name of a merge is used once, also when the panel is closed before the merge is answered', TIME, async (t) => {
+  const talk = await conflicted(t);
+  await stopped(talk);
+  const at = await opened(talk, { script: `${FINDERS}${SLOW_PAGE}` });
+  await at.shows('Resolve', '1 conflict', 'Merge origin/main into main');
+  await at.run(`${Q(MESSAGE)}.value = 'The review with Ben'`);
+  await at.run(`${Q(GO)}.click()`);
+  await at.until(BOTH, 30_000, ['GitHub text 3', 'Current text 3']);
+  await tap(at, `versionOf('GitHub')`);
+  await at.shows('Commit and Sync', '', 'Merge origin/main into main');
+  await at.page.evaluate(`window.holdAnswer('/git/commit')`);
+  await at.run(`(window.button = ${Q(GO)}).click()`);
+  await at.page.waitFor(`window.answersHeld('/git/commit') === 1`, 15_000);
+  await at.run(`${Q('.beeson-session-clock')}.click()`);
+  await at.page.evaluate(`window.releaseAnswer('/git/commit')`);
+  await at.until(`!window.button.hasAttribute('aria-busy')`);
+  await at.run(`${Q('.beeson-session-clock')}.click()`);
+  await at.shows('Commit and Sync', '', 'No changes');
+  assert.equal(await at.run(`${Q(MESSAGE)}.value`), '');
+  edit(talk, 'The text of slide 5', 'Text 5');
+  await at.shows('Commit and Sync', '', 'Slide 5');
+  await at.run(`${Q(GO)}.click()`);
+  await at.shows('Commit and Sync', '', 'No changes');
+  assert.deepEqual(subjects(talk, 2), ['Slide 5', 'The review with Ben']);
+  assert.deepEqual(at.page.errors, []);
+  await at.page.close();
+});
+
 test('a click on Resolve and a click on Commit and Sync are followed while the panel is loaded again', TIME, async (t) => {
   const talk = await conflicted(t);
   const at = await opened(talk, { script: `${FINDERS}${SLOW_PAGE}` });

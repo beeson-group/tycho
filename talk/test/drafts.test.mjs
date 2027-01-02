@@ -1,154 +1,218 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { deckSettled, deckUrl, launch } from '../scripts/chrome.mjs';
-import { byteExact, clickText, contrast, editorPage, frames, GROUND, INK, press, state } from './helpers/editor.mjs';
+import { serve } from '../scripts/webdriver.mjs';
+import { textProblems, themeClasses } from '../src/editor/model/scope.ts';
+import { byteExact, click, clickText, frames, press, render, saveAndReopen, state, type } from './helpers/editor.mjs';
 
 const DECK = 'test/pages/drafts.html';
-const FINISHED = '<section>\n      <h2>A finished slide</h2>';
-const LAST = '<section>\n      <h2>The last slide</h2>';
+const SOURCE = readFileSync(DECK, 'utf8');
+const THEME = new Set(themeClasses(readFileSync('theme/beeson.css', 'utf8')));
+const DRAFT_SLIDE = '    <section data-draft>\n      <h2>A   draft\n        slide</h2>\n      <p id="drafted">Words to change.</p>\n    </section>\n';
+const HIDDEN_DRAFT = '    <section data-visibility="hidden" data-draft>\n      <h2>A hidden draft</h2>\n    </section>\n';
 
 let browser;
+let server;
 before(async () => {
-  browser = await launch();
+  browser = await launch({ offline: false });
+  server = await serve('.');
 });
-after(() => browser?.close());
-
-async function open(t, { platform = 'mac', theme = 'dark', page } = {}) {
-  const p = await editorPage(browser, { deck: DECK, query: `edit&still&theme=${theme}&edit-platform=${platform}`, page });
-  t.after(() => p.close());
-  return p;
-}
+after(async () => {
+  await browser?.close();
+  server?.close();
+});
 
 const js = (v) => JSON.stringify(v);
-const exec = (page, id, arg) => page.evaluate(`window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${arg}`})`);
-const SLIDE_CHIP = `document.querySelector('.beeson-draft-chip.on-slide')`;
-const chipsIn = (rows) => `[...document.querySelectorAll('${rows}')].map((r) => !!r.querySelector('.beeson-draft-chip')?.getClientRects().length)`;
+const exec = async (page, id, arg) => {
+  await page.evaluate(`Promise.resolve(window.BeesonEditor.exec(${js(id)}${arg === undefined ? '' : `, ${arg}`})).then(() => true)`);
+  await frames(page);
+};
+
+async function open(t, { platform = 'mac', theme = 'dark', size = { width: 1440, height: 900 } } = {}) {
+  const page = await browser.newPage(size);
+  t.after(() => page.close());
+  await page.goto(`${server.origin}/${DECK}?edit&still&theme=${theme}&edit-platform=${platform}`);
+  await page.waitFor(deckSettled);
+  await page.waitFor('window.BeesonEditor && window.BeesonEditor.ready.then(() => true)');
+  page.source = SOURCE;
+  await page.evaluate('localStorage.clear()');
+  assert.deepEqual((await page.evaluate(`window.BeesonEditor.open(${js(SOURCE)})`)).problems, []);
+  await frames(page);
+  return page;
+}
 
 async function showNavigator(page) {
   await page.evaluate(`document.documentElement.classList.contains('beeson-nav') || window.BeesonEditor.exec('view.navigator')`);
   await page.waitFor(`document.querySelectorAll('.beeson-edit-nav .row').length === 4`);
+  await frames(page);
 }
 
-async function row(page, n, modifiers = '') {
+async function row(page, n) {
   const at = await page.evaluate(`(() => {
     const r = document.querySelectorAll('.beeson-edit-nav .row')[${n}];
     r.scrollIntoView({ block: 'nearest' });
     const b = r.getBoundingClientRect();
     return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
   })()`);
-  await clickText(page, at, { modifiers });
+  await clickText(page, at);
   await frames(page);
 }
 
-const chipLook = (page, chip) => page.evaluate(`(() => {
-  const chip = ${chip};
-  const r = chip.getBoundingClientRect();
-  return { ink: ${INK}(chip), ground: getComputedStyle(chip).backgroundColor, text: chip.textContent, box: [r.left, r.top, r.right, r.bottom] };
-})()`);
+const menuLabels = (page) =>
+  page.evaluate(`[...document.querySelectorAll('.beeson-edit-menu .item .label')].map((el) => el.textContent ?? '')`);
 
-for (const theme of ['dark', 'light']) {
-  test(`the chip Draft is displayed on a draft, on its thumbnail, and on its tile in Slide Sorter, and can be read in the ${theme} mode`, { timeout: 120000 }, async (t) => {
-    const page = await open(t, { theme });
-    await showNavigator(page);
-    assert.equal(await page.evaluate(`${SLIDE_CHIP}.hidden`), true);
-    await page.evaluate('Reveal.slide(1)');
-    await page.waitFor(`!${SLIDE_CHIP}.hidden`);
-    const look = await chipLook(page, SLIDE_CHIP);
-    assert.equal(look.text, 'Draft');
-    assert.ok(contrast(look.ink, look.ground) >= 4.5, `${look.ink} on ${look.ground}`);
-    const slide = await page.evaluate(`(() => { const r = document.querySelector('.reveal:not(.beeson-peek)').getBoundingClientRect(); const c = document.querySelector('.beeson-edit-canvas').getBoundingClientRect(); return [r.left, c.top, r.right, r.bottom]; })()`);
-    assert.ok(look.box[0] >= slide[0] && look.box[1] >= slide[1] && look.box[2] <= slide[2] && look.box[3] <= slide[3], `${look.box} inside ${slide}`);
-    assert.deepEqual(await page.evaluate(chipsIn('.beeson-edit-nav .row')), [false, true, false, false]);
-    const nav = await chipLook(page, `document.querySelectorAll('.beeson-edit-nav .row')[1].querySelector('.beeson-draft-chip')`);
-    assert.ok(contrast(nav.ink, nav.ground) >= 4.5, `${nav.ink} on ${nav.ground}`);
-    assert.match(await page.evaluate(`document.querySelectorAll('.beeson-edit-nav .row')[1].getAttribute('aria-label')`), /, draft/);
-    await page.evaluate('Reveal.slide(0)');
-    await page.waitFor(`${SLIDE_CHIP}.hidden`);
-    await exec(page, 'view.lightTable');
-    await page.waitFor(`document.querySelectorAll('.beeson-edit-sorter .tile').length === 4`);
-    assert.deepEqual(await page.evaluate(chipsIn('.beeson-edit-sorter .tile')), [false, true, true, false]);
-    assert.deepEqual(page.errors, []);
-  });
-}
-
-test('the chip Draft is displayed over the slide, inside the canvas, on a phone', { timeout: 120000 }, async (t) => {
-  const page = await open(t, { page: { width: 390, height: 844, mobile: true } });
-  await page.evaluate('Reveal.slide(1)');
-  await page.waitFor(`!${SLIDE_CHIP}.hidden`);
-  const look = await chipLook(page, SLIDE_CHIP);
-  const slide = await page.evaluate(`(() => { const r = document.querySelector('.reveal:not(.beeson-peek)').getBoundingClientRect(); const c = document.querySelector('.beeson-edit-canvas').getBoundingClientRect(); return [Math.max(0, r.left), c.top, Math.min(innerWidth, r.right), r.bottom]; })()`);
-  assert.equal(await page.evaluate('innerWidth'), 390);
-  assert.ok(look.box[0] >= slide[0] && look.box[1] >= slide[1] && look.box[2] <= slide[2] && look.box[3] <= slide[3], `${look.box} inside ${slide}`);
-  assert.ok(look.box[3] - look.box[1] >= 12, `${look.box}`);
-  assert.deepEqual(page.errors, []);
-});
-
-for (const platform of ['mac', 'other']) {
-  test(`Set as Draft, and its key on a Mac, write data-draft on every selected slide as one change of the history, and show its state (${platform})`, { timeout: 120000 }, async (t) => {
-    const page = await open(t, { platform });
-    await showNavigator(page);
-    await row(page, 0);
-    await exec(page, 'slide.selectAll');
-    assert.equal((await state(page, 'slide.draft')).checked, false);
-    await exec(page, 'slide.draft');
-    await byteExact(page, [[FINISHED, FINISHED.replace('<section>', '<section data-draft>')], [LAST, LAST.replace('<section>', '<section data-draft>')]]);
-    assert.deepEqual(await state(page, 'slide.draft'), { id: 'slide.draft', label: 'Set as Draft', enabled: true, checked: true });
-    await page.waitFor(`${js([true, true, false, true])}.join() === ${chipsIn('.beeson-edit-nav .row')}.join()`);
-    assert.equal((await state(page, 'edit.undo')).label, 'Undo Set as Draft');
-    await page.evaluate('window.BeesonEditor.undo()');
-    await byteExact(page);
-    await row(page, 1);
-    if (platform === 'mac') await press(page, 'Mod+Alt+Shift+D');
-    else await exec(page, 'slide.draft');
-    await page.waitFor(`!document.querySelectorAll('.reveal .slides > section')[1].hasAttribute('data-draft')`);
-    assert.equal((await state(page, 'slide.draft')).checked, false);
-    assert.doesNotMatch(await page.evaluate('window.BeesonEditor.render()'), /<section data-draft>\n {6}<h2>A {3}draft/);
-    assert.deepEqual(page.errors, []);
-  });
-}
-
-test('a duplicate of a draft is a draft, and a draft cut and pasted stays a draft', { timeout: 120000 }, async (t) => {
+test('a draft slide keeps its markup when another element is edited and the deck is saved, and has no draft mark in the editor or show', async (t) => {
   const page = await open(t);
   await showNavigator(page);
+  assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-draft-chip').length`), 0);
+  const navLabels = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-nav .row')].map((r) => r.getAttribute('aria-label') ?? '')`);
+  assert.equal(navLabels.some((label) => /, draft\b/i.test(label)), false, navLabels.join(' | '));
+  await exec(page, 'view.lightTable');
+  await page.waitFor(`document.querySelectorAll('.beeson-edit-sorter .tile').length === 4`);
+  assert.equal(await page.evaluate(`document.querySelectorAll('.beeson-draft-chip').length`), 0);
+  const sorterLabels = await page.evaluate(`[...document.querySelectorAll('.beeson-edit-sorter .tile')].map((r) => r.getAttribute('aria-label') ?? '')`);
+  assert.equal(sorterLabels.some((label) => /, draft\b/i.test(label)), false, sorterLabels.join(' | '));
+  await exec(page, 'view.lightTable');
+  await frames(page);
+
+  const at = await page.evaluate(`(() => { const r = document.querySelector('#finished').getBoundingClientRect(); return { x: r.left + 40, y: r.top + r.height / 2 }; })()`);
+  await clickText(page, at);
+  await press(page, 'End');
+  await type(page, ' Edited');
+  await page.waitFor(`window.BeesonEditor.render().includes('Its words. Edited')`);
+  await byteExact(page, [['Its words.', 'Its words. Edited']]);
+  const { text } = await saveAndReopen(page, 'kept-draft.html');
+  assert.equal(text, SOURCE.replace('Its words.', 'Its words. Edited'));
+  assert.ok(text.includes(DRAFT_SLIDE));
+  assert.ok(text.includes(HIDDEN_DRAFT));
+  assert.deepEqual(textProblems(text, THEME), textProblems(SOURCE, THEME));
+  assert.deepEqual(page.errors, []);
+
+  const shown = await browser.newPage();
+  t.after(() => shown.close());
+  await shown.goto(deckUrl(DECK, 'still'));
+  await shown.waitFor(deckSettled);
+  assert.equal(await shown.evaluate('Reveal.getTotalSlides()'), 3);
+  await shown.evaluate('Reveal.slide(1)');
+  assert.equal(await shown.evaluate(`Reveal.getCurrentSlide().hasAttribute('data-draft')`), true);
+  assert.equal(await shown.evaluate(`!!document.querySelector('.beeson-draft-chip')`), false);
+  assert.doesNotMatch(readFileSync('theme/beeson.js', 'utf8'), /data-draft|beeson-draft/);
+  assert.deepEqual(shown.errors, []);
+});
+
+test('a draft slide can be selected, moved, copied, duplicated, and deleted, and a hidden draft can be shown with Hide Slide', async (t) => {
+  const page = await open(t);
+  await showNavigator(page);
+
+  await row(page, 1);
+  assert.equal(await page.evaluate('Reveal.getIndices().h'), 1);
+  assert.equal(await page.evaluate(`Reveal.getCurrentSlide().hasAttribute('data-draft')`), true);
+
+  await exec(page, 'slide.moveDown');
+  const moved = await render(page);
+  assert.ok(moved.indexOf(HIDDEN_DRAFT) < moved.indexOf(DRAFT_SLIDE));
+  assert.deepEqual(textProblems(moved, THEME), textProblems(SOURCE, THEME));
+  await exec(page, 'edit.undo');
+  assert.equal(await render(page), SOURCE);
+
   await row(page, 1);
   await exec(page, 'slide.duplicate');
   await page.waitFor(`document.querySelectorAll('.reveal .slides > section').length === 5`);
   const drafts = `[...document.querySelectorAll('.reveal .slides > section')].map((s) => s.hasAttribute('data-draft'))`;
   assert.deepEqual(await page.evaluate(drafts), [false, true, true, true, false]);
-  assert.equal((await page.evaluate('window.BeesonEditor.render()')).split('<section data-draft>\n      <h2>A   draft').length, 3);
+  const duplicated = await render(page);
+  assert.equal(duplicated.split(DRAFT_SLIDE).length, 3);
+  assert.deepEqual(textProblems(duplicated, THEME), textProblems(SOURCE, THEME));
+  await exec(page, 'edit.undo');
+  assert.equal(await render(page), SOURCE);
+
   await row(page, 1);
   await page.evaluate(`window.__clip = new DataTransfer()`);
-  await exec(page, 'slide.cut', 'window.__clip');
-  await page.waitFor(`document.querySelectorAll('.reveal .slides > section').length === 4`);
+  await exec(page, 'slide.copy', 'window.__clip');
   await row(page, 3);
   await exec(page, 'slide.paste', `window.__clip.getData('text/plain')`);
   await page.waitFor(`document.querySelectorAll('.reveal .slides > section').length === 5`);
   assert.deepEqual(await page.evaluate(drafts), [false, true, true, false, true]);
+  assert.deepEqual(textProblems(await render(page), THEME), textProblems(SOURCE, THEME));
+  await exec(page, 'edit.undo');
+  assert.equal(await render(page), SOURCE);
+
+  await row(page, 1);
+  await exec(page, 'slide.delete');
+  await page.waitFor(`document.querySelectorAll('.reveal .slides > section').length === 3`);
+  assert.equal(await render(page), SOURCE.replace(DRAFT_SLIDE, ''));
+  await exec(page, 'edit.undo');
+  assert.equal(await render(page), SOURCE);
+
+  await row(page, 2);
+  await exec(page, 'slide.hide');
+  await byteExact(page, [['<section data-visibility="hidden" data-draft>', '<section data-draft>']]);
   assert.deepEqual(page.errors, []);
 });
 
-test('a draft is shown in the show like any other slide, and the theme does not display the chip', { timeout: 120000 }, async (t) => {
-  const page = await browser.newPage();
-  t.after(() => page.close());
-  await page.goto(deckUrl(DECK, 'still'));
-  await page.waitFor(deckSettled);
-  assert.equal(await page.evaluate('Reveal.getTotalSlides()'), 3);
-  assert.equal(await page.evaluate(`!!document.querySelector('.beeson-draft-chip')`), false);
-  assert.doesNotMatch(readFileSync('theme/beeson.js', 'utf8'), /data-draft|beeson-draft/);
-  assert.deepEqual(page.errors, []);
-});
+for (const platform of ['mac', 'other']) {
+  test(`Set as Draft is gone from the commands, menus, context menus, and keys (${platform})`, async (t) => {
+    const page = await open(t, { platform });
+    await showNavigator(page);
+    await assert.rejects(state(page, 'slide.draft'), /there is no command slide\.draft/);
 
-test('the check prints a line for each draft and passes', { timeout: 600000 }, () => {
-  const out = mkdtempSync(join(tmpdir(), 'beeson-drafts-'));
-  try {
-    const run = spawnSync(process.execPath, ['scripts/check.mjs', '--deck', DECK, '--themes', 'dark', '--out', out], { encoding: 'utf8' });
-    assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.deepEqual(run.stdout.split('\n').filter((line) => line.startsWith('draft:')), ['draft: slide 2, A draft slide', 'draft: slide 3, A hidden draft']);
-  } finally {
-    rmSync(out, { recursive: true, force: true });
-  }
-});
+    await row(page, 0);
+    await press(page, platform === 'mac' ? 'Mod+Alt+Shift+D' : 'Ctrl+Shift+D');
+    await frames(page);
+    await byteExact(page);
+    await row(page, 1);
+    await press(page, platform === 'mac' ? 'Mod+Alt+Shift+D' : 'Ctrl+Shift+D');
+    await frames(page);
+    await byteExact(page);
+
+    await page.evaluate(`(() => {
+      const b = [...document.querySelectorAll('.beeson-edit-menubar [role=menuitem]')].find((x) => x.textContent.trim() === 'Slide');
+      b.click();
+    })()`);
+    await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
+    const slideMenu = await menuLabels(page);
+    assert.ok(slideMenu.includes('Hide Slide'), slideMenu.join(' | '));
+    assert.equal(slideMenu.some((label) => /draft/i.test(label)), false, slideMenu.join(' | '));
+    await press(page, 'Escape');
+    await page.waitFor(`!document.querySelector('.beeson-edit-menu')`);
+
+    const navAt = await page.evaluate(`(() => {
+      const r = document.querySelectorAll('.beeson-edit-nav .row')[1].getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    await click(page, navAt, { button: 'right' });
+    await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
+    const navMenu = await menuLabels(page);
+    assert.ok(navMenu.includes('Hide Slide'), navMenu.join(' | '));
+    assert.equal(navMenu.some((label) => /draft/i.test(label)), false, navMenu.join(' | '));
+    await press(page, 'Escape');
+    await page.waitFor(`!document.querySelector('.beeson-edit-menu')`);
+
+    const canvasAt = await page.evaluate(`(() => {
+      const r = document.querySelector('.beeson-edit-canvas').getBoundingClientRect();
+      return { x: r.right - 20, y: r.bottom - 20 };
+    })()`);
+    await click(page, canvasAt, { button: 'right' });
+    await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
+    const canvasMenu = await menuLabels(page);
+    assert.ok(canvasMenu.includes('Hide Slide'), canvasMenu.join(' | '));
+    assert.equal(canvasMenu.some((label) => /draft/i.test(label)), false, canvasMenu.join(' | '));
+    await press(page, 'Escape');
+    await page.waitFor(`!document.querySelector('.beeson-edit-menu')`);
+
+    await exec(page, 'view.lightTable');
+    await page.waitFor(`document.querySelectorAll('.beeson-edit-sorter .tile').length === 4`);
+    const tileAt = await page.evaluate(`(() => {
+      const r = document.querySelectorAll('.beeson-edit-sorter .tile')[1].getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    })()`);
+    await click(page, tileAt, { button: 'right' });
+    await page.waitFor(`!!document.querySelector('.beeson-edit-menu')`);
+    const sorterMenu = await menuLabels(page);
+    assert.ok(sorterMenu.includes('Hide Slide'), sorterMenu.join(' | '));
+    assert.equal(sorterMenu.some((label) => /draft/i.test(label)), false, sorterMenu.join(' | '));
+    await press(page, 'Escape');
+    assert.deepEqual(page.errors, []);
+  });
+}

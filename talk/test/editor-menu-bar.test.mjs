@@ -32,7 +32,7 @@ const BARS = {
     'Choose File…',
   ],
   Slide: [
-    'New Slide', 'New Section', 'Duplicate Slide', 'Delete Slide', 'Hide Slide', 'Set as Draft', '-',
+    'New Slide', 'New Section', 'Duplicate Slide', 'Delete Slide', 'Hide Slide', '-',
     'Move Slide Up', 'Move Slide Down', '-',
     'Layout', 'Reset Slide', '-',
     'Make Stack', '-',

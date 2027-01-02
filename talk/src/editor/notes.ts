@@ -34,7 +34,7 @@ html.beeson-editor .beeson-edit-notes-zoom button:hover { background: var(--ed-h
 html.beeson-editor .beeson-edit-notes-zoom button:disabled { color: var(--ed-faint); }
 html.beeson-editor .beeson-edit-notes-zoom button:focus-visible { outline: 2px solid var(--ed-focus); outline-offset: -1px; }
 html.beeson-editor .beeson-edit-notes-zoom .value { min-width: 34px; text-align: center; }
-@media (any-pointer: coarse) {
+@media (pointer: coarse) {
   html.beeson-editor .beeson-edit-resize::before { content: ''; position: absolute; left: 50%; top: -26px; width: 88px; height: 44px; margin-left: -44px; }
   html.beeson-editor .beeson-edit-notes-zoom button { position: relative; }
   html.beeson-editor .beeson-edit-notes-zoom button::after { content: ''; position: absolute; inset: -13px -12px; }

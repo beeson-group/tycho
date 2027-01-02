@@ -76,7 +76,7 @@ const HANDLED = `(() => { const h = [...document.querySelectorAll(${js(HANDLE)})
 const SCROLLED = `[scrollX, scrollY, document.documentElement.scrollTop, document.body.scrollTop, visualViewport.offsetTop]`;
 const settle = (page) => page.evaluate('new Promise((d) => setTimeout(() => d(true), 700))');
 
-test('on a phone, the element moves only by the 44 px grip above it, and a drag on its words moves and scrolls nothing (#1173)', { timeout: 120000 }, async (t) => {
+test('on a phone, the element moves only by the 44 px grip above it, and a drag on its words selects text, and moves and scrolls nothing (#1173)', { timeout: 120000 }, async (t) => {
   const { page } = await selected(t, null);
   const scrolled = await page.evaluate(SCROLLED);
   const before = await page.evaluate(WORDS);
@@ -84,15 +84,17 @@ test('on a phone, the element moves only by the 44 px grip above it, and a drag 
   assert.deepEqual([grip.width, grip.height], [44, 44]);
   assert.ok(grip.bottom <= before.top + 1, `the grip ends at ${grip.bottom} px and the paragraph starts at ${before.top} px`);
   const source = await render(page);
-  await touchDrag(page, await center(page, PARA), 12, 60);
-  await settle(page);
-  assert.deepEqual(await page.evaluate(WORDS), before);
-  assert.equal(await render(page), source);
   await touchDrag(page, grip, 12, 60);
   await settle(page);
   const moved = await page.evaluate(WORDS);
   assert.ok(Math.abs(moved.top - before.top - 60) < 8, `the paragraph moved by ${moved.top - before.top} px`);
-  assert.notEqual(await render(page), source);
+  const put = await render(page);
+  assert.notEqual(put, source);
+  await touchDrag(page, { x: moved.left + 24, y: (await center(page, PARA)).y }, 60, 2);
+  await settle(page);
+  assert.deepEqual(await page.evaluate(WORDS), moved);
+  assert.equal(await render(page), put);
+  assert.ok((await page.evaluate('String(getSelection())')).trim());
   assert.deepEqual(await page.evaluate(SCROLLED), scrolled);
   assert.equal(await page.evaluate('Reveal.getCurrentSlide() === window.__slide'), true);
   assert.deepEqual(page.errors, []);

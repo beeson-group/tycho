@@ -447,7 +447,7 @@ export function install(app: App): void {
   window.addEventListener('pointerdown', (ev) => {
     pressed = ev.target instanceof Element ? ev.target : null;
     view.touch = ev.pointerType === 'touch';
-    if (view.touch) view.hover = null;
+    if (view.touch && !(pressed && frames.handle.contains(pressed))) view.hover = null;
   }, true);
   window.addEventListener('dblclick', (ev) => {
     if (ev.target !== frames.shield.parentElement) return;

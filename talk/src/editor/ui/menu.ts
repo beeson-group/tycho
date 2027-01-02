@@ -358,7 +358,7 @@ class Menu {
       const c = this.app.commands.get(item.command);
       label = item.label ?? this.app.commands.label(item.command);
       enabled = item.enabled ?? (!!c && this.app.commands.enabled(item.command));
-      why = c && this.app.commands.state(item.command).why;
+      if (c && !enabled) why = this.app.commands.state(item.command).why;
       checked = item.checked !== undefined ? item.checked : c?.checked?.(this.app) ?? null;
       keys = this.app.commands.shortcuts(item.command)[0] ?? '';
       el.dataset.command = item.command;

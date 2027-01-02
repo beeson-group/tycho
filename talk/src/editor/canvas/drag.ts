@@ -8,7 +8,7 @@ import { settleCopies } from '../commands/order.ts';
 import { unturnedBoxOf } from '../commands/align.ts';
 import { backdropAt, pressBackdrop } from '../commands/backdrop.ts';
 import { selectCellOf, selectedRange } from '../commands/table.ts';
-import { placeCaretAt } from '../selection.ts';
+import { extendTo, placeCaretAt } from '../selection.ts';
 import { injectStyle } from '../ui/dom.ts';
 import { editItem, outlineItem } from '../text/outline.ts';
 
@@ -262,6 +262,11 @@ export function install(app: App): void {
   let press: Press | null = null;
   let quiet = false;
   let tapped: { el: Element; id: number; x: number; y: number } | null = null;
+  let words: { host: Element; id: number; x: number; y: number; on: boolean } | null = null;
+  const setWords = (to: typeof words) => {
+    if (!words !== !to) app.slides().toggleAttribute('data-prevent-swipe', !!to);
+    words = to;
+  };
   const mac = () => app.platform === 'mac';
   const commandHeld = (ev: MouseEvent) => (mac() ? ev.metaKey : ev.ctrlKey);
   const freeMove = (ev: MouseEvent) => (mac() ? ev.metaKey : ev.altKey);
@@ -339,6 +344,7 @@ export function install(app: App): void {
   };
 
   const onDown = (ev: PointerEvent) => {
+    setWords(null);
     if (press && ev.pointerType === 'touch') {
       tapped = null;
       onUp(null);
@@ -442,6 +448,7 @@ export function install(app: App): void {
       else if ((boxFirst(el) || heldTable(el)) && sel.only() === el && !editing && !locked(el)) {
         const { clientX: x, clientY: y } = ev;
         pressElement(ev, el, target, () => (heldTable(el) && selectCellOf(target)) || placeCaretAt(host, x, y));
+        if (touch) setWords({ host, id: ev.pointerId, x, y, on: false });
       }
       return;
     }
@@ -475,6 +482,17 @@ export function install(app: App): void {
 
   const onMove = (ev: PointerEvent) => {
     if (tapped?.id === ev.pointerId && Math.hypot(ev.clientX - tapped.x, ev.clientY - tapped.y) >= TAP) tapped = null;
+    if (words?.id === ev.pointerId && (words.on || Math.hypot(ev.clientX - words.x, ev.clientY - words.y) >= TAP)) {
+      const w = words;
+      if (!w.on) {
+        press!.click = null;
+        onUp(null);
+        placeCaretAt(w.host, w.x, w.y);
+        setWords({ ...w, on: true });
+      }
+      extendTo(w.host, ev.clientX, ev.clientY);
+      return;
+    }
     const p = press;
     if (!p) {
       hover(ev);
@@ -687,6 +705,7 @@ export function install(app: App): void {
   const onUp = (ev: PointerEvent | null) => {
     const t = tapped;
     tapped = null;
+    setWords(null);
     if (t && ev?.pointerId === t.id) {
       leaveText();
       app.selection.set('elements', [t.el]);

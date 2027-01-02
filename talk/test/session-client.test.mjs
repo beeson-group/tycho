@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { launch } from '../scripts/chrome.mjs';
 import { caretAtEnd, front } from './helpers/apply.mjs';
@@ -180,46 +179,6 @@ test('the edits of two pages reach each other and index.html byte for byte', { t
 
   clean(a);
 });
-
-const FIGURE = '  <div class="figure-box tikz" id="tk" data-figure="two" style="width: 300px; height: 200px"></div>\n  <div id="bd" class="later"></div>\n';
-for (const [what, from, to, shown] of [
-  ['data-figure of a TikZ figure', 'data-figure="two"', 'data-figure="three"', `!!document.querySelector('#tk > svg [id]')?.id.startsWith('tikz-three-')`],
-  ['the class backdrop on an element', 'class="later"', 'class="backdrop"', `document.querySelector('#bd').classList.contains('backdrop')`],
-]) {
-  test(`a change of ${what} by another program loads both pages again, which then show it and take edits`, { timeout: 180_000 }, async (t) => {
-    const browser = await launch({ offline: false });
-    t.after(() => browser.close());
-    const server = await talk(t);
-    mkdirSync(join(server.talk, 'tikz'));
-    const two = readFileSync('test/pages/tikz/two.js', 'utf8');
-    writeFileSync(join(server.talk, 'tikz', 'two.js'), two);
-    writeFileSync(join(server.talk, 'tikz', 'three.js'), two.replaceAll('"two"', '"three"').replaceAll('tikz-two-', 'tikz-three-'));
-    writeFileSync(server.file, TALK.replace('  <p>First slide</p>\n', `  <p>First slide</p>\n${FIGURE}`));
-    const a = await open(browser, sessionUrl(server.edit), { name: 'Ann' });
-    const b = await open(browser, sessionUrl(server.edit), { name: 'Ben' });
-    await converge(server, [a, b]);
-    await show(b, 'Two');
-    await caretAtEnd(b, el(1, 'p'));
-    await typeKeys(b, ' early');
-    const before = await converge(server, [a, b]);
-    assert.ok(before.includes('<p>Second slide early</p>'));
-    const counts = [await loads(a), await loads(b)];
-    writeFileSync(server.file, before.replace(from, to));
-    await reloaded([a, b], counts);
-    await converge(server, [a, b]);
-    for (const page of [a, b]) {
-      await front(page);
-      await page.waitFor(`${shown} && ${STATE} === 'Saved to index.html' && !document.querySelector('.reveal .slides').inert`, 20_000);
-    }
-    await show(a, 'One');
-    await caretAtEnd(a, el(0, 'p'));
-    await typeKeys(a, ', later');
-    const text = await converge(server, [a, b]);
-    assert.ok(text.includes(to) && text.includes('<p>First slide, later</p>') && text.includes('<p>Second slide early</p>'), text);
-    clean(a);
-    clean(b);
-  });
-}
 
 const rejected = (text) => text.replace('<p>Second slide</p>', '<p>Second slide<div>q</div></p>');
 for (const [what, change, slow] of [

@@ -220,7 +220,7 @@ test('a thread of a removed element longer than 4 kB keeps its check in the file
   const other = sessionDir(t);
   writeFileSync(join(other, 'comments.json'), JSON.stringify({ ...data, comments: [{ ...saved, removed: { text: { tag: '<pre>', sum: 'x' } } }] }));
   const refused = open(other, first.authority.text);
-  assert.deepEqual([refused.comments.list(ANN).comments, refused.logged.length], [[], 1]);
+  assert.deepEqual([refused.comments.list(ANN).comments, refused.comments.shared().comments.length], [[], 1]);
   const again = open(dir, first.authority.text);
   const [kept] = again.comments.list(ANN).comments;
   reads(first.authority.text, kept.anchor, '<section>\n  <h2>Two');
@@ -404,7 +404,7 @@ test('at a start, the anchors are moved by the patches that the history found, o
 });
 
 test('a file of comments that cannot be read is moved aside', async (t) => {
-  for (const content of ['not json', JSON.stringify({ sum: 'x', comments: [{ id: 'bad' }], seen: {} })]) {
+  for (const content of ['not json', JSON.stringify({ sum: 'x', comments: [{ text: 'bad' }], seen: {} })]) {
     await t.test(content.slice(0, 12), () => {
       const dir = sessionDir(t);
       writeFileSync(join(dir, 'comments.json'), content);
@@ -588,7 +588,7 @@ test('the comments stay under the body limit of the relay, counted in bytes as t
   });
 });
 
-test('a thread on an element of any tag name is read again at a start, and a thread that cannot be read is left out without the others', async (t) => {
+test('a thread on an element of any tag name is read again at a start, and a thread that cannot be read is not shown and is kept in the file', async (t) => {
   for (const [name, open_] of [['a custom element of a long name', `<orbit-${'x'.repeat(64)}>`], ['a no-break space after the name', '<p class="lead">']]) {
     await t.test(name, () => {
       const dir = sessionDir(t);
@@ -613,18 +613,13 @@ test('a thread on an element of any tag name is read again at a start, and a thr
     const file = join(dir, 'comments.json');
     const saved = readJson(file);
     saved.comments.push({ id: 'bad', text: 7 });
-    const content = JSON.stringify(saved);
-    writeFileSync(file, content);
+    writeFileSync(file, JSON.stringify(saved));
     const again = open(dir, DECK);
     assert.deepEqual(again.comments.list(ANN).comments.map((c) => c.text), ['kept']);
-    assert.equal(again.logged.length, 1, again.logged.join('\n'));
-    assert.match(again.logged[0], /could not be read/);
-    const aside = readdirSync(dir).filter((n) => n.startsWith('comments-unreadable-'));
-    assert.equal(aside.length, 1);
-    assert.equal(readFileSync(join(dir, aside[0]), 'utf8'), content);
+    assert.deepEqual(again.logged, []);
     again.comments.add(ANN, onDeck(again.authority, 'new'));
     again.comments.stopSync();
-    assert.deepEqual(readJson(file).comments.map((c) => c.text), ['kept', 'new']);
+    assert.deepEqual(readJson(file).comments.map((c) => c.text), ['kept', 'new', 7]);
   });
 
   await t.test('a thread of a removed element whose slide is malformed', () => {
@@ -645,7 +640,7 @@ test('a thread on an element of any tag name is read again at a start, and a thr
       again.comments.list(ANN).comments.map((c) => [c.text, c.removed?.slide]),
       [['kept', undefined], ['string', slide], ['check', check]],
     );
-    assert.equal(again.logged.length, 1, again.logged.join('\n'));
+    assert.equal(again.comments.shared().comments.length, saved.comments.length);
   });
 });
 
@@ -1135,6 +1130,32 @@ test('a thread that was deleted on one device and got a reply on the other is ke
   assert.deepEqual(here.shared().comments[0].replies.map(({ text }) => text), ['wait']);
 });
 
+test('a thread to which two devices added more replies than one thread may get is displayed with all of them, and takes no other reply', (t) => {
+  const dir = sessionDir(t);
+  const here = open(dir, DECK);
+  const there = open(sessionDir(t), DECK);
+  const thread = here.comments.add(ANN, onDeck(here.authority, 'Which figure?'));
+  there.comments.merge(null, here.comments.shared());
+  const base = structuredClone(here.comments.shared());
+  for (let n = 0; n < 150; n++) {
+    here.comments.reply(thread.id, ANN, { text: `here ${n}` });
+    there.comments.reply(thread.id, BO, { text: `there ${n}` });
+  }
+  const [fromHere, fromThere] = [here, there].map(({ comments }) => structuredClone(comments.shared()));
+  here.comments.merge(base, fromThere);
+  there.comments.merge(base, fromHere);
+  assert.equal(here.comments.words(), there.comments.words());
+  here.comments.stopSync();
+  const { comments } = open(dir, DECK);
+  const [read, ...more] = comments.list(ANN).comments;
+  assert.deepEqual(more, []);
+  const texts = Array.from({ length: 150 }, (_, n) => [`here ${n}`, `there ${n}`]).flat();
+  assert.deepEqual(read.replies.map((r) => r.text).sort(), texts.sort());
+  const refused = comments.reply(thread.id, ANN, { text: 'One more' });
+  assert.deepEqual([refused.status, refused.error], [409, 'a thread has at most 200 replies']);
+  assert.equal(comments.list(ANN).comments[0].replies.length, 300);
+});
+
 test('merged comments above the limits are refused as a whole', (t) => {
   const { authority: ours, comments: here } = open(sessionDir(t), DECK, { maxThreads: 1 });
   const { authority: theirs, comments: there } = open(sessionDir(t), DECK);
@@ -1143,4 +1164,64 @@ test('merged comments above the limits are refused as a whole', (t) => {
   const before = here.words();
   assert.throws(() => here.merge(null, there.shared()));
   assert.equal(here.words(), before);
+});
+
+test('entries of a newer version count in the limits of the comments, and the written file is read again', (t) => {
+  const polls = (n, from = 0) => Array.from({ length: n }, (_, k) => ({ id: `poll-${from + k}`, votes: 1 }));
+  const dir = sessionDir(t);
+  const { authority, comments } = open(dir, DECK);
+  const { id } = comments.add(ANN, onDeck(authority, 'one'));
+  const sent = (others) => ({ ...comments.shared(), comments: [...comments.shared().comments, ...others] });
+  const before = comments.words();
+  assert.throws(() => comments.merge(null, sent(polls(2000))), /too large/);
+  assert.equal(comments.words(), before);
+  comments.merge(null, sent(polls(1999)));
+  assert.equal(comments.add(ANN, onDeck(authority, 'two')).status, 409);
+  comments.stopSync();
+  const again = open(dir, DECK).comments.shared().comments;
+  assert.deepEqual([again.length, again[0].id], [2000, id]);
+  assert.deepEqual(readdirSync(dir).filter((name) => name.startsWith('comments-unreadable')), []);
+});
+
+test('the bytes of entries of a newer version count in the limits of the comments, also after a start', (t) => {
+  const dir = sessionDir(t);
+  const first = open(dir, DECK, { maxBytes: 5000 });
+  const large = (size) => ({ sum: first.comments.shared().sum, comments: [{ id: 'poll', words: 'x'.repeat(size) }] });
+  assert.throws(() => first.comments.merge(null, large(5000)), /too large/);
+  first.comments.merge(null, large(4000));
+  const add = ({ authority, comments }) => comments.add(ANN, onDeck(authority, 'y'.repeat(1000))).status;
+  assert.equal(add(first), 413);
+  first.comments.stopSync();
+  const second = open(dir, DECK, { maxBytes: 5000 });
+  assert.equal(add(second), 413);
+  second.comments.merge(large(4000), { ...large(0), comments: [] });
+  assert.equal(add(second), undefined);
+});
+
+test('fields and entries of a newer version are merged, and are written again with the comments', (t) => {
+  const dir = sessionDir(t);
+  const first = open(dir, DECK);
+  const { id } = first.comments.add(ANN, onDeck(first.authority, 'one'));
+  first.comments.reply(id, ANN, { text: 'two' });
+  const base = structuredClone(first.comments.shared());
+  const theirs = structuredClone(base);
+  theirs.pinned = [id];
+  theirs.comments[0].priority = 'high';
+  theirs.comments[0].resolved = { by: BO, time: 5, why: 'done' };
+  theirs.comments[0].replies[0].tone = 'calm';
+  theirs.comments.push({ id: 'poll', votes: 1 });
+  first.comments.edit(id, ANN, { text: 'one, edited' });
+  first.comments.merge(base, theirs);
+  first.comments.stopSync();
+  const { comments } = open(dir, DECK);
+  const { pinned, comments: [thread, poll] } = comments.shared();
+  assert.deepEqual([pinned, thread.text, thread.priority, thread.resolved, thread.replies[0].tone, poll], [[id], 'one, edited', 'high', { by: BO, time: 5, why: 'done' }, 'calm', { id: 'poll', votes: 1 }]);
+  const later = structuredClone(theirs);
+  later.comments[0].priority = 'low';
+  later.comments[1].votes = 2;
+  assert.notEqual(Comments.wordsOf(later), Comments.wordsOf(theirs));
+  comments.merge(theirs, later);
+  assert.deepEqual([comments.shared().comments[0].priority, comments.shared().comments[1].votes], ['low', 2]);
+  comments.merge(later, { ...later, comments: later.comments.slice(0, 1) });
+  assert.equal(comments.shared().comments.length, 1);
 });

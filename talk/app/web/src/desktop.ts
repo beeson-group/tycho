@@ -4,7 +4,7 @@ export type Update =
 export type DesktopCommand = { name: 'settings' } | { name: 'clone' } | { name: 'open'; folder: string } | { name: 'home' } | { name: 'history' } | { name: 'signInFailed' } | { name: 'checked'; update: Update | null };
 export type DesktopEntry = 'settings' | 'openFolder' | 'cloneRepository' | 'checkForUpdates' | 'quit';
 
-export type TalkPart = 'update-theme' | 'history';
+export type TalkPart = 'history';
 
 export type Desktop = {
   platform: string;

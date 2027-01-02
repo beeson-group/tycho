@@ -1513,3 +1513,26 @@ test('the text of every version is right over random operations of several patch
     again.history.stopSync();
   }
 });
+
+test('fields and lines of a newer version are kept when the history is written again', { timeout: 60_000 }, (t) => {
+  const dir = sessionDir(t);
+  const first = open(dir, DECK);
+  replace(first.authority, 'One', 'Uno', ANN);
+  first.history.name(first.history.close().id, 'Named');
+  first.history.stopSync();
+  const file = join(dir, 'history.jsonl');
+  const linesIn = () => readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  const branch = { kind: 'branch', from: 'x', deep: { a: [1] } };
+  const newer = linesIn().flatMap((line) => (line.kind === 'version' ? [{ ...line, origin: { kind: 'import', from: 'pptx' }, place: 'hall' }, branch] : [{ ...line, by: 'newer' }]));
+  writeFileSync(file, newer.map((line) => `${JSON.stringify(line)}\n`).join(''));
+  const again = open(dir, `${DECK} `, { maxBytes: 1, keep: 0, now: () => Date.now() + 1000 });
+  assert.deepEqual(again.logged, []);
+  const after = linesIn();
+  assert.equal(after[0].by, 'newer');
+  const named = after.find(({ place }) => place);
+  assert.deepEqual(named.origin, { kind: 'import', from: 'pptx' });
+  assert.equal(after.find(({ kind }) => kind === 'name').by, 'newer');
+  assert.deepEqual(after.filter(({ kind }) => kind === 'branch'), [branch, branch]);
+  const list = again.history.list().versions;
+  assert.deepEqual([list.at(-1).name, list.at(-1).origin, list.at(-1).place], ['Named', undefined, undefined]);
+});

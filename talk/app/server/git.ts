@@ -18,7 +18,6 @@ import type { DeviceGit } from './device-git.ts';
 import type { ProjectPool } from './pool.ts';
 import { editablePath, forgetCreatedTree, untouchedCreatedFiles } from './files.ts';
 import type { ScheduledBackup, UserRecord } from './store.ts';
-import { themeVersionOf } from './themes.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -1456,22 +1455,13 @@ async function mergedTree(dir: string, head: string, remote: string, branch: str
   }
 }
 
-async function remoteThemePin(dir: string, config: ServerConfig, sha: string): Promise<string | null> {
-  const text = await runGit(dir, ['show', `${sha}:project.json`]).then(
-    (r) => r.stdout,
-    () => null,
-  );
-  if (text === null) return null;
-  let raw: unknown;
+async function remoteThemePin(dir: string, sha: string): Promise<string | null> {
   try {
-    raw = JSON.parse(text)?.themeVersion;
+    const { themeVersion } = JSON.parse((await runGit(dir, ['show', `${sha}:project.json`])).stdout);
+    return typeof themeVersion === 'string' ? themeVersion : null;
   } catch {
-    throw new GitError('the remote branch was not taken, since its project.json cannot be read', 422);
+    return null;
   }
-  if (raw === undefined) return null;
-  const version = themeVersionOf(config, raw);
-  if (!version) throw new GitError(`the remote branch was not taken, since it pins theme ${String(raw)}, which is not installed on this server`, 422);
-  return version;
 }
 
 const isPartial = async (dir: string): Promise<boolean> => !!own && !automatic.getStore() && hasRepository(dir) && !!(await stagedFiles(dir));
@@ -1521,7 +1511,7 @@ export async function gitPullSafe(
   if (!localSha) {
     const created = untouchedCreatedFiles(dir);
     if (created) {
-      const themeVersion = await remoteThemePin(dir, config, remoteSha);
+      const themeVersion = await remoteThemePin(dir, remoteSha);
       await runGit(dir, ['checkout', '-q', '-f', '-B', safeBranch, remoteSha], env);
       const tracked = new Set((await runGit(dir, ['ls-files', '-z'])).stdout.split('\0'));
       for (const path of created) if (path !== 'project.json' && !tracked.has(path)) rmSync(join(dir, path), { force: true });
@@ -1620,7 +1610,7 @@ export async function gitCommitAndSync(
 
 export type BackupSchedules = { list: () => Promise<ScheduledBackup[]>; one: (projectId: string) => Promise<ScheduledBackup | null> };
 
-export type PinTheme = (projectId: string, pull: GitPullResult) => Promise<boolean>;
+export type PinTheme = (projectId: string, pull: GitPullResult) => Promise<void>;
 
 const LANES = 4;
 const KEPT_MS = 30_000;
@@ -1769,19 +1759,16 @@ export class GitAutoBackup {
 
   private async runOne(projectId: string, now: number): Promise<boolean> {
     try {
-      let repinned = false;
-      const done = await withGitLock(projectId, async () => {
+      return await withGitLock(projectId, async () => {
         const fresh = await this.schedules.one(projectId);
         if (!fresh || !this.isDue(fresh, now)) return false;
         const backup = async (session?: ProjectSession) => {
           const { ran, pull } = await this.backup(projectId, fresh, session, now);
-          if (pull) repinned = await this.pinTheme(projectId, pull);
+          if (pull) await this.pinTheme(projectId, pull);
           return ran;
         };
         return this.pool.lease(projectId, fresh.slug, fresh.themeVersion, backup, false);
       });
-      if (repinned) await this.pool.evict(projectId);
-      return done;
     } catch (e) {
       this.failed(projectId, e as Error);
       return false;

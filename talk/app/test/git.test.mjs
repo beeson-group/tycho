@@ -1096,7 +1096,6 @@ test('the first pull into a new project imports the remote talk and its theme pi
   const bare = join(root, 'remote.git');
   const talk = join(root, 'talk');
   const dataDir = join(root, 'data');
-  mkdirSync(join(dataDir, 'themes', '0.8.0', 'theme'), { recursive: true });
   execFileSync('git', ['init', '--bare', '-b', 'main', bare]);
   mkdirSync(join(talk, 'figures'), { recursive: true });
   writeFileSync(join(talk, 'index.html'), '<!doctype html>\n<html><body><div class="reveal"><div class="slides"><section><h2>Migrated talk</h2></section></div></div></body></html>\n');

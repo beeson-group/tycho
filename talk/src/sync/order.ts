@@ -7,6 +7,7 @@ export const CLIENTS = 1000;
 
 export type Applied = [client: string, seq: number, isVoid: boolean][];
 export type Content = { patches: Patch[]; sum?: string };
+export type Folded = { applied: Applied; kept?: [n: number, unknown: object][] };
 export type Change = { n: number; base: number; client: string; seq: number; content: Content | null };
 type Placed = { n: number; client: string; patches: Patch[]; lengthBefore: number };
 
@@ -16,16 +17,20 @@ export class Order {
   n: number;
   isDoubted = false;
   readonly applied: Map<string, { seq: number; isVoid: boolean }>;
+  private readonly before: Folded;
+  private readonly kept: [number, object][];
   private oldest: number;
   private readonly all: PatchedText;
   private placed: Placed[] = [];
   private readonly sums = new Map<number, string>();
   private check: { n: number; text: string } | null = null;
 
-  constructor(text: string, n: number, applied: Applied = []) {
+  constructor(text: string, n: number, folded: Folded = { applied: [] }) {
     this.n = this.oldest = n;
     this.all = new PatchedText(text);
-    this.applied = new Map(applied.map(([client, seq, isVoid]) => [client, { seq, isVoid }]));
+    this.before = folded;
+    this.kept = [...(folded.kept ?? [])];
+    this.applied = new Map(folded.applied.map(([client, seq, isVoid]) => [client, { seq, isVoid }]));
     this.reach(n);
   }
 
@@ -35,6 +40,10 @@ export class Order {
 
   table(): Applied {
     return [...this.applied].map(([client, { seq, isVoid }]) => [client, seq, isVoid]);
+  }
+
+  folded(): Folded {
+    return { ...this.before, applied: this.table(), ...(this.kept.length ? { kept: [...this.kept] } : {}) };
   }
 
   sumFor(base: number): string | undefined {
@@ -69,6 +78,8 @@ export class Order {
       const { n, client, seq } = change;
       this.reach(n - 1);
       const patches = this.place(change);
+      const { patches: _, sum: __, ...unknown }: Partial<Content> = change.content ?? {};
+      if (Object.keys(unknown).length) this.kept.push([n, unknown]);
       arrives(change, patches);
       if (patches?.length) {
         this.placed.push({ n, client, patches, lengthBefore: this.all.length });

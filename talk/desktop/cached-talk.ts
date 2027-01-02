@@ -1,4 +1,4 @@
-type Part = 'update-theme' | 'history';
+type Part = 'history';
 
 export type TalkPage = {
   load: (path: string | null) => void;
@@ -33,7 +33,7 @@ export class CachedTalk {
   open(id: string, part?: Part): void {
     this.wanted = id;
     this.opening = true;
-    if (id !== this.id || part === 'update-theme') return this.load(id, part);
+    if (id !== this.id) return this.load(id, part);
     if (part === 'history') this.page.showHistory();
     if (this.drawn) this.reveal();
   }

@@ -398,7 +398,7 @@ export class ExportQueue {
       const html = session.authority.text;
       const root = session.root;
       const tex = projectTex(root, html);
-      const resolved = await this.pool.themeIn(root, themeVersion);
+      const resolved = this.pool.theme;
 
       if (job.format === 'single') {
         await this.store.updateExportJob(job.id, { status: 'running', progress: 45, message: 'Inlining theme and media' });

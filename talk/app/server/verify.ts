@@ -395,7 +395,6 @@ export class WarmVerifier {
     signal = new AbortController().signal,
   ): Promise<void> {
     const left = [...slides];
-    const { overlays } = await this.pool.themeIn(root, themeVersion);
     while (left.length && !signal.aborted) {
       await this.acquire(true);
       const halt = new AbortController();
@@ -410,7 +409,7 @@ export class WarmVerifier {
         const stopped = new Promise<never>((_, refuse) => stop.addEventListener('abort', () => refuse(new Error('the thumbnail was stopped'))));
         stopped.catch(() => {});
         stop.throwIfAborted();
-        staged = stage(root, withLeaves(html), projectTex(root, html), overlays);
+        staged = stage(root, withLeaves(html), projectTex(root, html), this.pool.theme.overlays);
         opening = this.getBrowser(this.previewing).then((browser) => browser.newPage(poster ? PICTURE.poster : PICTURE.talk));
         const draw = async ({ url, open }: Staged) => {
           page = await opening!;
@@ -518,7 +517,7 @@ export class WarmVerifier {
     const hit = this.recall(cacheKey);
     if (hit) return { ...hit, cached: true, durationMs: Math.round(performance.now() - t0) };
 
-    const resolved = await this.pool.themeIn(session.root, options.themeVersion);
+    const resolved = this.pool.theme;
     await this.acquire();
     let staged: Staged | null = null;
     let page: PageHandle | null = null;

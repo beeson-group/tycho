@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -43,29 +42,6 @@ export function ask(port, path, { method = 'GET', headers = {}, body } = {}) {
     req.on('error', fail);
     req.end(body === undefined ? undefined : JSON.stringify(body));
   });
-}
-
-export function releases(t) {
-  const asked = [];
-  const themes = new Map();
-  t.mock.method(globalThis, 'fetch', async (url, { signal } = {}) => {
-    asked.push(String(url));
-    signal?.throwIfAborted();
-    const theme = themes.get(String(url));
-    return theme ? new Response(theme) : new Response('Not Found', { status: 404 });
-  });
-  const release = (version, files, sent = (archive) => archive) => {
-    const dir = folder(t, 'tycho-release-');
-    for (const [name, text] of Object.entries(files)) {
-      mkdirSync(join(dir, name, '..'), { recursive: true });
-      writeFileSync(join(dir, name), text);
-    }
-    const address = `https://github.com/beeson-group/tycho/releases/download/talk-v${version}/tycho-talk-theme-${version}.tar.gz`;
-    const names = new Set(Object.keys(files).map((name) => name.split('/')[0]));
-    themes.set(address, sent(execFileSync('tar', ['-czf', '-', ...names], { cwd: dir })));
-    return address;
-  };
-  return { asked, release };
 }
 
 export async function boot(t, dataDir = folder(t)) {

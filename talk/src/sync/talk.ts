@@ -2,7 +2,7 @@ import { checksum, type Patch } from '../session/patch.ts';
 import { parseVersion, type Version } from '../session/protocol.ts';
 import { Device, newClient, type Aside, type Flight, type Unsent } from './device.ts';
 import { compose } from './patches.ts';
-import { Order, type Applied, type Change, type Content } from './order.ts';
+import { Order, type Change, type Content, type Folded } from './order.ts';
 import {
   BOX_MAX,
   HEAD,
@@ -37,7 +37,7 @@ type Stored = { version: Version } & Partial<Head>;
 type KnownPart = Omit<SealedPart, 'head'> & Partial<Head>;
 
 export type Part = Omit<SealedPart, 'head'> & Head;
-export type Start = { n: number; text: string; applied: Applied };
+export type Start = { n: number; text: string; folded: Folded };
 export type TalkState = Unsent & {
   client: string;
   base: Version | null;
@@ -186,7 +186,7 @@ export class SyncTalk {
   }
 
   private resume({ start, changes, state }: SavedTalk): void {
-    const order = new Order(start.text, start.n, start.applied);
+    const order = new Order(start.text, start.n, start.folded);
     if (!state) return void (this.device = new Device(newClient(), order));
     order.follow(changes, state.n);
     order.isDoubted = state.isDoubted;
@@ -336,7 +336,7 @@ export class SyncTalk {
 
   async begin(deck = this.device!.order.text): Promise<void> {
     const id = await this.key.partId(DECK);
-    const source = sourceOf(deckWith(this.device?.order.table() ?? [], deck));
+    const source = sourceOf(deckWith(this.device?.order.folded() ?? { applied: [] }, deck));
     const file = await this.upload(id, source);
     const head = await this.sealedHead(id, { name: DECK, was: '', file, size: source.size });
     const wrapped = await this.key.wrapFor(this.account.key.publicKey);
@@ -408,8 +408,8 @@ export class SyncTalk {
     if (this.version !== asked) return;
     if (deck.version !== parts.get(feed.deck)?.version) return this.load();
     if (deck.name !== DECK) throw differs();
-    const { applied, text } = deckOf(deck.bytes);
-    const next = new Order(text, feed.upto, applied);
+    const { folded, text } = deckOf(deck.bytes);
+    const next = new Order(text, feed.upto, folded);
     const { device } = this;
     if (device) this.beforePatches();
     const n = device?.order.n ?? 0;
@@ -428,7 +428,7 @@ export class SyncTalk {
     this.arrived(feed, changes, compose(patches, later));
     const wrong = [...this.known.values()].filter((part) => this.differs(part, parts.get(part.id), feed.past));
     this.known = new Map([...parts, ...wrong.map((part): [string, KnownPart] => [part.id, part])]);
-    this.onSave(changes, { n: feed.upto, text, applied });
+    this.onSave(changes, { n: feed.upto, text, folded });
     if (wrong.length) throw differs();
   }
 
@@ -510,7 +510,7 @@ export class SyncTalk {
     if (order.isDoubted || this.own !== order.n || (order.n - this.upto < this.foldAfter && size < FOLD_BYTES)) return;
     this.own = 0;
     const { text, n: upto } = order;
-    const source = sourceOf(deckWith(order.table(), text));
+    const source = sourceOf(deckWith(order.folded(), text));
     await this.put(DECK, source, `&upto=${this.version}`, { upto, sum: checksum(text) }).catch((e) => {
       if (!(e instanceof SyncError)) throw e;
     });
@@ -518,12 +518,12 @@ export class SyncTalk {
 }
 
 export function startAt(n: number, { start, changes }: Pick<SavedTalk, 'start' | 'changes'>): Start {
-  const order = new Order(start.text, start.n, start.applied);
+  const order = new Order(start.text, start.n, start.folded);
   order.follow(
     changes.filter((change) => change.n <= n),
     n,
   );
-  return { n, text: order.text, applied: order.table() };
+  return { n, text: order.text, folded: order.folded() };
 }
 
 const sourceOf = (bytes: Bytes): Source => ({ size: bytes.length, read: async (start, end) => bytes.subarray(start, end) });
@@ -547,10 +547,10 @@ const pieceOf = (part: string, file: string, i: number): string => `piece ${part
 
 const labelOf = ({ client, seq, base }: { client: string; seq: number; base: number }): string => `change ${client} ${seq} ${base}`;
 
-const deckWith = (applied: Applied, text: string): Bytes => utf8(`${JSON.stringify(applied)}\n${text}`);
+const deckWith = (folded: Folded, text: string): Bytes => utf8(`${JSON.stringify(folded)}\n${text}`);
 
-function deckOf(bytes: Bytes): { applied: Applied; text: string } {
+function deckOf(bytes: Bytes): { folded: Folded; text: string } {
   const all = textOf(bytes);
   const end = all.indexOf('\n');
-  return { applied: JSON.parse(all.slice(0, end)), text: all.slice(end + 1) };
+  return { folded: JSON.parse(all.slice(0, end)), text: all.slice(end + 1) };
 }

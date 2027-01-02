@@ -29,7 +29,6 @@ type Item = { id: string; label: string; order: number; group?: string; submenu?
 const ITEMS: Item[] = [
   { id: 'slides', label: 'Import Slide From…', order: 37 },
   { id: 'files', label: 'Files', order: 37.1 },
-  { id: 'theme', label: 'Update Theme…', order: 37.4 },
   { id: 'exports', label: 'On the Server…', order: 45, group: 'server', submenu: 'Export To' },
 ];
 

@@ -1,19 +1,13 @@
-import { spawn } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
-import { once } from 'node:events';
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { mkdir, readdir, readFile, rename, rm } from 'node:fs/promises';
-import { join, sep } from 'node:path';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import type { ReadableStream } from 'node:stream/web';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Overlays } from '../../src/edit/http.ts';
-import type { ProjectMeta, ProjectSession } from '../../src/edit/project.ts';
+import type { ProjectMeta } from '../../src/edit/project.ts';
 import { tokenize } from '../../src/editor/tokens.ts';
-import { diff } from '../../src/session/patch.ts';
-import { deriveTex } from '../../src/edit/tex.ts';
+import { readOwnFile } from '../../src/edit/disk.ts';
 import type { ServerConfig } from './config.ts';
-import { assertSafeProjectPath, writeSafeProjectFileSync } from './files.ts';
+import { writeSafeProjectFileSync } from './files.ts';
 
 export type ResolvedTheme = {
   version: string;
@@ -26,8 +20,6 @@ export type MigrationHit = {
 };
 
 type Edit = { start: number; end: number; text: string; rule: string };
-
-const VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,63}$/;
 
 const ATTRIBUTES = new Map([
   ['data-scene', 'data-backdrop'],
@@ -70,101 +62,10 @@ const PLOT_KEYS = new Map([
 
 const SKIPPED = new Set(['pre', 'code']);
 
-const inside = (root: string, path: string) => path.startsWith(root + sep);
-
-function releaseOf(config: ServerConfig, version: string): { theme: string; brand: string | null } | null {
-  if (!VERSION.test(version) || version.includes('..')) return null;
-  try {
-    const base = realpathSync.native(config.themesDir);
-    const real = realpathSync.native(join(config.themesDir, version));
-    if (!inside(base, real)) return null;
-    const theme = realpathSync.native(join(real, 'theme'));
-    if (!inside(real, theme) || !statSync(theme).isDirectory()) return null;
-    if (!existsSync(join(real, 'brand'))) return { theme, brand: null };
-    const brand = realpathSync.native(join(real, 'brand'));
-    return inside(real, brand) && statSync(brand).isDirectory() ? { theme, brand } : null;
-  } catch {
-    return null;
-  }
-}
-
-function validVersion(config: ServerConfig, version: string): boolean {
-  return version === config.currentThemeVersion || releaseOf(config, version) !== null;
-}
-
-function broughtTheme(config: ServerConfig, version: string, dir: string): ResolvedTheme | null {
-  if (!VERSION.test(version)) return null;
-  const folder = (name: string) => (lstatSync(join(dir, name), { throwIfNoEntry: false })?.isDirectory() ? join(dir, name) : null);
-  const theme = folder('theme');
-  if (!theme) return null;
-  const pin = join(theme, '.version');
-  if (!lstatSync(pin, { throwIfNoEntry: false })?.isFile() || readFileSync(pin, 'utf8').trim() !== version) return null;
-  return { version, overlays: { theme, brand: folder('brand') ?? join(config.repoRoot, 'brand') } };
-}
-
-export function listThemeVersions(config: ServerConfig): string[] {
-  const versions = new Set<string>([config.currentThemeVersion]);
-  if (existsSync(config.themesDir)) {
-    for (const entry of readdirSync(config.themesDir)) if (validVersion(config, entry)) versions.add(entry);
-  }
-  return [...versions].sort().reverse();
-}
-
-export function themeVersionOf(config: ServerConfig, raw: unknown): string | null {
-  if (typeof raw !== 'string' || !raw.trim()) return null;
-  const version = raw.trim();
-  return validVersion(config, version) ? version : null;
-}
-
-export function resolveTheme(config: ServerConfig, pinnedVersion?: string, broughtIn: string | null = null): ResolvedTheme {
-  const version = pinnedVersion?.trim() || config.currentThemeVersion;
-  if (version !== config.currentThemeVersion) {
-    const release = releaseOf(config, version);
-    const brought = release || !broughtIn ? null : broughtTheme(config, version, broughtIn);
-    if (brought) return brought;
-    if (!release) throw new Error(`theme ${version} of this project is not installed on the server`);
-    return { version, overlays: { theme: release.theme, brand: release.brand ?? join(config.repoRoot, 'brand') } };
-  }
-  return {
-    version: config.currentThemeVersion,
-    overlays: {
-      theme: join(config.repoRoot, 'theme'),
-      brand: join(config.repoRoot, 'brand'),
-    },
-  };
-}
-
-const DOWNLOAD_MS = 300_000;
-const downloads = new Map<string, Promise<void>>();
-
-const ordered = (version: string): string => (version.includes('-') ? version : `${version}-released`);
-const isOlder = (a: string, b: string): boolean => ordered(a).localeCompare(ordered(b), 'en', { numeric: true }) < 0;
-
-async function download(config: ServerConfig, version: string): Promise<void> {
-  const staging = join(config.themesDir, `.${randomBytes(6).toString('hex')}`);
-  try {
-    const answer = await fetch(`${config.githubHost}/beeson-group/tycho/releases/download/talk-v${version}/tycho-talk-theme-${version}.tar.gz`, {
-      signal: AbortSignal.timeout(DOWNLOAD_MS),
-    });
-    if (!answer.ok || !answer.body) return;
-    await mkdir(staging, { recursive: true });
-    const tar = spawn('tar', ['-xzf', '-'], { cwd: staging, stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
-    const [ended, sent] = await Promise.allSettled([once(tar, 'close'), pipeline(Readable.fromWeb(answer.body as ReadableStream), tar.stdin)]);
-    const unpacked = ended.status === 'fulfilled' && ended.value[0] === 0 && sent.status === 'fulfilled';
-    if (unpacked && existsSync(join(staging, 'theme'))) await rename(staging, join(config.themesDir, version));
-  } finally {
-    await rm(staging, { recursive: true, force: true });
-  }
-}
-
-export async function installOlderTheme(config: ServerConfig, version: string): Promise<void> {
-  if (!VERSION.test(version) || version.includes('..') || !isOlder(version, config.currentThemeVersion)) return;
-  const to = join(config.themesDir, version);
-  const running = downloads.get(to) ?? download(config, version).catch(() => {});
-  downloads.set(to, running);
-  await running;
-  downloads.delete(to);
-}
+export const resolveTheme = (config: ServerConfig): ResolvedTheme => ({
+  version: config.currentThemeVersion,
+  overlays: { theme: join(config.repoRoot, 'theme'), brand: join(config.repoRoot, 'brand') },
+});
 
 const themeListings = new Map<string, Promise<Map<string, string>>>();
 const themeFingerprints = new Map<string, Promise<string>>();
@@ -325,72 +226,13 @@ export function previewThemeMigration(html: string): { nextHtml: string; hits: M
 }
 
 export function writeProjectMeta(root: string, meta: ProjectMeta): void {
-  writeSafeProjectFileSync(root, 'project.json', JSON.stringify(meta, null, 2) + '\n', { allowMeta: true });
+  writeSafeProjectFileSync(root, 'project.json', JSON.stringify({ ...storedMeta(root), ...meta }, null, 2) + '\n', { allowMeta: true });
 }
 
-const upgrading = new WeakSet<ProjectSession>();
-
-export async function upgradeProjectTheme(
-  project: ProjectSession,
-  targetVersion: string,
-  personId: string,
-  commit: (version: string) => Promise<unknown> = async () => {},
-): Promise<{ previousVersion: string; themeVersion: string; hits: MigrationHit[]; texUpdated: boolean }> {
-  if (upgrading.has(project)) throw new Error('a theme upgrade of this project is already running');
-  upgrading.add(project);
+function storedMeta(root: string): object {
   try {
-    const currentMeta = project.meta() ?? { kind: 'talk' as const, themeVersion: targetVersion };
-    const previousVersion = currentMeta.themeVersion;
-    await commit(targetVersion);
-    const before = project.authority.text;
-    const { nextHtml, hits } = previewThemeMigration(before);
-    const beforeVersion = project.history.list().versions[0];
-    const named = beforeVersion && !beforeVersion.name ? beforeVersion.id : null;
-    const texBefore = readTex(project.root);
-    let texUpdated = false;
-    try {
-      if (named) project.history.name(named, `Before theme upgrade to ${targetVersion}`);
-      if (nextHtml !== before) {
-        const { answer } = project.authority.enter(diff(before, nextHtml), personId);
-        if (!answer.ok) throw new Error(`the deck changed during the theme upgrade: ${answer.reason}`);
-      }
-      const derived = deriveTex(project.root, project.authority.text);
-      if (derived.sources && !derived.unread.length && derived.text) {
-        texUpdated = true;
-        writeSafeProjectFileSync(project.root, 'tex.js', derived.text);
-        project.tex.sourceWritten();
-      }
-      writeProjectMeta(project.root, { ...currentMeta, themeVersion: targetVersion });
-    } catch (e) {
-      try {
-        if (project.authority.text !== before) project.authority.enter(diff(project.authority.text, before), personId);
-        if (named) project.history.name(named, '');
-        if (texUpdated) {
-          if (texBefore === null) {
-            await project.tex.idle();
-            rmSync(assertSafeProjectPath(project.root, 'tex.js').full, { force: true });
-          } else {
-            writeSafeProjectFileSync(project.root, 'tex.js', texBefore);
-            project.tex.sourceWritten();
-          }
-        }
-        writeProjectMeta(project.root, currentMeta);
-      } finally {
-        await commit(previousVersion);
-      }
-      throw e;
-    }
-    return { previousVersion, themeVersion: targetVersion, hits, texUpdated };
-  } finally {
-    upgrading.delete(project);
-  }
-}
-
-function readTex(root: string): string | null {
-  try {
-    const { full } = assertSafeProjectPath(root, 'tex.js');
-    return lstatSync(full).isFile() ? readFileSync(full, 'utf8') : null;
+    return JSON.parse(readOwnFile(join(root, 'project.json')));
   } catch {
-    return null;
+    return {};
   }
 }

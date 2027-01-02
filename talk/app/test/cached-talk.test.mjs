@@ -41,16 +41,13 @@ test('another talk is loaded, revealed once it is drawn, and is then the cached 
   assert.deepEqual(take(), ['cover', 'reveal']);
 });
 
-test('a talk in front is not replaced by a late answer of the home page, and an update of its theme loads it again', () => {
+test('a talk in front is not replaced by a late answer of the home page', () => {
   const { talk, take } = make();
   talk.open('a');
   talk.cache(null);
   talk.drew('a');
   talk.cache('b');
   assert.deepEqual(take(), ['/project/a', 'reveal']);
-  talk.home();
-  talk.open('a', 'update-theme');
-  assert.deepEqual(take(), ['cover', '/project/a?update-theme']);
 });
 
 test('the cached talk is revealed with its History panel and is not loaded again, and another talk is loaded with it', () => {

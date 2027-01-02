@@ -30,7 +30,6 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
   const [launches, setLaunches] = useState<Record<string, { launch: ProjectLaunch; issuedAt: number }>>({});
   const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [deleted, setDeleted] = useState<DeletedProject[]>([]);
-  const [currentThemeVersion, setCurrentThemeVersion] = useState('');
   const [loading, setLoading] = useState(true);
   const [arriving, setArriving] = useState(false);
   const [listed, setListed] = useState<object | null>(null);
@@ -58,7 +57,6 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
       setLaunches(Object.fromEntries(Object.entries(data.launches ?? {}).map(([id, launch]) => [id, { launch, issuedAt }])));
       setInvites(data.pendingInvites);
       setDeleted(data.deleted);
-      setCurrentThemeVersion(data.currentThemeVersion);
       setArriving(data.arriving === true);
       if (!desktop) return;
       setListed(data);
@@ -234,11 +232,6 @@ export function DashboardView({ account, first, onGo, onOpenProject }: Props) {
                     <span className="title">{p.title}</span>
                     {p.ownerId !== account.user.id ? p.owner.name && <Avatar name={p.owner.name} url={p.owner.avatarUrl} /> : p.shared && <Icon name="people" label="Shared" />}
                     {p.role === 'viewer' && <Icon name="eye" label="View only" />}
-                    {currentThemeVersion && p.themeVersion !== currentThemeVersion && p.role !== 'viewer' && !isNewer(p) && (
-                      <button type="button" className="update" aria-label="Update Theme" onClick={() => openProject(p, 'update-theme')}>
-                        <Icon name="update" />
-                      </button>
-                    )}
                   </div>
                   {shown?.kind === 'rename' && shown.project.id === p.id && <NameField name={p.title} onDone={(title) => void rename(p, title)} />}
                   <div className="meta">

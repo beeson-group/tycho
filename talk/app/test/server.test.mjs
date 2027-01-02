@@ -14,11 +14,10 @@ import { blankDeckHtml, duplicateProjectFolder, initProjectFolder, projectFolder
 import { startAppServer } from '../server/http.ts';
 import { transferSlideAssets } from '../server/transfer.ts';
 import { FileStore } from '../server/store.ts';
-import { listThemeVersions, previewThemeMigration, resolveTheme } from '../server/themes.ts';
+import { previewThemeMigration } from '../server/themes.ts';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..');
 const LOGO_BACKDROP = '<div class="backdrop" data-trajectories="brand/transfer.js" data-duration="20" data-cx="-0.84" data-cy="0" data-half="1.128"></div>';
-const LEGACY_BACKDROP = '<div class="backdrop" data-scene="tubes"></div>';
 
 test('the title slide of a blank talk has the transfer of the Beeson logo as its backdrop, as in the demo deck', () => {
   const demo = readFileSync(join(REPO_ROOT, 'index.html'), 'utf8');
@@ -299,7 +298,7 @@ test('the token of the show link of a project is sent to its owner and to no oth
   assert.equal(owned.data.project.showLinkToken, token);
 });
 
-test('scoped file tree, duplicate, cross-project slide transfer, theme upgrade, and idle project eviction', async (t) => {
+test('scoped file tree, duplicate, cross-project slide transfer, and idle project eviction', async (t) => {
   const { running } = await bootServer(t, { idleEvictMs: 40 });
   const base = running.url;
   const cookie = cookieOf(await jsonReq(base, '/api/auth/dev-login', { method: 'POST', body: { login: 'claudio', name: 'Claudio', isOrgMember: true } }));
@@ -345,18 +344,6 @@ test('scoped file tree, duplicate, cross-project slide transfer, theme upgrade, 
   const dup = await jsonReq(base, `/api/projects/${dst.id}/duplicate`, { method: 'POST', cookie, body: { title: 'Target Copy' } });
   assert.equal(dup.status, 201);
   assert.ok(existsSync(join(running.pool.projectDir(dup.data.project.id), 'figures', 'orbit-2.png')));
-
-  const legacyHtml = readFileSync(join(running.pool.projectDir(src.id), 'index.html'), 'utf8').replace(LOGO_BACKDROP, LEGACY_BACKDROP) + '\n';
-  await put(base, `/api/projects/${src.id}/files/index.html`, cookie, legacyHtml);
-  const preview = await jsonReq(base, `/api/projects/${src.id}/theme-upgrade`, { cookie });
-  assert.equal(preview.status, 200);
-  assert.ok(preview.data.hits.some((h) => h.rule.includes('data-scene')));
-
-  const upgraded = await jsonReq(base, `/api/projects/${src.id}/theme-upgrade`, { method: 'POST', cookie, body: { targetVersion: preview.data.targetVersion } });
-  assert.equal(upgraded.status, 200);
-  assert.ok(upgraded.data.hits.some((h) => h.rule.includes('data-scene')));
-  const afterHtml = readFileSync(join(running.pool.projectDir(src.id), 'index.html'), 'utf8');
-  assert.ok(afterHtml.includes('data-backdrop="tubes"'));
 
   const deckHit = await jsonReq(base, `/p/${dst.id}/index.html`, { cookie });
   assert.equal(deckHit.status, 200);
@@ -732,7 +719,7 @@ test('links are neither listed, read, written, nor followed by a transfer, and a
   assert.deepEqual(readdirSync(outside), ['secret.png']);
 });
 
-test('the theme migration patches start tags only, and an unknown theme version is refused', async (t) => {
+test('the theme migration patches start tags only', () => {
   const html = [
     '<pre>data-scene="tubes" class="panel"</pre>',
     '<code class="panel">x</code>',
@@ -758,16 +745,6 @@ test('the theme migration patches start tags only, and an unknown theme version 
     ].join('\n'),
   );
   assert.ok(hits.some((h) => h.rule === 'data-scene to data-backdrop' && h.count === 1));
-
-  const { running } = await bootServer(t);
-  const base = running.url;
-  const owner = await signIn(base, 'claudio');
-  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Versions' } })).data.project;
-  for (const targetVersion of ['../../etc', 'not-installed']) {
-    const refused = await jsonReq(base, `/api/projects/${project.id}/theme-upgrade`, { method: 'POST', cookie: owner.cookie, body: { targetVersion } });
-    assert.equal(refused.status, 400);
-  }
-  assert.equal((await jsonReq(base, `/api/projects/${project.id}`, { cookie: owner.cookie })).data.project.themeVersion, project.themeVersion);
   execFileSync('git', ['check-ignore', '-q', 'app/.data/store.json'], { cwd: REPO_ROOT });
 });
 
@@ -1313,7 +1290,7 @@ function realpathOf(path) {
   return execFileSync('realpath', [path], { encoding: 'utf8' }).trim();
 }
 
-test('the migration leaves strings, other scripts, and inherited keys alone, and a failed store update restores the deck and project.json', async (t) => {
+test('the migration leaves strings, other scripts, and inherited keys alone', () => {
   const html = [
     '<p class="constructor toString panel">x</p>',
     '<style>.a::after { content: "--late"; } .b { --late: 1s; } /* --late */</style>',
@@ -1328,88 +1305,17 @@ test('the migration leaves strings, other scripts, and inherited keys alone, and
       '<script type="application/json" id="settings">{"draw": 1}</script>',
     ].join('\n'),
   );
-
-  const { running, config } = await bootServer(t);
-  const release = join(config.themesDir, 'test-1');
-  mkdirSync(join(release, 'theme'), { recursive: true });
-  const linked = join(config.themesDir, 'test-2');
-  mkdirSync(linked, { recursive: true });
-  symlinkSync(join(REPO_ROOT, 'theme'), join(linked, 'theme'));
-  assert.deepEqual(listThemeVersions(config).sort(), [config.currentThemeVersion, 'test-1'].sort());
-  assert.throws(() => resolveTheme(config, 'test-2'), /not installed/);
-  assert.throws(() => resolveTheme(config, 'removed-9'), /not installed/);
-
-  const base = running.url;
-  const owner = await signIn(base, 'claudio');
-  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Restored' } })).data.project;
-  for (const body of [{}, { targetVersion: 7 }, { targetVersion: ' ' }, { targetVersion: 'test-2' }]) {
-    assert.equal((await jsonReq(base, `/api/projects/${project.id}/theme-upgrade`, { method: 'POST', cookie: owner.cookie, body })).status, 400);
-  }
-
-  const dir = running.pool.projectDir(project.id);
-  const legacy = readFileSync(join(dir, 'index.html'), 'utf8').replace(LOGO_BACKDROP, LEGACY_BACKDROP);
-  await put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, legacy);
-  const meta = readFileSync(join(dir, 'project.json'), 'utf8');
-  const update = running.store.updateProject.bind(running.store);
-  running.store.updateProject = async (tokenHash, id, patch) => {
-    if (patch.themeVersion) throw new Error('the store is unreachable');
-    return update(tokenHash, id, patch);
-  };
-  const failed = await jsonReq(base, `/api/projects/${project.id}/theme-upgrade`, { method: 'POST', cookie: owner.cookie, body: { targetVersion: 'test-1' } });
-  assert.equal(failed.status, 400);
-  assert.equal(readFileSync(join(dir, 'project.json'), 'utf8'), meta);
-  const session = await running.pool.get(project.id, project.slug, project.themeVersion);
-  assert.match(session.authority.text, /data-scene="tubes"/);
-
-  running.store.updateProject = update;
-  const upgraded = await jsonReq(base, `/api/projects/${project.id}/theme-upgrade`, { method: 'POST', cookie: owner.cookie, body: { targetVersion: 'test-1' } });
-  assert.equal(upgraded.status, 200);
-  assert.equal(JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8')).themeVersion, 'test-1');
-  rmSync(release, { recursive: true });
-  assert.equal((await jsonReq(base, `/p/${project.id}/index.html`, { cookie: owner.cookie })).status, 400);
 });
 
-test('the migration renames custom properties only where declared or referenced, and a failed upgrade restores the store, tex.js, and the history', async (t) => {
+test('the migration renames custom properties only where declared or referenced', () => {
   const style = '<style>.c { background: url(img/--late.png); --late : 2s; transition-delay: var( --late); } .e { mask: url(--paper.svg); }</style>';
   assert.equal(
     previewThemeMigration(style).nextHtml,
     '<style>.c { background: url(img/--late.png); --delay : 2s; transition-delay: var( --delay); } .e { mask: url(--paper.svg); }</style>',
   );
-
-  const { running, config } = await bootServer(t);
-  mkdirSync(join(config.themesDir, 'test-1', 'theme'), { recursive: true });
-  const base = running.url;
-  const owner = await signIn(base, 'claudio');
-  const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Upgraded' } })).data.project;
-  const dir = running.pool.projectDir(project.id);
-  const legacy = readFileSync(join(dir, 'index.html'), 'utf8').replace(LOGO_BACKDROP, LEGACY_BACKDROP);
-  await put(base, `/api/projects/${project.id}/files/index.html`, owner.cookie, legacy);
-  await put(base, `/api/projects/${project.id}/files/preamble.tex`, owner.cookie, '\\newcommand{\\dv}{\\delta v}\n');
-  rmSync(join(dir, 'tex.js'));
-  const session = await running.pool.get(project.id, project.slug, project.themeVersion);
-  const names = () => session.history.list().versions.map((v) => v.name ?? null);
-  const named = names();
-  const meta = readFileSync(join(dir, 'project.json'), 'utf8');
-  const written = session.tex.sourceWritten.bind(session.tex);
-  let thrown = false;
-  session.tex.sourceWritten = () => {
-    if (!thrown) {
-      thrown = true;
-      throw new Error('disk full');
-    }
-    written();
-  };
-  const failed = await jsonReq(base, `/api/projects/${project.id}/theme-upgrade`, { method: 'POST', cookie: owner.cookie, body: { targetVersion: 'test-1' } });
-  assert.equal(failed.status, 400);
-  assert.equal(existsSync(join(dir, 'tex.js')), false);
-  assert.equal(readFileSync(join(dir, 'project.json'), 'utf8'), meta);
-  assert.deepEqual(names(), named);
-  assert.match(session.authority.text, /data-scene="tubes"/);
-  const stored = (await jsonReq(base, '/api/projects', { cookie: owner.cookie })).data.projects.find((p) => p.id === project.id);
-  assert.equal(stored.themeVersion, project.themeVersion);
 });
 
-test('the file store keeps the theme of a project it could not save', async (t) => {
+test('the file store keeps the title of a project it could not save', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'slides-store-'));
   t.after(() => {
     chmodSync(dir, 0o700);
@@ -1419,10 +1325,10 @@ test('the file store keeps the theme of a project it could not save', async (t) 
   await store.authenticateOAuth({ provider: 'local', externalId: 'c', login: 'claudio', name: 'Claudio', isOrgMember: true, isBootstrapAdmin: true, sessionTokenHash: 'h', sessionExpiresAt: Date.now() + 60_000 });
   const project = await store.createProject('h', { slug: 's', title: 'T', kind: 'talk', themeVersion: 'v1' });
   chmodSync(dir, 0o500);
-  await assert.rejects(store.updateProject('h', project.id, { themeVersion: 'v2', title: 'U' }));
+  await assert.rejects(store.updateProject('h', project.id, { title: 'U' }));
   chmodSync(dir, 0o700);
   const { project: kept } = await store.getAccess('h', project.id);
-  assert.deepEqual([kept.themeVersion, kept.title], ['v1', 'T']);
+  assert.equal(kept.title, 'T');
 });
 
 test('the file store refuses a store.json that it cannot read, names the file, and leaves its bytes as they were', async (t) => {
@@ -1598,9 +1504,8 @@ test('a lease keeps a project from idle eviction, and a removed project is forgo
   await assert.rejects(pool.get(project.id, project.slug, project.themeVersion), /project not found/);
 });
 
-test('the pool closes a session or deletes a folder only once its writers are done, keeps a known pin, and does not wait for readers', async (t) => {
-  const { running, config } = await bootServer(t);
-  mkdirSync(join(config.themesDir, 'test-1', 'theme'), { recursive: true });
+test('the pool closes a session or deletes a folder only once its writers are done, keeps the session of a talk that names another version, and does not wait for readers', async (t) => {
+  const { running } = await bootServer(t);
   const base = running.url;
   const owner = await signIn(base, 'claudio');
   const project = (await jsonReq(base, '/api/projects', { method: 'POST', cookie: owner.cookie, body: { title: 'Drained' } })).data.project;
@@ -1627,15 +1532,9 @@ test('the pool closes a session or deletes a folder only once its writers are do
   const holder = held();
   const opened = await holder.inside;
   assert.notEqual(opened, session);
-  pool.repin(project.id, project.themeVersion);
   assert.equal(await pool.get(project.id, project.slug, 'test-1'), opened);
-  pool.repin(project.id, 'test-1');
-  const replaced = pool.lease(project.id, project.slug, project.themeVersion, async (s) => s);
-  assert.equal(await pending(replaced), true);
   holder.release();
-  const fresh = await replaced;
-  assert.notEqual(fresh, opened);
-  assert.equal(fresh, await pool.get(project.id, project.slug, project.themeVersion));
+  await holder.done;
 
   const reader = held(true, true);
   await reader.inside;

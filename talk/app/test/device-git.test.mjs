@@ -26,7 +26,7 @@ import { Device } from '../server/device.ts';
 import { findGit } from '../server/device-git.ts';
 import { gitEnv, useGit } from '../server/git.ts';
 import { computer, program } from './helpers/computer.mjs';
-import { boot, folder, releases, talkIn } from './helpers/device.mjs';
+import { boot, folder, REPO_ROOT, talkIn } from './helpers/device.mjs';
 
 const TIME = { timeout: 120_000 };
 const MINUTE = 60_000;
@@ -335,19 +335,16 @@ test('of two clones into the same folder at once, one is opened and the other on
   assert.deepEqual([talk.folder, more, existsSync(join(talk.folder, 'index.html'))], [join(on.place, 'orbits'), [], true]);
 });
 
-test('a repository that pins an older theme is cloned and opened, and its folder is as on GitHub', TIME, async (t) => {
-  const { release } = releases(t);
-  release('0.9.0-beta.5', { 'theme/beeson.css': 'older {}', 'brand/logo.svg': '<svg/>' });
+test('a repository that names another version is cloned and opened, and its folder is as on GitHub', TIME, async (t) => {
   const on = await cloning(t);
-  on.push({ kind: 'talk', title: 'Orbits', themeVersion: '0.9.0-beta.5' });
+  on.push({ kind: 'talk', title: 'Orbits', themeVersion: '99.0.0' });
   const res = await on.clone();
   assert.equal(res.status, 200, res.text);
-  assert.equal((await on.app.get(`/api/projects/${res.data.id}/theme/theme/beeson.css`)).text, 'older {}');
+  assert.equal((await on.app.get(`/api/projects/${res.data.id}/theme/theme/beeson.css`)).text, readFileSync(join(REPO_ROOT, 'theme', 'beeson.css'), 'utf8'));
   assert.equal(on.git(join(on.place, 'orbits'), 'status', '--porcelain', '--ignored').replace('!! .session/', ''), '');
 });
 
 test('a repository that cannot be opened as a talk leaves no folder, and a folder that is there is not changed', TIME, async (t) => {
-  releases(t);
   const on = await cloning(t);
   const refused = async (status, error, ...args) => {
     const res = await on.clone(...args);
@@ -356,8 +353,6 @@ test('a repository that cannot be opened as a talk leaves no folder, and a folde
   await refused(400, /^orbits is not a talk$/);
   on.push(null, { deck: false });
   await refused(400, /^orbits is not a talk$/);
-  on.push({ kind: 'talk', title: 'Orbits', themeVersion: '99.0.0' });
-  await refused(400, /theme 99\.0\.0/);
   await refused(500, /ann\/missing/, 'ann/missing');
   for (const repo of ['orbits', '--upload-pack=x/y', 'ann/..', '/etc/passwd', 'file:///etc/x']) await refused(400, /repository/, repo);
   await refused(404, /was not found/, 'ann/orbits', join(on.place, 'missing'));

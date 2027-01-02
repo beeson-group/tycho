@@ -169,7 +169,7 @@ export interface AppStore {
   updateProject(
     tokenHash: string,
     projectId: string,
-    patch: { title?: string; themeVersion?: string; sizeBytes?: number },
+    patch: { title?: string; sizeBytes?: number },
   ): Promise<ProjectRecord>;
   setGitBinding(projectId: string, binding: GitBinding): Promise<void>;
   setThemeVersion(projectId: string, themeVersion: string): Promise<string | null>;
@@ -551,7 +551,7 @@ export class FileStore implements AppStore {
   async updateProject(
     tokenHash: string,
     projectId: string,
-    patch: { title?: string; themeVersion?: string; sizeBytes?: number },
+    patch: { title?: string; sizeBytes?: number },
   ): Promise<ProjectRecord> {
     const user = this.activeUser(tokenHash);
     const role = this.roleOf(user, projectId);
@@ -559,10 +559,8 @@ export class FileStore implements AppStore {
     const project = this.state.projects.find((p) => p.id === projectId && !p.archived);
     if (!project) throw new Error('project not found');
     const title = patch.title === undefined ? undefined : capped(patch.title.trim() || 'Your Title', MAX_TITLE, 'the title');
-    if (patch.themeVersion !== undefined) capped(patch.themeVersion, MAX_NAME, 'the theme version');
     const before = { ...project };
     if (title !== undefined) project.title = title;
-    if (patch.themeVersion !== undefined) project.themeVersion = patch.themeVersion;
     if (patch.sizeBytes !== undefined) project.sizeBytes = patch.sizeBytes;
     project.updatedAt = Date.now();
     try {

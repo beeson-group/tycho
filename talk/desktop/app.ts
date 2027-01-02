@@ -380,7 +380,7 @@ export async function startDesktop(system: System): Promise<Desktop> {
     for (const given of before) sender.send('command', given);
   });
   listen('cache-talk', (_event, id) => cached.cache(typeof id === 'string' ? id : null));
-  listen('open-talk', (_event, id, part) => cached.open(String(id), part === 'update-theme' || part === 'history' ? part : undefined));
+  listen('open-talk', (_event, id, part) => cached.open(String(id), part === 'history' ? part : undefined));
   listen('talk-drawn', (_event, id) => cached.drew(String(id)));
   listen('show-home', () => cached.home());
   handle('choose-folder', (from) => system.chooseFolder(window, String(from)));

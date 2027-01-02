@@ -511,7 +511,7 @@ test('an own change that no device can apply is set aside, is not sent again, an
 });
 
 const restored = ({ client, order, flight, buffer }, change = () => {}) => {
-  const copy = new Device(client, new Order(order.text, order.n, order.table()));
+  const copy = new Device(client, new Order(order.text, order.n, order.folded()));
   Object.assign(copy, structuredClone({ flight, buffer }));
   for (const patches of [flight?.now ?? [], ...buffer]) copy.page.change(patches);
   change(copy);
@@ -572,17 +572,17 @@ for (const isSent of [false, true])
       const text = talk.settle();
       if (isSent) talk.send(later);
       if (way === 'loaded') later.moveTo(new Order(DECK, 0), false, true);
-      if (way === 'loaded from a fold') later.moveTo(new Order(text, 2, talk.order().table()), false, false);
+      if (way === 'loaded from a fold') later.moveTo(new Order(text, 2, talk.order().folded()), false, false);
       talk.devices[0] = later;
       assert.equal(talk.settle(), text);
       assert.equal(talk.stored.length, 2);
     });
 
 test('a change that was never stored is sent after the device was far behind, also when the one before it was void', () => {
-  const ann = new Device('ann', new Order(DECK, 5, [['ann', 7, false]]));
+  const ann = new Device('ann', new Order(DECK, 5, { applied: [['ann', 7, false]] }));
   typed(ann, '1</h2>', 'alpha ');
   ann.takeOff();
-  ann.moveTo(new Order(DECK.replace('Slide 3', 'The last slide'), 2000, [['ann', 7, false]]), false, false);
+  ann.moveTo(new Order(DECK.replace('Slide 3', 'The last slide'), 2000, { applied: [['ann', 7, false]] }), false, false);
   assert.equal(ann.text, DECK.replace('1</h2>', 'alpha 1</h2>').replace('Slide 3', 'The last slide'));
   assert.equal(ann.isUnsent, true);
   assert.deepEqual(ann.asides, []);
@@ -657,14 +657,14 @@ for (const [fate, applied, open, text] of [
   ['perhaps still stored after an earlier one', [['ann', 0, false]], true, 'Words of slide 0'],
 ])
   test(`a flight that was ${fate} is in the text once after the talk was loaded again`, () => {
-    const ann = new Device('ann', new Order(DECK, 5, fate.endsWith('earlier one') ? applied : []));
+    const ann = new Device('ann', new Order(DECK, 5, { applied: fate.endsWith('earlier one') ? applied : [] }));
     typed(ann, 'slide 0', 'Ann by ');
     const flight = ann.takeOff();
     for (const one of applied) if (one[1] === 1) one[1] = flight.seq;
     edit(ann, ann.text.replace('Slide 1', 'Slide of Ann'));
     const isOpen = fate.startsWith('perhaps');
     const title = isOpen ? 'Slide 3' : 'The last slide';
-    const server = new Order(DECK.replace('Words of slide 0', text).replace('Slide 3', title), 5, applied);
+    const server = new Order(DECK.replace('Words of slide 0', text).replace('Slide 3', title), 5, { applied });
     ann.moveTo(server, false, open);
     assert.equal(ann.text, DECK.replace('slide 0', 'Ann by slide 0').replace('Slide 1', 'Slide of Ann').replace('Slide 3', title));
     assert.equal(ann.flight?.seq, isOpen ? flight.seq : undefined);
@@ -678,13 +678,13 @@ for (const [fate, applied, open, text] of [
 
 for (const isSent of [false, true])
   test(`everything that is unsent is set aside when a later change of this device is in the loaded talk, ${isSent ? 'with' : 'without'} a change under way`, () => {
-    const ann = new Device('ann', new Order(DECK, 5, [['ann', 1, false]]));
+    const ann = new Device('ann', new Order(DECK, 5, { applied: [['ann', 1, false]] }));
     typed(ann, 'slide 0', 'Ann by ');
     if (isSent) ann.takeOff();
     typed(ann, '1</h2>', 'alpha ');
     const mine = ann.text;
     const text = DECK.replace('3</h2>', 'later 3</h2>');
-    ann.moveTo(new Order(text, 9, [['ann', 3, false]]), false, false);
+    ann.moveTo(new Order(text, 9, { applied: [['ann', 3, false]] }), false, false);
     assert.deepEqual([ann.text, ann.isUnsent, ann.asides], [text, false, [{ base: DECK, mine }]]);
     assert.notEqual(ann.client, 'ann');
   });
@@ -703,10 +703,10 @@ test('a flight is taken back with its steps when an older copy of the server was
 });
 
 test('a flight is sent again after an older copy of the server was put back, when its table has an earlier change of this device', () => {
-  const ann = new Device('ann', new Order(DECK, 9, [['ann', 8, false]]));
+  const ann = new Device('ann', new Order(DECK, 9, { applied: [['ann', 8, false]] }));
   typed(ann, 'slide 0', 'Ann by ');
   ann.takeOff();
-  ann.moveTo(new Order(DECK, 5, [['ann', 3, false]]), true, false);
+  ann.moveTo(new Order(DECK, 5, { applied: [['ann', 3, false]] }), true, false);
   assert.equal(ann.text, DECK.replace('slide 0', 'Ann by slide 0'));
   assert.equal(ann.takeOff().patches.length, 1);
   assert.deepEqual(ann.asides, []);
@@ -718,7 +718,7 @@ test('a flight whose fate is not known any more is not sent again, and its text 
   ann.takeOff();
   const others = Array.from({ length: 1000 }, (_, i) => [`c${i}`, 1, false]);
   const mine = ann.text;
-  ann.moveTo(new Order(DECK, 900, others), false, false);
+  ann.moveTo(new Order(DECK, 900, { applied: others }), false, false);
   assert.equal(ann.text, DECK);
   assert.equal(ann.isUnsent, false);
   assert.deepEqual(ann.asides, [{ base: DECK, mine }]);

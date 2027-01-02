@@ -153,11 +153,12 @@ const checks: [string, (desktop: Desktop) => Promise<void>][] = [
       await editorOf(window);
       const live = () => inDeck<boolean[]>(window, `[...document.querySelectorAll('.reveal .slides tycho-viewer')].map((v) => !!v.renderer?.live)`);
       await inDeck(window, `Reveal.slide(Reveal.getSlides().findIndex((s) => s.querySelector('tycho-viewer')))`);
-      await until(async () => (await live()).includes(true), 'the scene');
-      await inDeck(window, `Reveal.slide(0)`);
-      assert.ok((await live()).includes(true));
+      const isLive = `[...document.querySelectorAll('.reveal .slides tycho-viewer')].some((v) => v.renderer?.live)`;
+      const leftWithoutTimers = `(window.timer = window.setTimeout, window.setTimeout = () => 0, Reveal.slide(0), ${isLive})`;
+      await until(() => inDeck<boolean>(window, `${isLive} && ${leftWithoutTimers}`), 'the scene, live below the first slide');
       await inDeck(window, `document.querySelector('.beeson-session-back').click()`);
       await until(async () => inFront(desktop) === 'home' && !(await live()).includes(true), 'the scene given up');
+      await inDeck(window, `window.setTimeout = window.timer, true`);
     },
   ],
   [
